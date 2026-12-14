@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { LthError } from "../output.ts";
 import { stateHome } from "../paths.ts";
 import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, Status } from "./adapter.ts";
@@ -105,6 +105,35 @@ function withoutOurs(json: Json): Json {
   return out;
 }
 
+/** The repo's own settings files, shared then local, from the nearest folder up from `cwd` that holds `.git`. */
+function projectSettings(cwd: string | undefined): { file: string; json: Json }[] {
+  if (!cwd) return [];
+
+  let dir = cwd;
+
+  while (!existsSync(join(dir, ".git"))) {
+    if (dir === parse(dir).root) return [];
+
+    dir = dirname(dir);
+  }
+
+  const out: { file: string; json: Json }[] = [];
+
+  for (const name of ["settings.json", "settings.local.json"]) {
+    const file = join(dir, ".claude", name);
+
+    try {
+      const json = readJson(file);
+
+      if (json) out.push({ file, json });
+    } catch {
+      // A broken project file is Claude Code's to report.
+    }
+  }
+
+  return out;
+}
+
 /** Where Claude Code reads the organisation's managed settings on each system. */
 export function managedSettingsFiles(platform: NodeJS.Platform = process.platform): string[] {
   switch (platform) {
@@ -198,7 +227,7 @@ export const claude: AgentAdapter = {
     return { settings: settingsFile(), backup: saved, changed: true };
   },
 
-  hookStatus(): Status {
+  hookStatus(cwd?: string): Status {
     let json: Json;
 
     try {
@@ -225,6 +254,10 @@ export const claude: AgentAdapter = {
     if (json.disableAllHooks === true)
       return { ok: false, detail: `installed, but disableAllHooks in ${settingsFile()} turns every hook off` };
 
+    const project = projectSettings(cwd).find((p) => p.json.disableAllHooks === true);
+
+    if (project) return { ok: false, detail: `installed, but disableAllHooks in ${project.file} turns every hook off` };
+
     if (managedSays("disableAllHooks"))
       return { ok: false, detail: "installed, but the organisation's managed settings turn every hook off" };
 
@@ -234,16 +267,24 @@ export const claude: AgentAdapter = {
     return { ok: true, detail: `installed in ${settingsFile()}` };
   },
 
-  sandboxStatus(): Status {
-    let sandbox: Json | undefined;
+  sandboxStatus(cwd?: string): Status {
+    let user: Json = {};
 
     try {
-      sandbox = readSettings().json.sandbox as Json | undefined;
+      user = readSettings().json;
     } catch {
-      sandbox = undefined;
+      // Unreadable user settings enable nothing.
     }
 
-    return sandbox?.enabled === true
+    let enabled: unknown;
+
+    for (const json of [user, ...projectSettings(cwd).map((p) => p.json)]) {
+      const value = (json.sandbox as Json | undefined)?.enabled;
+
+      if (value !== undefined) enabled = value;
+    }
+
+    return enabled === true
       ? { ok: true, detail: "Claude Code's sandbox is enabled" }
       : { ok: false, detail: "no network sandbox: what is already in the agent's context could still leave" };
   },
@@ -305,10 +346,10 @@ export const claude: AgentAdapter = {
   subagentCommand({ prompt, tools, model }) {
     const list = tools.join(",");
 
-    return ["claude", "-p", prompt, "--tools", list, "--allowedTools", list, ...(model ? ["--model", model] : [])];
+    return ["claude", "-p", "--tools", list, "--allowedTools", list, ...(model ? ["--model", model] : []), "--", prompt];
   },
 
   sessionCommand({ prompt }) {
-    return ["claude", prompt];
+    return ["claude", "--", prompt];
   },
 };

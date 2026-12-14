@@ -214,3 +214,29 @@ test("a subagent gets only the tools it is given", () => {
   assert.ok(at > 0);
   assert.equal(command[at + 1], "Read,Grep");
 });
+
+test("a prompt that starts with a dash is never read as an option", () => {
+  for (const command of [claude.subagentCommand({ prompt: "---\nx", tools: ["Read"] }), claude.sessionCommand({ prompt: "-x" })]) {
+    assert.equal(command.at(-2), "--");
+  }
+});
+
+test("doctor reads the repo's own settings: hooks turned off there fail, a sandbox turned off there is reported", (t) => {
+  const { home, env, repo } = setup(t);
+
+  lth(repo, env, "install");
+  writeFileSync(settingsOf(home), JSON.stringify({ ...read(settingsOf(home)), sandbox: { enabled: true } }));
+  mkdirSync(join(repo, ".claude"));
+  writeFileSync(join(repo, ".claude", "settings.local.json"), JSON.stringify({ sandbox: { enabled: false } }));
+
+  const doctor = () => lth(repo, env, "doctor").json.data;
+
+  assert.equal(doctor().notes.find((c: { name: string }) => c.name === "network sandbox").ok, false);
+
+  writeFileSync(join(repo, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+
+  const check = doctor().readiness.find((c: { name: string }) => c.name === "read hook");
+
+  assert.equal(check.ok, false);
+  assert.match(check.detail, /disableAllHooks/);
+});

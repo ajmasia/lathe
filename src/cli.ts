@@ -94,7 +94,7 @@ const commands: Command[] = [
     usage: "lth doctor",
     summary: "lathe's health on this machine and whether this repo is ready, apart",
     run: () => {
-      const data = { health: health(), readiness: readiness(process.cwd()), notes: notes() };
+      const data = { health: health(), readiness: readiness(process.cwd()), notes: notes(process.cwd()) };
 
       if (!data.health.every((c) => c.ok)) return fail("lathe cannot run here", "fix the failed health checks", data);
 
