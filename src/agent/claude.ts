@@ -377,6 +377,10 @@ export const claude: AgentAdapter = {
     return { stdout: JSON.stringify(output) + "\n", stderr: reason + "\n", exitCode: 2 };
   },
 
+  warn(message: string): HookAnswer {
+    return { stdout: JSON.stringify({ systemMessage: message }) + "\n", stderr: message + "\n", exitCode: 0 };
+  },
+
   subagentCommand({ prompt, tools, model }) {
     const list = tools.join(",");
 

@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import type { AgentAdapter, HookAnswer } from "./agent/adapter.ts";
 import { adapterFor } from "./agent/index.ts";
+import { recordEvent } from "./events.ts";
 import { judge, RECOVER } from "./guard.ts";
+import { checkOutbound } from "./outbound.ts";
 
 const FAILED = "Recover: run lth doctor to see what is wrong; until it is fixed, ask the user to do this step.";
 
@@ -12,6 +14,52 @@ function accountHome(): string {
     return userInfo().homedir;
   } catch {
     return "";
+  }
+}
+
+const OUTBOUND_RECOVER =
+  "Recover: take it out (git restore --staged <file>, or amend the commit) and run the command again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.";
+
+/** Records a scanner failure in the repo's event log, and says where (or that it could not). */
+function logFailure(cwd: string, why: string): string {
+  try {
+    return ` Recorded in ${recordEvent(cwd, { event: "scanner-failed", error: why })}.`;
+  } catch {
+    return " It could not be recorded either.";
+  }
+}
+
+/**
+ * The outbound check on a shell command's git commits and pushes (ADR 0003). A finding denies; when
+ * the scanner itself fails, the command goes ahead with a warning the user sees and an event in the
+ * repo's log, never in silence.
+ */
+function outbound(adapter: AgentAdapter, command: string, cwd: string, home: string): HookAnswer {
+  try {
+    const results = checkOutbound(command, cwd, home);
+    const findings = results.flatMap((r) => r.findings.map((f) => ({ ...f, action: r.action })));
+
+    if (findings.length > 0) {
+      const list = findings.map((f) => `${f.kind} in ${f.where}`).join("; ");
+
+      return adapter.deny(`This git ${findings[0]!.action} would publish ${list}. ${OUTBOUND_RECOVER}`);
+    }
+
+    const truncated = results.find((r) => r.truncated);
+
+    if (truncated) {
+      recordEvent(cwd, { event: "scanner-partial", action: truncated.action });
+
+      return adapter.warn(
+        `lathe's outbound scanner checked only the newest unpushed commits of this ${truncated.action}; the rest went unchecked.`,
+      );
+    }
+
+    return adapter.allow();
+  } catch (e) {
+    const why = e instanceof Error ? e.message.split("\n")[0]! : String(e);
+
+    return adapter.warn(`WARNING: lathe's outbound scanner failed (${why}), so this command goes ahead unchecked.${logFailure(cwd, why)}`);
   }
 }
 
@@ -48,7 +96,11 @@ export function runHook(kind: string | undefined, agent?: string): never {
 
     for (const home of homes) reason ??= judge(event.request, { home, cwd: event.cwd, agent: adapter.credentialFiles, env: process.env });
 
-    return answer(reason ? adapter.deny(`This would read ${reason}. ${RECOVER}`) : adapter.allow());
+    if (reason) return answer(adapter.deny(`This would read ${reason}. ${RECOVER}`));
+
+    if (event.request.kind !== "command") return answer(adapter.allow());
+
+    return answer(outbound(adapter, event.request.command, event.cwd, process.env.HOME || homedir()));
   } catch (e) {
     return answer(failed(e instanceof Error ? e.message.split("\n")[0]! : String(e)));
   }

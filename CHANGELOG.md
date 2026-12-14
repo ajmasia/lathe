@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The outbound scanner on git: a `git commit` or `git push` the agent runs is checked first, from the same
+  hook, for secrets (patterns, entropy, and gitleaks when installed), home paths, the user's name, email,
+  user name and host name, and the words in `~/.config/lth/scanner/words`. Commits are checked on their
+  staged changes and message, pushes on every unpushed commit and its branch name. A finding stops the
+  command, says what kind and where without repeating it, and how to recover; strings meant to be published
+  go in `~/.config/lth/scanner/allow`. If the scanner fails, the command goes ahead with a warning recorded
+  in the repo's event log. Nothing is installed in the repo.
 - The read hook: credential files (SSH and GPG keys, cloud, registry and forge credentials, `.env` files,
   token files, shell histories, the agent's own credentials) are denied to the agent's file tools and, as
   plain-text paths, to its shell commands. It fails closed: its own errors deny, and it is registered so a

@@ -1,0 +1,167 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
+
+const bin = join(import.meta.dirname, "..", "bin", "lth.js");
+const TOKEN = "ghp_" + "Ab3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
+
+type T = Parameters<typeof tempDir>[0];
+
+function setup(t: T) {
+  const home = tempDir(t);
+  const gitconfig = join(home, ".gitconfig");
+
+  writeFileSync(gitconfig, "[user]\n\tname = Jane Roe\n\temail = jane@example.org\n[commit]\n\tgpgsign = false\n");
+
+  const env = { ...isolatedEnv(home), GIT_CONFIG_GLOBAL: gitconfig };
+
+  mkdirSync(join(home, "repo"));
+
+  const repo = makeRepo(join(home, "repo"), env, "git@github.com:owner/repo.git");
+
+  return { home, env, repo };
+}
+
+/** Runs the hook for a Bash call in `repo`; `decision` is the deny, `warning` the message a let-through carries. */
+function bash(env: NodeJS.ProcessEnv, repo: string, command: string) {
+  const input = JSON.stringify({ hook_event_name: "PreToolUse", cwd: repo, tool_name: "Bash", tool_input: { command } });
+  const r = spawnSync(process.execPath, [bin, "hook", "pre-tool"], { input, env, encoding: "utf8" });
+  const out = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+
+  return {
+    status: r.status,
+    stdout: r.stdout,
+    decision: out.hookSpecificOutput?.permissionDecision as string | undefined,
+    reason: (out.hookSpecificOutput?.permissionDecisionReason ?? "") as string,
+    warning: out.systemMessage as string | undefined,
+  };
+}
+
+function stage(env: NodeJS.ProcessEnv, repo: string, file: string, text: string) {
+  mkdirSync(join(repo, file, ".."), { recursive: true });
+  writeFileSync(join(repo, file), text);
+  git(repo, env, "add", file);
+}
+
+/** A stand-in gitleaks on PATH that exits with `code`. */
+function standIn(t: T, env: NodeJS.ProcessEnv, code: number): NodeJS.ProcessEnv {
+  const dir = tempDir(t);
+  const file = join(dir, "gitleaks");
+
+  writeFileSync(file, `#!/bin/sh\ncat >/dev/null\nexit ${code}\n`);
+  chmodSync(file, 0o755);
+
+  return { ...env, PATH: `${dir}:${env.PATH}` };
+}
+
+test("a commit whose staged content holds a token is denied, naming kind and place, never the value", (t) => {
+  const { env, repo } = setup(t);
+
+  stage(env, repo, "src/config.ts", "export const a = 1;\nconst t = '" + TOKEN + "';\n");
+
+  const r = bash(env, repo, "git commit -m 'add config'");
+
+  assert.equal(r.decision, "deny");
+  assert.equal(r.status, 2);
+  assert.match(r.reason, /a GitHub token in src\/config\.ts:2/);
+  assert.match(r.reason, /Recover:/);
+  assert.ok(!r.stdout.includes(TOKEN));
+});
+
+test("a clean commit, and commands that are not commits or pushes, pass silently", (t) => {
+  const { env, repo } = setup(t);
+
+  stage(env, repo, "README.md", "# repo\n\nSee github.com/owner/repo for more.\n");
+
+  for (const command of ["git commit -m 'add readme'", "git status", "echo git commit", "git log --grep push"]) {
+    const r = bash(env, repo, command);
+
+    assert.equal(r.status, 0, command);
+    assert.equal(r.stdout, "", command);
+  }
+});
+
+test("the message a commit carries is checked: -m and -F", (t) => {
+  const { home, env, repo } = setup(t);
+
+  stage(env, repo, "a.txt", "a\n");
+  writeFileSync(join(home, "msg.txt"), `fix: paths\n\nseen in ${home}/notes\n`);
+
+  const named = bash(env, repo, "git commit -m 'thanks Jane Roe'");
+  const filed = bash(env, repo, `git commit -F ${join(home, "msg.txt")}`);
+
+  assert.match(named.reason, /the user's identity in the commit command/);
+  assert.match(filed.reason, /a home path in the commit message/);
+});
+
+test("the user's own words, kept outside the repo, are found", (t) => {
+  const { home, env, repo } = setup(t);
+
+  mkdirSync(join(home, ".config", "lth", "scanner"), { recursive: true });
+  writeFileSync(join(home, ".config", "lth", "scanner", "words"), "# private names\nProject Falcon\n");
+  stage(env, repo, "docs/plan.md", "Notes for project falcon.\n");
+
+  assert.match(bash(env, repo, "git commit -m plan").reason, /a word from the user's list in docs\/plan\.md:1/);
+});
+
+test("a push is checked on the commits no remote has and on their branch names", (t) => {
+  const { env, repo } = setup(t);
+
+  git(repo, env, "checkout", "-q", "-b", "fix/jane-roe-notes");
+  stage(env, repo, "keys.env.ts", "export const key = '" + TOKEN + "';\n");
+  git(repo, env, "commit", "-q", "-m", "keys");
+
+  const sha = git(repo, env, "rev-parse", "--short=7", "HEAD");
+  const r = bash(env, repo, "git push -u origin HEAD");
+
+  assert.equal(r.decision, "deny");
+  assert.match(r.reason, new RegExp(`a GitHub token in commit ${sha} keys\\.env\\.ts:1`));
+  assert.match(r.reason, /the user's identity in a branch name/);
+});
+
+test("gitleaks, when installed, adds its findings", (t) => {
+  const { env, repo } = setup(t);
+
+  stage(env, repo, "a.txt", "nothing our patterns know\n");
+
+  const r = bash(standIn(t, env, 3), repo, "git commit -m a");
+
+  assert.equal(r.decision, "deny");
+  assert.match(r.reason, /a secret \(gitleaks\) in a\.txt:1/);
+});
+
+test("when the scanner fails, the command goes ahead with a warning, recorded in the repo's event log", (t) => {
+  const { home, env, repo } = setup(t);
+
+  stage(env, repo, "a.txt", "a\n");
+
+  const r = bash(standIn(t, env, 7), repo, "git commit -m a");
+
+  assert.equal(r.status, 0);
+  assert.equal(r.decision, undefined);
+  assert.match(r.warning ?? "", /WARNING: lathe's outbound scanner failed/);
+
+  const log = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "events.jsonl");
+  const event = JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!);
+
+  assert.equal(event.event, "scanner-failed");
+  assert.match(event.error, /gitleaks exited with 7/);
+});
+
+test("nothing is written into the repo or its .git folder", (t) => {
+  const { env, repo } = setup(t);
+  const hooks = readdirSync(join(repo, ".git", "hooks")).sort();
+  const config = readFileSync(join(repo, ".git", "config"), "utf8");
+
+  stage(env, repo, "a.txt", TOKEN + "\n");
+  bash(env, repo, "git commit -m a");
+  bash(env, repo, "git push");
+
+  assert.deepEqual(readdirSync(join(repo, ".git", "hooks")).sort(), hooks);
+  assert.equal(readFileSync(join(repo, ".git", "config"), "utf8"), config);
+  assert.equal(git(repo, env, "status", "--porcelain", "--ignored"), "A  a.txt");
+  assert.ok(!existsSync(join(repo, ".lth")));
+});

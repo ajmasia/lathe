@@ -42,6 +42,8 @@ export interface AgentAdapter {
   hookEvent(input: unknown): HookEvent;
   allow(): HookAnswer;
   deny(reason: string): HookAnswer;
+  /** Lets the call through with a warning the user sees. */
+  warn(message: string): HookAnswer;
   /** The command that starts a clean-context subagent with only these tools. */
   subagentCommand(spec: { prompt: string; tools: string[]; model?: string }): string[];
   /** The command that starts an interactive session with a first message. */
