@@ -186,3 +186,36 @@ test("shell commands: a word like token under ~/.config is a token file only whe
   assert.ok(!commandTouchesCredential("rg secret lua/", { home: root, cwd: dir }));
   assert.ok(commandTouchesCredential("cat token", { home: root, cwd: join(root, ".config", "tool") }));
 });
+
+test("more registry and tool credential files are recognised", () => {
+  const paths = [
+    "/home/u/.gem/credentials",
+    "/home/u/.config/containers/auth.json",
+    "/home/u/.terraform.d/credentials.tfrc.json",
+    "/home/u/.m2/settings.xml",
+    "/home/u/.yarnrc.yml",
+    "/home/u/.composer/auth.json",
+    "/home/u/.config/composer/auth.json",
+    "/home/u/.gradle/gradle.properties",
+  ];
+
+  for (const path of paths) assert.ok(isCredentialPath(path, { home, cwd }), path);
+});
+
+test("environment files named name.env or .env-name are recognised; their examples are not", () => {
+  for (const path of ["/home/u/repo/config/app.env", "/home/u/repo/.env-prod"]) assert.ok(isCredentialPath(path, { home, cwd }), path);
+
+  for (const path of ["/home/u/repo/.env-example", "/home/u/repo/app.env.example", "/home/u/repo/src/env.ts"]) {
+    assert.ok(!isCredentialPath(path, { home, cwd }), path);
+  }
+});
+
+test("shell commands: a word like import.meta.env is an environment file only when it is there", (t) => {
+  const dir = tempDir(t);
+
+  writeFileSync(join(dir, "app.env"), "X=1");
+
+  assert.ok(!commandTouchesCredential("grep -r import.meta.env src", { home, cwd: dir }));
+  assert.ok(commandTouchesCredential("cat app.env", { home, cwd: dir }));
+  assert.ok(commandTouchesCredential("cat config/prod.env", { home, cwd: dir }));
+});

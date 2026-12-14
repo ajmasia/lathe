@@ -6,6 +6,8 @@ export interface Where {
   cwd: string;
   /** The agent's own credential files, absolute or home-relative, from its adapter. */
   agent?: string[];
+  /** Leave out the rules that match a word in a name (a bare shell word that names no file there). */
+  strict?: boolean;
 }
 
 interface Rule {
@@ -13,10 +15,9 @@ interface Rule {
   /** Home-relative files or directories (a directory covers what is under it). */
   home?: string[];
   test?: (path: string, where: Where) => boolean;
+  /** Matched by a word in a name, so a bare shell word counts only when the file is there. */
+  loose?: boolean;
 }
-
-/** Matched by a word in a name, so a bare shell word counts as one only when the file is there. */
-const TOKEN_FILE = "a token file";
 
 const under = (path: string, dir: string) => path === dir || path.startsWith(dir + sep);
 
@@ -25,7 +26,24 @@ const RULES: Rule[] = [
   { kind: "a GPG key", home: [".gnupg"] },
   { kind: "a password store", home: [".password-store"] },
   { kind: "cloud credentials", home: [".aws", ".config/gcloud", ".azure"] },
-  { kind: "registry credentials", home: [".docker/config.json", ".npmrc", ".pypirc", ".cargo/credentials", ".cargo/credentials.toml"] },
+  {
+    kind: "registry credentials",
+    home: [
+      ".docker/config.json",
+      ".config/containers/auth.json",
+      ".npmrc",
+      ".yarnrc.yml",
+      ".pypirc",
+      ".cargo/credentials",
+      ".cargo/credentials.toml",
+      ".gem/credentials",
+      ".m2/settings.xml",
+      ".gradle/gradle.properties",
+      ".composer/auth.json",
+      ".config/composer/auth.json",
+      ".terraform.d/credentials.tfrc.json",
+    ],
+  },
   { kind: "cluster credentials", home: [".kube/config"] },
   {
     kind: "git or forge credentials",
@@ -34,13 +52,15 @@ const RULES: Rule[] = [
   { kind: "a vault token", home: [".vault-token"] },
   { kind: "a shell history", home: [".bash_history", ".zsh_history", ".local/share/fish/fish_history"] },
   {
-    kind: TOKEN_FILE,
+    kind: "a token file",
+    loose: true,
     test: (path, where) => under(path, resolve(where.home, ".config")) && /token|secret|credential/i.test(basename(path)),
   },
   {
     kind: "an environment file",
-    test: (path) => /^\.env(rc|\..+)?$/.test(basename(path)) && !/^\.env\.(example|sample|template|dist)$/.test(basename(path)),
+    test: (path) => /^\.env(rc|[.-].+)?$/.test(basename(path)) && !/^\.env[.-](example|sample|template|dist)$/.test(basename(path)),
   },
+  { kind: "an environment file", loose: true, test: (path) => /^.+\.env$/.test(basename(path)) },
   { kind: "a private key or certificate store", test: (path) => /\.(pem|key|p12|pfx|jks|keystore)$/i.test(path) },
   { kind: "an SSH key", test: (path) => /^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/.test(basename(path)) },
 ];
@@ -67,6 +87,8 @@ function kindOf(path: string, where: Where): string | undefined {
   if (where.agent?.some((p) => under(path, resolve(where.home, p)))) return "the agent's own credentials";
 
   for (const rule of RULES) {
+    if (where.strict && rule.loose) continue;
+
     if (rule.home?.some((p) => under(path, resolve(where.home, p)))) return rule.kind;
 
     if (rule.test?.(path, where)) return rule.kind;
@@ -132,9 +154,8 @@ export function commandCredential(command: string, where: Where): string | undef
     for (const name of expandBraces(value)) {
       if (name === "") continue;
 
-      const kind = credentialReason(name, where);
-
-      if (kind === TOKEN_FILE && !/[/~$]/.test(name) && !existsSync(absolute(name, where))) continue;
+      const bare = !/[/~$]/.test(name) && !existsSync(absolute(name, where));
+      const kind = credentialReason(name, bare ? { ...where, strict: true } : where);
 
       if (kind) return kind;
     }
