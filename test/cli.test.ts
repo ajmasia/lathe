@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 
@@ -220,4 +220,49 @@ test("review 2: merging unrelated histories keeps the root-commit id", (t) => {
     git(repo, env, "merge", "-q", "--allow-unrelated-histories", "--no-edit", `imp${i}`);
   }
   assert.equal(lth(repo, env, "repo").json.data.id, id);
+});
+
+test("review 2: an empty or relative HOME is refused, so nothing lands in the repo", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const before = git(repo, env, "status", "--porcelain", "--ignored", "--untracked-files=all");
+  for (const HOME of ["", "rel"]) {
+    const bad = { ...env, HOME, XDG_CONFIG_HOME: "", XDG_STATE_HOME: "" };
+    const r = lth(repo, bad, "config", "set", "a", "b");
+    assert.equal(r.code, 1, `HOME=${JSON.stringify(HOME)}`);
+    assert.match(r.json.hint ?? "", /HOME/);
+    lth(repo, bad, "doctor");
+  }
+  assert.equal(git(repo, env, "status", "--porcelain", "--ignored", "--untracked-files=all"), before);
+});
+
+test("review 2: an unreadable config file keeps doctor's report and gets a fix hint", (t) => {
+  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  mkdirSync(file, { recursive: true });
+  const d = lth(repo, env, "doctor");
+  assert.equal(d.code, 3);
+  assert.ok(d.json.data.health.length > 0);
+  assert.ok(d.json.data.readiness.some((c: { name: string; ok: boolean }) => c.name === "repo config" && !c.ok));
+  const r = lth(repo, env, "config", "get", "a");
+  assert.equal(r.code, 1);
+  assert.doesNotMatch(r.json.hint ?? "", /bug in lth/);
+});
+
+test("review 2: a file of comments only keeps them, a list on the way is refused, a symlink is written through", (t) => {
+  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const dir = join(home, ".config", "lth", "repos", "github.com", "owner");
+  mkdirSync(dir, { recursive: true });
+  const target = join(tempDir(t), "dotfiles.yaml");
+  writeFileSync(target, "# notes for this repo\n# tracker: github\n");
+  symlinkSync(target, join(dir, "repo.yaml"));
+
+  assert.equal(lth(repo, env, "config", "set", "k", "v").code, 0);
+  assert.ok(lstatSync(join(dir, "repo.yaml")).isSymbolicLink());
+  const text = readFileSync(target, "utf8");
+  assert.ok(text.includes("# notes for this repo") && text.includes("k: v"), text);
+
+  writeFileSync(target, "labels:\n  - x\n  - y\n");
+  const r = lth(repo, env, "config", "set", "labels.extra", "z");
+  assert.equal(r.code, 1);
+  assert.match(readFileSync(target, "utf8"), /- x/);
 });

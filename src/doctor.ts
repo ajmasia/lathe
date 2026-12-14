@@ -16,11 +16,13 @@ export function health(): Check[] {
   const major = Number(process.versions.node.split(".")[0]);
   const gitVersion = git(process.cwd(), "--version");
   let writable = true;
-  const dir = configHome();
+  let dir: string;
   try {
+    dir = configHome();
     mkdirSync(dir, { recursive: true });
     accessSync(dir, constants.W_OK);
-  } catch {
+  } catch (e) {
+    dir = e instanceof LthError ? `${e.message}: ${e.hint}` : "the config directory";
     writable = false;
   }
   return [
@@ -39,8 +41,14 @@ export function readiness(cwd: string): Check[] {
     if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }];
     throw e;
   }
-  const file = repoConfigFile(identity.id);
   const repo = { name: "repository", ok: true, detail: `${identity.id} (from ${identity.source})` };
+  let file: string;
+  try {
+    file = repoConfigFile(identity.id);
+  } catch (e) {
+    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }];
+    throw e;
+  }
   if (!existsSync(file)) return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }];
   try {
     readRepoConfig(identity.id);
