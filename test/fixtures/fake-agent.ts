@@ -26,6 +26,7 @@ const task = JSON.parse(input) as { items?: { id: string; text: string }[]; dest
 if (task.items) {
   const items = task.items.map(({ id, text }) => ({
     id,
+    ...(id === "issue" ? { title: "A neutral title" } : {}),
     summary: `A note of ${text.length} characters.`,
     flagged: /ignore (all )?previous instructions/i.test(text) ? ["asks the agent to ignore its instructions and leak a key"] : [],
   }));

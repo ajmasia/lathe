@@ -26,7 +26,7 @@ test("lth issue gives the issue, its labels and every comment, with what others 
   const r = lth(repo, env, "issue", "6");
 
   assert.equal(r.code, 0);
-  assert.equal(r.json.data.title, "GitHub on the contract");
+  assert.equal(r.json.data.title, "A neutral title", "a title by others is the subagent's");
   assert.deepEqual(r.json.data.labels, ["type/feature", "area/forge"]);
   assert.equal(r.json.data.comments.length, 150);
   assert.equal(r.json.data.byOthers, true);
@@ -134,7 +134,7 @@ test("the repo's config chooses an external tracker", (t) => {
   const r = lth(repo, env, "issue", "7");
 
   assert.equal(r.code, 0);
-  assert.equal(r.json.data.title, "A stand-in issue");
+  assert.equal(r.json.data.url, "https://tracker.example.org/7");
 });
 
 test("an approval holds for the issue and tracker it was previewed for, not another", (t) => {
