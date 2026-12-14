@@ -240,3 +240,17 @@ test("doctor reads the repo's own settings: hooks turned off there fail, a sandb
   assert.equal(check.ok, false);
   assert.match(check.detail, /disableAllHooks/);
 });
+
+test("each settings file lathe created is remembered, so uninstalling any of them removes it", (t) => {
+  const { home, env, repo } = setup(t);
+  const a = join(home, "a");
+  const b = join(home, "b");
+
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: a }, "install");
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: b }, "install");
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: a }, "uninstall");
+  assert.ok(!existsSync(join(a, "settings.json")));
+
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: b }, "uninstall");
+  assert.ok(!existsSync(join(b, "settings.json")));
+});

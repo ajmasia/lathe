@@ -71,15 +71,22 @@ function backup(text: string | undefined): string {
   return file;
 }
 
-/** Marks that lathe created the settings file it names, so uninstalling removes that file again when nothing else is left. */
+/** Lists the settings files lathe created, one per line, so uninstalling removes each again when nothing else is left in it. */
 const createdMark = () => join(stateHome(), "lth", "claude-created-settings");
 
-function weCreated(file: string): boolean {
+function created(): string[] {
   try {
-    return readFileSync(createdMark(), "utf8").trim() === file;
+    return readFileSync(createdMark(), "utf8").split("\n").filter(Boolean);
   } catch {
-    return false;
+    return [];
   }
+}
+
+function setCreated(files: string[]): void {
+  if (files.length === 0) return rmSync(createdMark(), { force: true });
+
+  mkdirSync(dirname(createdMark()), { recursive: true, mode: 0o700 });
+  writeFileSync(createdMark(), files.join("\n") + "\n", { mode: 0o600 });
 }
 
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
@@ -199,10 +206,7 @@ export const claude: AgentAdapter = {
 
     const saved = backup(text);
 
-    if (text === undefined) {
-      mkdirSync(dirname(createdMark()), { recursive: true, mode: 0o700 });
-      writeFileSync(createdMark(), settingsFile() + "\n", { mode: 0o600 });
-    }
+    if (text === undefined) setCreated([...created().filter((f) => f !== settingsFile()), settingsFile()]);
 
     writeSettings(next);
 
@@ -217,12 +221,12 @@ export const claude: AgentAdapter = {
     const saved = backup(text);
     const next = withoutOurs(json);
 
-    const created = weCreated(settingsFile());
+    const ours = created().includes(settingsFile());
 
-    if (Object.keys(next).length === 0 && created) rmSync(settingsFile());
+    if (Object.keys(next).length === 0 && ours) rmSync(settingsFile());
     else writeSettings(next);
 
-    if (created) rmSync(createdMark(), { force: true });
+    if (ours) setCreated(created().filter((f) => f !== settingsFile()));
 
     return { settings: settingsFile(), backup: saved, changed: true };
   },
