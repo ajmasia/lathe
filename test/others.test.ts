@@ -38,3 +38,22 @@ test("an issue marks what others wrote and gives it an inline line; the viewer's
   assert.equal(issue.comments[1]!.byOthers, false);
   assert.equal(issue.comments[1]!.inline, undefined);
 });
+
+test("a mention already inside code stays as it is, and a cut never splits a quoted mention", () => {
+  assert.equal(flatten("see `cc @alice` here, ping @bob"), "see `cc @alice` here, ping `@bob`");
+
+  const cut = flatten("x".repeat(195) + " @alice");
+
+  assert.match(cut, /`@al`…$/);
+  assert.equal((cut.match(/`/g) ?? []).length % 2, 0);
+  assert.equal((flatten("y".repeat(190) + " `code with @carol inside`").match(/`/g) ?? []).length % 2, 0);
+});
+
+test("the title of an issue by others gets its own safe line", () => {
+  const issue = markIssue(
+    { id: "1", title: "Hi @bob \u202Eevil", url: "u", state: "open", author: "other", body: "b", labels: [], comments: [] },
+    "me",
+  );
+
+  assert.equal(issue.inlineTitle, "Hi `@bob` evil");
+});

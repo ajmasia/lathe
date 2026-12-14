@@ -10,6 +10,8 @@ export interface MarkedComment extends RawComment {
 export interface MarkedIssue extends Omit<RawIssue, "comments"> {
   byOthers: boolean;
   inline?: string;
+  /** The title as one safe line, only for an issue by others. */
+  inlineTitle?: string;
   comments: MarkedComment[];
 }
 
@@ -22,19 +24,27 @@ const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202
 /** A mention outside an email address or code: `@login` or `@org/team`. */
 const MENTION = /(^|[^\w`@])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\/[A-Za-z0-9._-]+)?)/g;
 
+/** Mentions quoted outside inline code; inside code they notify nobody already. */
+const quoteMentions = (line: string) =>
+  line
+    .split(/(`[^`]*`)/)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(MENTION, "$1`@$2`")))
+    .join("");
+
 /**
  * Text by others as one safe line: control, zero-width and bidirectional characters removed, line
- * breaks and runs of space as one space, mentions quoted so showing or quoting it notifies nobody,
- * cut to 200 characters.
+ * breaks and runs of space as one space, cut to 200 characters, then mentions outside inline code
+ * quoted, so showing or quoting it notifies nobody and a cut never splits a quote.
  */
 export function flatten(text: string, max = INLINE_MAX): string {
   const line = text
     .replace(UNSAFE, (c) => (/\s/.test(c) ? " " : ""))
     .replace(/\s+/g, " ")
-    .trim()
-    .replace(MENTION, "$1`@$2`");
+    .trim();
+  const cut = line.length > max ? line.slice(0, max - 1) + "…" : line;
+  const balanced = (cut.match(/`/g) ?? []).length % 2 === 0 ? cut : cut + "`";
 
-  return line.length > max ? line.slice(0, max - 1) + "…" : line;
+  return quoteMentions(balanced);
 }
 
 const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -47,5 +57,11 @@ function mark<T extends { author: string; body: string }>(item: T, viewer: strin
 
 /** An issue with what others wrote marked as theirs, against the login the tracker acts as. */
 export function markIssue(issue: RawIssue, viewer: string): MarkedIssue {
-  return { ...mark(issue, viewer), comments: issue.comments.map((c) => mark(c, viewer)) };
+  const marked = mark(issue, viewer);
+
+  return {
+    ...marked,
+    ...(marked.byOthers ? { inlineTitle: flatten(issue.title) } : {}),
+    comments: issue.comments.map((c) => mark(c, viewer)),
+  };
 }
