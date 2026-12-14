@@ -112,7 +112,10 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       } catch (e) {
         if (!(e instanceof LthError)) throw e;
 
-        // A timeout or a lost answer may come after GitHub accepted the comment.
+        // A timeout, a lost answer or an unknown failure may come after GitHub accepted the comment;
+        // a missing login, a missing gh or a 404 keep their own hints.
+        if (!/^gh (did not answer|failed)/.test(e.message)) throw e;
+
         throw new LthError(e.message, `look at issue ${n} before running it again: GitHub may have posted it`, e.code);
       }
 

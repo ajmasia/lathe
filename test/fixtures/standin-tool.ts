@@ -3,11 +3,12 @@
  * keeps one issue in memory; STANDIN_READONLY=1 makes it refuse writes, STANDIN_BROKEN=1 makes it
  * answer something that is not the contract.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeSync } from "node:fs";
 
 const request = JSON.parse(readFileSync(0, "utf8")) as { op: string; args: Record<string, string> };
 const readOnly = process.env.STANDIN_READONLY === "1";
-const answer = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
+// Written synchronously, so a large answer is never cut by the process ending.
+const answer = (value: unknown) => writeSync(1, JSON.stringify(value) + "\n");
 
 const issue = {
   id: "7",
@@ -17,7 +18,15 @@ const issue = {
   author: "someone-else",
   body: "Please look at this.",
   labels: ["bug"],
-  comments: [{ id: "c1", author: "standin-user", body: "Mine.", createdAt: "2026-12-14T00:00:00Z" }],
+  comments:
+    process.env.STANDIN_BIG === "1"
+      ? Array.from({ length: 600 }, (_, i) => ({
+          id: `c${i}`,
+          author: "standin-user",
+          body: "z".repeat(3000),
+          createdAt: "2026-12-14T00:00:00Z",
+        }))
+      : [{ id: "c1", author: "standin-user", body: "Mine.", createdAt: "2026-12-14T00:00:00Z" }],
 };
 
 if (process.env.STANDIN_BROKEN === "1") answer({ ok: true, data: { id: 7 } });

@@ -12,7 +12,13 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
   let capabilities: Capabilities | undefined;
 
   const call = (op: Operation, args: Record<string, string> = {}): unknown => {
-    const r = spawnSync(command, [], { env, input: JSON.stringify({ op, args }), encoding: "utf8", timeout: 30_000 });
+    const r = spawnSync(command, [], {
+      env,
+      input: JSON.stringify({ op, args }),
+      encoding: "utf8",
+      timeout: 30_000,
+      maxBuffer: 256 * 1024 * 1024,
+    });
 
     if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
       throw new LthError(

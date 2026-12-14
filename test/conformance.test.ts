@@ -148,3 +148,9 @@ test("github: an issue with comments over the default output buffer is read whol
 
   assert.equal(githubTracker({ host: "github.com", repo: "owner/repo", env }).fetchIssue("6").comments.length, 600);
 });
+
+test("external: a large answer is read whole", (t) => {
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t), { STANDIN_BIG: "1" });
+
+  assert.equal(toolTracker("standin", env).fetchIssue("7").comments.length, 600);
+});
