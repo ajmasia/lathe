@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { LthError } from "./output.ts";
 import { repoStateDir, stateHome } from "./paths.ts";
 
@@ -44,6 +44,8 @@ export interface TaskState {
   state: State;
   /** Where a blocked task returns to. */
   before?: State;
+  /** The status the issue was moved to, once the tracker took it. */
+  issueStatus?: string;
   updatedAt: string;
 }
 
@@ -67,6 +69,23 @@ export function taskId(issue: string): string {
 
 export function taskDir(repoId: string, issue: string): string {
   return join(repoStateDir(repoId), "tasks", taskId(issue));
+}
+
+/** The task whose branch is `branch`, read from the tasks' own state files. */
+export function taskOfBranch(repoId: string, branch: string): string | undefined {
+  const tasks = join(repoStateDir(repoId), "tasks");
+
+  if (!existsSync(tasks)) return undefined;
+
+  for (const name of readdirSync(tasks)) {
+    try {
+      if (readState(join(tasks, name))?.branch === branch) return name;
+    } catch {
+      // A broken state names no branch; lth resume <issue> reports it.
+    }
+  }
+
+  return undefined;
 }
 
 export const taskFiles = (dir: string) => ({
@@ -203,8 +222,10 @@ export function section(work: string, name: string): string {
 
   const end = lines.findIndex((l, i) => i > at && /^##\s/.test(l));
 
+  // A line that is only a template placeholder, `<...>`, says nothing yet.
   return lines
     .slice(at + 1, end < 0 ? undefined : end)
+    .filter((l) => !/^\s*<.*>\s*$/.test(l))
     .join("\n")
     .trim();
 }
@@ -232,10 +253,32 @@ export function branchFor(issue: string, title: string, labels: string[]): strin
 
 /** Whether a path is a task's state or an event log under lathe's state folder: only lth writes those. */
 export function isLthOwned(path: string, cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const full = resolve(cwd, path);
-  const root = join(stateHome(env), "lth") + sep;
+  // Through links and in any letter case: a file system may not tell `State.json` from `state.json`.
+  const full = real(resolve(cwd, path)).toLowerCase();
+  const roots = [join(stateHome(env), "lth"), real(join(stateHome(env), "lth"))].map((r) => r.toLowerCase() + sep);
 
-  if (!full.startsWith(root)) return false;
+  if (!roots.some((root) => full.startsWith(root))) return false;
 
   return /(^|\/)(state\.json|events\.jsonl)$/.test(full);
+}
+
+/** A path with its deepest existing folder resolved through links; the rest as written. */
+function real(path: string): string {
+  let dir = path;
+  const rest: string[] = [];
+
+  while (!existsSync(dir)) {
+    const up = dirname(dir);
+
+    if (up === dir) return path;
+
+    rest.unshift(basename(dir));
+    dir = up;
+  }
+
+  try {
+    return join(realpathSync(dir), ...rest);
+  } catch {
+    return path;
+  }
 }

@@ -5,6 +5,7 @@ import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 import { done, LthError, type Result } from "./output.ts";
 import {
+  type TaskState,
   appendEvent,
   branchFor,
   criteriaOf,
@@ -14,6 +15,7 @@ import {
   section,
   taskDir,
   taskFiles,
+  taskOfBranch,
   workTemplate,
   writeState,
 } from "./task.ts";
@@ -66,7 +68,11 @@ export function startTask(tracker: Tracker, issue: string, cwd: string): Result 
 
     appendEvent(dir, { event: "resumed-start", branch });
 
-    return done({ task: existing, files, branch, created: false, next: nextStep(existing) });
+    // A move to in progress that failed the first time is tried again.
+    const warning = existing.issueStatus === IN_PROGRESS ? undefined : moveIssue(tracker, dir, existing);
+    const task = readState(dir)!;
+
+    return done({ task, files, branch, created: false, next: nextStep(task), ...(warning ? { warning } : {}) });
   }
 
   const raw = tracker.fetchIssue(issue);
@@ -89,19 +95,28 @@ export function startTask(tracker: Tracker, issue: string, cwd: string): Result 
 
   appendEvent(dir, { event: "started", branch: state.branch, base });
 
-  let warning: string | undefined;
+  const warning = moveIssue(tracker, dir, state);
+  const task = readState(dir)!;
 
+  return done({ task, files, branch, created: true, next: nextStep(task), ...(warning ? { warning } : {}) });
+}
+
+/** Moves the issue to in progress and records it; a failure is a warning, and starting again retries it. */
+function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | undefined {
   try {
-    tracker.setStatus(issue, IN_PROGRESS);
-    appendEvent(dir, { event: "status", status: IN_PROGRESS });
+    tracker.setStatus(state.issue, IN_PROGRESS);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
 
-    warning = `the task started, but the issue was not moved to ${IN_PROGRESS} (${why})`;
     appendEvent(dir, { event: "status-failed", status: IN_PROGRESS, error: why });
+
+    return `the task started, but the issue was not moved to ${IN_PROGRESS} (${why}); run lth work start ${state.issue} again to retry`;
   }
 
-  return done({ task: state, files, branch, created: true, next: nextStep(state), ...(warning ? { warning } : {}) });
+  writeState(dir, { ...state, issueStatus: IN_PROGRESS });
+  appendEvent(dir, { event: "status", status: IN_PROGRESS });
+
+  return undefined;
 }
 
 /** `lth work move <issue> <state>`: the only way a task changes state. */
@@ -111,20 +126,21 @@ export function moveCommand(issue: string, to: string, cwd: string): Result {
   return done({ task, next: nextStep(task) });
 }
 
-/** The task of the branch checked out, when no issue is given. */
-function taskOfBranch(cwd: string): string {
+/** The task of the branch checked out, when no issue is given: the one whose state names that branch. */
+function currentTask(cwd: string, repoId: string): string {
   const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out;
-  const m = /^[^/]+\/([A-Za-z0-9][A-Za-z0-9._-]*?)-/.exec(branch);
+  const found = branch ? taskOfBranch(repoId, branch) : undefined;
 
-  if (!m) throw new LthError(`the branch ${branch || "(detached)"} names no task`, "pass the issue: lth resume <issue>");
+  if (!found) throw new LthError(`no task has the branch ${branch || "(detached)"}`, "pass the issue: lth resume <issue>", 3);
 
-  return m[1]!;
+  return found;
 }
 
 /** `lth resume [<issue>]`: the task's state, criteria, evidence and next step, from its files. */
 export function resumeTask(issue: string | undefined, cwd: string): Result {
-  const id = issue ?? taskOfBranch(cwd);
-  const dir = taskDir(repoIdentity(cwd).id, id);
+  const repoId = repoIdentity(cwd).id;
+  const id = issue ?? currentTask(cwd, repoId);
+  const dir = taskDir(repoId, id);
   const state = readState(dir);
 
   if (!state) throw new LthError(`no task for ${id}`, `start it with lth work start ${id}`, 3);

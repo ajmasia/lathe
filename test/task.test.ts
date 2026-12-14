@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { LthError } from "../src/output.ts";
 import {
@@ -129,4 +129,26 @@ test("a task's state and any event log under lathe's state folder belong to lth;
   assert.ok(isLthOwned("../state.json", tasks + "/x", env));
   assert.ok(!isLthOwned(`${tasks}/work.md`, "/", env));
   assert.ok(!isLthOwned("/repo/state.json", "/", env));
+});
+
+test("template placeholders in the work file count as nothing written", () => {
+  const work =
+    "## Evidence\n\n<per criterion: the command and what it showed, or `not run` and why>\n\n## Next\n\n<the single next step>\n";
+
+  assert.equal(section(work, "Evidence"), "");
+  assert.equal(section(work, "Next"), "");
+});
+
+test("the write guard sees the same file through a link and in another letter case", (t) => {
+  const home = tempDir(t);
+  const env = { HOME: home };
+  const tasks = join(home, ".local", "state", "lth", "repos", "g", "o", "r", "tasks", "8");
+  const link = join(home, "link");
+
+  mkdirSync(tasks, { recursive: true });
+  symlinkSync(tasks, link);
+
+  assert.ok(isLthOwned(join(link, "state.json"), "/", env));
+  assert.ok(isLthOwned(join(tasks, "State.JSON"), "/", env));
+  assert.ok(!isLthOwned(join(link, "work.md"), "/", env));
 });

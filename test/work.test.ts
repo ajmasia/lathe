@@ -147,3 +147,46 @@ test("a tracker that cannot move the issue leaves the task started, with a warni
 
   assert.match(log, /status-failed/);
 });
+
+test("resume on a fresh task gives the state's next step, not the template's placeholders", (t) => {
+  const { env, repo } = setup(t);
+
+  lth(repo, env, "work", "start", "6");
+
+  const r = lth(repo, env, "resume");
+
+  assert.equal(r.json.data.evidence, "");
+  assert.match(r.json.data.next, /align the task with the user/);
+});
+
+test("starting again retries a move to in progress that failed", (t) => {
+  const { env, repo, home } = setup(t);
+  const ro = { ...env, STANDIN_READONLY: "1" };
+
+  lth(repo, env, "config", "set", "tracker", "tool:standin");
+
+  assert.match(lth(repo, ro, "work", "start", "7").json.data.warning, /run lth work start 7 again/);
+
+  const again = lth(repo, env, "work", "start", "7");
+  const log = readFileSync(
+    join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "7", "events.jsonl"),
+    "utf8",
+  );
+
+  assert.equal(again.json.data.warning, undefined);
+  assert.equal(again.json.data.task.issueStatus, "in-progress");
+  assert.match(log, /"event":"status","status":"in-progress"/);
+  assert.equal(lth(repo, env, "work", "start", "7").json.data.task.issueStatus, "in-progress");
+});
+
+test("resume finds the task of the branch even when its id holds a dash", (t) => {
+  const { env, repo } = setup(t);
+  const ext = { ...env, STANDIN_ID: "ABC-12" };
+
+  lth(repo, ext, "config", "set", "tracker", "tool:standin");
+
+  const started = lth(repo, ext, "work", "start", "ABC-12");
+
+  assert.equal(started.code, 0, JSON.stringify(started.json));
+  assert.equal(lth(repo, ext, "resume").json.data.task.issue, "ABC-12");
+});
