@@ -14,6 +14,8 @@ interface Command {
   /** Options with a value and flags this command takes; any other option is refused. */
   values?: string[];
   flags?: string[];
+  /** Takes its arguments as they are, with no option parsing (config values may start with a dash). */
+  raw?: boolean;
   run(args: string[], options: Parsed): Result;
 }
 
@@ -37,6 +39,7 @@ const commands: Command[] = [
     name: "config",
     usage: "lth config get <key> | lth config set <key> <value>",
     summary: "read or write the current repo's config, kept outside the repo",
+    raw: true,
     run: ([action, key, value, ...rest]) => {
       const { id } = repoIdentity(process.cwd());
       if (action === "get" && key !== undefined && value === undefined) {
@@ -77,7 +80,9 @@ function main(argv: string[]): Result {
   const command = commands.find((c) => c.name === name);
   if (!command) return fail(`unknown command: ${name}`, "run lth help for the commands");
   try {
-    const options = parseOptions(args, { usage: command.usage, values: command.values ?? [], flags: command.flags ?? [] });
+    const options = command.raw
+      ? { positional: args, values: Object.create(null), flags: Object.create(null) }
+      : parseOptions(args, { usage: command.usage, values: command.values ?? [], flags: command.flags ?? [] });
     return command.run(options.positional, options);
   } catch (e) {
     if (e instanceof LthError) return { ok: false, code: e.code, error: e.message, hint: e.hint };

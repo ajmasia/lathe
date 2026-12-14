@@ -44,6 +44,7 @@ test("options: values and flags as the usage gives them", () => {
 test("options: a value option without a value is refused", () => {
   assert.throws(() => parseOptions(["--base"], spec), /--base needs a value/);
   assert.throws(() => parseOptions(["--base", "--dry-run"], spec), /--base needs a value/);
+  assert.throws(() => parseOptions(["--base", ""], spec), /--base needs a value/);
 });
 
 test("options: unknown options, --x=v forms and repeated values are refused", () => {

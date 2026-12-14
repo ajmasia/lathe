@@ -64,7 +64,7 @@ export function parseOptions(argv: string[], spec: OptionSpec): Parsed {
       out.flags[name] = true;
     } else if (name && spec.values.includes(name)) {
       const value = argv[i + 1];
-      if (value === undefined || value.startsWith("-")) throw refuse(`--${name} needs a value`);
+      if (value === undefined || value === "" || value.startsWith("-")) throw refuse(`--${name} needs a value`);
       if (Object.hasOwn(out.values, name)) throw refuse(`--${name} can be given once`);
       out.values[name] = value;
       i++;

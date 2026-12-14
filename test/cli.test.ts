@@ -319,3 +319,9 @@ test("review 3: YAML aliases resolve on get and are refused on the way of a set"
   assert.equal(r.code, 1);
   assert.match(r.json.error ?? "", /alias/);
 });
+
+test("issue 3 review 1: config set takes values that start with a dash", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  assert.equal(lth(repo, env, "config", "set", "some.key", "-1").code, 0);
+  assert.equal(lth(repo, env, "config", "get", "some.key").json.data.value, "-1");
+});
