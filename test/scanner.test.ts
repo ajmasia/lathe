@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { entropy, scanChunk, type Private } from "../src/scanner.ts";
+import { blankAllowed, entropy, scanChunk, type Private } from "../src/scanner.ts";
 
 const priv: Private = {
   identity: ["Jane Roe", "jane@example.org", "jroe", "jane-laptop"],
@@ -52,4 +52,20 @@ test("a finding says the kind and where, never the value", () => {
 test("entropy", () => {
   assert.equal(entropy("aaaa"), 0);
   assert.ok(entropy("Zx8qL2vN9rT4mK7p") > 3.5);
+});
+
+test("code that reads a secret from elsewhere is not a secret-looking value", () => {
+  for (const text of [
+    "const token = process.env.GITHUB_TOKEN;",
+    "const apiKey = config.getApiKeyFromEnvironment();",
+    "author: Jane.Doe-Contributor",
+  ]) {
+    assert.deepEqual(kinds(text, { ...priv, identity: [] }), [], text);
+  }
+
+  assert.deepEqual(kinds("API_KEY=" + "Zx8qL2vN9rT4mK7pW3sB"), ["a secret-looking value"]);
+});
+
+test("allowed strings are blanked, keeping lengths", () => {
+  assert.equal(blankAllowed("see jroe/tool here", ["jroe/tool"]), "see           here");
 });

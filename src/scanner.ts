@@ -39,9 +39,16 @@ const SECRETS: { kind: string; pattern: RegExp }[] = [
   { kind: "a JSON web token", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
 ];
 
-/** A value assigned to a name that says it is secret: `api_key = "…"`, `token: …`. */
-const ASSIGNED =
-  /(?:secret|token|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|auth)[a-z_-]*["']?\s*[:=]\s*["']?([A-Za-z0-9+/_.=-]{16,})/gi;
+/**
+ * A literal value given to a name that says it is secret: quoted (`api_key = "…"`, `token: '…'`), or
+ * bare in an environment file's `NAME=value` form. Code that reads a value from elsewhere is not one.
+ */
+const NAMES = "(?:secret|token|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|auth[_-]?token)";
+
+const ASSIGNED = [
+  new RegExp(`${NAMES}[a-z0-9_-]*["']?\\s*[:=]\\s*["']([A-Za-z0-9+/_.=-]{16,})["']`, "gi"),
+  new RegExp(`^[A-Z0-9_]*${NAMES.toUpperCase()}[A-Z0-9_]*=([A-Za-z0-9+/_.=-]{16,})\\s*$`, "gm"),
+];
 
 /** Shannon entropy in bits per character. */
 export function entropy(s: string): number {
@@ -69,13 +76,20 @@ function lineOf(chunk: Chunk, index: number): string {
   return `${chunk.where}:${line}`;
 }
 
+/** The text with every allowed string, case ignored, replaced by as many spaces. */
+export function blankAllowed(text: string, allow: string[]): string {
+  let out = text;
+
+  for (const allowed of allow) {
+    if (allowed) out = out.replace(new RegExp(escape(allowed), "gi"), (m) => " ".repeat(m.length));
+  }
+
+  return out;
+}
+
 /** The first finding of each kind in a chunk; allowed strings are blanked first, keeping lengths. */
 export function scanChunk(chunk: Chunk, priv: Private): Finding[] {
-  let text = chunk.text;
-
-  for (const allowed of priv.allow) {
-    if (allowed) text = text.replace(new RegExp(escape(allowed), "gi"), (m) => " ".repeat(m.length));
-  }
+  let text = blankAllowed(chunk.text, priv.allow);
 
   const found: Finding[] = [];
 
@@ -89,11 +103,13 @@ export function scanChunk(chunk: Chunk, priv: Private): Finding[] {
     if (m) add(kind, m.index);
   }
 
-  for (const m of text.matchAll(ASSIGNED)) {
-    if (entropy(m[1]!) >= 3.5) {
-      add("a secret-looking value", m.index);
+  for (const pattern of ASSIGNED) {
+    for (const m of text.matchAll(pattern)) {
+      if (entropy(m[1]!) >= 3.5) {
+        add("a secret-looking value", m.index);
 
-      break;
+        break;
+      }
     }
   }
 
@@ -157,7 +173,7 @@ export function gitleaks(text: string): boolean | undefined {
   const r = spawnSync("gitleaks", ["stdin", "--no-banner", "--redact", "--exit-code", "3"], {
     input: text,
     encoding: "utf8",
-    timeout: 5000,
+    timeout: 3000,
   });
 
   if (r.error && (r.error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
