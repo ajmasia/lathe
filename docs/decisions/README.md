@@ -21,3 +21,4 @@ consequences.
 | [0011](0011-repository-conventions.md) | Repository conventions: git and language |
 | [0012](0012-judge.md) | A judge decides whether each criterion is met |
 | [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010) |
+| [0014](0014-yaml-dependency.md) | `yaml` is the one runtime dependency |
