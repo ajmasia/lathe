@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { getValue, readRepoConfig } from "./config.ts";
-import { git, gitRaw, mainWorktree } from "./git.ts";
+import { chomp, git, gitRaw, mainWorktree } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
 
@@ -13,21 +13,23 @@ export interface GitFacts {
   branch: string | null;
   base: string;
   baseSource: "option" | "config" | "origin/HEAD" | "remote" | "local";
-  /** The commit a branch is measured from: its merge base with the remote base when there is one. */
-  mergeBase: string | null;
+  /** The commit a branch is measured from: its newest merge base with the local or remote base. */
+  mergeBase: string;
   /** Files changed since the merge base, unquoted, as git stores their names. */
   changed: string[];
 }
 
 /** What the remote says its default branch is; never asks for credentials, gives up after 5 s. */
 function remoteDefault(cwd: string): string | undefined {
-  const r = spawnSync("git", ["-c", "core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=5", "ls-remote", "--symref", "origin", "HEAD"], {
+  // GIT_SSH_COMMAND wins over core.sshCommand, so batch mode goes there, after the user's own command.
+  const ssh = `${process.env.GIT_SSH_COMMAND || process.env.GIT_SSH || "ssh"} -o BatchMode=yes -o ConnectTimeout=5`;
+  const r = spawnSync("git", ["ls-remote", "--symref", "origin", "HEAD"], {
     cwd,
     encoding: "utf8",
     timeout: 8_000,
     killSignal: "SIGKILL",
     stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" },
+    env: { ...process.env, GIT_SSH_COMMAND: ssh, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" },
   });
   if (r.status !== 0) return undefined;
   return /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(r.stdout)?.[1];
@@ -49,17 +51,37 @@ function resolveBase(cwd: string, option: string | undefined): Pick<GitFacts, "b
   throw new LthError("no base branch found", "set it with lth config set git.base <branch>, or pass --base <branch>");
 }
 
+/**
+ * The merge base with the base, local or remote-tracking, whichever is newer: the remote one when the
+ * local base is stale, the local one when it holds commits not pushed yet (a stacked branch).
+ */
+function newestMergeBase(cwd: string, base: string): string | undefined {
+  const bases = [`refs/remotes/origin/${base}`, `refs/heads/${base}`]
+    .filter((r) => hasRef(cwd, r))
+    .map((r) => git(cwd, "merge-base", "HEAD", r))
+    .filter((r) => r.ok)
+    .map((r) => r.out);
+  return bases.reduce<string | undefined>((newest, mb) => {
+    if (!newest) return mb;
+    return git(cwd, "merge-base", "--is-ancestor", newest, mb).ok ? mb : newest;
+  }, undefined);
+}
+
 /** The git facts of the repo containing `cwd`, the same from any subdirectory or worktree. */
 export function gitFacts(cwd: string, baseOption?: string): GitFacts {
-  const top = git(cwd, "rev-parse", "--show-toplevel");
+  const top = gitRaw(cwd, "rev-parse", "--show-toplevel");
   if (!top.ok) throw new LthError("not inside a git repository", "run lth from inside a git repository");
-  const root = top.out;
+  const root = chomp(top.out);
   const branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD");
   const { base, baseSource } = resolveBase(cwd, baseOption);
-  // The remote-tracking base first: a stale local base would count the base's new commits as ours.
-  const ref = [`refs/remotes/origin/${base}`, `refs/heads/${base}`].find((r) => hasRef(cwd, r));
-  const mb = ref ? git(cwd, "merge-base", "HEAD", ref) : undefined;
-  const mergeBase = mb?.ok ? mb.out : null;
-  const changed = mergeBase ? gitRaw(root, "diff", "--name-only", "-z", mergeBase, "HEAD").out.split("\0").filter(Boolean) : [];
+  const mergeBase = newestMergeBase(cwd, base);
+  if (!mergeBase) {
+    throw new LthError(
+      `no branch ${base} to measure from, locally or in origin`,
+      `fetch it (git fetch origin ${base}), or name another base with --base <branch>`,
+      3,
+    );
+  }
+  const changed = gitRaw(root, "diff", "--name-only", "-z", mergeBase, "HEAD").out.split("\0").filter(Boolean);
   return { root, mainWorktree: mainWorktree(cwd) ?? root, branch: branch.ok ? branch.out : null, base, baseSource, mergeBase, changed };
 }

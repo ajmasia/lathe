@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,4 +55,22 @@ export function lth(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): Cli
     throw new Error(`not JSON (exit ${r.status}): ${r.stdout}\n${r.stderr}`);
   }
   return { code: r.status, json, stderr: r.stderr };
+}
+
+/** lth without blocking the event loop, for tests that serve something to it meanwhile. */
+export function lthAsync(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): Promise<CliResult> {
+  return new Promise((done, fail) => {
+    const p = spawn(process.execPath, [cli, ...args], { cwd, env });
+    let out = "";
+    let err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
+    p.on("close", (code) => {
+      try {
+        done({ code, json: JSON.parse(out), stderr: err });
+      } catch {
+        fail(new Error(`not JSON (exit ${code}): ${out}\n${err}`));
+      }
+    });
+  });
 }

@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { nfc, sameName } from "../src/text.ts";
-import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
+import { git, isolatedEnv, lth, lthAsync, makeRepo, tempDir } from "./helpers.ts";
 
 function upstreamAndClone(t: Parameters<typeof tempDir>[0], base = "main") {
   const home = tempDir(t);
@@ -53,10 +54,60 @@ test("base: an unreachable remote does not hang and falls back to main or master
 
 test("base: the repo's config and --base win", (t) => {
   const { env, clone } = upstreamAndClone(t);
+  git(clone, env, "branch", "develop");
+  git(clone, env, "branch", "release");
   lth(clone, env, "config", "set", "git.base", "develop");
   assert.equal(lth(clone, env, "git").json.data.base, "develop");
   assert.equal(lth(clone, env, "git").json.data.baseSource, "config");
   assert.equal(lth(clone, env, "git", "--base", "release").json.data.base, "release");
+});
+
+test("review 1: a base with no branch to measure from asks to act, it is not an empty success", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  const r = lth(clone, env, "git", "--base", "mian");
+  assert.equal(r.code, 3);
+  assert.match(r.json.error ?? "", /mian/);
+  assert.match(r.json.hint ?? "", /fetch|--base/);
+});
+
+test("review 1: an empty --base is refused", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  const r = lth(clone, env, "git", "--base", "");
+  assert.equal(r.code, 1);
+  assert.match(r.json.error ?? "", /--base needs a value/);
+});
+
+test("review 1: a base with unpushed commits does not count them as the branch's own", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  git(clone, env, "checkout", "-q", "-b", "base1");
+  writeFileSync(join(clone, "a.txt"), "a\n");
+  git(clone, env, "add", "a.txt");
+  git(clone, env, "commit", "-q", "-m", "A");
+  git(clone, env, "push", "-q", "origin", "base1");
+  writeFileSync(join(clone, "b.txt"), "b\n");
+  git(clone, env, "add", "b.txt");
+  git(clone, env, "commit", "-q", "-m", "B, not pushed");
+  git(clone, env, "checkout", "-q", "-b", "feat");
+  writeFileSync(join(clone, "f.txt"), "f\n");
+  git(clone, env, "add", "f.txt");
+  git(clone, env, "commit", "-q", "-m", "F");
+  const r = lth(clone, env, "git", "--base", "base1").json.data;
+  assert.equal(r.mergeBase, git(clone, env, "rev-parse", "base1"));
+  assert.deepEqual(r.changed, ["f.txt"]);
+});
+
+test("review 1: a remote that accepts the connection and then stalls does not hang", async (t) => {
+  const server = createServer(() => {});
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  const port = (server.address() as AddressInfo).port;
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env, `ssh://git@127.0.0.1:${port}/x/y.git`);
+  const start = Date.now();
+  const r = await lthAsync(repo, env, "git");
+  assert.ok(Date.now() - start < 20_000, `took ${Date.now() - start} ms`);
+  assert.equal(r.json.data.base, "main");
 });
 
 test("facts: the same from a subdirectory and a linked worktree, whose main worktree is the clone", (t) => {
@@ -136,4 +187,15 @@ test("cli: unknown options and options without values are refused before anythin
   assert.match(unknown.json.hint ?? "", /lth git/);
   assert.equal(lth(clone, env, "git", "--base").code, 1);
   assert.equal(lth(clone, env, "repo", "--force").code, 1);
+});
+
+test("review 1: a top directory whose name ends in a space keeps it", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const dir = join(tempDir(t), "proj ");
+  mkdirSync(dir);
+  makeRepo(dir, env, "git@github.com:o/r.git");
+  const r = lth(dir, env, "git").json.data;
+  assert.equal(r.root, dir);
+  assert.equal(r.mainWorktree, dir);
 });
