@@ -1,0 +1,128 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { checkIssue, type Forge, type Tracker } from "../src/contract.ts";
+import { LthError } from "../src/output.ts";
+import { githubTracker } from "../src/trackers/github.ts";
+import { toolTracker } from "../src/trackers/tool.ts";
+import { isolatedEnv, tempDir } from "./helpers.ts";
+import { ghState, standIns, withStandIns } from "./trackers.ts";
+
+type T = Parameters<typeof tempDir>[0];
+
+interface Subject {
+  tracker: Tracker;
+  issue: string;
+  comments: number;
+  /** Where the last posted comment can be read back, for writable adapters. */
+  posted?: () => string | undefined;
+}
+
+/** The contract every tracker adapter must keep, built-in or external (ADR 0005). */
+function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
+  test(`${name}: says who it acts as and whether it can write`, (t) => {
+    const { tracker } = make(t);
+
+    assert.equal(typeof tracker.name, "string");
+    assert.equal(tracker.readOnly, !writable);
+    assert.ok(tracker.viewer().length > 0);
+  });
+
+  test(`${name}: answers the forge contract too`, (t) => {
+    const forge: Forge = make(t).tracker;
+
+    assert.ok(forge.viewer().length > 0);
+  });
+
+  test(`${name}: fetches an issue with every comment and its labels, in the contract's shape`, (t) => {
+    const { tracker, issue, comments } = make(t);
+    const got = checkIssue(tracker.fetchIssue(issue));
+
+    assert.equal(got.id, issue);
+    assert.equal(got.comments.length, comments);
+    assert.ok(got.labels.length > 0);
+  });
+
+  test(`${name}: a missing issue is an answer to act on, not a crash`, (t) => {
+    const { tracker } = make(t);
+
+    assert.throws(
+      () => tracker.fetchIssue("424242"),
+      (e: unknown) => e instanceof LthError && e.code === 3,
+    );
+  });
+
+  test(`${name}: ${writable ? "posts a comment exactly as given" : "refuses to write"}`, (t) => {
+    const { tracker, issue, posted } = make(t);
+    const body = "exact text\n\nwith `code` and a trailing space ";
+
+    if (writable) {
+      assert.match(tracker.comment(issue, body).url, /^https:\/\//);
+
+      if (posted) assert.equal(posted(), body);
+    } else {
+      assert.throws(() => tracker.comment(issue, body), LthError);
+    }
+  });
+}
+
+conformance(
+  "github",
+  (t) => {
+    const s = standIns(t, ghState(150));
+    const env = withStandIns(isolatedEnv(tempDir(t)), s);
+
+    const posted = () => {
+      const state = JSON.parse(readFileSync(s.stateFile, "utf8")) as ReturnType<typeof ghState>;
+
+      return state.issues["owner/repo#6"].comments.at(-1)?.body;
+    };
+
+    return { tracker: githubTracker({ host: "github.com", repo: "owner/repo", env }), issue: "6", comments: 150, posted };
+  },
+  true,
+);
+
+conformance(
+  "external, read-only",
+  (t) => {
+    const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t), { STANDIN_READONLY: "1" });
+
+    return { tracker: toolTracker("standin", env), issue: "7", comments: 1 };
+  },
+  false,
+);
+
+conformance(
+  "external, writable",
+  (t) => {
+    const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t));
+
+    return { tracker: toolTracker("standin", env), issue: "7", comments: 1 };
+  },
+  true,
+);
+
+test("github: no login is an error with the way to log in", (t) => {
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t, { ...ghState(1), loggedIn: false }));
+
+  assert.throws(
+    () => githubTracker({ host: "github.com", repo: "owner/repo", env }).viewer(),
+    (e: unknown) => e instanceof LthError && /gh auth login/.test(e.hint),
+  );
+});
+
+test("external: an answer outside the contract is refused, naming what is wrong", (t) => {
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t), { STANDIN_BROKEN: "1" });
+
+  assert.throws(() => checkIssue(toolTracker("standin", env).fetchIssue("7")), /issue\.id is not text|not the contract/);
+});
+
+test("external: a missing executable says which one and how to provide it", (t) => {
+  const env = isolatedEnv(tempDir(t));
+
+  assert.throws(
+    () => toolTracker("nowhere", env).viewer(),
+    (e: unknown) => e instanceof LthError && /lth-tool-nowhere/.test(e.message),
+  );
+});

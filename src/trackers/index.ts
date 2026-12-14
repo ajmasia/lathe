@@ -1,0 +1,36 @@
+import type { Tracker } from "../contract.ts";
+import { getValue, readRepoConfig } from "../config.ts";
+import { repoIdentity } from "../identity.ts";
+import { LthError } from "../output.ts";
+import { githubTracker } from "./github.ts";
+import { toolTracker } from "./tool.ts";
+
+/** An adapter by name: `github` for the repo's own GitHub remote, or `tool:<name>` for `lth-tool-<name>`. */
+export function trackerNamed(name: string, cwd: string): Tracker {
+  if (name.startsWith("tool:") && /^tool:[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) return toolTracker(name.slice(5));
+
+  if (name === "github") {
+    const { id, source } = repoIdentity(cwd);
+
+    if (source !== "remote")
+      throw new LthError("this repo has no remote to find its GitHub repo from", "add the GitHub remote as origin, then run lth again");
+
+    const [host, ...path] = id.split("/");
+
+    return githubTracker({ host: host!, repo: path.join("/") });
+  }
+
+  throw new LthError(`unknown tracker: ${name}`, "use github or tool:<name> (an executable lth-tool-<name> on PATH)");
+}
+
+/** The repo's tracker: `tracker` in its config, else GitHub when its remote is on github.com. */
+export function trackerFor(cwd: string): Tracker {
+  const { id } = repoIdentity(cwd);
+  const configured = getValue(readRepoConfig(id), "tracker");
+
+  if (typeof configured === "string" && configured !== "") return trackerNamed(configured, cwd);
+
+  if (id.startsWith("github.com/")) return trackerNamed("github", cwd);
+
+  throw new LthError("this repo has no tracker set", "set it with lth config set tracker github (or tool:<name>)");
+}
