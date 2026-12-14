@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
+import { TIMEOUT_MS } from "../src/subagent.ts";
 
 type T = Parameters<typeof tempDir>[0];
 
@@ -335,4 +336,14 @@ test("if the review cannot run, the preview says so and the failure is logged", 
 
     assert.match(log, /review-failed/);
   }
+});
+
+test("a subagent too slow to answer gives up before the agent's shell would, leaving the safe line and a warning", (t) => {
+  const { env, repo } = setup(t, injected(), { FAKE_AGENT: "slow", LTH_SUBAGENT_TIMEOUT_MS: "500" });
+  const r = lth(repo, env, "issue", "6");
+
+  assert.equal(r.code, 0);
+  assert.match(r.json.data.warning, /did not answer in time/);
+  assert.match(r.json.data.comments[0].inline, /^LGTM/);
+  assert.ok(TIMEOUT_MS < 120_000, "under the agent shell's default two minutes");
 });

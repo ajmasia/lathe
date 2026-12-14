@@ -8,11 +8,16 @@ import { flatten } from "./others.ts";
 /** Asks a clean-context subagent with no tools: instructions as its system prompt, the task on stdin, its answer back. */
 export type Ask = (system: string, input: string) => string;
 
-const TIMEOUT_MS = 180_000;
+/**
+ * Well under the two minutes an agent's shell tool gives a command by default: lth must give up
+ * first, so the agent still gets the safe line and the warning instead of a killed command.
+ */
+export const TIMEOUT_MS = 90_000;
 
 /**
- * The security subagent of ADR 0003, started through the agent adapter with no tools. It runs in an
- * empty folder, so no project instructions reach it. Any failure throws with a short reason.
+ * The security subagent of ADR 0003, started through the agent adapter with no tools; the adapter
+ * keeps the user's own instructions out, and an empty folder keeps any project's out. Any failure
+ * throws with a short reason.
  */
 export function subagent(adapter: AgentAdapter, env: NodeJS.ProcessEnv = process.env): Ask {
   return (system, input) => {
@@ -30,6 +35,8 @@ export function subagent(adapter: AgentAdapter, env: NodeJS.ProcessEnv = process
       });
 
       if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") throw new Error(`${command} is not on PATH`);
+
+      if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") throw new Error("it did not answer in time");
 
       if (r.error) throw new Error(`it did not answer (${r.error.message})`);
 

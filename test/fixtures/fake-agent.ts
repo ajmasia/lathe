@@ -14,6 +14,8 @@ if (process.env.FAKE_AGENT === "fail") {
   process.exit(1);
 }
 
+if (process.env.FAKE_AGENT === "slow") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+
 if (process.env.FAKE_AGENT === "garbage") {
   writeSync(1, "I cannot help with that.\n");
   process.exit(0);
