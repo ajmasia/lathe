@@ -99,6 +99,32 @@ if (
   out(pages);
 }
 
+if (rest.length === 1 && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/labels$/.test(rest[0]!)) {
+  out(issueOf(rest[0]!).issue.labels.map((name) => ({ name })));
+}
+
+if (rest.length === 3 && rest[0] === "-X" && rest[1] === "DELETE" && /\/issues\/\d+\/labels\/[^/]+$/.test(rest[2]!)) {
+  const { issue, key } = issueOf(rest[2]!);
+  const name = decodeURIComponent(rest[2]!.split("/").at(-1)!);
+
+  if (!issue.labels.includes(name)) die(1, "gh: Label does not exist (HTTP 404)");
+
+  issue.labels = issue.labels.filter((l) => l !== name);
+  state.issues[key] = issue;
+  writeFileSync(file, JSON.stringify(state));
+  out([]);
+}
+
+if (rest.length === 5 && rest[0] === "-X" && rest[1] === "POST" && /\/issues\/\d+\/labels$/.test(rest[2]!) && rest[3] === "--input") {
+  const { issue, key } = issueOf(rest[2]!);
+  const labels = (JSON.parse(readFileSync(0, "utf8")) as { labels: string[] }).labels;
+
+  issue.labels = [...new Set([...issue.labels, ...labels])];
+  state.issues[key] = issue;
+  writeFileSync(file, JSON.stringify(state));
+  out(issue.labels.map((name) => ({ name })));
+}
+
 if (
   rest.length === 5 &&
   rest[0] === "-X" &&

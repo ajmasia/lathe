@@ -40,4 +40,6 @@ else if (request.op === "issue.fetch") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: { url: "https://tracker.example.org/7#c2" } });
 } else if (request.op === "repo.visibility" && process.env.STANDIN_VISIBILITY) {
   answer({ ok: true, data: process.env.STANDIN_VISIBILITY });
+} else if (request.op === "issue.status") {
+  answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
 } else answer({ ok: false, error: `unknown operation ${request.op}` });
