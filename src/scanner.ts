@@ -77,6 +77,24 @@ function lineOf(chunk: Chunk, index: number): string {
   return `${chunk.where}:${line}`;
 }
 
+const compiledFor = new WeakMap<Private, { homes: RegExp[]; identity: RegExp[]; words: RegExp[] }>();
+
+/** The patterns for one set of private strings, built once however many chunks are scanned. */
+function patternsOf(priv: Private): { homes: RegExp[]; identity: RegExp[]; words: RegExp[] } {
+  let compiled = compiledFor.get(priv);
+
+  if (!compiled) {
+    compiled = {
+      homes: priv.homes.map((home) => new RegExp(`${escape(home)}(?=/|\\b)`, "g")),
+      identity: priv.identity.map(wordPattern),
+      words: priv.words.map(wordPattern),
+    };
+    compiledFor.set(priv, compiled);
+  }
+
+  return compiled;
+}
+
 /** The text with every allowed string, case ignored, replaced by as many spaces. */
 export function blankAllowed(text: string, allow: string[]): string {
   let out = text;
@@ -114,8 +132,11 @@ export function scanChunk(chunk: Chunk, priv: Private): Finding[] {
     }
   }
 
-  for (const home of priv.homes) {
-    const pattern = new RegExp(`${escape(home)}(?=/|\\b)`, "g");
+  const compiled = patternsOf(priv);
+
+  for (const pattern of compiled.homes) {
+    pattern.lastIndex = 0;
+
     const m = pattern.exec(text);
 
     if (m) add("a home path", m.index);
@@ -123,14 +144,14 @@ export function scanChunk(chunk: Chunk, priv: Private): Finding[] {
     text = text.replace(pattern, (s) => " ".repeat(s.length));
   }
 
-  for (const id of priv.identity) {
-    const m = wordPattern(id).exec(text);
+  for (const pattern of compiled.identity) {
+    const m = pattern.exec(text);
 
     if (m) add("the user's identity", m.index);
   }
 
-  for (const word of priv.words) {
-    const m = wordPattern(word).exec(text);
+  for (const pattern of compiled.words) {
+    const m = pattern.exec(text);
 
     if (m) add("a word from the user's list", m.index);
   }
