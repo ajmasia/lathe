@@ -1,10 +1,19 @@
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import type { AgentAdapter, HookAnswer } from "./agent/adapter.ts";
 import { adapterFor } from "./agent/index.ts";
 import { judge, RECOVER } from "./guard.ts";
 
 const FAILED = "Recover: run lth doctor to see what is wrong; until it is fixed, ask the user to do this step.";
+
+/** The account's home from the system's user database: a moved HOME does not hide the real one. */
+function accountHome(): string {
+  try {
+    return userInfo().homedir;
+  } catch {
+    return "";
+  }
+}
 
 function answer(result: HookAnswer): never {
   process.stdout.write(result.stdout);
@@ -34,7 +43,10 @@ export function runHook(kind: string | undefined, agent?: string): never {
     if (kind !== "pre-tool") return answer(failed(`unknown hook ${kind}`));
 
     const event = adapter.hookEvent(JSON.parse(readFileSync(0, "utf8")));
-    const reason = judge(event.request, { home: process.env.HOME || homedir(), cwd: event.cwd, agent: adapter.credentialFiles });
+    const homes = new Set([process.env.HOME || homedir(), accountHome()].filter(Boolean));
+    let reason: string | undefined;
+
+    for (const home of homes) reason ??= judge(event.request, { home, cwd: event.cwd, agent: adapter.credentialFiles });
 
     return answer(reason ? adapter.deny(`This would read ${reason}. ${RECOVER}`) : adapter.allow());
   } catch (e) {

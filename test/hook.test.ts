@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { isolatedEnv, tempDir } from "./helpers.ts";
 
@@ -142,4 +143,19 @@ test("globs read as ripgrep reads them: ** as no folder too, any depth without a
   for (const glob of ["*.ts", "**/*.md", "*", "**/*", "src/**/*.test.ts"]) {
     assert.equal(grep(home, glob), undefined, glob);
   }
+});
+
+test("the home credentials are denied by the account's home too, when HOME points elsewhere", (t) => {
+  const home = tempDir(t);
+  const real = userInfo().homedir;
+
+  assert.equal(hook(home, call(home, "Read", { file_path: join(real, ".aws", "credentials") })).decision, "deny");
+});
+
+test("the other tools that run shell commands are judged like Bash", (t) => {
+  const home = tempDir(t);
+
+  assert.equal(hook(home, call(home, "Monitor", { command: "cat ~/.netrc", description: "x" })).decision, "deny");
+  assert.equal(hook(home, call(home, "PowerShell", { command: "Get-Content ~/.ssh/id_rsa" })).decision, "deny");
+  assert.equal(hook(home, call(home, "Monitor", { command: "tail -f build.log", description: "x" })).decision, undefined);
 });

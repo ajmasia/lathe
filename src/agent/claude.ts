@@ -13,7 +13,7 @@ interface HookEntry {
 }
 
 const MARK = "hook pre-tool";
-const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash";
+const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash|Monitor|PowerShell";
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
@@ -248,6 +248,10 @@ export const claude: AgentAdapter = {
       return { ok: false, detail: "the read hook is installed without onFailure block: run lth install again" };
     }
 
+    if (ours.matcher !== MATCHER) {
+      return { ok: false, detail: "the read hook is installed for fewer tools than this lth guards: run lth install again" };
+    }
+
     if (!ours.hooks?.every((h) => !h.command?.includes(MARK) || commandCanStart(h.command))) {
       return {
         ok: false,
@@ -330,6 +334,8 @@ export const claude: AgentAdapter = {
       }
 
       case "Bash":
+      case "Monitor":
+      case "PowerShell":
         return { cwd, request: { kind: "command", command: str(a.command, "command") } };
 
       default:

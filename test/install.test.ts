@@ -254,3 +254,23 @@ test("each settings file lathe created is remembered, so uninstalling any of the
   lth(repo, { ...env, CLAUDE_CONFIG_DIR: b }, "uninstall");
   assert.ok(!existsSync(join(b, "settings.json")));
 });
+
+test("the hook covers every tool that runs shell commands, and doctor asks for a reinstall when the entry is older", (t) => {
+  const { home, env, repo } = setup(t);
+
+  lth(repo, env, "install");
+
+  const settings = read(settingsOf(home));
+  const ours = settings.hooks.PreToolUse.at(-1);
+
+  assert.match(ours.matcher, /\bMonitor\b/);
+  assert.match(ours.matcher, /\bPowerShell\b/);
+
+  ours.matcher = "Read|Bash";
+  writeFileSync(settingsOf(home), JSON.stringify(settings));
+
+  const check = hookCheckOf(repo, env);
+
+  assert.equal(check.ok, false);
+  assert.match(check.detail, /lth install/);
+});
