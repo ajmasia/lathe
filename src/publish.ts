@@ -68,7 +68,17 @@ function secondReview(tracker: Tracker, text: string, cwd: string, ask: Ask): Re
 
   const review = reviewText(text, audience === "public" ? `a public repo on ${tracker.name}` : `${tracker.name}, readers unknown`, ask);
 
-  if (!review.ran) recordEvent(cwd, { event: "review-failed", tracker: tracker.name, error: review.reason });
+  if (!review.ran) {
+    try {
+      recordEvent(cwd, { event: "review-failed", tracker: tracker.name, error: review.reason });
+    } catch (e) {
+      // The preview must still say the review did not run.
+      return {
+        ...review,
+        reason: `${review.reason}; not recorded in the event log either (${e instanceof Error ? e.message : String(e)})`,
+      };
+    }
+  }
 
   return review;
 }

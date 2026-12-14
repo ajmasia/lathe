@@ -93,7 +93,14 @@ const commands: Command[] = [
       const tracker = trackerFor(process.cwd());
       const { issue, failed } = screenIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), subagent(adapterFor()));
 
-      if (failed) recordEvent(repoIdentity(process.cwd()).id, { command: "issue", event: "screen-failed", error: failed });
+      if (failed) {
+        try {
+          recordEvent(repoIdentity(process.cwd()).id, { command: "issue", event: "screen-failed", error: failed });
+        } catch (e) {
+          // The warning about the subagent matters more than the log: it still reaches the agent.
+          issue.warning += `; it could not be recorded either (${e instanceof Error ? e.message : String(e)})`;
+        }
+      }
 
       return done(issue);
     },

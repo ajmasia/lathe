@@ -347,3 +347,29 @@ test("a subagent too slow to answer gives up before the agent's shell would, lea
   assert.match(r.json.data.comments[0].inline, /^LGTM/);
   assert.ok(TIMEOUT_MS < 120_000, "under the agent shell's default two minutes");
 });
+
+test("a subagent failure still reaches the agent when the event log cannot be written", (t) => {
+  const { env, repo, home } = setup(t, injected(), { FAKE_AGENT: "fail" });
+
+  mkdirSync(join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "events.jsonl"), { recursive: true });
+
+  const r = lth(repo, env, "issue", "6");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.match(r.json.data.warning, /security subagent failed.*could not be recorded either/);
+  assert.match(r.json.data.comments[0].inline, /^LGTM/);
+});
+
+test("a review that did not run is still said in the preview when the event log cannot be written", (t) => {
+  const { home, env, repo } = setup(t, publicRepo(), { FAKE_AGENT: "fail" });
+  const file = join(home, "comment.md");
+
+  writeFileSync(file, "Plain text.\n");
+  mkdirSync(join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "events.jsonl"), { recursive: true });
+
+  const r = lth(repo, env, "comment", "6", "--body-file", file);
+
+  assert.equal(r.code, 3, JSON.stringify(r.json));
+  assert.equal(r.json.data.review.ran, false);
+  assert.match(r.json.data.review.reason, /not recorded in the event log either/);
+});
