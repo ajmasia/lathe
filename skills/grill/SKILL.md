@@ -44,7 +44,8 @@ answer opens a new point that blocks the work.
 ## 4. The agreement
 
 When the user agrees, write the agreement in product language (what the user sees and can do, what
-is out) to a file, and publish it on the issue with `lth comment <id> --body-file <file>`:
+is out) to a file outside the repo (a new temporary file, `mktemp`), and publish it on the issue with
+`lth comment <id> --body-file <file>`:
 
 1. The first call returns a preview (exit 3): show the user the exact text and, when present, the
    second review's findings or that it did not run.
