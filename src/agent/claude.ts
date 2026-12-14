@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { LthError } from "../output.ts";
@@ -17,7 +17,8 @@ const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|B
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
-const configDir = () => process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME || homedir(), ".claude");
+const home = () => process.env.HOME || homedir();
+const configDir = () => process.env.CLAUDE_CONFIG_DIR || join(home(), ".claude");
 const settingsFile = () => join(configDir(), "settings.json");
 
 function readJson(file: string): Json | undefined {
@@ -44,15 +45,17 @@ function readSettings(): { text?: string; json: Json } {
   }
 }
 
+/** Writes the settings atomically; a symlinked file is written through to its target (a dotfiles link stays a link). */
 function writeSettings(json: Json): void {
   const file = settingsFile();
 
   mkdirSync(dirname(file), { recursive: true });
 
-  const tmp = `${file}.${process.pid}.tmp`;
+  const target = existsSync(file) && lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
+  const tmp = `${target}.${process.pid}.tmp`;
 
   writeFileSync(tmp, JSON.stringify(json, null, 2) + "\n", { mode: 0o600 });
-  renameSync(tmp, file);
+  renameSync(tmp, target);
 }
 
 /** A copy of the settings as they are now (or a note that there were none), mode 600, before any change. */
@@ -68,8 +71,16 @@ function backup(text: string | undefined): string {
   return file;
 }
 
-/** Marks that lathe created the settings file, so uninstalling removes it again when nothing else is left. */
+/** Marks that lathe created the settings file it names, so uninstalling removes that file again when nothing else is left. */
 const createdMark = () => join(stateHome(), "lth", "claude-created-settings");
+
+function weCreated(file: string): boolean {
+  try {
+    return readFileSync(createdMark(), "utf8").trim() === file;
+  } catch {
+    return false;
+  }
+}
 
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
 
@@ -94,16 +105,40 @@ function withoutOurs(json: Json): Json {
   return out;
 }
 
-function managedOnlyHooks(): boolean {
-  for (const file of ["/etc/claude-code/managed-settings.json", join(configDir(), "remote-settings.json")]) {
+/** Where Claude Code reads the organisation's managed settings on each system. */
+export function managedSettingsFiles(platform: NodeJS.Platform = process.platform): string[] {
+  switch (platform) {
+    case "darwin":
+      return ["/Library/Application Support/ClaudeCode/managed-settings.json"];
+
+    case "win32":
+      return ["C:\\Program Files\\ClaudeCode\\managed-settings.json", "C:\\ProgramData\\ClaudeCode\\managed-settings.json"];
+
+    default:
+      return ["/etc/claude-code/managed-settings.json"];
+  }
+}
+
+/** The first of the managed files that sets `key` to true, or undefined. */
+function managedSays(key: string): string | undefined {
+  for (const file of [...managedSettingsFiles(), join(configDir(), "remote-settings.json")]) {
     try {
-      if (readJson(file)?.allowManagedHooksOnly === true) return true;
+      if (readJson(file)?.[key] === true) return file;
     } catch {
       // An unreadable managed file says nothing either way.
     }
   }
 
-  return false;
+  return undefined;
+}
+
+const unquote = (s: string) => s.replaceAll("'\\''", "'");
+
+/** Whether the Node and the lth an installed hook command names are still there. */
+function commandCanStart(command: string): boolean {
+  const parts = /^'((?:[^']|'\\'')*)' '((?:[^']|'\\'')*)' /.exec(command);
+
+  return parts !== null && existsSync(unquote(parts[1]!)) && existsSync(unquote(parts[2]!));
 }
 
 const str = (value: unknown, what: string): string => {
@@ -117,7 +152,11 @@ const optional = (value: unknown, what: string): string | undefined => (value ==
 export const claude: AgentAdapter = {
   name: "claude",
   capabilities: { hooks: true, subagent: true, otherModel: true, session: true },
-  credentialFiles: [".claude/.credentials.json", ".claude.json"],
+  get credentialFiles() {
+    const dirs = [...new Set([join(home(), ".claude"), configDir()])];
+
+    return [join(home(), ".claude.json"), ...dirs.flatMap((dir) => [join(dir, ".credentials.json"), join(dir, ".claude.json")])];
+  },
 
   install(): InstallReport {
     const { text, json } = readSettings();
@@ -149,24 +188,26 @@ export const claude: AgentAdapter = {
     const saved = backup(text);
     const next = withoutOurs(json);
 
-    if (Object.keys(next).length === 0 && existsSync(createdMark())) rmSync(settingsFile());
+    const created = weCreated(settingsFile());
+
+    if (Object.keys(next).length === 0 && created) rmSync(settingsFile());
     else writeSettings(next);
 
-    rmSync(createdMark(), { force: true });
+    if (created) rmSync(createdMark(), { force: true });
 
     return { settings: settingsFile(), backup: saved, changed: true };
   },
 
   hookStatus(): Status {
-    let entries: HookEntry[];
+    let json: Json;
 
     try {
-      entries = preToolEntries(readSettings().json);
+      json = readSettings().json;
     } catch (e) {
       return { ok: false, detail: e instanceof Error ? e.message : String(e) };
     }
 
-    const ours = entries.find(isOurs);
+    const ours = preToolEntries(json).find(isOurs);
 
     if (!ours) return { ok: false, detail: "the read hook is not installed: run lth install" };
 
@@ -174,7 +215,21 @@ export const claude: AgentAdapter = {
       return { ok: false, detail: "the read hook is installed without onFailure block: run lth install again" };
     }
 
-    if (managedOnlyHooks()) return { ok: false, detail: "installed, but the organisation's managed settings run only their own hooks" };
+    if (!ours.hooks?.every((h) => !h.command?.includes(MARK) || commandCanStart(h.command))) {
+      return {
+        ok: false,
+        detail: "the read hook's command names a Node or an lth that is gone, so every guarded call is blocked: run lth install again",
+      };
+    }
+
+    if (json.disableAllHooks === true)
+      return { ok: false, detail: `installed, but disableAllHooks in ${settingsFile()} turns every hook off` };
+
+    if (managedSays("disableAllHooks"))
+      return { ok: false, detail: "installed, but the organisation's managed settings turn every hook off" };
+
+    if (managedSays("allowManagedHooksOnly"))
+      return { ok: false, detail: "installed, but the organisation's managed settings run only their own hooks" };
 
     return { ok: true, detail: `installed in ${settingsFile()}` };
   },
@@ -248,7 +303,9 @@ export const claude: AgentAdapter = {
   },
 
   subagentCommand({ prompt, tools, model }) {
-    return ["claude", "-p", prompt, "--allowedTools", tools.join(","), ...(model ? ["--model", model] : [])];
+    const list = tools.join(",");
+
+    return ["claude", "-p", prompt, "--tools", list, "--allowedTools", list, ...(model ? ["--model", model] : [])];
   },
 
   sessionCommand({ prompt }) {

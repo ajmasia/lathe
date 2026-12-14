@@ -14,8 +14,8 @@ interface HookAnswer {
   reason?: string;
 }
 
-function hook(home: string, input: string): HookAnswer {
-  const r = spawnSync(process.execPath, [bin, "hook", "pre-tool"], { input, env: isolatedEnv(home), encoding: "utf8" });
+function hook(home: string, input: string, extra: NodeJS.ProcessEnv = {}): HookAnswer {
+  const r = spawnSync(process.execPath, [bin, "hook", "pre-tool"], { input, env: { ...isolatedEnv(home), ...extra }, encoding: "utf8" });
   let decision: string | undefined;
   let reason: string | undefined;
 
@@ -89,6 +89,20 @@ test("the agent's own credentials are denied", (t) => {
 
   assert.equal(hook(home, call(home, "Read", { file_path: join(home, ".claude", ".credentials.json") })).decision, "deny");
   assert.equal(hook(home, call(home, "Read", { file_path: join(home, ".claude.json") })).decision, "deny");
+});
+
+test("the agent's own credentials are denied where CLAUDE_CONFIG_DIR puts them", (t) => {
+  const home = tempDir(t);
+  const dir = join(home, "claude-work");
+
+  for (const file of [".credentials.json", ".claude.json"]) {
+    assert.equal(hook(home, call(home, "Read", { file_path: join(dir, file) }), { CLAUDE_CONFIG_DIR: dir }).decision, "deny", file);
+  }
+
+  assert.equal(
+    hook(home, call(home, "Read", { file_path: join(home, ".claude", ".credentials.json") }), { CLAUDE_CONFIG_DIR: dir }).decision,
+    "deny",
+  );
 });
 
 test("a glob with braces is judged as each name it lists", (t) => {

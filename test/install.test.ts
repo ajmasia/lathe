@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
+import { claude, managedSettingsFiles } from "../src/agent/claude.ts";
 
 const settingsOf = (home: string) => join(home, ".claude", "settings.json");
 const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
@@ -133,4 +134,83 @@ test("only the agent adapters name an agent's tools or files", () => {
 
     assert.doesNotMatch(readFileSync(file, "utf8"), agentWords, file);
   }
+});
+
+const hookCheckOf = (repo: string, env: NodeJS.ProcessEnv) =>
+  lth(repo, env, "doctor").json.data.readiness.find((c: { name: string }) => c.name === "read hook");
+
+test("a symlinked settings file stays a link through install and uninstall", (t) => {
+  const { home, env, repo } = setup(t);
+  const target = join(tempDir(t), "settings.json");
+
+  writeFileSync(target, JSON.stringify({ model: "x" }));
+  mkdirSync(join(home, ".claude"));
+  symlinkSync(target, settingsOf(home));
+
+  lth(repo, env, "install");
+  assert.ok(lstatSync(settingsOf(home)).isSymbolicLink());
+  assert.match(readFileSync(target, "utf8"), /hook pre-tool/);
+
+  lth(repo, env, "uninstall");
+  assert.ok(lstatSync(settingsOf(home)).isSymbolicLink());
+  assert.deepEqual(read(target), { model: "x" });
+});
+
+test("uninstall removes only the settings file lathe created, not another one", (t) => {
+  const { home, env, repo } = setup(t);
+  const other = join(home, "claude-work");
+
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: other }, "install");
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(settingsOf(home), "{}");
+  lth(repo, env, "install");
+  lth(repo, env, "uninstall");
+
+  assert.ok(existsSync(settingsOf(home)));
+
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: other }, "uninstall");
+  assert.ok(!existsSync(join(other, "settings.json")));
+});
+
+test("doctor says when the settings turn every hook off", (t) => {
+  const { home, env, repo } = setup(t);
+
+  lth(repo, env, "install");
+  writeFileSync(settingsOf(home), JSON.stringify({ ...read(settingsOf(home)), disableAllHooks: true }));
+
+  const check = hookCheckOf(repo, env);
+
+  assert.equal(check.ok, false);
+  assert.match(check.detail, /disableAllHooks/);
+});
+
+test("doctor says when the installed hook command can no longer start", (t) => {
+  const { home, env, repo } = setup(t);
+
+  lth(repo, env, "install");
+
+  const settings = read(settingsOf(home));
+  const ours = settings.hooks.PreToolUse.at(-1).hooks[0];
+
+  ours.command = ours.command.replace(/^'[^']*'/, "'/nonexistent/node'");
+  writeFileSync(settingsOf(home), JSON.stringify(settings));
+
+  const check = hookCheckOf(repo, env);
+
+  assert.equal(check.ok, false);
+  assert.match(check.detail, /lth install/);
+});
+
+test("managed settings are looked for where each system keeps them", () => {
+  assert.ok(managedSettingsFiles("linux").includes("/etc/claude-code/managed-settings.json"));
+  assert.ok(managedSettingsFiles("darwin").includes("/Library/Application Support/ClaudeCode/managed-settings.json"));
+  assert.ok(managedSettingsFiles("win32").some((f) => f.endsWith("managed-settings.json")));
+});
+
+test("a subagent gets only the tools it is given", () => {
+  const command = claude.subagentCommand({ prompt: "p", tools: ["Read", "Grep"] });
+  const at = command.indexOf("--tools");
+
+  assert.ok(at > 0);
+  assert.equal(command[at + 1], "Read,Grep");
 });
