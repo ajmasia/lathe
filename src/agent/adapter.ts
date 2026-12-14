@@ -6,6 +6,8 @@ export interface InstallReport {
   /** Where the settings were copied before the change, or undefined when nothing changed. */
   backup?: string;
   changed: boolean;
+  /** lathe's skills as installed for the agent, at user level. */
+  skills?: string[];
 }
 
 export interface Status {

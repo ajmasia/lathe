@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { LthError } from "../output.ts";
@@ -16,6 +16,7 @@ interface HookEntry {
 const MARK = "hook pre-tool";
 const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash|Monitor|PowerShell";
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
+const skillsSource = join(import.meta.dirname, "..", "..", "skills");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 const home = () => process.env.HOME || homedir();
@@ -97,6 +98,55 @@ function setCreated(files: string[]): void {
 
   mkdirSync(dirname(createdMark()), { recursive: true, mode: 0o700 });
   writeFileSync(createdMark(), files.join("\n") + "\n", { mode: 0o600 });
+}
+
+/** lathe's skills, by folder name in the source: each installs as `lth-<name>` in the user's skills folder. */
+function ourSkills(): { name: string; text: string }[] {
+  return readdirSync(skillsSource, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && existsSync(join(skillsSource, e.name, "SKILL.md")))
+    .map((e) => ({ name: `lth-${e.name}`, text: readFileSync(join(skillsSource, e.name, "SKILL.md"), "utf8") }));
+}
+
+const skillFile = (name: string) => join(configDir(), "skills", name, "SKILL.md");
+
+/** Writes each skill whose installed copy differs; returns the files and whether any changed. */
+function installSkills(): { files: string[]; changed: boolean } {
+  let changed = false;
+  const files = ourSkills().map(({ name, text }) => {
+    const file = skillFile(name);
+
+    if (!existsSync(file) || readFileSync(file, "utf8") !== text) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
+      changed = true;
+    }
+
+    return file;
+  });
+
+  return { files, changed };
+}
+
+/** Removes lathe's skills; a copy the user changed is left where it is. */
+function uninstallSkills(): { files: string[]; changed: boolean } {
+  let changed = false;
+  const files: string[] = [];
+
+  for (const { name, text } of ourSkills()) {
+    const file = skillFile(name);
+
+    if (!existsSync(file)) continue;
+
+    if (readFileSync(file, "utf8") !== text) {
+      files.push(file);
+      continue;
+    }
+
+    rmSync(dirname(file), { recursive: true, force: true });
+    changed = true;
+  }
+
+  return { files, changed };
 }
 
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
@@ -217,6 +267,7 @@ export const claude: AgentAdapter = {
   },
 
   install(): InstallReport {
+    const skills = installSkills();
     const { text, json } = readSettings();
     const command = `${quote(process.execPath)} ${quote(bin)} ${MARK}`;
     const entry: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command, timeout: 10, onFailure: "block" }] };
@@ -224,7 +275,7 @@ export const claude: AgentAdapter = {
 
     next.hooks = { ...((next.hooks as Json | undefined) ?? {}), PreToolUse: [...preToolEntries(next), entry] };
 
-    if (JSON.stringify(next) === JSON.stringify(json)) return { settings: settingsFile(), changed: false };
+    if (JSON.stringify(next) === JSON.stringify(json)) return { settings: settingsFile(), changed: skills.changed, skills: skills.files };
 
     const saved = backup(text);
 
@@ -232,13 +283,16 @@ export const claude: AgentAdapter = {
 
     writeSettings(next);
 
-    return { settings: settingsFile(), backup: saved, changed: true };
+    return { settings: settingsFile(), backup: saved, changed: true, skills: skills.files };
   },
 
   uninstall(): InstallReport {
+    const skills = uninstallSkills();
     const { text, json } = readSettings();
+    // Copies the user changed stay; they are named so the user can remove them.
+    const kept = skills.files.length > 0 ? { skills: skills.files } : {};
 
-    if (!preToolEntries(json).some(isOurs)) return { settings: settingsFile(), changed: false };
+    if (!preToolEntries(json).some(isOurs)) return { settings: settingsFile(), changed: skills.changed, ...kept };
 
     const saved = backup(text);
     const next = withoutOurs(json);
@@ -250,7 +304,7 @@ export const claude: AgentAdapter = {
 
     if (ours) setCreated(created().filter((f) => f !== settingsFile()));
 
-    return { settings: settingsFile(), backup: saved, changed: true };
+    return { settings: settingsFile(), backup: saved, changed: true, ...kept };
   },
 
   hookStatus(cwd?: string): Status {

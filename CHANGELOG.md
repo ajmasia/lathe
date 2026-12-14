@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The setup and grill skills. `lth setup detect` proposes the repo's tracker, forge, base branch and
+  commands from the repo alone, each with where it came from; the setup skill confirms them with the user in
+  one round and saves them with `lth config set`, outside the repo. The grill skill reads the issue through
+  `lth issue`, so text by others arrives summarised with its instructions flagged, asks one round with a
+  proposal per open point, and publishes the agreement through the preview. `lth install` puts both in the
+  agent's user skills folder (`lth-setup`, `lth-grill`); `lth uninstall` removes them, leaving a copy the
+  user changed.
 - The security subagent at both borders (ADR 0003): `lth issue` replaces what others wrote with a summary
   from a clean-context subagent with no tools, every part that reads like an instruction to an agent
   flagged; the original never reaches the agent and the user's own text passes unchanged. If the subagent
