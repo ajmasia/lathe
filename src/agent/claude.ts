@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { LthError } from "../output.ts";
 import { stateHome } from "../paths.ts";
@@ -18,6 +18,15 @@ const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 const home = () => process.env.HOME || homedir();
+
+const accountHome = () => {
+  try {
+    return userInfo().homedir;
+  } catch {
+    return "";
+  }
+};
+
 const configDir = () => process.env.CLAUDE_CONFIG_DIR || join(home(), ".claude");
 const settingsFile = () => join(configDir(), "settings.json");
 
@@ -188,10 +197,15 @@ const optional = (value: unknown, what: string): string | undefined => (value ==
 export const claude: AgentAdapter = {
   name: "claude",
   capabilities: { hooks: true, subagent: true, otherModel: true, session: true },
+  /** In `HOME` and in the account's home from the user database, and under `CLAUDE_CONFIG_DIR`. */
   get credentialFiles() {
-    const dirs = [...new Set([join(home(), ".claude"), configDir()])];
+    const homes = [...new Set([home(), accountHome()].filter(Boolean))];
+    const dirs = [...new Set([...homes.map((h) => join(h, ".claude")), configDir()])];
 
-    return [join(home(), ".claude.json"), ...dirs.flatMap((dir) => [join(dir, ".credentials.json"), join(dir, ".claude.json")])];
+    return [
+      ...homes.map((h) => join(h, ".claude.json")),
+      ...dirs.flatMap((dir) => [join(dir, ".credentials.json"), join(dir, ".claude.json")]),
+    ];
   },
 
   install(): InstallReport {

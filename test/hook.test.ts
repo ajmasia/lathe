@@ -169,3 +169,10 @@ test("a glob that names folders before a credential name is judged in those fold
 
   assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob: "apps/*/src/*.ts" })).decision, undefined);
 });
+
+test("the agent's own credentials in the account's home are denied when HOME points elsewhere", (t) => {
+  const home = tempDir(t);
+  const real = userInfo().homedir;
+
+  assert.equal(hook(home, call(home, "Read", { file_path: join(real, ".claude.json") })).decision, "deny");
+});
