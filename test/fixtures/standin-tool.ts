@@ -3,9 +3,12 @@
  * keeps one issue in memory; STANDIN_READONLY=1 makes it refuse writes, STANDIN_BROKEN=1 makes it
  * answer something that is not the contract.
  */
-import { readFileSync, writeSync } from "node:fs";
+import { appendFileSync, readFileSync, writeSync } from "node:fs";
 
 const request = JSON.parse(readFileSync(0, "utf8")) as { op: string; args: Record<string, string> };
+
+if (process.env.FAKE_TOOL_LOG) appendFileSync(process.env.FAKE_TOOL_LOG, request.op + "\n");
+
 const readOnly = process.env.STANDIN_READONLY === "1";
 // Written synchronously, so a large answer is never cut by the process ending.
 const answer = (value: unknown) => writeSync(1, JSON.stringify(value) + "\n");
@@ -42,5 +45,9 @@ else if (request.op === "issue.fetch") {
 } else if (request.op === "repo.visibility" && process.env.STANDIN_VISIBILITY) {
   answer({ ok: true, data: process.env.STANDIN_VISIBILITY });
 } else if (request.op === "issue.status") {
-  answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
+  answer(
+    readOnly || process.env.STANDIN_STATUS_FAILS === "1"
+      ? { ok: false, error: readOnly ? "this adapter is read-only" : "the tracker is down" }
+      : { ok: true, data: null },
+  );
 } else answer({ ok: false, error: `unknown operation ${request.op}` });

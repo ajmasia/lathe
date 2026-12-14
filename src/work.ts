@@ -109,6 +109,13 @@ export function startTask(tracker: Tracker, issue: string, cwd: string): Result 
 
 /** Moves the issue to in progress and records it; a failure is a warning, and starting again retries it. */
 function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | undefined {
+  // A tracker that says it is read-only is never written to, and there is nothing to retry.
+  if (tracker.readOnly) {
+    appendEvent(dir, { event: "status-skipped", status: IN_PROGRESS, reason: "read-only tracker" });
+
+    return `the task started; ${tracker.name} is read-only, so move the issue to ${IN_PROGRESS} by hand`;
+  }
+
   try {
     tracker.setStatus(state.issue, IN_PROGRESS);
   } catch (e) {

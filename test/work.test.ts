@@ -128,9 +128,9 @@ test("a task does not start over uncommitted changes", (t) => {
   assert.match(r.json.error ?? "", /uncommitted/);
 });
 
-test("a tracker that cannot move the issue leaves the task started, with a warning in the answer and the log", (t) => {
+test("a tracker that fails to move the issue leaves the task started, with a warning in the answer and the log", (t) => {
   const { env, repo, home } = setup(t);
-  const ro = { ...env, STANDIN_READONLY: "1" };
+  const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, ro, "config", "set", "tracker", "tool:standin");
 
@@ -161,7 +161,7 @@ test("resume on a fresh task gives the state's next step, not the template's pla
 
 test("starting again retries a move to in progress that failed", (t) => {
   const { env, repo, home } = setup(t);
-  const ro = { ...env, STANDIN_READONLY: "1" };
+  const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, env, "config", "set", "tracker", "tool:standin");
 
@@ -193,7 +193,7 @@ test("resume finds the task of the branch even when its id holds a dash", (t) =>
 
 test("starting again does not move back an issue whose task went past building", (t) => {
   const { env, repo, home } = setup(t);
-  const ro = { ...env, STANDIN_READONLY: "1" };
+  const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, env, "config", "set", "tracker", "tool:standin");
   lth(repo, ro, "work", "start", "7");
@@ -209,4 +209,17 @@ test("starting again does not move back an issue whose task went past building",
   assert.equal(again.code, 0);
   assert.equal(again.json.data.task.issueStatus, undefined);
   assert.doesNotMatch(log, /"event":"status","status"/);
+});
+
+test("a read-only tracker is never asked to move the issue, and the user is told to do it by hand", (t) => {
+  const { env, repo, home } = setup(t);
+  const ro = { ...env, STANDIN_READONLY: "1", FAKE_TOOL_LOG: join(home, "tool.log") };
+
+  lth(repo, ro, "config", "set", "tracker", "tool:standin");
+
+  const r = lth(repo, ro, "work", "start", "7");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.match(r.json.data.warning, /read-only, so move the issue to in-progress by hand/);
+  assert.doesNotMatch(readFileSync(join(home, "tool.log"), "utf8"), /issue\.status/);
 });
