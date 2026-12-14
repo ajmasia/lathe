@@ -9,7 +9,9 @@ const cli = join(import.meta.dirname, "..", "src", "cli.ts");
 /** A temporary directory removed when the test ends. */
 export function tempDir(t: TestContext): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lth-test-")));
+
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+
   return dir;
 }
 
@@ -27,8 +29,14 @@ export function isolatedEnv(home: string): NodeJS.ProcessEnv {
 }
 
 export function git(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): string {
-  const r = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd, env, encoding: "utf8" });
+  const r = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    env,
+    encoding: "utf8",
+  });
+
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+
   return r.stdout.trim();
 }
 
@@ -36,12 +44,15 @@ export function git(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): str
 export function makeRepo(dir: string, env: NodeJS.ProcessEnv, origin?: string): string {
   git(dir, env, "init", "-q", "-b", "main");
   git(dir, env, "commit", "-q", "--allow-empty", "-m", "first");
+
   if (origin) git(dir, env, "remote", "add", "origin", origin);
+
   return dir;
 }
 
 export interface CliResult {
   code: number | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read answers of every shape
   json: { ok: boolean; code: number; data?: any; error?: string; hint?: string };
   stderr: string;
 }
@@ -49,11 +60,13 @@ export interface CliResult {
 export function lth(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): CliResult {
   const r = spawnSync(process.execPath, [cli, ...args], { cwd, env, encoding: "utf8" });
   let json;
+
   try {
     json = JSON.parse(r.stdout);
   } catch {
     throw new Error(`not JSON (exit ${r.status}): ${r.stdout}\n${r.stderr}`);
   }
+
   return { code: r.status, json, stderr: r.stderr };
 }
 
@@ -63,6 +76,7 @@ export function lthAsync(cwd: string, env: NodeJS.ProcessEnv, ...args: string[])
     const p = spawn(process.execPath, [cli, ...args], { cwd, env });
     let out = "";
     let err = "";
+
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (err += d));
     p.on("close", (code) => {

@@ -1,4 +1,17 @@
-import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { Document, isAlias, isMap, isScalar, parseDocument } from "yaml";
 import { LthError } from "./output.ts";
@@ -9,9 +22,11 @@ const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 /** A dotted key split into safe segments; refuses empty segments and prototype names. */
 export function keyPath(key: string): string[] {
   const parts = key.split(".");
+
   if (key === "" || parts.some((p) => p === "" || FORBIDDEN.has(p))) {
     throw new LthError(`invalid key: ${JSON.stringify(key)}`, "use dotted names of letters, digits, - and _, such as tracker.kind");
   }
+
   return parts;
 }
 
@@ -21,50 +36,73 @@ export function keyPath(key: string): string[] {
  */
 export function readRepoConfig(id: string): Document {
   const file = repoConfigFile(id);
+
   if (!existsSync(file)) return new Document({}, { schema: "failsafe" });
+
   const fix = "fix or remove the file, then run lth again";
   let text: string;
+
   try {
     text = readFileSync(file, "utf8");
   } catch (e) {
     throw new LthError(`cannot read ${file}: ${(e as NodeJS.ErrnoException).code ?? String(e)}`, fix);
   }
+
   const doc: Document = parseDocument(text, { schema: "failsafe" });
+
   if (doc.errors.length > 0) throw new LthError(`${file} is not valid YAML: ${doc.errors[0]!.message.split("\n")[0]}`, fix);
+
   // A file of comments only keeps them: the document gets an empty mapping, not a new document.
   if (doc.contents === null) doc.contents = doc.createNode({});
+
   if (!isMap(doc.contents)) throw new LthError(`${file} is not a mapping`, fix);
+
   return doc;
 }
 
 /** The value at a dotted key, as plain data with aliases resolved. */
 export function getValue(doc: Document, key: string): unknown {
   let node: unknown = doc.toJS();
+
   for (const part of keyPath(key)) {
     if (node === null || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, part)) return undefined;
+
     node = (node as Record<string, unknown>)[part];
   }
+
   return node;
 }
 
 export function setValue(doc: Document, key: string, value: string): Document {
   const parts = keyPath(key);
+
   // A scalar met on the way becomes a mapping, so a.b can be set where a was text; a list is refused.
   for (let i = 1; i < parts.length; i++) {
     const at = doc.getIn(parts.slice(0, i), true);
+
     if (at === undefined || isMap(at)) continue;
+
     if (isAlias(at)) {
       const where = parts.slice(0, i).join(".");
-      throw new LthError(`${where} is a YAML alias`, `edit ${where} in the file by hand: a change through an alias would change its anchor too`);
+
+      throw new LthError(
+        `${where} is a YAML alias`,
+        `edit ${where} in the file by hand: a change through an alias would change its anchor too`,
+      );
     }
+
     if (isScalar(at)) {
       doc.setIn(parts.slice(0, i), doc.createNode({}));
       continue;
     }
+
     const where = parts.slice(0, i).join(".");
+
     throw new LthError(`${where} is a list, not a mapping`, `edit ${where} in the file by hand, or set a key that does not go through it`);
   }
+
   doc.setIn(parts, value);
+
   return doc;
 }
 
@@ -74,6 +112,7 @@ function onDisk<T>(what: string, run: () => T): T {
     return run();
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code ?? String(e);
+
     throw new LthError(`cannot write ${what}: ${code}`, "check that the directory exists, is writable and has space, then run lth again");
   }
 }
@@ -84,12 +123,16 @@ function onDisk<T>(what: string, run: () => T): T {
  */
 export function writeRepoConfig(id: string, doc: Document): string {
   const file = repoConfigFile(id);
+
   return onDisk(file, () => {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+
     const target = existsSync(file) && lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
     const tmp = `${target}.${process.pid}.tmp`;
+
     writeFileSync(tmp, doc.toString(), { mode: 0o600 });
     renameSync(tmp, target);
+
     return file;
   });
 }
@@ -103,26 +146,39 @@ const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
 export function updateRepoConfig(id: string, change: (doc: Document) => void): string {
   const file = repoConfigFile(id);
   const lock = `${file}.lock`;
+
   onDisk(file, () => mkdirSync(dirname(file), { recursive: true, mode: 0o700 }));
+
   const deadline = Date.now() + 10_000;
   let fd: number | undefined;
+
   while (fd === undefined) {
     try {
       fd = openSync(lock, "wx", 0o600);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") onDisk(lock, () => { throw e; });
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST")
+        onDisk(lock, () => {
+          throw e;
+        });
+
       try {
         if (Date.now() - statSync(lock).mtimeMs > 30_000) rmSync(lock, { force: true });
       } catch {
         // The lock went away between the two calls: try again.
       }
-      if (Date.now() > deadline) throw new LthError(`${lock} is held by another lth`, "wait for the other lth to finish, or remove the lock if none is running");
+
+      if (Date.now() > deadline)
+        throw new LthError(`${lock} is held by another lth`, "wait for the other lth to finish, or remove the lock if none is running");
+
       sleep(10 + Math.random() * 20);
     }
   }
+
   try {
     const doc = readRepoConfig(id);
+
     change(doc);
+
     return writeRepoConfig(id, doc);
   } finally {
     closeSync(fd);
@@ -134,9 +190,11 @@ export function updateRepoConfig(id: string, change: (doc: Document) => void): s
 export function recordEvent(id: string, event: Record<string, unknown>): string {
   const dir = repoStateDir(id);
   const file = join(dir, "events.jsonl");
+
   return onDisk(file, () => {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n", { mode: 0o600 });
+
     return file;
   });
 }

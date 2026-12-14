@@ -7,6 +7,8 @@
  */
 export function nodeTooOld(version) {
   const major = Number(version.split(".")[0]);
+
   if (major >= 24) return undefined;
+
   return { ok: false, code: 1, error: `Node ${version} cannot run lth`, hint: "install Node 24 or later, then run lth again" };
 }

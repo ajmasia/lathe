@@ -15,6 +15,7 @@ test("review 1: the launcher refuses a Node older than 24 with a JSON answer", (
 
 test("review 1: the launcher runs lth on a supported Node", () => {
   const r = spawnSync(process.execPath, [bin, "help"], { encoding: "utf8" });
+
   assert.equal(r.status, 0);
   assert.equal(JSON.parse(r.stdout).ok, true);
 });

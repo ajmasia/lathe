@@ -19,17 +19,22 @@ export function normaliseRemote(url: string): string | undefined {
   let host: string;
   let path: string;
   const scp = /^(?:[^/]*@)?([^:/@]+):(.+)$/.exec(url);
+
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
     let parsed: URL;
+
     try {
       parsed = new URL(url);
     } catch {
       return undefined;
     }
+
     if (parsed.protocol === "file:" || !parsed.hostname) return undefined;
+
     host = parsed.hostname;
     // The raw path, not parsed.pathname: URL resolves `..` away, hiding it.
     path = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "").replace(/[?#].*$/, "");
+
     try {
       path = decodeURIComponent(path);
     } catch {
@@ -41,24 +46,38 @@ export function normaliseRemote(url: string): string | undefined {
   } else {
     return undefined;
   }
+
   if (host === "" || host.startsWith(".")) return undefined;
-  const segments = path.replace(/\/+$/, "").replace(/\.git$/, "").split("/").filter((s) => s !== "");
+
+  const segments = path
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "")
+    .split("/")
+    .filter((s) => s !== "");
+
   if (segments.length === 0 || segments.some((s) => s === "." || s === "..")) return undefined;
+
   return [host.toLowerCase(), ...segments].join("/");
 }
 
 function remoteUrl(cwd: string): string | undefined {
   const origin = git(cwd, "remote", "get-url", "origin");
+
   if (origin.ok && origin.out) return origin.out;
+
   const first = git(cwd, "remote").out.split("\n").filter(Boolean)[0];
+
   if (!first) return undefined;
+
   const url = git(cwd, "remote", "get-url", first);
+
   return url.ok ? url.out : undefined;
 }
 
 /** A local remote (a path or a file URL) as the directory it points to, resolved from `cwd`. */
 function localRemoteDir(url: string, cwd: string): string | undefined {
   let path = url;
+
   if (/^file:\/\//i.test(url)) {
     try {
       path = fileURLToPath(url);
@@ -68,6 +87,7 @@ function localRemoteDir(url: string, cwd: string): string | undefined {
   } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || /^[^/]+:/.test(url)) {
     return undefined;
   }
+
   // A relative remote resolves from the main worktree's top: the same for the cwd's subdirectories
   // and for linked worktrees at any depth.
   return resolve(mainWorktree(cwd) ?? cwd, path);
@@ -79,15 +99,24 @@ function localRemoteDir(url: string, cwd: string): string | undefined {
  */
 function idFromRemote(cwd: string, seen = new Set<string>()): string | undefined {
   const url = remoteUrl(cwd);
+
   if (!url) return undefined;
+
   const fromUrl = normaliseRemote(url);
+
   if (fromUrl) return fromUrl;
+
   const dir = localRemoteDir(url, cwd);
+
   if (!dir || seen.has(dir) || seen.size >= 8) return undefined;
+
   const top = git(dir, "rev-parse", "--absolute-git-dir");
+
   if (!top.ok) return undefined;
+
   seen.add(dir);
   seen.add(top.out);
+
   return idFromRemote(dir, seen);
 }
 
@@ -98,20 +127,26 @@ function idFromRemote(cwd: string, seen = new Set<string>()): string | undefined
 function rootCommit(cwd: string): string | undefined {
   for (const dir of [mainWorktree(cwd), cwd]) {
     if (!dir) continue;
+
     const roots = git(dir, "rev-list", "--first-parent", "--max-parents=0", "HEAD");
     const first = roots.ok ? roots.out.split("\n").filter(Boolean)[0] : undefined;
+
     if (first) return first;
   }
+
   return undefined;
 }
 
 /** The identity of the repo containing `cwd` (ADR 0002). */
 export function repoIdentity(cwd: string): RepoIdentity {
   const top = gitRaw(cwd, "rev-parse", "--show-toplevel");
+
   if (!top.ok) throw new LthError("not inside a git repository", "run lth from inside a git repository");
+
   const root = chomp(top.out);
 
   const fromRemote = idFromRemote(cwd, new Set([resolve(root), git(cwd, "rev-parse", "--absolute-git-dir").out]));
+
   if (fromRemote) return { id: fromRemote, source: "remote", root };
 
   if (git(cwd, "rev-parse", "--is-shallow-repository").out === "true") {
@@ -120,12 +155,15 @@ export function repoIdentity(cwd: string): RepoIdentity {
       "fetch the whole history (git fetch --unshallow) or add a remote with a host, then run lth again",
     );
   }
+
   const first = rootCommit(cwd);
+
   if (!first) {
     throw new LthError(
       "this repository has no remote with a host and no commit yet",
       "add a remote (git remote add origin <url>) or make a first commit, then run lth again",
     );
   }
+
   return { id: `root/${first}`, source: "root-commit", root };
 }

@@ -17,6 +17,7 @@ export function health(): Check[] {
   const gitVersion = git(process.cwd(), "--version");
   let writable = true;
   let dir: string;
+
   try {
     dir = configHome();
     mkdirSync(dir, { recursive: true });
@@ -25,6 +26,7 @@ export function health(): Check[] {
     dir = e instanceof LthError ? `${e.message}: ${e.hint}` : "the config directory";
     writable = false;
   }
+
   return [
     { name: "node", ok: major >= 24, detail: `Node ${process.versions.node}${major >= 24 ? "" : ": lathe needs 24 or later"}` },
     { name: "git", ok: gitVersion.ok, detail: gitVersion.ok ? gitVersion.out : "git not found on PATH" },
@@ -35,26 +37,35 @@ export function health(): Check[] {
 /** Whether the repo in `cwd` is ready for lathe to work in. */
 export function readiness(cwd: string): Check[] {
   let identity;
+
   try {
     identity = repoIdentity(cwd);
   } catch (e) {
     if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }];
+
     throw e;
   }
+
   const repo = { name: "repository", ok: true, detail: `${identity.id} (from ${identity.source})` };
   let file: string;
+
   try {
     file = repoConfigFile(identity.id);
   } catch (e) {
     if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }];
+
     throw e;
   }
+
   if (!existsSync(file)) return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }];
+
   try {
     readRepoConfig(identity.id);
   } catch (e) {
     if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }];
+
     throw e;
   }
+
   return [repo, { name: "repo config", ok: true, detail: file }];
 }

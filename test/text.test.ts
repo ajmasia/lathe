@@ -15,6 +15,7 @@ test('"false" and other words stay what they say', () => {
 
 test("#4, ##4 and 4 mean issue 4; anything else is refused", () => {
   for (const ref of ["4", "#4", "##4", " #4 "]) assert.equal(issueNumber(ref), 4, ref);
+
   for (const ref of ["", "#", "4a", "#-4", "0", "#0", "1e3", "4.0", "0x4", "###"]) {
     assert.throws(() => issueNumber(ref), /issue number/, ref);
   }
@@ -28,6 +29,7 @@ test("$& and other replacement patterns are literal", () => {
 test("names in different Unicode normalisations compare equal", () => {
   const nfd = "répö";
   const composed = "répö";
+
   assert.notEqual(nfd, composed);
   assert.ok(sameName(nfd, composed));
   assert.equal(nfc(nfd), composed);
@@ -37,7 +39,12 @@ const spec = { usage: "lth x [--base <branch>] [--dry-run]", values: ["base"], f
 
 test("options: values and flags as the usage gives them", () => {
   const plain = (r: ReturnType<typeof parseOptions>) => ({ positional: r.positional, values: { ...r.values }, flags: { ...r.flags } });
-  assert.deepEqual(plain(parseOptions(["a", "--base", "main", "--dry-run", "b"], spec)), { positional: ["a", "b"], values: { base: "main" }, flags: { "dry-run": true } });
+
+  assert.deepEqual(plain(parseOptions(["a", "--base", "main", "--dry-run", "b"], spec)), {
+    positional: ["a", "b"],
+    values: { base: "main" },
+    flags: { "dry-run": true },
+  });
   assert.deepEqual(plain(parseOptions(["--", "--base"], spec)), { positional: ["--base"], values: {}, flags: {} });
 });
 
@@ -57,6 +64,8 @@ test("options: unknown options, --x=v forms and repeated values are refused", ()
 
 test("options: prototype names are never options", () => {
   assert.throws(() => parseOptions(["--__proto__", "x"], { usage: "", values: [], flags: [] }), /unknown option/);
+
   const r = parseOptions([], spec);
+
   assert.equal(Object.getPrototypeOf(r.values), null);
 });

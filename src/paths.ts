@@ -10,9 +10,14 @@ function xdg(value: string | undefined): string | undefined {
 /** The user's home, refused when empty or relative: it would resolve inside the repo. */
 function home(env: NodeJS.ProcessEnv): string {
   const value = env.HOME ?? homedir();
+
   if (!value || !isAbsolute(value)) {
-    throw new LthError(`HOME is ${value ? `relative (${value})` : "empty"}`, "set HOME to your absolute home directory, then run lth again");
+    throw new LthError(
+      `HOME is ${value ? `relative (${value})` : "empty"}`,
+      "set HOME to your absolute home directory, then run lth again",
+    );
   }
+
   return value;
 }
 

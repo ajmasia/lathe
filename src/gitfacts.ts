@@ -46,7 +46,9 @@ function remoteDefault(cwd: string): string | undefined {
       SSH_ASKPASS: "",
     },
   });
+
   if (r.status !== 0) return undefined;
+
   return /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(r.stdout)?.[1];
 }
 
@@ -55,24 +57,34 @@ const hasRef = (cwd: string, ref: string) => git(cwd, "show-ref", "--verify", "-
 /** `origin/main` as `main` when it names the remote branch and no local branch is called that. */
 function branchName(cwd: string, name: string): string {
   const rest = name.startsWith("origin/") ? name.slice("origin/".length) : undefined;
+
   if (rest && !hasRef(cwd, `refs/heads/${name}`) && hasRef(cwd, `refs/remotes/origin/${rest}`)) return rest;
+
   return name;
 }
 
 function resolveBase(cwd: string, option: string | undefined): Pick<GitFacts, "base" | "baseSource"> {
   if (option) return { base: branchName(cwd, option), baseSource: "option" };
+
   const configured = getValue(readRepoConfig(repoIdentity(cwd).id), "git.base");
+
   if (typeof configured === "string" && configured !== "") return { base: branchName(cwd, configured), baseSource: "config" };
+
   // Full ref names: --short turns them ambiguous when a branch or tag shares the name.
   const head = git(cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD");
+
   if (head.ok && head.out.startsWith("refs/remotes/origin/")) {
     return { base: head.out.slice("refs/remotes/origin/".length), baseSource: "origin/HEAD" };
   }
+
   const reported = git(cwd, "remote").out.split("\n").includes("origin") ? remoteDefault(cwd) : undefined;
+
   if (reported) return { base: reported, baseSource: "remote" };
+
   for (const name of ["main", "master"]) {
     if (hasRef(cwd, `refs/remotes/origin/${name}`) || hasRef(cwd, `refs/heads/${name}`)) return { base: name, baseSource: "local" };
   }
+
   throw new LthError("no base branch found", "set it with lth config set git.base <branch>, or pass --base <branch>");
 }
 
@@ -86,8 +98,10 @@ function newestMergeBase(cwd: string, base: string): string | undefined {
     .map((r) => git(cwd, "merge-base", "HEAD", r))
     .filter((r) => r.ok)
     .map((r) => r.out);
+
   return bases.reduce<string | undefined>((newest, mb) => {
     if (!newest) return mb;
+
     return git(cwd, "merge-base", "--is-ancestor", newest, mb).ok ? mb : newest;
   }, undefined);
 }
@@ -95,12 +109,15 @@ function newestMergeBase(cwd: string, base: string): string | undefined {
 /** The git facts of the repo containing `cwd`, the same from any subdirectory or worktree. */
 export function gitFacts(cwd: string, baseOption?: string): GitFacts {
   const top = gitRaw(cwd, "rev-parse", "--show-toplevel");
+
   if (!top.ok) throw new LthError("not inside a git repository", "run lth from inside a git repository");
+
   const root = chomp(top.out);
   const head = git(cwd, "symbolic-ref", "-q", "HEAD");
   const branch = head.ok && head.out.startsWith("refs/heads/") ? head.out.slice("refs/heads/".length) : null;
   const { base, baseSource } = resolveBase(cwd, baseOption);
   const mergeBase = newestMergeBase(cwd, base);
+
   if (!mergeBase) {
     throw new LthError(
       `no branch ${base} to measure from, locally or in origin`,
@@ -108,6 +125,8 @@ export function gitFacts(cwd: string, baseOption?: string): GitFacts {
       3,
     );
   }
+
   const changed = gitRaw(root, "diff", "--name-only", "-z", mergeBase, "HEAD").out.split("\0").filter(Boolean);
+
   return { root, mainWorktree: mainWorktree(cwd) ?? root, branch, base, baseSource, mergeBase, changed };
 }
