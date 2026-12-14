@@ -33,7 +33,7 @@ export function ghState(comments = 150) {
 
 /**
  * A folder of stand-in executables to put first on PATH: `gh` (the strict fake, its state in the
- * returned file) and `lth-tool-standin`.
+ * returned file), `lth-tool-standin` and the agent's subagent command.
  */
 export function standIns(t: T, state: unknown = ghState()): { bin: string; stateFile: string } {
   const bin = join(tempDir(t), "bin");
@@ -45,6 +45,8 @@ export function standIns(t: T, state: unknown = ghState()): { bin: string; state
   for (const [name, script] of [
     ["gh", "fake-gh.ts"],
     ["lth-tool-standin", "standin-tool.ts"],
+    // The agent's subagent, so no test ever starts the real one.
+    ["claude", "fake-agent.ts"],
   ]) {
     const file = join(bin, name!);
 

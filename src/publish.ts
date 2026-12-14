@@ -7,6 +7,8 @@ import { repoIdentity } from "./identity.ts";
 import { ownNames } from "./outbound.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { gitleaks, privateOf, scanChunk, type Finding } from "./scanner.ts";
+import { reviewText, type Review } from "./screen.ts";
+import type { Ask } from "./subagent.ts";
 
 /** What the user approves: this exact text, on this issue, of this tracker, for this repo. */
 export const hashOf = (tracker: string, repo: string, issue: string, text: string): string =>
@@ -56,9 +58,26 @@ function readBody(file: string): string {
 }
 
 /**
- * Publishes a comment in two steps (ADR 0003, piece 4). Without `approve`: the scanner, then the
- * exact text and its hash back, exit 3, nothing posted; the agent shows it to the user. With the
- * hash the user approved: posted only if the file still holds that exact text.
+ * The second review (ADR 0003, piece 3) for a destination other people read: a public repo, or one
+ * whose audience lathe cannot tell. A private repo of the user's own tracker needs none.
+ */
+function secondReview(tracker: Tracker, text: string, cwd: string, ask: Ask): Review | undefined {
+  const audience = tracker.visibility();
+
+  if (audience === "private") return undefined;
+
+  const review = reviewText(text, audience === "public" ? `a public repo on ${tracker.name}` : `${tracker.name}, readers unknown`, ask);
+
+  if (!review.ran) recordEvent(cwd, { event: "review-failed", tracker: tracker.name, error: review.reason });
+
+  return review;
+}
+
+/**
+ * Publishes a comment in two steps (ADR 0003, piece 4). Without `approve`: the scanner, the second
+ * review where the destination needs one, then the exact text, the review and its hash back, exit 3,
+ * nothing posted; the agent shows them to the user. With the hash the user approved: posted only if
+ * the file still holds that exact text.
  */
 export function publishComment(
   tracker: Tracker,
@@ -67,6 +86,7 @@ export function publishComment(
   approve: string | undefined,
   cwd: string,
   home: string,
+  ask: Ask,
 ): Result {
   const text = readBody(file);
   const { findings, warning } = scan(text, cwd, home);
@@ -79,15 +99,35 @@ export function publishComment(
 
   const repo = repoIdentity(cwd).id;
   const hash = hashOf(tracker.name, repo, issue, text);
-  const preview = { tracker: tracker.name, repo, issue, text, hash, ...(warning ? { warning } : {}) };
 
   if (approve === undefined) {
+    const review = secondReview(tracker, text, cwd, ask);
+    const warnings = [
+      ...(warning ? [warning] : []),
+      ...(review && !review.ran
+        ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
+        : []),
+    ];
+    const preview = {
+      tracker: tracker.name,
+      repo,
+      issue,
+      text,
+      hash,
+      ...(review ? { review } : {}),
+      ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
+    };
+
     return act(
-      "preview: show this exact text to the user and post it only after their OK",
+      review
+        ? "preview: show this exact text and the second review (its findings, or that it did not run) to the user, and post it only after their OK"
+        : "preview: show this exact text to the user and post it only after their OK",
       `after the user's OK: lth comment ${quoted(issue)} --body-file ${quoted(file)} --approve ${hash}`,
       preview,
     );
   }
+
+  const preview = { tracker: tracker.name, repo, issue, text, hash, ...(warning ? { warning } : {}) };
 
   if (approve !== hash) {
     return act(
