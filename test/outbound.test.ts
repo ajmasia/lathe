@@ -76,13 +76,34 @@ test("git -C names the folder the action is checked in, quoted paths with spaces
   assert.equal(gitActions("git push").at(0)?.dir, undefined);
 });
 
-test("a git add before a commit in the same command is noted", () => {
-  assert.equal(gitActions("git add -A && git commit -m x").at(-1)?.afterAdd, true);
-  assert.equal(gitActions("git commit -m x").at(-1)?.afterAdd, false);
-});
-
 test("an added line that starts with ++ is content, not a file header", () => {
   const diff = ["--- a/a.txt", "+++ b/a.txt", "@@ -0,0 +1,2 @@", "+++ secret", "+ok"].join("\n");
 
   assert.deepEqual(diffChunks(diff), [{ where: "a.txt", line: 1, text: "++ secret\nok" }]);
+});
+
+test("an escaped quote inside double quotes stays in the word", () => {
+  const calls = gitActions('git commit -m "say \\"hi\\" now" && git push');
+
+  assert.deepEqual(
+    calls.map((c) => c.action),
+    ["commit", "push"],
+  );
+  assert.equal(calls[0]!.words[1], 'say "hi" now');
+});
+
+test("a subshell and a cd before git are followed", () => {
+  assert.deepEqual(
+    gitActions("(git push)").map((c) => c.action),
+    ["push"],
+  );
+  assert.equal(gitActions("cd ../b && git commit -m x").at(0)?.dir, "../b");
+  assert.equal(gitActions("cd ../b && git -C sub push").at(0)?.dir, "../b/sub");
+});
+
+test("a git add notes what it stages: named paths, tracked changes or everything", () => {
+  assert.deepEqual(gitActions("git add a.ts b.ts && git commit -m x").at(0)?.added, ["a.ts", "b.ts"]);
+  assert.equal(gitActions("git add -A && git commit -m x").at(0)?.added, "all");
+  assert.equal(gitActions("git add -u && git commit -m x").at(0)?.added, "tracked");
+  assert.equal(gitActions("git commit -m x").at(0)?.added, undefined);
 });

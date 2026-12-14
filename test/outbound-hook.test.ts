@@ -234,3 +234,52 @@ test("git commit -a before the first commit is checked on the staged changes", (
 
   assert.match(bash(env, repo, "git commit -am init").reason, /a GitHub token in a\.txt:1/);
 });
+
+test("the scanner's own findings deny even when gitleaks fails", (t) => {
+  const { env, repo } = setup(t);
+
+  stage(env, repo, "a.txt", TOKEN + "\n");
+
+  const r = bash(standIn(t, env, 1), repo, "git commit -m a");
+
+  assert.equal(r.decision, "deny");
+  assert.match(r.reason, /a GitHub token in a\.txt:1/);
+});
+
+test("cd before git checks the repo cd goes to", (t) => {
+  const { env, repo } = setup(t);
+  const other = tempDir(t);
+
+  stage(env, repo, "a.txt", TOKEN + "\n");
+
+  assert.match(bash(env, other, `cd ${repo} && git commit -m x`).reason, /a GitHub token/);
+});
+
+test("git add with named files checks those files, not every untracked one", (t) => {
+  const { env, repo } = setup(t);
+
+  writeFileSync(join(repo, "notes.txt"), TOKEN + "\n");
+  writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
+
+  assert.equal(bash(env, repo, "git add a.ts && git commit -m x").decision, undefined);
+  assert.match(bash(env, repo, "git add notes.txt && git commit -m x").reason, /a GitHub token in notes\.txt:1/);
+});
+
+test("a remote URL given to push is not a branch name", (t) => {
+  const { env, repo } = setup(t);
+
+  assert.equal(bash(env, repo, "git push git@github.com:jane-roe/fork.git main").decision, undefined);
+  assert.equal(bash(env, repo, "git push https://github.com/jane-roe/fork main").decision, undefined);
+});
+
+test("tags pushed are checked: their names, messages and the commits only they reach", (t) => {
+  const { env, repo } = setup(t);
+
+  git(repo, env, "tag", "-a", "v1", "-m", "release " + TOKEN);
+
+  assert.match(bash(env, repo, "git push --follow-tags").reason, /a GitHub token in tag v1 message/);
+
+  git(repo, env, "tag", "jane-roe-tag");
+
+  assert.match(bash(env, repo, "git push origin jane-roe-tag").reason, /the user's identity in a tag name/);
+});

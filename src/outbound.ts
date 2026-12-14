@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { blankAllowed, gitleaks, privateOf, scanChunk, type Chunk, type Finding, type Private } from "./scanner.ts";
@@ -15,11 +15,11 @@ const MAX_FILE = 1024 * 1024;
 
 export type GitAction = "commit" | "push";
 
-const SEPARATORS = new Set([";", "&&", "||", "|", "&", "\n"]);
+const SEPARATORS = new Set([";", "&&", "||", "|", "&", "\n", "(", ")"]);
 
 /**
- * A command's words, with quoted text kept whole (quotes dropped) and the separators `;`, `&&`, `||`,
- * `|`, `&` and newlines as words of their own. Not a shell parser (ADR 0003): no expansion, no
+ * A command's words, with quoted text kept whole (quotes dropped, `\"` kept inside double quotes)
+ * and the separators `;`, `&&`, `||`, `|`, `&`, parentheses and newlines as words of their own. Not a shell parser (ADR 0003): no expansion, no
  * substitution, no redirection; only enough to tell words apart.
  */
 export function commandWords(command: string): string[] {
@@ -38,13 +38,21 @@ export function commandWords(command: string): string[] {
     const c = command[i]!;
     const pair = command.slice(i, i + 2);
 
-    if (c === "'" || c === '"') {
+    if (c === "'") {
       const close = command.indexOf(c, i + 1);
       const stop = close < 0 ? command.length : close;
 
       word += command.slice(i + 1, stop);
       open = true;
       i = stop;
+    } else if (c === '"') {
+      open = true;
+
+      for (i++; i < command.length && command[i] !== '"'; i++) {
+        if (command[i] === "\\" && i + 1 < command.length && '"\\$`'.includes(command[i + 1]!)) i++;
+
+        word += command[i];
+      }
     } else if (c === "\\" && i + 1 < command.length) {
       word += command[++i];
       open = true;
@@ -99,8 +107,11 @@ export interface GitCall {
   words: string[];
   /** The folder `git -C` names, resolved later against the cwd. */
   dir?: string;
-  /** A `git add` runs earlier in the same command, so the index the commit uses is not built yet. */
-  afterAdd: boolean;
+  /**
+   * What a `git add` earlier in the same command stages, so the index the commit uses is not built
+   * yet: the paths it names, every tracked change (`-u`) or everything (`-A`, `.` at the top).
+   */
+  added?: string[] | "all" | "tracked";
 }
 
 /**
@@ -111,7 +122,8 @@ export interface GitCall {
 export function gitActions(command: string): GitCall[] {
   const out: GitCall[] = [];
   const words = commandWords(command);
-  let added = false;
+  let added: GitCall["added"];
+  let cd: string | undefined;
   let start = 0;
 
   while (start < words.length) {
@@ -135,6 +147,8 @@ export function gitActions(command: string): GitCall[] {
       else break;
     }
 
+    if (part[i] === "cd" && part[i + 1]) cd = within(cd, part[i + 1]!);
+
     if (part[i] !== "git" && !part[i]?.endsWith("/git")) continue;
 
     i++;
@@ -144,19 +158,35 @@ export function gitActions(command: string): GitCall[] {
     while (i < part.length && part[i]!.startsWith("-")) {
       const w = part[i]!;
 
-      if (w === "-C") dir = dir ? resolve(dir, part[i + 1] ?? "") : part[i + 1];
+      if (w === "-C") dir = within(dir, part[i + 1] ?? ".");
 
       i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(w) ? 2 : 1;
     }
 
     const action = part[i];
 
-    if (action === "add") added = true;
+    if (action === "add") added = addedBy(part.slice(i + 1), added);
 
-    if (action === "commit" || action === "push") out.push({ action, words: part.slice(i + 1), dir, afterAdd: added });
+    const where = dir === undefined ? cd : cd === undefined ? dir : within(cd, dir);
+
+    if (action === "commit" || action === "push") out.push({ action, words: part.slice(i + 1), dir: where, added });
   }
 
   return out;
+}
+
+/** `dir` taken from `base`: an absolute `dir` as it is, a relative one joined to `base`. */
+const within = (base: string | undefined, dir: string) => (base === undefined || isAbsolute(dir) ? dir : join(base, dir));
+
+/** What a `git add` with these words stages, merged with what earlier adds staged. */
+function addedBy(words: string[], before: GitCall["added"]): GitCall["added"] {
+  if (before === "all" || words.some((w) => w === "-A" || w === "--all")) return "all";
+
+  const paths = words.filter((w) => !w.startsWith("-"));
+
+  if (paths.length === 0) return words.some((w) => w === "-u" || w === "--update") ? "tracked" : before;
+
+  return [...(Array.isArray(before) ? before : []), ...paths];
 }
 
 function run(cwd: string, ...args: string[]): string {
@@ -255,11 +285,12 @@ function messageChunks(cwd: string, words: string[]): Chunk[] {
 }
 
 /** Untracked files a `git add` before the commit may stage, as chunks; large or binary files are left out. */
-function untrackedChunks(cwd: string): Chunk[] {
+function untrackedChunks(cwd: string, paths: string[]): Chunk[] {
   const chunks: Chunk[] = [];
   const top = run(cwd, "rev-parse", "--show-toplevel").trim();
+  const listed = run(cwd, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ...paths);
 
-  for (const file of run(cwd, "ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean)) {
+  for (const file of listed.split("\0").filter(Boolean)) {
     const path = join(top, file);
 
     try {
@@ -276,32 +307,65 @@ function untrackedChunks(cwd: string): Chunk[] {
   return chunks;
 }
 
+const diffArgs = ["--no-color", "--no-ext-diff", "-U0", "--no-renames"];
+
 /**
- * What a commit would carry: the staged changes, its message, and with `-a`, or a `git add` earlier in
- * the same command, every tracked change (and untracked files after an add).
+ * What a commit would carry: the staged changes and its message; with `-a`, every tracked change; after
+ * a `git add` in the same command, what that add will stage (the paths it names, tracked changes, or
+ * everything, untracked files included).
  */
 export function commitChunks(cwd: string, call: GitCall): Chunk[] {
-  const all = call.afterAdd || call.words.some((w) => w === "--all" || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(w));
-  const base = all && hasHead(cwd) ? "HEAD" : "--cached";
-  const diff = run(cwd, "diff", base, "--no-color", "--no-ext-diff", "-U0", "--no-renames");
+  const head = hasHead(cwd);
+  const tracked =
+    call.added === "all" || call.added === "tracked" || call.words.some((w) => w === "--all" || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(w));
+  const chunks = diffChunks(run(cwd, "diff", tracked && head ? "HEAD" : "--cached", ...diffArgs));
 
-  return [...diffChunks(diff), ...(call.afterAdd ? untrackedChunks(cwd) : []), ...messageChunks(cwd, call.words)];
+  if (Array.isArray(call.added)) {
+    chunks.push(...diffChunks(run(cwd, "diff", ...diffArgs, "--", ...call.added)), ...untrackedChunks(cwd, call.added));
+  } else if (call.added === "all") chunks.push(...untrackedChunks(cwd, []));
+
+  return [...chunks, ...messageChunks(cwd, call.words)];
+}
+
+/** The local tags a push names or carries (`--tags`, `--follow-tags`, or by name in its words). */
+function pushedTags(cwd: string, words: string[]): string[] {
+  const tags = run(cwd, "tag", "--list").split("\n").filter(Boolean);
+
+  if (words.some((w) => w === "--tags" || w === "--follow-tags")) return tags;
+
+  const named = new Set(words.flatMap((w) => w.split(":")).map((w) => w.replace(/^\+?refs\/tags\//, "")));
+
+  return tags.filter((t) => named.has(t));
 }
 
 /**
- * What a push would carry: every commit no remote has on a local branch or the current HEAD (detached
- * included), the names of those branches, and the remote branch names its `src:dst` words give.
+ * What a push would carry: every commit no remote has on a local branch, the current HEAD (detached
+ * included) or a tag it pushes; the names of those branches and tags, annotated tag messages, and the
+ * remote branch names its `src:dst` refspecs give (the first word, the remote, is never one).
  */
 export function pushChunks(cwd: string, call: GitCall, deadline: number): { chunks: Chunk[]; truncated: boolean } {
-  const starts = hasHead(cwd) ? ["HEAD", "--branches"] : ["--branches"];
+  const tags = pushedTags(cwd, call.words);
+  const starts = [...(hasHead(cwd) ? ["HEAD"] : []), "--branches", ...tags.map((t) => `refs/tags/${t}`)];
   const shas = run(cwd, "rev-list", `--max-count=${MAX_COMMITS + 1}`, ...starts, "--not", "--remotes")
     .split("\n")
     .filter(Boolean);
-  const truncated = shas.length > MAX_COMMITS;
+  let truncated = shas.length > MAX_COMMITS;
   const chunks: Chunk[] = [];
 
+  for (const tag of tags) {
+    chunks.push({ where: "a tag name", text: tag });
+
+    const [type, ...message] = run(cwd, "for-each-ref", "--format=%(objecttype)%0a%(contents)", `refs/tags/${tag}`).split("\n");
+
+    if (type === "tag") chunks.push({ where: `tag ${tag} message`, text: message.join("\n") });
+  }
+
   for (const sha of shas.slice(0, MAX_COMMITS)) {
-    if (Date.now() > deadline) throw new Error(`the scan took longer than ${BUDGET_MS / 1000} s`);
+    if (Date.now() > deadline) {
+      truncated = true;
+
+      break;
+    }
 
     const short = sha.slice(0, 7);
 
@@ -324,10 +388,12 @@ export function pushChunks(cwd: string, call: GitCall, deadline: number): { chun
     if (tips.has(sha) || name === current) chunks.push({ where: "a branch name", text: name });
   }
 
-  for (const w of call.words) {
+  const refspecs = call.words.filter((w) => !w.startsWith("-")).slice(1);
+
+  for (const w of refspecs) {
     const colon = w.indexOf(":");
 
-    if (!w.startsWith("-") && colon >= 0) chunks.push({ where: "a branch name", text: w.slice(colon + 1).replace(/^refs\/heads\//, "") });
+    if (colon >= 0) chunks.push({ where: "a branch name", text: w.slice(colon + 1).replace(/^refs\/(heads|tags)\//, "") });
   }
 
   return { chunks, truncated };
@@ -400,8 +466,20 @@ export function checkOutbound(command: string, cwd: string, home: string): Outbo
       call.action === "commit" ? { chunks: commitChunks(dir, call), truncated: false } : pushChunks(dir, call, deadline);
     const findings = chunks.flatMap((c) => scanChunk(c, priv));
 
-    findings.push(...gitleaksFindings(chunks, call.action, priv, deadline));
-    out.push({ action: call.action, findings, truncated });
+    try {
+      findings.push(...gitleaksFindings(chunks, call.action, priv, deadline));
+    } catch (e) {
+      // What the scanner already found still stops the command; only a scan with nothing found fails open.
+      if (findings.length === 0) throw e;
+    }
+
+    const seen = new Set<string>();
+
+    out.push({
+      action: call.action,
+      findings: findings.filter((f) => !seen.has(f.kind + f.where) && seen.add(f.kind + f.where)),
+      truncated,
+    });
   }
 
   return out;
