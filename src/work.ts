@@ -5,6 +5,7 @@ import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 import { done, LthError, type Result } from "./output.ts";
 import {
+  type State,
   type TaskState,
   appendEvent,
   branchFor,
@@ -19,6 +20,9 @@ import {
   workTemplate,
   writeState,
 } from "./task.ts";
+
+/** The states in which the issue may still be moved to in progress. */
+const EARLY: State[] = ["new", "aligned", "building"];
 
 /** The status a started task's issue moves to. */
 const IN_PROGRESS = "in-progress";
@@ -68,8 +72,10 @@ export function startTask(tracker: Tracker, issue: string, cwd: string): Result 
 
     appendEvent(dir, { event: "resumed-start", branch });
 
-    // A move to in progress that failed the first time is tried again.
-    const warning = existing.issueStatus === IN_PROGRESS ? undefined : moveIssue(tracker, dir, existing);
+    // A move to in progress that failed the first time is tried again, only while the task has not
+    // gone further: a later status (in review, closed) must not be moved back.
+    const retry = existing.issueStatus !== IN_PROGRESS && EARLY.includes(existing.state);
+    const warning = retry ? moveIssue(tracker, dir, existing) : undefined;
     const task = readState(dir)!;
 
     return done({ task, files, branch, created: false, next: nextStep(task), ...(warning ? { warning } : {}) });

@@ -190,3 +190,23 @@ test("resume finds the task of the branch even when its id holds a dash", (t) =>
   assert.equal(started.code, 0, JSON.stringify(started.json));
   assert.equal(lth(repo, ext, "resume").json.data.task.issue, "ABC-12");
 });
+
+test("starting again does not move back an issue whose task went past building", (t) => {
+  const { env, repo, home } = setup(t);
+  const ro = { ...env, STANDIN_READONLY: "1" };
+
+  lth(repo, env, "config", "set", "tracker", "tool:standin");
+  lth(repo, ro, "work", "start", "7");
+
+  for (const s of ["aligned", "building", "built", "delivering", "in_review"]) lth(repo, env, "work", "move", "7", s);
+
+  const again = lth(repo, env, "work", "start", "7");
+  const log = readFileSync(
+    join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "7", "events.jsonl"),
+    "utf8",
+  );
+
+  assert.equal(again.code, 0);
+  assert.equal(again.json.data.task.issueStatus, undefined);
+  assert.doesNotMatch(log, /"event":"status","status"/);
+});

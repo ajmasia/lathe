@@ -152,3 +152,10 @@ test("the write guard sees the same file through a link and in another letter ca
   assert.ok(isLthOwned(join(tasks, "State.JSON"), "/", env));
   assert.ok(!isLthOwned(join(link, "work.md"), "/", env));
 });
+
+test("only the template's own placeholders are dropped; the agent's links and HTML lines stay", () => {
+  const work = "## Evidence\n\n<https://github.com/o/r/actions/runs/123>\n<details>\n\n## Next\n\n<!-- not run: no browser -->\n";
+
+  assert.equal(section(work, "Evidence"), "<https://github.com/o/r/actions/runs/123>\n<details>");
+  assert.equal(section(work, "Next"), "<!-- not run: no browser -->");
+});

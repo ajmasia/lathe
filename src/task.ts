@@ -181,6 +181,16 @@ export function criteriaOf(body: string): string[] {
   return out;
 }
 
+/** The template's own lines, which stand for nothing written yet. */
+const PLACEHOLDERS = {
+  intent: "<what changes and why, in two lines>",
+  criteria: "<- [ ] each acceptance criterion, copied from the issue>",
+  evidence: "<per criterion: the command and what it showed, or `not run` and why>",
+  next: "<the single next step>",
+};
+
+const isPlaceholder = (line: string) => Object.values(PLACEHOLDERS).includes(line.trim());
+
 /** A new task's work file: Markdown with a front matter; the agent edits it from here on. */
 export function workTemplate(s: TaskState, criteria: string[]): string {
   return [
@@ -196,19 +206,19 @@ export function workTemplate(s: TaskState, criteria: string[]): string {
     "",
     "## Intent",
     "",
-    "<what changes and why, in two lines>",
+    PLACEHOLDERS.intent,
     "",
     "## Criteria",
     "",
-    ...(criteria.length > 0 ? criteria : ["<- [ ] each acceptance criterion, copied from the issue>"]),
+    ...(criteria.length > 0 ? criteria : [PLACEHOLDERS.criteria]),
     "",
     "## Evidence",
     "",
-    "<per criterion: the command and what it showed, or `not run` and why>",
+    PLACEHOLDERS.evidence,
     "",
     "## Next",
     "",
-    "<the single next step>",
+    PLACEHOLDERS.next,
     "",
   ].join("\n");
 }
@@ -222,10 +232,10 @@ export function section(work: string, name: string): string {
 
   const end = lines.findIndex((l, i) => i > at && /^##\s/.test(l));
 
-  // A line that is only a template placeholder, `<...>`, says nothing yet.
+  // The template's placeholder lines say nothing yet; any other line is the agent's.
   return lines
     .slice(at + 1, end < 0 ? undefined : end)
-    .filter((l) => !/^\s*<.*>\s*$/.test(l))
+    .filter((l) => !isPlaceholder(l))
     .join("\n")
     .trim();
 }
