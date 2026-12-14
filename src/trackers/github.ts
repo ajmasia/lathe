@@ -140,7 +140,8 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       if (!/^[a-z0-9-]+$/.test(status)) throw new LthError(`not a status: ${status}`, "use a status such as in-progress");
 
       const label = `status/${status}`;
-      const current = (gh([`repos/${repo}/issues/${n}/labels`]) as { name: unknown }[]).map((l) => String(l.name));
+      const pages = gh(["--paginate", "--slurp", `repos/${repo}/issues/${n}/labels?per_page=100`]) as { name: unknown }[][];
+      const current = pages.flat().map((l) => String(l.name));
 
       for (const old of current) {
         if (old.startsWith("status/") && old !== label) gh(["-X", "DELETE", `repos/${repo}/issues/${n}/labels/${encodeURIComponent(old)}`]);

@@ -99,8 +99,18 @@ if (
   out(pages);
 }
 
-if (rest.length === 1 && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/labels$/.test(rest[0]!)) {
-  out(issueOf(rest[0]!).issue.labels.map((name) => ({ name })));
+if (
+  rest.length === 3 &&
+  rest[0] === "--paginate" &&
+  rest[1] === "--slurp" &&
+  /^repos\/[^/]+\/[^/]+\/issues\/\d+\/labels\?per_page=100$/.test(rest[2]!)
+) {
+  const { issue } = issueOf(rest[2]!);
+  const pages = [];
+
+  for (let i = 0; i < Math.max(1, issue.labels.length); i += 100) pages.push(issue.labels.slice(i, i + 100).map((name) => ({ name })));
+
+  out(pages);
 }
 
 if (rest.length === 3 && rest[0] === "-X" && rest[1] === "DELETE" && /\/issues\/\d+\/labels\/[^/]+$/.test(rest[2]!)) {

@@ -213,3 +213,21 @@ test("github: a status is one status/* label, replacing the one before, and sett
 
   assert.throws(() => tracker.setStatus("6", "../x"), /not a status/);
 });
+
+test("github: a status label past the first page of labels is replaced too", (t) => {
+  const state = ghState(1);
+
+  state.issues["owner/repo#6"].labels = [...Array.from({ length: 120 }, (_, i) => `l${i}`), "status/ready-for-agent"];
+
+  const s = standIns(t, state);
+  const tracker = githubTracker({ host: "github.com", repo: "owner/repo", env: withStandIns(isolatedEnv(tempDir(t)), s) });
+
+  tracker.setStatus("6", "in-progress");
+
+  const labels = (JSON.parse(readFileSync(s.stateFile, "utf8")) as ReturnType<typeof ghState>).issues["owner/repo#6"].labels;
+
+  assert.deepEqual(
+    labels.filter((l) => l.startsWith("status/")),
+    ["status/in-progress"],
+  );
+});
