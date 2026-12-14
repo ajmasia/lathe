@@ -7,8 +7,12 @@ import { ownNames } from "./outbound.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { gitleaks, privateOf, scanChunk, type Finding } from "./scanner.ts";
 
-/** The text's identity in a preview: what the user approves is this exact text. */
-export const hashOf = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+/** What the user approves: this exact text, on this issue of this tracker. */
+export const hashOf = (tracker: string, issue: string, text: string): string =>
+  createHash("sha256").update(`${tracker}\0${issue}\0${text}`, "utf8").digest("hex");
+
+/** A path as one shell word. */
+const quoted = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
 
 const RECOVER =
   "Recover: take it out of the text and preview again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.";
@@ -72,21 +76,21 @@ export function publishComment(
     return act(`This comment would publish ${list}`, RECOVER);
   }
 
-  const hash = hashOf(text);
+  const hash = hashOf(tracker.name, issue, text);
   const preview = { tracker: tracker.name, issue, text, hash, ...(warning ? { warning } : {}) };
 
   if (approve === undefined) {
     return act(
       "preview: show this exact text to the user and post it only after their OK",
-      `after the user's OK: lth comment ${issue} --body-file ${file} --approve ${hash}`,
+      `after the user's OK: lth comment ${issue} --body-file ${quoted(file)} --approve ${hash}`,
       preview,
     );
   }
 
   if (approve !== hash) {
     return act(
-      "the text changed since its preview, so it was not posted",
-      `preview it again: lth comment ${issue} --body-file ${file}`,
+      "the text, issue or tracker changed since its preview, so it was not posted",
+      `preview it again: lth comment ${issue} --body-file ${quoted(file)}`,
       preview,
     );
   }
@@ -95,7 +99,14 @@ export function publishComment(
 
   const { url } = tracker.comment(issue, text);
 
-  recordEvent(cwd, { event: "published", kind: "comment", tracker: tracker.name, issue, hash, url });
+  try {
+    recordEvent(cwd, { event: "published", kind: "comment", tracker: tracker.name, issue, hash, url });
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+
+    // Posted is posted: a log that cannot be written must not make anyone post it again.
+    return done({ tracker: tracker.name, issue, url, hash, warning: `posted, but not recorded in the event log (${why})` });
+  }
 
   return done({ tracker: tracker.name, issue, url, hash });
 }
@@ -111,6 +122,8 @@ interface Check {
  * also refuse a write; one that can write is never written to here.
  */
 export function testAdapter(tracker: Tracker, issue: string | undefined): Result {
+  if (issue === undefined) throw new LthError("lth tools test needs an issue to read", "pass one the adapter can see: --issue <id>");
+
   const checks: Check[] = [];
 
   const run = (name: string, fn: () => string) => {
@@ -124,10 +137,9 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
   run("capabilities", () => (tracker.readOnly ? "read-only" : "can write"));
   run("viewer", () => `acts as ${tracker.viewer()}`);
 
-  if (issue !== undefined)
-    run("fetch an issue", () => `${checkIssue(tracker.fetchIssue(issue)).comments.length} comments, in the contract's shape`);
+  run("fetch an issue", () => `${checkIssue(tracker.fetchIssue(issue)).comments.length} comments, in the contract's shape`);
 
-  if (issue !== undefined && checks[0]?.detail === "read-only") {
+  if (checks[0]?.detail === "read-only") {
     try {
       tracker.comment(issue, "lth tools test: write probe of a read-only adapter");
       checks.push({ name: "writing fails", ok: false, detail: "the adapter says it is read-only but accepted a write" });

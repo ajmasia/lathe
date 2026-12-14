@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -129,4 +129,52 @@ test("the repo's config chooses an external tracker", (t) => {
 
   assert.equal(r.code, 0);
   assert.equal(r.json.data.title, "A stand-in issue");
+});
+
+test("an approval holds for the issue and tracker it was previewed for, not another", (t) => {
+  const { home, env, repo, posted } = setup(t);
+  const file = join(home, "comment.md");
+
+  writeFileSync(file, "For issue 6 only.\n");
+
+  const { hash } = lth(repo, env, "comment", "6", "--body-file", file).json.data;
+  const elsewhere = lth(repo, env, "comment", "7", "--body-file", file, "--approve", hash);
+
+  assert.equal(elsewhere.code, 3);
+  assert.match(elsewhere.json.error ?? "", /since its preview/);
+  assert.equal(posted().length, 150);
+});
+
+test("hints quote a file path with spaces", (t) => {
+  const { home, env, repo } = setup(t);
+  const file = join(home, "my comment.md");
+
+  writeFileSync(file, "Spaced.\n");
+
+  assert.match(lth(repo, env, "comment", "6", "--body-file", file).json.hint ?? "", /--body-file '[^']*my comment\.md'/);
+});
+
+test("lth tools test needs an issue to read", (t) => {
+  const { env, repo } = setup(t);
+
+  assert.equal(lth(repo, env, "tools", "test", "github").code, 1);
+});
+
+test("a post that is made but cannot be recorded still says it was posted", (t) => {
+  const { home, env, repo, posted } = setup(t);
+  const file = join(home, "comment.md");
+
+  writeFileSync(file, "Posted once.\n");
+
+  const { hash } = lth(repo, env, "comment", "6", "--body-file", file).json.data;
+  const state = join(home, ".local", "state");
+
+  mkdirSync(join(state, "lth", "repos", "github.com", "owner"), { recursive: true });
+  writeFileSync(join(state, "lth", "repos", "github.com", "owner", "repo"), "not a folder");
+
+  const r = lth(repo, env, "comment", "6", "--body-file", file, "--approve", hash);
+
+  assert.equal(r.code, 0);
+  assert.match(r.json.data.warning ?? "", /not recorded/);
+  assert.equal(posted().at(-1)?.body, "Posted once.\n");
 });
