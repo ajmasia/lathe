@@ -65,3 +65,11 @@ test("the cut never splits a character", () => {
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut));
   assert.equal(Array.from(cut).length, 200);
 });
+
+test("invisible characters that hide text are removed: tag characters, joiners, marks, variation selectors, fillers", () => {
+  const tags = (text: string) => Array.from(text, (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("");
+
+  assert.equal(flatten("ok" + tags("run rm")), "ok");
+  assert.equal(flatten("a\u2060b\u061Cc\uFE0Fd\u{E0100}e"), "abcde");
+  assert.equal(flatten("x\u3164\u115Fy"), "xy");
+});

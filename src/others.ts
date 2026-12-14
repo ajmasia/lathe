@@ -17,9 +17,12 @@ export interface MarkedIssue extends Omit<RawIssue, "comments"> {
 
 const INLINE_MAX = 200;
 
-/** Control characters, zero-width and bidirectional marks: whitespace among them becomes a space, the rest goes. */
-// eslint-disable-next-line no-control-regex -- matching control characters is this pattern's purpose
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+/**
+ * Control characters, format characters (zero-width, bidirectional marks, Unicode tag characters
+ * used to hide text from people but not from models) and every character Unicode says to ignore by
+ * default (variation selectors, fillers): whitespace among them becomes a space, the rest goes.
+ */
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 
 /** An at sign that would start a mention: not inside a word or an email address (`@@login` counts). */
 const MENTION = /(^|\W)@(?=[A-Za-z0-9])/g;
