@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { nfc, sameName } from "../src/text.ts";
@@ -198,4 +198,24 @@ test("review 1: a top directory whose name ends in a space keeps it", (t) => {
   const r = lth(dir, env, "git").json.data;
   assert.equal(r.root, dir);
   assert.equal(r.mainWorktree, dir);
+});
+
+test("review 2: the repo's core.sshCommand is used to ask the remote", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env, "ssh://git@example.invalid/x/y.git");
+  const mark = join(tempDir(t), "used");
+  const fake = join(tempDir(t), "fake-ssh");
+  writeFileSync(fake, `#!/bin/sh\necho "$@" > '${mark}'\nexit 1\n`, { mode: 0o755 });
+  git(repo, env, "config", "core.sshCommand", fake);
+  lth(repo, env, "git");
+  assert.ok(existsSync(mark), "core.sshCommand ran");
+  assert.match(readFileSync(mark, "utf8"), /BatchMode=yes/);
+});
+
+test("review 2: a base named as origin/<branch> is the remote branch", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  const r = lth(clone, env, "git", "--base", "origin/main");
+  assert.equal(r.code, 0);
+  assert.equal(r.json.data.base, "main");
 });

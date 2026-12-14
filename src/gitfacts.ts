@@ -21,8 +21,13 @@ export interface GitFacts {
 
 /** What the remote says its default branch is; never asks for credentials, gives up after 5 s. */
 function remoteDefault(cwd: string): string | undefined {
-  // GIT_SSH_COMMAND wins over core.sshCommand, so batch mode goes there, after the user's own command.
-  const ssh = `${process.env.GIT_SSH_COMMAND || process.env.GIT_SSH || "ssh"} -o BatchMode=yes -o ConnectTimeout=5`;
+  // The ssh git would pick (GIT_SSH_COMMAND, then the repo's core.sshCommand, then GIT_SSH), with batch
+  // mode after it; exported as GIT_SSH_COMMAND, which wins over everything else.
+  const own =
+    process.env.GIT_SSH_COMMAND ||
+    git(cwd, "config", "--get", "core.sshCommand").out ||
+    (process.env.GIT_SSH ? `'${process.env.GIT_SSH.replaceAll("'", "'\\''")}'` : "ssh");
+  const ssh = `${own} -o BatchMode=yes -o ConnectTimeout=5`;
   const r = spawnSync("git", ["ls-remote", "--symref", "origin", "HEAD"], {
     cwd,
     encoding: "utf8",
@@ -37,10 +42,17 @@ function remoteDefault(cwd: string): string | undefined {
 
 const hasRef = (cwd: string, ref: string) => git(cwd, "show-ref", "--verify", "--quiet", ref).ok;
 
+/** `origin/main` as `main` when it names the remote branch and no local branch is called that. */
+function branchName(cwd: string, name: string): string {
+  const rest = name.startsWith("origin/") ? name.slice("origin/".length) : undefined;
+  if (rest && !hasRef(cwd, `refs/heads/${name}`) && hasRef(cwd, `refs/remotes/origin/${rest}`)) return rest;
+  return name;
+}
+
 function resolveBase(cwd: string, option: string | undefined): Pick<GitFacts, "base" | "baseSource"> {
-  if (option) return { base: option, baseSource: "option" };
+  if (option) return { base: branchName(cwd, option), baseSource: "option" };
   const configured = getValue(readRepoConfig(repoIdentity(cwd).id), "git.base");
-  if (typeof configured === "string" && configured !== "") return { base: configured, baseSource: "config" };
+  if (typeof configured === "string" && configured !== "") return { base: branchName(cwd, configured), baseSource: "config" };
   const head = git(cwd, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD");
   if (head.ok && head.out.startsWith("origin/")) return { base: head.out.slice("origin/".length), baseSource: "origin/HEAD" };
   const reported = git(cwd, "remote").out.split("\n").includes("origin") ? remoteDefault(cwd) : undefined;
