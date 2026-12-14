@@ -1,4 +1,5 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { adapterFor } from "./agent/index.ts";
 import { readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
@@ -34,6 +35,20 @@ export function health(): Check[] {
   ];
 }
 
+/** The read hook, as readiness: lathe works without it, but must not work unguarded. */
+function readHook(): Check {
+  const status = adapterFor().hookStatus();
+
+  return { name: "read hook", ok: status.ok, detail: status.detail };
+}
+
+/** What doctor tells without failing on it: whether a network sandbox contains the agent. */
+export function notes(): Check[] {
+  const sandbox = adapterFor().sandboxStatus();
+
+  return [{ name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail }];
+}
+
 /** Whether the repo in `cwd` is ready for lathe to work in. */
 export function readiness(cwd: string): Check[] {
   let identity;
@@ -41,7 +56,7 @@ export function readiness(cwd: string): Check[] {
   try {
     identity = repoIdentity(cwd);
   } catch (e) {
-    if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }];
+    if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }, readHook()];
 
     throw e;
   }
@@ -52,20 +67,20 @@ export function readiness(cwd: string): Check[] {
   try {
     file = repoConfigFile(identity.id);
   } catch (e) {
-    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }];
+    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, readHook()];
 
     throw e;
   }
 
-  if (!existsSync(file)) return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }];
+  if (!existsSync(file)) return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }, readHook()];
 
   try {
     readRepoConfig(identity.id);
   } catch (e) {
-    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }];
+    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, readHook()];
 
     throw e;
   }
 
-  return [repo, { name: "repo config", ok: true, detail: file }];
+  return [repo, { name: "repo config", ok: true, detail: file }, readHook()];
 }

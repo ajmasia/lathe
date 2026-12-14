@@ -142,6 +142,7 @@ test("doctor tells health from readiness", (t) => {
   assert.ok(before.json.hint);
 
   lth(repo, env, "config", "set", "tracker.kind", "github");
+  lth(repo, env, "install");
 
   const after = lth(repo, env, "doctor");
 

@@ -18,6 +18,7 @@ A personal harness for coding agents, run as `lth`. Status: design; see [README.
   the pull request and the user merges. Never push to `main`. Update `CHANGELOG.md` under
   `Unreleased` in the same change.
 - `lth` writes nothing in the repos it works on (ADR 0002).
+- Only `src/agent/<agent>.ts` names an agent's tools, files or formats (ADR 0009); a test checks it.
 
 ## Tracker
 

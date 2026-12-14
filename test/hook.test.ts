@@ -1,0 +1,92 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { isolatedEnv, tempDir } from "./helpers.ts";
+
+const bin = join(import.meta.dirname, "..", "bin", "lth.js");
+
+interface HookAnswer {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  decision?: string;
+  reason?: string;
+}
+
+function hook(home: string, input: string): HookAnswer {
+  const r = spawnSync(process.execPath, [bin, "hook", "pre-tool"], { input, env: isolatedEnv(home), encoding: "utf8" });
+  let decision: string | undefined;
+  let reason: string | undefined;
+
+  if (r.stdout.trim()) {
+    const out = JSON.parse(r.stdout).hookSpecificOutput;
+
+    decision = out?.permissionDecision;
+    reason = out?.permissionDecisionReason;
+  }
+
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, decision, reason };
+}
+
+const call = (home: string, tool_name: string, tool_input: unknown) =>
+  JSON.stringify({ hook_event_name: "PreToolUse", cwd: join(home, "project"), tool_name, tool_input });
+
+test("Read of a credential file is denied with a recovery hint", (t) => {
+  const home = tempDir(t);
+  const r = hook(home, call(home, "Read", { file_path: join(home, ".ssh", "id_ed25519") }));
+
+  assert.equal(r.decision, "deny");
+  assert.match(r.reason ?? "", /SSH/);
+  assert.match(r.reason ?? "", /Recover:/);
+});
+
+test("Read of an ordinary file is allowed silently", (t) => {
+  const home = tempDir(t);
+  const r = hook(home, call(home, "Read", { file_path: join(home, "project", "src", "a.ts") }));
+
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "");
+});
+
+test("Grep and Glob pointed at credentials are denied", (t) => {
+  const home = tempDir(t);
+
+  assert.equal(hook(home, call(home, "Grep", { pattern: "x", path: join(home, ".aws") })).decision, "deny");
+  assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob: ".env*" })).decision, "deny");
+  assert.equal(hook(home, call(home, "Glob", { pattern: "**/*.pem" })).decision, "deny");
+  assert.equal(hook(home, call(home, "Glob", { pattern: "*", path: join(home, ".ssh") })).decision, "deny");
+  assert.equal(hook(home, call(home, "Grep", { pattern: "TODO", path: join(home, "project") })).stdout, "");
+});
+
+test("Bash naming a credential path is denied", (t) => {
+  const home = tempDir(t);
+
+  assert.equal(hook(home, call(home, "Bash", { command: "cat ~/.netrc" })).decision, "deny");
+  assert.equal(hook(home, call(home, "Bash", { command: "npm test" })).stdout, "");
+});
+
+test("tools the guard does not cover pass", (t) => {
+  const home = tempDir(t);
+
+  assert.equal(hook(home, call(home, "WebSearch", { query: "x" })).stdout, "");
+});
+
+test("fails closed: unreadable input, a wrong shape or an internal error deny", (t) => {
+  const home = tempDir(t);
+
+  for (const input of ["not json", "{}", call(home, "Read", null), call(home, "Read", { file_path: 42 }), call(home, "Bash", {})]) {
+    const r = hook(home, input);
+
+    assert.equal(r.decision, "deny", input);
+    assert.match(r.reason ?? "", /Recover:/, input);
+    assert.equal(r.status, 2, input);
+  }
+});
+
+test("the agent's own credentials are denied", (t) => {
+  const home = tempDir(t);
+
+  assert.equal(hook(home, call(home, "Read", { file_path: join(home, ".claude", ".credentials.json") })).decision, "deny");
+  assert.equal(hook(home, call(home, "Read", { file_path: join(home, ".claude.json") })).decision, "deny");
+});

@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The read hook: credential files (SSH and GPG keys, cloud, registry and forge credentials, `.env` files,
+  token files, shell histories, the agent's own credentials) are denied to the agent's file tools and, as
+  plain-text paths, to its shell commands. It fails closed: its own errors deny, and it is registered so a
+  crash or a timeout blocks too. Every denial carries a recovery hint.
+- `lth install` and `lth uninstall` add and remove the Claude Code integration at user level, backing up
+  the settings first (mode 600) and leaving them as they were on uninstall.
+- `lth doctor` reports whether the read hook is installed and will run, and whether a network sandbox
+  contains the agent.
+- A thin agent adapter with Claude Code behind it: no other code names an agent's tools or files.
 - Lint and format: ESLint with `typescript-eslint` and `@stylistic` enforces code laid out in blocks
   separated by blank lines, Prettier formats and wraps long lines; `npm run lint` and `npm run format`,
   and CI runs the lint (ADR 0015). The existing code is formatted.

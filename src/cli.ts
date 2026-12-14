@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
 import { getValue, readRepoConfig, recordEvent, setValue, updateRepoConfig } from "./config.ts";
-import { health, readiness } from "./doctor.ts";
+import { adapterFor } from "./agent/index.ts";
+import { health, notes, readiness } from "./doctor.ts";
 import { gitFacts } from "./gitfacts.ts";
+import { runHook } from "./hook.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
@@ -74,16 +76,34 @@ const commands: Command[] = [
     run: (_args, options) => done(gitFacts(process.cwd(), options.values.base)),
   },
   {
+    name: "install",
+    usage: "lth install [--agent <name>]",
+    summary: "install lathe's agent integration at user level (the read hook), backing up the agent's settings first",
+    values: ["agent"],
+    run: (_args, options) => done(adapterFor(options.values.agent).install()),
+  },
+  {
+    name: "uninstall",
+    usage: "lth uninstall [--agent <name>]",
+    summary: "remove lathe's agent integration, leaving the agent's settings as they were",
+    values: ["agent"],
+    run: (_args, options) => done(adapterFor(options.values.agent).uninstall()),
+  },
+  {
     name: "doctor",
     usage: "lth doctor",
     summary: "lathe's health on this machine and whether this repo is ready, apart",
     run: () => {
-      const data = { health: health(), readiness: readiness(process.cwd()) };
+      const data = { health: health(), readiness: readiness(process.cwd()), notes: notes() };
 
       if (!data.health.every((c) => c.ok)) return fail("lathe cannot run here", "fix the failed health checks", data);
 
       if (!data.readiness.every((c) => c.ok))
-        return act("this repo is not ready", "fix the failed readiness checks (set the repo up with lth config set)", data);
+        return act(
+          "this repo is not ready",
+          "fix the failed readiness checks (set the repo up with lth config set, install the read hook with lth install)",
+          data,
+        );
 
       return done(data);
     },
@@ -91,6 +111,9 @@ const commands: Command[] = [
 ];
 
 function main(argv: string[]): Result {
+  // The hook answers in the agent's own format and fails closed: it never returns here.
+  if (argv[0] === "hook") runHook(argv[1], process.env.LTH_AGENT);
+
   const [name = "help", ...args] = argv;
   const command = commands.find((c) => c.name === name);
 
