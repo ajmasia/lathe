@@ -381,10 +381,20 @@ export const claude: AgentAdapter = {
     return { stdout: JSON.stringify({ systemMessage: message }) + "\n", stderr: message + "\n", exitCode: 0 };
   },
 
-  subagentCommand({ prompt, tools, model }) {
+  subagentCommand({ system, tools, model }) {
     const list = tools.join(",");
 
-    return ["claude", "-p", "--tools", list, "--allowedTools", list, ...(model ? ["--model", model] : []), "--", prompt];
+    // `--opt=value` keeps a value that starts with a dash a value; no MCP server and no session kept.
+    return [
+      "claude",
+      "-p",
+      `--system-prompt=${system}`,
+      `--tools=${list}`,
+      ...(tools.length > 0 ? [`--allowedTools=${list}`] : []),
+      "--strict-mcp-config",
+      "--no-session-persistence",
+      ...(model ? [`--model=${model}`] : []),
+    ];
   },
 
   sessionCommand({ prompt }) {
