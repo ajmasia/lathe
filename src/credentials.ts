@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve, sep } from "node:path";
 
 export interface Where {
@@ -14,6 +14,9 @@ interface Rule {
   home?: string[];
   test?: (path: string, where: Where) => boolean;
 }
+
+/** Matched by a word in a name, so a bare shell word counts as one only when the file is there. */
+const TOKEN_FILE = "a token file";
 
 const under = (path: string, dir: string) => path === dir || path.startsWith(dir + sep);
 
@@ -31,7 +34,7 @@ const RULES: Rule[] = [
   { kind: "a vault token", home: [".vault-token"] },
   { kind: "a shell history", home: [".bash_history", ".zsh_history", ".local/share/fish/fish_history"] },
   {
-    kind: "a token file",
+    kind: TOKEN_FILE,
     test: (path, where) => under(path, resolve(where.home, ".config")) && /token|secret|credential/i.test(basename(path)),
   },
   {
@@ -124,6 +127,8 @@ export function commandCredential(command: string, where: Where): string | undef
       if (name === "") continue;
 
       const kind = credentialReason(name, where);
+
+      if (kind === TOKEN_FILE && !/[/~$]/.test(name) && !existsSync(absolute(name, where))) continue;
 
       if (kind) return kind;
     }

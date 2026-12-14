@@ -112,3 +112,15 @@ test("a glob with braces is judged as each name it lists", (t) => {
   assert.equal(hook(home, call(home, "Glob", { pattern: "{.env,.env.local}" })).decision, "deny");
   assert.equal(hook(home, call(home, "Glob", { pattern: "src/**/*.{ts,js}" })).decision, undefined);
 });
+
+test("a glob with ?, a character class or a star inside a name is judged as the credential names it can match", (t) => {
+  const home = tempDir(t);
+
+  for (const glob of ["id_*", "*.pe?", "*.[pk]em", ".en?", "**/id_*"]) {
+    assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob })).decision, "deny", glob);
+  }
+
+  for (const glob of ["*.ts", "src/**/*.md", "test_?.js", "[A-Z]*.txt"]) {
+    assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob })).decision, undefined, glob);
+  }
+});

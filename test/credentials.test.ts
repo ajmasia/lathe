@@ -173,3 +173,16 @@ test("shell commands: braces are expanded before judging", () => {
 test("the agent's credential files may be absolute", () => {
   assert.ok(isCredentialPath("/srv/claude/.credentials.json", { home, cwd, agent: ["/srv/claude/.credentials.json"] }));
 });
+
+test("shell commands: a word like token under ~/.config is a token file only when it is there", (t) => {
+  const root = tempDir(t);
+  const dir = join(root, ".config", "nvim");
+
+  mkdirSync(join(root, ".config", "tool"), { recursive: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, ".config", "tool", "token"), "x");
+
+  assert.ok(!commandTouchesCredential('git commit -m "fix token refresh"', { home: root, cwd: dir }));
+  assert.ok(!commandTouchesCredential("rg secret lua/", { home: root, cwd: dir }));
+  assert.ok(commandTouchesCredential("cat token", { home: root, cwd: join(root, ".config", "tool") }));
+});
