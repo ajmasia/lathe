@@ -45,6 +45,12 @@ const RULES: Rule[] = [
   { kind: "an SSH key", test: (path) => /^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/.test(basename(path)) },
 ];
 
+/** The credential files and folders named by place: the home's and the agent's, absolute. */
+export const credentialPaths = (where: Where): string[] => [
+  ...RULES.flatMap((rule) => (rule.home ?? []).map((p) => resolve(where.home, p))),
+  ...(where.agent ?? []).map((p) => resolve(where.home, p)),
+];
+
 /** Public keys and known hosts are not secrets, even inside ~/.ssh. */
 const PUBLIC = (path: string) => /\.pub$/.test(path) || basename(path) === "known_hosts";
 

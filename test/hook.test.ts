@@ -124,3 +124,22 @@ test("a glob with ?, a character class or a star inside a name is judged as the 
     assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob })).decision, undefined, glob);
   }
 });
+
+test("globs read as ripgrep reads them: ** as no folder too, any depth without a slash, * over a leading dot", (t) => {
+  const home = tempDir(t);
+  const grep = (path: string, glob: string) => hook(home, call(home, "Grep", { pattern: "x", path, glob })).decision;
+
+  for (const glob of ["**/.aws/credentials", "**/.ssh/config", "**/.aws/*", "hosts.yml", "credentials", "config.json", "*credentials*"]) {
+    assert.equal(grep(home, glob), "deny", glob);
+  }
+
+  assert.equal(grep(join(home, ".config"), "**/gh/hosts.yml"), "deny");
+  assert.equal(grep(join(home, ".claude"), "*.json"), "deny");
+  assert.equal(grep(join(home, "project"), "*env"), "deny");
+  assert.equal(grep(join(home, "project"), "**/*rc"), "deny");
+  assert.equal(hook(home, call(home, "Glob", { pattern: join(home, "**", ".aws", "credentials") })).decision, "deny");
+
+  for (const glob of ["*.ts", "**/*.md", "*", "**/*", "src/**/*.test.ts"]) {
+    assert.equal(grep(home, glob), undefined, glob);
+  }
+});

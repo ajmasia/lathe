@@ -1,5 +1,5 @@
-import { join } from "node:path";
-import { commandCredential, credentialReason, expandBraces, type Where } from "./credentials.ts";
+import { join, resolve } from "node:path";
+import { commandCredential, credentialPaths, credentialReason, expandBraces, type Where } from "./credentials.ts";
 
 /** What a tool call would read, in terms no agent owns. */
 export type ReadRequest =
@@ -39,64 +39,75 @@ const CANDIDATES = [
   "secret",
 ];
 
-const WILD = /[*?[]/;
+const escape = (c: string) => c.replace(/[.+^${}()|\\\][]/g, "\\$&");
 
-/** One path segment of a glob as a regular expression: `*`, `?` and character classes. */
-function segmentRegex(segment: string): RegExp {
+/**
+ * A glob over full paths as ripgrep reads it: a `**` folder is any number of folders, none included; `*` and `?`
+ * stay in one folder and match a leading dot too; character classes as written.
+ */
+function globRegex(glob: string): RegExp {
   let out = "";
 
-  for (let i = 0; i < segment.length; i++) {
-    const c = segment[i]!;
-    const end = c === "[" ? segment.indexOf("]", i + 2) : -1;
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]!;
+    const end = c === "[" ? glob.indexOf("]", i + 2) : -1;
 
-    if (c === "*") out += ".*";
-    else if (c === "?") out += ".";
+    if (glob.startsWith("**/", i)) {
+      out += "(?:[^/]*/)*";
+      i += 2;
+    } else if (glob.startsWith("**", i)) {
+      out += ".*";
+      i += 1;
+    } else if (c === "*") out += "[^/]*";
+    else if (c === "?") out += "[^/]";
     else if (end > 0) {
-      const body = segment.slice(i + 1, end).replaceAll("\\", "\\\\");
+      const body = glob.slice(i + 1, end).replaceAll("\\", "\\\\");
 
       out += `[${body.startsWith("!") ? "^" + body.slice(1) : body}]`;
       i = end;
-    } else out += c.replace(/[.+^${}()|\\\][]/g, "\\$&");
+    } else out += escape(c);
   }
 
   return new RegExp(`^${out}$`);
 }
 
-/** A glob with its wildcards read one way: `*` and `?` as `fill`, a character class as its first character. */
-const filled = (glob: string, fill: string) =>
-  glob
-    .replaceAll("**", "x")
-    .replace(/\[!?([^\]])[^\]]*\]/g, "$1")
-    .replaceAll("*", fill)
-    .replaceAll("?", fill || "x");
+/** Concrete credential paths a glob under `base` is tried against: the home's credential files and folders, and credential names under `base`. */
+function probes(base: string, where: Where): string[] {
+  const out: string[] = [];
+
+  for (const path of credentialPaths(where)) out.push(path, `${path}/x`, ...CANDIDATES.map((c) => `${path}/${c}`));
+
+  for (const c of CANDIDATES) out.push(`${base}/${c}`, `${base}/x/${c}`);
+
+  return out;
+}
 
 /**
- * A glob judged as the paths it could match: each name of a brace list with its wildcards read as
- * nothing and as a name, then, when its last segment names something, each credential name it matches.
+ * A glob judged as the paths it could match. A glob with no slash matches at any depth, as ripgrep's
+ * do. When it names something (not only wildcards), it is tried against concrete
+ * credential paths; a glob of only wildcards is a search over everything, which is allowed.
  */
-function patternReason(pattern: string, where: Where): string | undefined {
+function patternReason(pattern: string, base: string, where: Where): string | undefined {
   for (const name of expandBraces(pattern)) {
-    for (const fill of ["", "x"]) {
-      const kind = credentialReason(filled(name, fill), where);
+    const glob = name.startsWith("/") ? name : name.includes("/") ? join(base, name) : `${base}/**/${name}`;
+    const literal = name.replace(/\[[^\]]*\]/g, "").replace(/[*?/]/g, "");
+
+    if (!/[*?[]/.test(glob)) {
+      const kind = credentialReason(glob, where);
 
       if (kind) return kind;
+
+      continue;
     }
 
-    const slash = name.lastIndexOf("/");
-    const last = name.slice(slash + 1);
-    const literal = last.replace(/\[[^\]]*\]/g, "").replace(/[*?]/g, "");
+    if (literal === "") continue;
 
-    if (!WILD.test(last) || literal === "") continue;
+    const regex = globRegex(glob);
 
-    const regex = segmentRegex(last);
-    const dir = filled(name.slice(0, slash + 1), "x");
+    for (const probe of probes(base, where)) {
+      if (!regex.test(probe)) continue;
 
-    for (const candidate of CANDIDATES) {
-      if (candidate.startsWith(".") && !last.startsWith(".")) continue;
-
-      if (!regex.test(candidate)) continue;
-
-      const kind = credentialReason(dir + candidate, where);
+      const kind = credentialReason(probe, where);
 
       if (kind) return kind;
     }
@@ -118,7 +129,7 @@ export function judge(request: ReadRequest, where: Where): string | undefined {
       return undefined;
 
     case "patterns": {
-      const base = request.base ?? where.cwd;
+      const base = resolve(where.cwd, (request.base ?? where.cwd).replace(/^~(?=\/|$)/, where.home));
 
       for (const path of request.paths ?? []) {
         const kind = credentialReason(path, where);
@@ -127,7 +138,7 @@ export function judge(request: ReadRequest, where: Where): string | undefined {
       }
 
       for (const pattern of request.patterns) {
-        const kind = patternReason(pattern.startsWith("/") ? pattern : join(base, pattern), where);
+        const kind = patternReason(pattern.replace(/^~(?=\/|$)/, where.home), base, where);
 
         if (kind) return kind;
       }
