@@ -16,6 +16,7 @@ import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { trackerFor, trackerNamed } from "./trackers/index.ts";
+import { moveCommand, resumeTask, startTask } from "./work.ts";
 
 interface Command {
   name: string;
@@ -147,6 +148,27 @@ const commands: Command[] = [
     summary: "propose the repo's config (tracker, forge, base branch, commands) from the repo itself, reading only",
     positional: 1,
     run: ([action]) => (action === "detect" ? done(detect(process.cwd())) : fail("wrong arguments for setup", "lth setup detect")),
+  },
+  {
+    name: "work",
+    usage: "lth work start <issue> | lth work move <issue> <state>",
+    summary: "start a task (its branch, work file, state and event log, outside the repo) or move it to another state",
+    positional: 3,
+    run: ([action, issue, state]) => {
+      if (action === "start" && issue !== undefined && state === undefined)
+        return startTask(trackerFor(process.cwd()), issue, process.cwd());
+
+      if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, process.cwd());
+
+      return fail("wrong arguments for work", "lth work start <issue> | lth work move <issue> <state>");
+    },
+  },
+  {
+    name: "resume",
+    usage: "lth resume [<issue>]",
+    summary: "a task's state, criteria, evidence and next step; the task of the current branch when no issue is given",
+    positional: 1,
+    run: ([issue]) => resumeTask(issue, process.cwd()),
   },
   {
     name: "install",

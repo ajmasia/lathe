@@ -22,6 +22,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   review when the destination is public or its readers are unknown: its findings come with the preview
   and do not block; when it cannot run, the preview says so. Trackers answer `repo.visibility` in the
   contract.
+- Task state (ADR 0006): `lth work start <issue>` opens a task outside the repo, with a work file (intent,
+  criteria from the issue, evidence, next step), a state file and an append-only event log. It creates the
+  branch `<type>/<issue>-<slug>` from the base and moves the issue to in progress (`status/in-progress` on
+  GitHub; `issue.status` for external adapters); starting again keeps what is there. `lth work move <issue>
+  <state>` is the only way a task changes state: `new`, `aligned`, `building`, `built`, `delivering`,
+  `in_review`, `done`, and `blocked`, which returns to where it was; every other move is refused naming the
+  allowed ones. `lth resume [<issue>]` gives the state, criteria, evidence and next step, for the branch's
+  task by default. The read hook denies the agent's file tools writing a task's state or any event log.
 - GitHub on lathe's tracker and forge contract, through `gh` and its login: `lth issue <n>` gives an
   issue with its labels and every comment (all pages), with what others wrote marked and flattened to a
   safe line whose mentions notify nobody. `lth comment <n> --body-file <f>` runs the scanner and returns

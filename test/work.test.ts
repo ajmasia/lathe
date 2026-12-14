@@ -1,0 +1,149 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
+import { ghState, standIns, withStandIns } from "./trackers.ts";
+
+type T = Parameters<typeof tempDir>[0];
+
+function setup(t: T) {
+  const home = tempDir(t);
+  const state = ghState(1);
+
+  state.issues["owner/repo#6"].labels = ["type/feature", "status/ready-for-agent", "area/core"];
+  state.issues["owner/repo#6"].body = "## What\nx\n\n## Criteria\n- [ ] It starts.\n- [ ] It resumes.\n\n## Check\ny";
+
+  const s = standIns(t, state);
+  const env = withStandIns(isolatedEnv(home), s);
+  const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
+
+  lth(repo, env, "config", "set", "git.base", "main");
+
+  const labels = () => (JSON.parse(readFileSync(s.stateFile, "utf8")) as ReturnType<typeof ghState>).issues["owner/repo#6"].labels;
+  const taskDir = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "6");
+
+  return { home, env, repo, labels, taskDir };
+}
+
+test("lth work start opens the task outside the repo, creates its branch from the base and moves the issue to in progress", (t) => {
+  const { env, repo, labels, taskDir } = setup(t);
+  const r = lth(repo, env, "work", "start", "6");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.task.branch, "feat/6-github-on-the-contract");
+  assert.equal(r.json.data.task.state, "new");
+  assert.equal(git(repo, env, "branch", "--show-current"), "feat/6-github-on-the-contract");
+  assert.deepEqual(labels(), ["type/feature", "area/core", "status/in-progress"]);
+
+  for (const f of ["work.md", "state.json", "events.jsonl"]) assert.ok(existsSync(join(taskDir, f)), f);
+
+  assert.match(readFileSync(join(taskDir, "work.md"), "utf8"), /## Criteria\n\n- \[ \] It starts\.\n- \[ \] It resumes\./);
+  assert.equal(git(repo, env, "status", "--porcelain", "--ignored"), "", "nothing in the repo");
+});
+
+test("starting a task again keeps its files and switches back to its branch", (t) => {
+  const { env, repo, taskDir } = setup(t);
+
+  lth(repo, env, "work", "start", "6");
+  writeFileSync(join(taskDir, "work.md"), "# mine\n");
+  git(repo, env, "switch", "-q", "main");
+
+  const r = lth(repo, env, "work", "start", "6");
+
+  assert.equal(r.code, 0);
+  assert.equal(r.json.data.created, false);
+  assert.equal(readFileSync(join(taskDir, "work.md"), "utf8"), "# mine\n");
+  assert.equal(git(repo, env, "branch", "--show-current"), "feat/6-github-on-the-contract");
+});
+
+test("a task is moved only through lth work move, each move checked", (t) => {
+  const { env, repo, taskDir } = setup(t);
+
+  lth(repo, env, "work", "start", "6");
+
+  assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
+
+  const refused = lth(repo, env, "work", "move", "6", "done");
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.json.hint ?? "", /building, blocked/);
+
+  const events = readFileSync(join(taskDir, "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+
+  assert.deepEqual(
+    events.map((e) => e.event),
+    ["started", "status", "moved"],
+  );
+});
+
+test("a task started, the session gone, and resumed: state, criteria, evidence and next step come back", (t) => {
+  const { env, repo, taskDir } = setup(t);
+
+  lth(repo, env, "work", "start", "6");
+  lth(repo, env, "work", "move", "6", "aligned");
+  lth(repo, env, "work", "move", "6", "building");
+
+  const work = readFileSync(join(taskDir, "work.md"), "utf8")
+    .replace("- [ ] It starts.", "- [x] It starts.")
+    .replace("<per criterion: the command and what it showed, or `not run` and why>", "It starts: lth work start 6 exit 0.")
+    .replace("<the single next step>", "Write the resume test.");
+
+  writeFileSync(join(taskDir, "work.md"), work);
+
+  // A new process, with nothing but the files: the branch names the task.
+  const r = lth(repo, env, "resume");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.task.state, "building");
+  assert.deepEqual(r.json.data.criteria, [
+    { text: "It starts.", met: true },
+    { text: "It resumes.", met: false },
+  ]);
+  assert.equal(r.json.data.evidence, "It starts: lth work start 6 exit 0.");
+  assert.equal(r.json.data.next, "Write the resume test.");
+  assert.match(r.json.data.step, /lth work move 6 built/);
+});
+
+test("resume with no task says how to start one", (t) => {
+  const { env, repo } = setup(t);
+  const r = lth(repo, env, "resume", "6");
+
+  assert.equal(r.code, 3);
+  assert.match(r.json.hint ?? "", /lth work start 6/);
+});
+
+test("a task does not start over uncommitted changes", (t) => {
+  const { env, repo } = setup(t);
+
+  writeFileSync(join(repo, "a.txt"), "a");
+  git(repo, env, "add", "a.txt");
+
+  const r = lth(repo, env, "work", "start", "6");
+
+  assert.equal(r.code, 1);
+  assert.match(r.json.error ?? "", /uncommitted/);
+});
+
+test("a tracker that cannot move the issue leaves the task started, with a warning in the answer and the log", (t) => {
+  const { env, repo, home } = setup(t);
+  const ro = { ...env, STANDIN_READONLY: "1" };
+
+  lth(repo, ro, "config", "set", "tracker", "tool:standin");
+
+  const r = lth(repo, ro, "work", "start", "7");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.created, true);
+  assert.match(r.json.data.warning, /not moved to in-progress/);
+
+  const log = readFileSync(
+    join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "7", "events.jsonl"),
+    "utf8",
+  );
+
+  assert.match(log, /status-failed/);
+});
