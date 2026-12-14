@@ -266,3 +266,28 @@ test("review 2: a file of comments only keeps them, a list on the way is refused
   assert.equal(r.code, 1);
   assert.match(readFileSync(target, "utf8"), /- x/);
 });
+
+test("review 3: a relative local remote resolves from the main worktree, also in a linked worktree", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const parent = tempDir(t);
+  const a = join(parent, "A");
+  git(repo, env, "clone", "-q", repo, a);
+  git(a, env, "remote", "set-url", "origin", "git@github.com:owner/repo.git");
+  const b = join(parent, "B");
+  git(a, env, "clone", "-q", a, b);
+  git(b, env, "remote", "set-url", "origin", "../A");
+  const wt = join(parent, "far", "deeper", "wt");
+  git(b, env, "worktree", "add", "-q", wt, "-b", "w");
+  assert.equal(lth(wt, env, "repo").json.data.id, "github.com/owner/repo");
+});
+
+test("review 3: a shallow clone without a remote id is refused with a hint", (t) => {
+  const { env, repo } = setup(t);
+  git(repo, env, "commit", "-q", "--allow-empty", "-m", "second");
+  git(repo, env, "commit", "-q", "--allow-empty", "-m", "third");
+  const e = join(tempDir(t), "e");
+  git(repo, env, "clone", "-q", "--depth", "1", `file://${repo}`, e);
+  const r = lth(e, env, "repo");
+  assert.equal(r.code, 1);
+  assert.match(r.json.hint ?? "", /unshallow/);
+});

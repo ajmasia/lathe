@@ -18,7 +18,7 @@ export interface RepoIdentity {
 export function normaliseRemote(url: string): string | undefined {
   let host: string;
   let path: string;
-  const scp = /^(?:[^@/]+@)?([^:/]+):(?!\/)(.+)$/.exec(url);
+  const scp = /^(?:[^@/]+@)?([^:/]+):(.+)$/.exec(url);
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
     let parsed: URL;
     try {
@@ -41,6 +41,7 @@ export function normaliseRemote(url: string): string | undefined {
   } else {
     return undefined;
   }
+  if (host === "" || host.startsWith(".")) return undefined;
   const segments = path.replace(/\/+$/, "").replace(/\.git$/, "").split("/").filter((s) => s !== "");
   if (segments.length === 0 || segments.some((s) => s === "." || s === "..")) return undefined;
   return [host.toLowerCase(), ...segments].join("/");
@@ -55,6 +56,11 @@ function remoteUrl(cwd: string): string | undefined {
   return url.ok ? url.out : undefined;
 }
 
+/** The main worktree's top: the first entry git lists. */
+function mainWorktree(cwd: string): string | undefined {
+  return /^worktree (.+)$/m.exec(git(cwd, "worktree", "list", "--porcelain").out)?.[1];
+}
+
 /** A local remote (a path or a file URL) as the directory it points to, resolved from `cwd`. */
 function localRemoteDir(url: string, cwd: string): string | undefined {
   let path = url;
@@ -67,9 +73,9 @@ function localRemoteDir(url: string, cwd: string): string | undefined {
   } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || /^[^/]+:/.test(url)) {
     return undefined;
   }
-  // git resolves a relative remote from the top of the working tree, not from the cwd.
-  const top = git(cwd, "rev-parse", "--show-toplevel");
-  return resolve(top.ok ? top.out : cwd, path);
+  // A relative remote resolves from the main worktree's top: the same for the cwd's subdirectories
+  // and for linked worktrees at any depth.
+  return resolve(mainWorktree(cwd) ?? cwd, path);
 }
 
 /**
@@ -95,9 +101,7 @@ function idFromRemote(cwd: string, seen = new Set<string>()): string | undefined
  * branches agree, and merging an unrelated history (a second parent) does not change it.
  */
 function rootCommit(cwd: string): string | undefined {
-  const list = git(cwd, "worktree", "list", "--porcelain").out;
-  const main = /^worktree (.+)$/m.exec(list)?.[1];
-  for (const dir of [main, cwd]) {
+  for (const dir of [mainWorktree(cwd), cwd]) {
     if (!dir) continue;
     const roots = git(dir, "rev-list", "--first-parent", "--max-parents=0", "HEAD");
     const first = roots.ok ? roots.out.split("\n").filter(Boolean)[0] : undefined;
@@ -115,6 +119,12 @@ export function repoIdentity(cwd: string): RepoIdentity {
   const fromRemote = idFromRemote(cwd, new Set([resolve(root), git(cwd, "rev-parse", "--absolute-git-dir").out]));
   if (fromRemote) return { id: fromRemote, source: "remote", root };
 
+  if (git(cwd, "rev-parse", "--is-shallow-repository").out === "true") {
+    throw new LthError(
+      "this is a shallow clone with no remote that gives an id: its first commit is not the repo's",
+      "fetch the whole history (git fetch --unshallow) or add a remote with a host, then run lth again",
+    );
+  }
   const first = rootCommit(cwd);
   if (!first) {
     throw new LthError(

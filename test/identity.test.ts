@@ -34,3 +34,14 @@ test("dot segments and empty paths are refused", () => {
   assert.equal(normaliseRemote("git@github.com:./repo.git"), undefined);
   assert.equal(normaliseRemote("https://github.com/"), undefined);
 });
+
+test("review 3: scp-like remotes with an absolute path give an id", () => {
+  assert.equal(normaliseRemote("git@server:/srv/repo.git"), "server/srv/repo");
+  assert.equal(normaliseRemote("ssh://git@server/srv/repo.git"), "server/srv/repo");
+});
+
+test("review 3: dot hosts are refused", () => {
+  for (const url of ["git@..:x/y", "ssh://../x/y", "ssh://git@..:22/x/y", "https://../x/y", "ssh://./x/y", "git@.:x/y"]) {
+    assert.equal(normaliseRemote(url), undefined, url);
+  }
+});
