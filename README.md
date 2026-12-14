@@ -1,0 +1,22 @@
+# lathe
+
+A personal harness for coding agents, run as `lth`. Claude Code first; built to be portable to other agents.
+
+Status: design. Nothing here works yet.
+
+What it aims for:
+
+- **Nothing in the repo by default.** Config, state and work files live under your own directories,
+  keyed by the repo; a repo carries lathe's files only when you choose so.
+- **Nothing leaves without passing a gate.** Commits, pushes, comments, pull requests and notes are
+  checked for secrets and private details, and shown to you before they are published.
+- **Small.** Code only where an agent's instructions are not enough: guarantees, tested mechanics
+  (git, tracker, forge) and state across sessions. Everything else is a skill.
+- **Parallel work in worktrees**, as a first step towards running several tasks at once.
+
+See [docs/prior-art.md](docs/prior-art.md) for where the ideas come from.
+The decisions taken so far are in [docs/decisions](docs/decisions/README.md).
+
+## License
+
+MIT.

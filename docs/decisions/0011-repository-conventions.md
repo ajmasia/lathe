@@ -1,0 +1,26 @@
+# 0011. Repository conventions: git and language
+
+- Status: accepted · 2026-12-14
+
+## Context
+lathe is developed the way it will make agents work elsewhere, with the conventions ai-rig settled
+on for itself.
+
+## Decision
+- `main` is the trunk and always usable. Nobody but the user pushes or merges into it. The only
+  exception is the first commit of the repo, which has nothing to branch from.
+- One short-lived branch per issue: `<type>/<issue>-<slug>` (`feat/12-repo-identity`).
+- Every change reaches `main` through a GitHub pull request that closes its issue (`Closes #N`). CI
+  runs on the pull request; the user reviews and merges once it is green.
+- Conventional Commits, lower case, with the component as scope when there is one (`feat(gate): …`,
+  `fix(git): …`; the components are the `area/*` labels). No `Co-Authored-By` or other attribution
+  trailers.
+- `CHANGELOG.md` is updated under `Unreleased` in the same change, in the Keep a Changelog format.
+- Versions are annotated SemVer tags (`v0.1.0`). No per-version branches.
+- Everything in the repo is English: code, commits, branches, issues, pull requests and comments.
+  Only the conversation with the user follows their language.
+- Issues and pull requests are written as if the repo were already public: no private context.
+
+## Consequences
+- Single maintainer: no Git Flow, no `develop`.
+- The deliver skill automates branch, pull request and CI; the merge stays human.

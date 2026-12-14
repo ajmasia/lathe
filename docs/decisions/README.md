@@ -1,0 +1,21 @@
+# Decisions
+
+Architecture decision records: one file per decision, numbered, never rewritten once accepted. A
+decision that changes an earlier one is a new record that says which one it supersedes.
+
+Each record has a status line, the context that forced the decision, the decision and its
+consequences.
+
+| # | Decision |
+|---|---|
+| [0001](0001-built-with-ai-rig.md) | lathe is built with ai-rig until it can build itself |
+| [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default |
+| [0003](0003-security-model.md) | Security against accidents: four small pieces |
+| [0004](0004-external-systems.md) | Writes to external systems go through the CLI's API calls |
+| [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract |
+| [0006](0006-task-state.md) | Task state: a work file, a state file and an event log |
+| [0007](0007-parallel-work-in-worktrees.md) | Parallel work in worktrees with a swappable launcher |
+| [0008](0008-typescript-on-node.md) | TypeScript on Node, without a build step |
+| [0009](0009-agent-adapter.md) | A thin agent adapter from day one |
+| [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory |
+| [0011](0011-repository-conventions.md) | Repository conventions: git and language |
