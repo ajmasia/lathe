@@ -158,6 +158,7 @@ test("the other tools that run shell commands are judged like Bash", (t) => {
   assert.equal(hook(home, call(home, "Monitor", { command: "cat ~/.netrc", description: "x" })).decision, "deny");
   assert.equal(hook(home, call(home, "PowerShell", { command: "Get-Content ~/.ssh/id_rsa" })).decision, "deny");
   assert.equal(hook(home, call(home, "Monitor", { command: "tail -f build.log", description: "x" })).decision, undefined);
+  assert.equal(hook(home, call(home, "Monitor", { ws: { url: "wss://example.org" }, description: "x" })).status, 0);
 });
 
 test("a glob that names folders before a credential name is judged in those folders", (t) => {

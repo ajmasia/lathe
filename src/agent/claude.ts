@@ -4,6 +4,7 @@ import { dirname, join, parse } from "node:path";
 import { LthError } from "../output.ts";
 import { stateHome } from "../paths.ts";
 import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, Status } from "./adapter.ts";
+import type { ReadRequest } from "../guard.ts";
 
 type Json = Record<string, unknown>;
 
@@ -194,6 +195,13 @@ const str = (value: unknown, what: string): string => {
 
 const optional = (value: unknown, what: string): string | undefined => (value === undefined ? undefined : str(value, what));
 
+/** A tool that may run a shell command: judged like Bash when it does, passed when it does not (a WebSocket Monitor). */
+const shellCommand = (value: unknown): ReadRequest => {
+  const command = optional(value, "command");
+
+  return command ? { kind: "command", command } : { kind: "none" };
+};
+
 export const claude: AgentAdapter = {
   name: "claude",
   capabilities: { hooks: true, subagent: true, otherModel: true, session: true },
@@ -348,9 +356,11 @@ export const claude: AgentAdapter = {
       }
 
       case "Bash":
+        return { cwd, request: { kind: "command", command: str(a.command, "command") } };
+
       case "Monitor":
       case "PowerShell":
-        return { cwd, request: { kind: "command", command: str(a.command, "command") } };
+        return { cwd, request: shellCommand(a.command) };
 
       default:
         return { cwd, request: { kind: "none" } };
