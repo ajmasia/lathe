@@ -283,3 +283,50 @@ test("tags pushed are checked: their names, messages and the commits only they r
 
   assert.match(bash(env, repo, "git push origin jane-roe-tag").reason, /the user's identity in a tag name/);
 });
+
+test("a commit's findings deny even when a later push in the same command fails to scan", (t) => {
+  const { env, repo } = setup(t);
+
+  stage(env, repo, "a.txt", TOKEN + "\n");
+
+  assert.match(bash(standIn(t, env, 1), repo, "git commit -m x && git push").reason, /a GitHub token in a\.txt:1/);
+});
+
+test("git add -A with a path checks only that path", (t) => {
+  const { env, repo } = setup(t);
+
+  writeFileSync(join(repo, "notes.txt"), TOKEN + "\n");
+  mkdirSync(join(repo, "src"));
+  writeFileSync(join(repo, "src", "a.ts"), "export const a = 1;\n");
+
+  assert.equal(bash(env, repo, "git add -A src && git commit -m x").decision, undefined);
+});
+
+test("a message given on stdin through a heredoc is checked", (t) => {
+  const { home, env, repo } = setup(t);
+
+  stage(env, repo, "a.txt", "a\n");
+
+  assert.match(bash(env, repo, `git commit -F - <<'EOF'\nfix: see ${home}/notes\nEOF`).reason, /a home path in the commit message/);
+});
+
+test("push.followTags in the git config pushes tags, so they are checked", (t) => {
+  const { env, repo } = setup(t);
+
+  git(repo, env, "config", "push.followTags", "true");
+  git(repo, env, "tag", "-a", "v1", "-m", "release " + TOKEN);
+
+  assert.match(bash(env, repo, "git push").reason, /a GitHub token in tag v1 message/);
+});
+
+test("a scanner failure is logged in the repo the command acts on", (t) => {
+  const { home, env, repo } = setup(t);
+  const other = tempDir(t);
+
+  stage(env, repo, "a.txt", "a\n");
+
+  const r = bash(standIn(t, env, 7), other, `git -C ${repo} commit -m a`);
+
+  assert.match(r.warning ?? "", /WARNING/);
+  assert.ok(existsSync(join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "events.jsonl")));
+});

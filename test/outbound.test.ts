@@ -101,9 +101,32 @@ test("a subshell and a cd before git are followed", () => {
   assert.equal(gitActions("cd ../b && git -C sub push").at(0)?.dir, "../b/sub");
 });
 
-test("a git add notes what it stages: named paths, tracked changes or everything", () => {
-  assert.deepEqual(gitActions("git add a.ts b.ts && git commit -m x").at(0)?.added, ["a.ts", "b.ts"]);
-  assert.equal(gitActions("git add -A && git commit -m x").at(0)?.added, "all");
-  assert.equal(gitActions("git add -u && git commit -m x").at(0)?.added, "tracked");
-  assert.equal(gitActions("git commit -m x").at(0)?.added, undefined);
+test("a git add notes what it stages: the paths it names, and whether untracked files come too", () => {
+  const added = (command: string) => gitActions(command).at(0)?.added;
+
+  assert.deepEqual(added("git add a.ts b.ts && git commit -m x"), { paths: ["a.ts", "b.ts"], untracked: true });
+  assert.deepEqual(added("git add -A && git commit -m x"), { paths: [], untracked: true });
+  assert.deepEqual(added("git add -A src && git commit -m x"), { paths: ["src"], untracked: true });
+  assert.deepEqual(added("git add -u && git commit -m x"), { paths: [], untracked: false });
+  assert.deepEqual(added("git add -u src && git commit -m x"), { paths: ["src"], untracked: false });
+  assert.equal(added("git commit -m x"), undefined);
+});
+
+test("a cd inside a subshell ends with it", () => {
+  assert.deepEqual(
+    gitActions("(cd sub && git commit -m x) && git push").map((c) => [c.action, c.dir]),
+    [
+      ["commit", "sub"],
+      ["push", undefined],
+    ],
+  );
+});
+
+test("a heredoc body is one word, not commands, and -F - reads it as the message", () => {
+  assert.deepEqual(gitActions("cat > notes.md <<'EOF'\ngit push origin main\nEOF"), []);
+
+  const [call] = gitActions("git commit -F - <<'EOF'\nfix: a\n\nbody\nEOF\n");
+
+  assert.equal(call?.action, "commit");
+  assert.equal(call?.message, "fix: a\n\nbody\n");
 });

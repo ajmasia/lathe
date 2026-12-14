@@ -19,11 +19,13 @@ const SEPARATORS = new Set([";", "&&", "||", "|", "&", "\n", "(", ")"]);
 
 /**
  * A command's words, with quoted text kept whole (quotes dropped, `\"` kept inside double quotes)
- * and the separators `;`, `&&`, `||`, `|`, `&`, parentheses and newlines as words of their own. Not a shell parser (ADR 0003): no expansion, no
+ * and the separators `;`, `&&`, `||`, `|`, `&`, parentheses and newlines as words of their own. A
+ * heredoc's body is one word, marked by a leading NUL, placed before the newline that ends its line. Not a shell parser (ADR 0003): no expansion, no
  * substitution, no redirection; only enough to tell words apart.
  */
 export function commandWords(command: string): string[] {
   const words: string[] = [];
+  const pending: { delim: string; tabs: boolean }[] = [];
   let word = "";
   let open = false;
 
@@ -56,6 +58,41 @@ export function commandWords(command: string): string[] {
     } else if (c === "\\" && i + 1 < command.length) {
       word += command[++i];
       open = true;
+    } else if (pair === "<<" && command[i + 2] !== "<") {
+      end();
+      words.push("<<");
+
+      const m = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|([^\s;&|()<>]+))/.exec(command.slice(i));
+
+      if (m) {
+        pending.push({ delim: m[2] ?? m[3] ?? m[4] ?? "", tabs: m[1] === "-" });
+        i += m[0].length - 1;
+      } else i++;
+    } else if (c === "\n" && pending.length > 0) {
+      end();
+
+      let at = i + 1;
+
+      for (const { delim, tabs } of pending.splice(0)) {
+        const lines: string[] = [];
+
+        while (at < command.length) {
+          const next = command.indexOf("\n", at);
+          const stop = next < 0 ? command.length : next;
+          const line = command.slice(at, stop);
+
+          at = stop + 1;
+
+          if ((tabs ? line.replace(/^\t+/, "") : line) === delim) break;
+
+          lines.push(line + "\n");
+        }
+
+        words.push("\0" + lines.join(""));
+      }
+
+      words.push("\n");
+      i = at - 1;
     } else if (pair === "&&" || pair === "||") {
       end();
       words.push(pair);
@@ -109,9 +146,11 @@ export interface GitCall {
   dir?: string;
   /**
    * What a `git add` earlier in the same command stages, so the index the commit uses is not built
-   * yet: the paths it names, every tracked change (`-u`) or everything (`-A`, `.` at the top).
+   * yet: the paths it names (none: the whole tree), and whether untracked files come too (not with `-u`).
    */
-  added?: string[] | "all" | "tracked";
+  added?: { paths: string[]; untracked: boolean };
+  /** A commit message given on stdin (`-F -`) by a heredoc. */
+  message?: string;
 }
 
 /**
@@ -124,6 +163,7 @@ export function gitActions(command: string): GitCall[] {
   const words = commandWords(command);
   let added: GitCall["added"];
   let cd: string | undefined;
+  const outer: (string | undefined)[] = [];
   let start = 0;
 
   while (start < words.length) {
@@ -132,9 +172,25 @@ export function gitActions(command: string): GitCall[] {
     while (stop < words.length && !SEPARATORS.has(words[stop]!)) stop++;
 
     const part = words.slice(start, stop);
+    const separator = words[stop];
 
     start = stop + 1;
 
+    const after = () => {
+      if (separator === "(") outer.push(cd);
+      else if (separator === ")") cd = outer.pop();
+    };
+
+    try {
+      call(part);
+    } finally {
+      after();
+    }
+  }
+
+  return out;
+
+  function call(part: string[]): void {
     let i = 0;
 
     for (;;) {
@@ -149,7 +205,7 @@ export function gitActions(command: string): GitCall[] {
 
     if (part[i] === "cd" && part[i + 1]) cd = within(cd, part[i + 1]!);
 
-    if (part[i] !== "git" && !part[i]?.endsWith("/git")) continue;
+    if (part[i] !== "git" && !part[i]?.endsWith("/git")) return;
 
     i++;
 
@@ -169,10 +225,20 @@ export function gitActions(command: string): GitCall[] {
 
     const where = dir === undefined ? cd : cd === undefined ? dir : within(cd, dir);
 
-    if (action === "commit" || action === "push") out.push({ action, words: part.slice(i + 1), dir: where, added });
-  }
+    if (action !== "commit" && action !== "push") return;
 
-  return out;
+    const rest = part.slice(i + 1);
+    const stdin = rest.some((w, k) => ((w === "-F" || w === "--file") && rest[k + 1] === "-") || w === "--file=-" || w === "-F-");
+    const body = rest.find((w) => w.startsWith("\0"));
+
+    out.push({
+      action,
+      words: rest.filter((w) => !w.startsWith("\0")),
+      dir: where,
+      added,
+      ...(stdin && body ? { message: body.slice(1) } : {}),
+    });
+  }
 }
 
 /** `dir` taken from `base`: an absolute `dir` as it is, a relative one joined to `base`. */
@@ -180,13 +246,15 @@ const within = (base: string | undefined, dir: string) => (base === undefined ||
 
 /** What a `git add` with these words stages, merged with what earlier adds staged. */
 function addedBy(words: string[], before: GitCall["added"]): GitCall["added"] {
-  if (before === "all" || words.some((w) => w === "-A" || w === "--all")) return "all";
+  const paths = words.filter((w) => !w.startsWith("-") && !w.startsWith("\0"));
+  const whole = words.some((w) => ["-A", "--all", "-u", "--update"].includes(w));
 
-  const paths = words.filter((w) => !w.startsWith("-"));
+  if (paths.length === 0 && !whole) return before;
 
-  if (paths.length === 0) return words.some((w) => w === "-u" || w === "--update") ? "tracked" : before;
+  const untracked = !words.some((w) => w === "-u" || w === "--update");
+  const merged = before && (before.paths.length === 0 || paths.length === 0) ? [] : [...(before?.paths ?? []), ...paths];
 
-  return [...(Array.isArray(before) ? before : []), ...paths];
+  return { paths: merged, untracked: untracked || (before?.untracked ?? false) };
 }
 
 function run(cwd: string, ...args: string[]): string {
@@ -253,9 +321,9 @@ export function diffChunks(diff: string, prefix = ""): Chunk[] {
   return chunks;
 }
 
-/** The message a commit command carries: its `-m` values and the file `-F` names. */
-function messageChunks(cwd: string, words: string[]): Chunk[] {
-  const chunks: Chunk[] = [];
+/** The message a commit command carries: its `-m` values, the file `-F` names, or a heredoc on stdin. */
+function messageChunks(cwd: string, words: string[], stdin?: string): Chunk[] {
+  const chunks: Chunk[] = stdin === undefined ? [] : [{ where: "the commit message", text: stdin }];
 
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
@@ -285,12 +353,14 @@ function messageChunks(cwd: string, words: string[]): Chunk[] {
 }
 
 /** Untracked files a `git add` before the commit may stage, as chunks; large or binary files are left out. */
-function untrackedChunks(cwd: string, paths: string[]): Chunk[] {
+function untrackedChunks(cwd: string, paths: string[], deadline: number): Chunk[] {
   const chunks: Chunk[] = [];
   const top = run(cwd, "rev-parse", "--show-toplevel").trim();
   const listed = run(cwd, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ...paths);
 
   for (const file of listed.split("\0").filter(Boolean)) {
+    if (Date.now() > deadline) throw new Error(`the scan took longer than ${BUDGET_MS / 1000} s`);
+
     const path = join(top, file);
 
     try {
@@ -314,24 +384,26 @@ const diffArgs = ["--no-color", "--no-ext-diff", "-U0", "--no-renames"];
  * a `git add` in the same command, what that add will stage (the paths it names, tracked changes, or
  * everything, untracked files included).
  */
-export function commitChunks(cwd: string, call: GitCall): Chunk[] {
-  const head = hasHead(cwd);
-  const tracked =
-    call.added === "all" || call.added === "tracked" || call.words.some((w) => w === "--all" || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(w));
-  const chunks = diffChunks(run(cwd, "diff", tracked && head ? "HEAD" : "--cached", ...diffArgs));
+export function commitChunks(cwd: string, call: GitCall, deadline: number): Chunk[] {
+  const all = call.words.some((w) => w === "--all" || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(w));
+  const chunks = diffChunks(run(cwd, "diff", all && hasHead(cwd) ? "HEAD" : "--cached", ...diffArgs));
 
-  if (Array.isArray(call.added)) {
-    chunks.push(...diffChunks(run(cwd, "diff", ...diffArgs, "--", ...call.added)), ...untrackedChunks(cwd, call.added));
-  } else if (call.added === "all") chunks.push(...untrackedChunks(cwd, []));
+  if (call.added) {
+    chunks.push(...diffChunks(run(cwd, "diff", ...diffArgs, "--", ...call.added.paths)));
 
-  return [...chunks, ...messageChunks(cwd, call.words)];
+    if (call.added.untracked) chunks.push(...untrackedChunks(cwd, call.added.paths, deadline));
+  }
+
+  return [...chunks, ...messageChunks(cwd, call.words, call.message)];
 }
 
-/** The local tags a push names or carries (`--tags`, `--follow-tags`, or by name in its words). */
+/** The local tags a push names or carries (`--tags`, `--follow-tags`, `--mirror`, `push.followTags`, or by name). */
 function pushedTags(cwd: string, words: string[]): string[] {
   const tags = run(cwd, "tag", "--list").split("\n").filter(Boolean);
 
-  if (words.some((w) => w === "--tags" || w === "--follow-tags")) return tags;
+  const follow = gitRaw(cwd, "config", "--bool", "push.followTags").out.trim() === "true";
+
+  if (follow || words.some((w) => w === "--tags" || w === "--follow-tags" || w === "--mirror")) return tags;
 
   const named = new Set(words.flatMap((w) => w.split(":")).map((w) => w.replace(/^\+?refs\/tags\//, "")));
 
@@ -402,9 +474,21 @@ export function pushChunks(cwd: string, call: GitCall, deadline: number): { chun
 /** What the outbound check found for one git action in a command. */
 export interface Outbound {
   action: GitAction;
+  /** The repo the action was checked in. */
+  dir: string;
   findings: Finding[];
   /** More unpushed commits than were scanned. */
   truncated: boolean;
+}
+
+/** The scanner could not finish: why, and the repo it was checking. */
+export class ScanError extends Error {
+  readonly dir: string;
+
+  constructor(message: string, dir: string) {
+    super(message);
+    this.dir = dir;
+  }
 }
 
 /** The chunks gitleaks runs on one at a time; above this it runs once on all of them. */
@@ -430,6 +514,40 @@ function gitleaksFindings(chunks: Chunk[], action: GitAction, priv: Private, dea
   }
 
   return found;
+}
+
+/** One git action checked in `dir`. Throws when it cannot finish and found nothing before. */
+function checkCall(call: GitCall, dir: string, home: string, deadline: number): Outbound {
+  const priv = privateOf(dir, home, ownNames(dir));
+  const { chunks, truncated } =
+    call.action === "commit" ? { chunks: commitChunks(dir, call, deadline), truncated: false } : pushChunks(dir, call, deadline);
+  const findings: Finding[] = [];
+
+  for (const chunk of chunks) {
+    if (Date.now() > deadline) {
+      if (findings.length > 0) break;
+
+      throw new Error(`the scan took longer than ${BUDGET_MS / 1000} s`);
+    }
+
+    findings.push(...scanChunk(chunk, priv));
+  }
+
+  try {
+    findings.push(...gitleaksFindings(chunks, call.action, priv, deadline));
+  } catch (e) {
+    // What the scanner already found still stops the command; only a scan with nothing found fails open.
+    if (findings.length === 0) throw e;
+  }
+
+  const seen = new Set<string>();
+
+  return {
+    action: call.action,
+    dir,
+    findings: findings.filter((f) => !seen.has(f.kind + f.where) && seen.add(f.kind + f.where)),
+    truncated,
+  };
 }
 
 /** The repo's own `host/owner/repo` and `owner/repo`, always fine to publish; none for a repo with no remote or commit yet. */
@@ -460,26 +578,15 @@ export function checkOutbound(command: string, cwd: string, home: string): Outbo
 
   for (const call of calls) {
     const dir = call.dir ? resolve(cwd, call.dir) : cwd;
-    const allow = ownNames(dir);
-    const priv = privateOf(dir, home, allow);
-    const { chunks, truncated } =
-      call.action === "commit" ? { chunks: commitChunks(dir, call), truncated: false } : pushChunks(dir, call, deadline);
-    const findings = chunks.flatMap((c) => scanChunk(c, priv));
 
     try {
-      findings.push(...gitleaksFindings(chunks, call.action, priv, deadline));
+      out.push(checkCall(call, dir, home, deadline));
     } catch (e) {
-      // What the scanner already found still stops the command; only a scan with nothing found fails open.
-      if (findings.length === 0) throw e;
+      // What an earlier action found still stops the command; only a command with nothing found fails open.
+      if (out.some((o) => o.findings.length > 0)) break;
+
+      throw new ScanError(e instanceof Error ? e.message.split("\n")[0]! : String(e), dir);
     }
-
-    const seen = new Set<string>();
-
-    out.push({
-      action: call.action,
-      findings: findings.filter((f) => !seen.has(f.kind + f.where) && seen.add(f.kind + f.where)),
-      truncated,
-    });
   }
 
   return out;

@@ -4,7 +4,7 @@ import type { AgentAdapter, HookAnswer } from "./agent/adapter.ts";
 import { adapterFor } from "./agent/index.ts";
 import { recordEvent } from "./events.ts";
 import { judge, RECOVER } from "./guard.ts";
-import { checkOutbound } from "./outbound.ts";
+import { checkOutbound, ScanError } from "./outbound.ts";
 
 const FAILED = "Recover: run lth doctor to see what is wrong; until it is fixed, ask the user to do this step.";
 
@@ -48,7 +48,7 @@ function outbound(adapter: AgentAdapter, command: string, cwd: string, home: str
     const truncated = results.find((r) => r.truncated);
 
     if (truncated) {
-      recordEvent(cwd, { event: "scanner-partial", action: truncated.action });
+      recordEvent(truncated.dir, { event: "scanner-partial", action: truncated.action });
 
       return adapter.warn(
         `lathe's outbound scanner checked only the newest unpushed commits of this ${truncated.action}; the rest went unchecked.`,
@@ -59,7 +59,9 @@ function outbound(adapter: AgentAdapter, command: string, cwd: string, home: str
   } catch (e) {
     const why = e instanceof Error ? e.message.split("\n")[0]! : String(e);
 
-    return adapter.warn(`WARNING: lathe's outbound scanner failed (${why}), so this command goes ahead unchecked.${logFailure(cwd, why)}`);
+    return adapter.warn(
+      `WARNING: lathe's outbound scanner failed (${why}), so this command goes ahead unchecked.${logFailure(e instanceof ScanError ? e.dir : cwd, why)}`,
+    );
   }
 }
 
