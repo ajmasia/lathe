@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Lint and format: ESLint with `typescript-eslint` and `@stylistic` enforces code laid out in blocks
+  separated by blank lines, Prettier formats and wraps long lines; `npm run lint` and `npm run format`,
+  and CI runs the lint (ADR 0015). The existing code is formatted.
+
 - `lth git`: root, main worktree, branch, base (from `--base`, the repo's config, `origin/HEAD`, what
   the remote reports, or `main`/`master`), the merge base a branch is measured from (the newer of
   the local and remote base's) and the files it changed, the same from any subdirectory or worktree.
@@ -20,3 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Decision record 0014: `yaml` is the one runtime dependency.
 - Decision records 0012 (the judge) and 0013 (the judge and a minimal review enter v0.1).
 - README, prior art, the MIT license and the first decision records (0001 to 0011).
+
+### Changed
+
+- TypeScript is pinned to 6.0 for the type check, until `typescript-eslint` supports TypeScript 7.

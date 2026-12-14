@@ -29,4 +29,6 @@ GitHub issues at https://github.com/ajmasia/lathe/issues. Labels: `type/*`, `sta
 - Install: `npm ci`.
 - Test: `npm test` (runs `node --test`); one file: `node --test test/<file>.test.ts`.
 - Type check: `npm run typecheck`.
+- Lint and format check: `npm run lint`; fix both: `npm run format` (ADR 0015). Code goes in logical blocks
+  separated by blank lines; the lint enforces it.
 - CLI: `node bin/lth.js <command>` (`lth help` lists them); `bin/lth.js` checks the Node version, then loads `src/cli.ts`.
