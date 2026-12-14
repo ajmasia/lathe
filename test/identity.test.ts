@@ -45,3 +45,8 @@ test("review 3: dot hosts are refused", () => {
     assert.equal(normaliseRemote(url), undefined, url);
   }
 });
+
+test("security review: a user name holding @ is dropped whole from scp-like remotes", () => {
+  assert.equal(normaliseRemote("a@tok@github.com:o/r"), "github.com/o/r");
+  assert.equal(normaliseRemote("me@example.com@git.example.org:o/r.git"), "git.example.org/o/r");
+});

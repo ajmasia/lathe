@@ -18,7 +18,7 @@ export interface RepoIdentity {
 export function normaliseRemote(url: string): string | undefined {
   let host: string;
   let path: string;
-  const scp = /^(?:[^@/]+@)?([^:/]+):(.+)$/.exec(url);
+  const scp = /^(?:[^/]*@)?([^:/@]+):(.+)$/.exec(url);
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
     let parsed: URL;
     try {
