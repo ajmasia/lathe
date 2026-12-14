@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- GitHub on lathe's tracker and forge contract, through `gh` and its login: `lth issue <n>` gives an
+  issue with its labels and every comment (all pages), with what others wrote marked and flattened to a
+  safe line whose mentions notify nobody. `lth comment <n> --body-file <f>` runs the scanner and returns
+  the exact text and its hash without posting; with `--approve <hash>` it posts that text only, and
+  records the post in the repo's event log. External adapters are `lth-tool-<name>` executables speaking
+  the same contract as JSON (`tracker: tool:<name>` in the repo's config); a conformance suite proves
+  GitHub and a stand-in, and `lth tools test` proves an adapter reads and, if read-only, cannot write.
 - The outbound scanner on git: a `git commit` or `git push` the agent runs is checked first, from the same
   hook, for secrets (patterns, entropy, and gitleaks when installed), home paths, the user's name, email,
   user name and host name, and the words in `~/.config/lth/scanner/words`. Commits are checked on their

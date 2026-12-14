@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 
+import { homedir } from "node:os";
 import { getValue, readRepoConfig, recordEvent, setValue, updateRepoConfig } from "./config.ts";
 import { adapterFor } from "./agent/index.ts";
 import { health, notes, readiness } from "./doctor.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { runHook } from "./hook.ts";
 import { repoIdentity } from "./identity.ts";
+import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
+import { publishComment, testAdapter } from "./publish.ts";
 import { parseOptions, type Parsed } from "./text.ts";
+import { trackerFor, trackerNamed } from "./trackers/index.ts";
 
 interface Command {
   name: string;
@@ -74,6 +78,46 @@ const commands: Command[] = [
     summary: "root, main worktree, branch, base, the merge base a branch is measured from and the files it changed",
     values: ["base"],
     run: (_args, options) => done(gitFacts(process.cwd(), options.values.base)),
+  },
+  {
+    name: "issue",
+    usage: "lth issue <number>",
+    summary: "an issue from the repo's tracker, with its labels and every comment; what others wrote is marked",
+    positional: 1,
+    run: ([id]) => {
+      if (id === undefined) return fail("which issue?", "lth issue <number>");
+
+      const tracker = trackerFor(process.cwd());
+
+      return done(markIssue(tracker.fetchIssue(id), tracker.viewer()));
+    },
+  },
+  {
+    name: "comment",
+    usage: "lth comment <number> --body-file <file> [--approve <hash>]",
+    summary: "publish a comment: first the scanner and a preview of the exact text, then, with the approved hash, the post",
+    values: ["body-file", "approve"],
+    positional: 1,
+    run: ([id], options) => {
+      const file = options.values["body-file"];
+
+      if (id === undefined || file === undefined) return fail("which issue, and which text?", "lth comment <number> --body-file <file>");
+
+      return publishComment(trackerFor(process.cwd()), id, file, options.values.approve, process.cwd(), process.env.HOME || homedir());
+    },
+  },
+  {
+    name: "tools",
+    usage: "lth tools test <github|tool:name> [--issue <number>]",
+    summary: "prove a tracker adapter answers the contract (reading only) and, if it is read-only, that writing fails",
+    values: ["issue"],
+    positional: 2,
+    run: ([action, name], options) => {
+      if (action !== "test" || name === undefined)
+        return fail("wrong arguments for tools", "lth tools test <github|tool:name> [--issue <number>]");
+
+      return testAdapter(trackerNamed(name, process.cwd()), options.values.issue);
+    },
   },
   {
     name: "install",
