@@ -49,6 +49,13 @@ interface Item {
 
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
 
+/** At most ten flags, each one safe line; a longer list says how many more there were. */
+function capped(flags: string[]): string[] {
+  const kept = flags.slice(0, FLAGS_MAX).map((f) => flatten(f, FLAG_MAX));
+
+  return flags.length > FLAGS_MAX ? [...kept, `and ${flags.length - FLAGS_MAX} more: read the issue with the user`] : kept;
+}
+
 /** The subagent's summaries, by id; throws unless every item came back in shape. */
 function summaries(ask: Ask, items: Item[]): Map<string, { summary: string; flagged: string[]; title?: string }> {
   const answer = answerObject(ask(INBOUND, JSON.stringify({ items })));
@@ -66,7 +73,7 @@ function summaries(ask: Ask, items: Item[]): Map<string, { summary: string; flag
     // The subagent read hostile text: what it says back is flattened like any text by others.
     found.set(entry.id, {
       summary: flatten(entry.summary, SUMMARY_MAX),
-      flagged: entry.flagged.slice(0, FLAGS_MAX).map((f) => flatten(f, FLAG_MAX)),
+      flagged: capped(entry.flagged),
       ...(typeof entry.title === "string" ? { title: flatten(entry.title, FLAG_MAX) } : {}),
     });
   }
@@ -102,13 +109,16 @@ export function screenIssue(issue: MarkedIssue, ask: Ask): { issue: ScreenedIssu
     failed = reason(e);
   }
 
-  const screen = <T extends { byOthers: boolean; body: string; inline?: string }>(item: T, id: string) => {
+  const screen = <T extends { byOthers: boolean; author: string; body: string; inline?: string }>(item: T, id: string) => {
     if (!item.byOthers) return item;
 
     const rest: Partial<T> = { ...item };
 
     delete rest.body;
     delete rest.inline;
+
+    // A login by others is text they chose: flattened like the rest of it.
+    rest.author = flatten(item.author, 100) as T["author"];
 
     if (!found) return { ...rest, inline: item.inline };
 
@@ -120,6 +130,8 @@ export function screenIssue(issue: MarkedIssue, ask: Ask): { issue: ScreenedIssu
   const { inlineTitle, title, ...rest } = issue;
   const screened = {
     ...screen(rest, ISSUE),
+    // Labels may be named by anyone who can triage: one safe line each.
+    labels: issue.labels.map((l) => flatten(l, 100)),
     // A title by others is the subagent's neutral one; only when it failed, the title's safe line.
     title: !issue.byOthers ? title : found ? (found.get(ISSUE)!.title ?? `An issue by ${flatten(issue.author, 60)}`) : (inlineTitle ?? ""),
     comments: issue.comments.map((c) => screen(c, `comment:${c.id}`)),
@@ -141,7 +153,7 @@ export function reviewText(text: string, destination: string, ask: Ask): Review 
 
     if (!strings(findings)) throw new Error("its answer has no findings list");
 
-    return { ran: true, findings: findings.slice(0, FLAGS_MAX).map((f) => flatten(f, FLAG_MAX)) };
+    return { ran: true, findings: capped(findings) };
   } catch (e) {
     return { ran: false, reason: reason(e) };
   }
