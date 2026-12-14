@@ -1,0 +1,157 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { commandTouchesCredential, credentialReason, isCredentialPath } from "../src/credentials.ts";
+import { tempDir } from "./helpers.ts";
+
+const home = "/home/u";
+const cwd = "/home/u/project";
+
+test("credential files in the home are recognised", () => {
+  const paths = [
+    "/home/u/.ssh/id_ed25519",
+    "/home/u/.ssh/config",
+    "/home/u/.gnupg/private-keys-v1.d/x.key",
+    "/home/u/.aws/credentials",
+    "/home/u/.config/gcloud/application_default_credentials.json",
+    "/home/u/.docker/config.json",
+    "/home/u/.kube/config",
+    "/home/u/.npmrc",
+    "/home/u/.netrc",
+    "/home/u/.git-credentials",
+    "/home/u/.config/gh/hosts.yml",
+    "/home/u/.config/ai-rig/clickup-token",
+    "/home/u/.config/lth/tools/jira/secret",
+    "/home/u/.bash_history",
+  ];
+
+  for (const path of paths) assert.ok(isCredentialPath(path, { home, cwd }), path);
+});
+
+test("credential files anywhere are recognised", () => {
+  for (const path of ["/home/u/project/.env", "/srv/app/.env.production", "/tmp/server.pem", "/tmp/tls.key", "/x/cert.p12", "/x/id_rsa"]) {
+    assert.ok(isCredentialPath(path, { home, cwd }), path);
+  }
+});
+
+test("ordinary files and public keys are not credentials", () => {
+  const paths = [
+    "/home/u/project/src/token.ts",
+    "/home/u/project/.env.example",
+    "/home/u/project/.env.sample",
+    "/home/u/.ssh/id_ed25519.pub",
+    "/home/u/.ssh/known_hosts",
+    "/home/u/.config/lth/repos/github.com/o/r.yaml",
+    "/home/u/project/README.md",
+    "/home/u/project/docs/keys.md",
+  ];
+
+  for (const path of paths) assert.ok(!isCredentialPath(path, { home, cwd }), path);
+});
+
+test("bypass: relative paths, tilde and $HOME resolve before matching", () => {
+  assert.ok(isCredentialPath(".env", { home, cwd }));
+  assert.ok(isCredentialPath("../.ssh/id_rsa", { home, cwd }));
+  assert.ok(isCredentialPath("~/.aws/credentials", { home, cwd }));
+  assert.ok(isCredentialPath("$HOME/.netrc", { home, cwd }));
+  assert.ok(isCredentialPath("${HOME}/.netrc", { home, cwd }));
+});
+
+test("bypass: dot segments and doubled slashes do not hide a path", () => {
+  assert.ok(isCredentialPath("/home/u/project/../.ssh//id_rsa", { home, cwd }));
+  assert.ok(isCredentialPath("/home/u/./.aws/./credentials", { home, cwd }));
+});
+
+test("bypass: a symlink is judged by where it points", (t) => {
+  const realHome = tempDir(t);
+
+  mkdirSync(join(realHome, ".ssh"));
+  writeFileSync(join(realHome, ".ssh", "id_rsa"), "secret\n");
+
+  const link = join(realHome, "innocent.txt");
+
+  symlinkSync(join(realHome, ".ssh", "id_rsa"), link);
+
+  assert.ok(isCredentialPath(link, { home: realHome, cwd: realHome }));
+});
+
+test("the reason names the kind of file, never its contents", () => {
+  assert.match(credentialReason("/home/u/.ssh/id_rsa", { home, cwd }) ?? "", /SSH/);
+  assert.equal(credentialReason("/home/u/project/a.ts", { home, cwd }), undefined);
+});
+
+test("shell commands: credential paths as plain text are caught", () => {
+  const commands = [
+    "cat ~/.ssh/id_ed25519",
+    "cat $HOME/.aws/credentials",
+    'cat "${HOME}/.netrc"',
+    "cat '/home/u/.git-credentials'",
+    "grep -r token .env",
+    "less ../.ssh/id_rsa",
+    "cp ~/.ssh/id_* /tmp/",
+    "node -e x --file=~/.npmrc",
+    "head -c 100 < ~/.config/gh/hosts.yml",
+    "bash -c 'cat ~/.ssh/id_rsa'",
+  ];
+
+  for (const command of commands) assert.ok(commandTouchesCredential(command, { home, cwd }), command);
+});
+
+test("shell commands: ordinary commands pass", () => {
+  const commands = [
+    "npm test",
+    "git status",
+    "cat .env.example",
+    "ls ~/.ssh/id_ed25519.pub",
+    "grep -r password src/",
+    "echo token",
+    "node --test test/credentials.test.ts",
+  ];
+
+  for (const command of commands) assert.ok(!commandTouchesCredential(command, { home, cwd }), command);
+});
+
+test("the agent's own credential files come from its adapter", () => {
+  const agent = [".agent/credentials.json"];
+
+  assert.ok(isCredentialPath("/home/u/.agent/credentials.json", { home, cwd, agent }));
+  assert.ok(!isCredentialPath("/home/u/.agent/credentials.json", { home, cwd }));
+});
+
+// Known failures of other agent security hooks, kept as lathe's test cases (issue #4).
+
+test("known bypass (kiteguard): a command wrapped in bash -c or eval is still read as text", () => {
+  for (const command of ["bash -c 'cat ~/.ssh/id_rsa'", 'eval "cat $HOME/.netrc"', 'sh -c "head ~/.aws/credentials"']) {
+    assert.ok(commandTouchesCredential(command, { home, cwd }), command);
+  }
+});
+
+test("known bypass (kiteguard): unanchored patterns, a file named like a secret is not one", () => {
+  for (const path of ["/home/u/project/src/my.env.ts", "/home/u/project/docs/ssh-keys.md", "/home/u/project/id_rsa_test.go"]) {
+    assert.ok(!isCredentialPath(path, { home, cwd }), path);
+  }
+});
+
+test("known bypass (railgun): the home written as $HOME, ${HOME} or ~ inside quotes", () => {
+  for (const command of ['cat "$HOME/.git-credentials"', "cat '${HOME}/.netrc'", 'cat "~/.npmrc"', "cat $HOME/.kube/config"]) {
+    assert.ok(commandTouchesCredential(command, { home, cwd }), command);
+  }
+});
+
+test("known bypass (Safety Guard): traversal, doubled slashes and a symlink to the secret", (t) => {
+  assert.ok(commandTouchesCredential("cat ./../.ssh//id_ed25519", { home, cwd }));
+  assert.ok(isCredentialPath("/home/u/project/sub/../../.aws/credentials", { home, cwd }));
+
+  const realHome = tempDir(t);
+
+  mkdirSync(join(realHome, ".aws"));
+  writeFileSync(join(realHome, ".aws", "credentials"), "x\n");
+  symlinkSync(join(realHome, ".aws"), join(realHome, "notes"));
+
+  assert.ok(commandTouchesCredential("cat notes/credentials", { home: realHome, cwd: realHome }));
+});
+
+test("known bypass: direnv's .envrc holds secrets like .env", () => {
+  assert.ok(isCredentialPath("/home/u/project/.envrc", { home, cwd }));
+});
