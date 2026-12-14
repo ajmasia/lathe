@@ -159,3 +159,13 @@ test("the other tools that run shell commands are judged like Bash", (t) => {
   assert.equal(hook(home, call(home, "PowerShell", { command: "Get-Content ~/.ssh/id_rsa" })).decision, "deny");
   assert.equal(hook(home, call(home, "Monitor", { command: "tail -f build.log", description: "x" })).decision, undefined);
 });
+
+test("a glob that names folders before a credential name is judged in those folders", (t) => {
+  const home = tempDir(t);
+
+  for (const glob of ["apps/web/.env*", "apps/*/.env", "config/*.env", "**/config/.env"]) {
+    assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob })).decision, "deny", glob);
+  }
+
+  assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob: "apps/*/src/*.ts" })).decision, undefined);
+});

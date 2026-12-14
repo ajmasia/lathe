@@ -71,13 +71,19 @@ function globRegex(glob: string): RegExp {
   return new RegExp(`^${out}$`);
 }
 
-/** Concrete credential paths a glob under `base` is tried against: the home's credential files and folders, and credential names under `base`. */
-function probes(base: string, where: Where): string[] {
+/**
+ * Concrete credential paths a glob under `base` is tried against: the home's credential files and
+ * folders, and credential names under `base` and under the glob's own folders, wildcards filled.
+ */
+function probes(base: string, glob: string, where: Where): string[] {
   const out: string[] = [];
+  const folder = glob.slice(0, glob.lastIndexOf("/"));
+  const fill = (s: string) => s.replace(/\[!?([^\]])[^\]]*\]/g, "$1").replace(/[*?]+/g, "x");
+  const folders = new Set([base, `${base}/x`, fill(folder.replaceAll("**/", "")), fill(folder.replaceAll("**/", "x/"))]);
 
   for (const path of credentialPaths(where)) out.push(path, `${path}/x`, ...CANDIDATES.map((c) => `${path}/${c}`));
 
-  for (const c of CANDIDATES) out.push(`${base}/${c}`, `${base}/x/${c}`);
+  for (const dir of folders) out.push(...CANDIDATES.map((c) => `${dir}/${c}`));
 
   return out;
 }
@@ -104,7 +110,7 @@ function patternReason(pattern: string, base: string, where: Where): string | un
 
     const regex = globRegex(glob);
 
-    for (const probe of probes(base, where)) {
+    for (const probe of probes(base, glob, where)) {
       if (!regex.test(probe)) continue;
 
       const kind = credentialReason(probe, where);

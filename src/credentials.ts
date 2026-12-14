@@ -74,9 +74,9 @@ export const credentialPaths = (where: Where): string[] => [
 /** Public keys and known hosts are not secrets, even inside ~/.ssh. */
 const PUBLIC = (path: string) => /\.pub$/.test(path) || basename(path) === "known_hosts";
 
-/** `~`, `$HOME` and `${HOME}` at the start, expanded; then resolved from the cwd, dot segments and doubled slashes gone. */
+/** Backslashes read as slashes; `~`, `$HOME`, `${HOME}` and PowerShell's `$env:HOME` or `$env:USERPROFILE` at the start, expanded; then resolved from the cwd, dot segments and doubled slashes gone. */
 function absolute(path: string, where: Where): string {
-  const expanded = path.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, where.home);
+  const expanded = path.replaceAll("\\", "/").replace(/^(~|\$HOME|\$\{HOME\}|\$env:HOME|\$env:USERPROFILE)(?=\/|$)/i, where.home);
 
   return isAbsolute(expanded) ? resolve(expanded) : resolve(where.cwd, expanded);
 }
@@ -142,22 +142,35 @@ export function expandBraces(text: string): string[] {
 
 /**
  * The credential a shell command names as plain text, or undefined. Words are split on spaces, quotes
- * and shell punctuation, their braces expanded, and each judged as a path from the cwd; `--opt=path`
- * counts. No shell parsing: an obfuscated name is outside the accident threat model (ADR 0003).
+ * and shell punctuation, their braces expanded, and each judged as a path, whole and split on `@`, `:`
+ * and `,` (`curl -d @file`, `-v src:dst`); `--opt=path` counts. A bare name is judged from the cwd and
+ * from every folder a `cd` word names. No shell parsing: an obfuscated name is outside the accident
+ * threat model (ADR 0003).
  */
 export function commandCredential(command: string, where: Where): string | undefined {
   const words = command.split(/[\s'"`;|&()<>]+/).filter(Boolean);
+  const dirs = [where.cwd];
+
+  for (let i = 0; i < words.length - 1; i++) {
+    if (/^(cd|pushd|chdir|Set-Location|sl)$/i.test(words[i]!)) dirs.push(absolute(words[i + 1]!, where));
+  }
 
   for (const word of words) {
     const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
+    const values = new Set([value, ...value.split(/[@:,]/)]);
 
-    for (const name of expandBraces(value)) {
-      if (name === "") continue;
+    for (const part of values) {
+      for (const name of expandBraces(part)) {
+        if (name === "") continue;
 
-      const bare = !/[/~$]/.test(name) && !existsSync(absolute(name, where));
-      const kind = credentialReason(name, bare ? { ...where, strict: true } : where);
+        for (const cwd of dirs) {
+          const here = { ...where, cwd };
+          const bare = !/[/\\~$]/.test(name) && !existsSync(absolute(name, here));
+          const kind = credentialReason(name, bare ? { ...here, strict: true } : here);
 
-      if (kind) return kind;
+          if (kind) return kind;
+        }
+      }
     }
   }
 
