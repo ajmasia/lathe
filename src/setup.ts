@@ -18,17 +18,18 @@ const SCRIPTS: [string, string[]][] = [
   ["commands.format", ["format", "fmt"]],
 ];
 
-function scripts(root: string): Record<string, unknown> | undefined {
+/** The package's scripts, or why there are none to read. */
+function scripts(root: string): { found: Record<string, unknown> } | { missing: string } {
   const file = join(root, "package.json");
 
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) return { missing: "no package.json" };
 
   try {
-    const value = (JSON.parse(readFileSync(file, "utf8")) as { scripts?: unknown }).scripts;
+    const value = (JSON.parse(readFileSync(file, "utf8")) as { scripts?: unknown } | null)?.scripts;
 
-    return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+    return { found: value && typeof value === "object" ? (value as Record<string, unknown>) : {} };
   } catch {
-    return undefined;
+    return { missing: "package.json is not valid JSON: fix it, then detect again" };
   }
 }
 
@@ -61,26 +62,18 @@ export function detect(cwd: string): { repo: string; proposals: Proposal[] } {
     proposals.push({ key: "git.base", value: null, from: e instanceof Error ? e.message : String(e) });
   }
 
-  const root = rootOf(cwd);
-  const found = scripts(root);
+  // The working tree's top, from the identity: it holds the package even when no base branch is found.
+  const read = scripts(identity.root);
 
   for (const [key, names] of SCRIPTS) {
-    const name = names.find((n) => typeof found?.[n] === "string");
+    const name = "found" in read ? names.find((n) => typeof read.found[n] === "string") : undefined;
 
     proposals.push(
       name
         ? { key, value: `npm run ${name}`.replace(/^npm run test$/, "npm test"), from: `package.json script ${name}` }
-        : { key, value: null, from: found ? "no package.json script for it" : "no package.json" },
+        : { key, value: null, from: "found" in read ? "no package.json script for it" : read.missing },
     );
   }
 
   return { repo: identity.id, proposals };
-}
-
-function rootOf(cwd: string): string {
-  try {
-    return gitFacts(cwd).root;
-  } catch {
-    return cwd;
-  }
 }
