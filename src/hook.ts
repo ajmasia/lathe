@@ -46,7 +46,7 @@ export function runHook(kind: string | undefined, agent?: string): never {
     const homes = new Set([process.env.HOME || homedir(), accountHome()].filter(Boolean));
     let reason: string | undefined;
 
-    for (const home of homes) reason ??= judge(event.request, { home, cwd: event.cwd, agent: adapter.credentialFiles });
+    for (const home of homes) reason ??= judge(event.request, { home, cwd: event.cwd, agent: adapter.credentialFiles, env: process.env });
 
     return answer(reason ? adapter.deny(`This would read ${reason}. ${RECOVER}`) : adapter.allow());
   } catch (e) {

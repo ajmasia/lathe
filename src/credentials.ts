@@ -8,6 +8,8 @@ export interface Where {
   agent?: string[];
   /** Leave out the rules that match a word in a name (a bare shell word that names no file there). */
   strict?: boolean;
+  /** The environment, for the places tools' variables move their credentials to. */
+  env?: NodeJS.ProcessEnv;
 }
 
 interface Rule {
@@ -54,7 +56,9 @@ const RULES: Rule[] = [
   {
     kind: "a token file",
     loose: true,
-    test: (path, where) => under(path, resolve(where.home, ".config")) && /token|secret|credential/i.test(basename(path)),
+    test: (path, where) =>
+      [resolve(where.home, ".config"), where.env?.XDG_CONFIG_HOME].some((dir) => dir && isAbsolute(dir) && under(path, dir)) &&
+      /token|secret|credential/i.test(basename(path)),
   },
   {
     kind: "an environment file",
@@ -69,14 +73,53 @@ const RULES: Rule[] = [
 export const credentialPaths = (where: Where): string[] => [
   ...RULES.flatMap((rule) => (rule.home ?? []).map((p) => resolve(where.home, p))),
   ...(where.agent ?? []).map((p) => resolve(where.home, p)),
+  ...movedPaths(where).map((m) => m.path),
 ];
+
+/** Credentials where their tools' environment variables put them, absolute paths only. */
+function movedPaths(where: Where): { kind: string; path: string }[] {
+  const env = where.env ?? {};
+  const out: { kind: string; path: string }[] = [];
+
+  const add = (kind: string, value: string | undefined, ...rest: string[]) => {
+    if (value && isAbsolute(value)) out.push({ kind, path: resolve(value, ...rest) });
+  };
+
+  for (const file of ["gh/hosts.yml", "git/credentials", "tea/config.yml", "gcloud", "containers/auth.json", "composer/auth.json"]) {
+    add("credentials under the config folder", env.XDG_CONFIG_HOME, file);
+  }
+
+  add("git or forge credentials", env.GH_CONFIG_DIR, "hosts.yml");
+  add("cloud credentials", env.AWS_SHARED_CREDENTIALS_FILE);
+  add("cloud credentials", env.AWS_CONFIG_FILE);
+  add("cloud credentials", env.CLOUDSDK_CONFIG);
+  add("registry credentials", env.DOCKER_CONFIG, "config.json");
+  add("a GPG key", env.GNUPGHOME);
+  add("a password store", env.PASSWORD_STORE_DIR);
+
+  for (const file of (env.KUBECONFIG ?? "").split(":")) add("cluster credentials", file);
+
+  return out;
+}
 
 /** Public keys and known hosts are not secrets, even inside ~/.ssh. */
 const PUBLIC = (path: string) => /\.pub$/.test(path) || basename(path) === "known_hosts";
 
 /** Backslashes read as slashes; `~`, `$HOME`, `${HOME}` and PowerShell's `$env:HOME` or `$env:USERPROFILE` at the start, expanded; then resolved from the cwd, dot segments and doubled slashes gone. */
+/** A leading `$NAME` or `${NAME}` other than the home, from the environment, when it is set to an absolute path. */
+function expandVariable(path: string, where: Where): string {
+  return path.replace(/^\$(?:\{(\w+)\}|(\w+))(?=\/|$)/, (whole, a: string | undefined, b: string | undefined) => {
+    const value = where.env?.[a ?? b ?? ""];
+
+    return a === "HOME" || b === "HOME" || !value || !isAbsolute(value) ? whole : value;
+  });
+}
+
 function absolute(path: string, where: Where): string {
-  const expanded = path.replaceAll("\\", "/").replace(/^(~|\$HOME|\$\{HOME\}|\$env:HOME|\$env:USERPROFILE)(?=\/|$)/i, where.home);
+  const expanded = expandVariable(path.replaceAll("\\", "/"), where).replace(
+    /^(~|\$HOME|\$\{HOME\}|\$env:HOME|\$env:USERPROFILE)(?=\/|$)/i,
+    where.home,
+  );
 
   return isAbsolute(expanded) ? resolve(expanded) : resolve(where.cwd, expanded);
 }
@@ -94,7 +137,7 @@ function kindOf(path: string, where: Where): string | undefined {
     if (rule.test?.(path, where)) return rule.kind;
   }
 
-  return undefined;
+  return movedPaths(where).find((m) => under(path, m.path))?.kind;
 }
 
 /** What kind of credential `path` is (as written, then where a symlink points), or undefined. */
@@ -148,7 +191,10 @@ export function expandBraces(text: string): string[] {
  * threat model (ADR 0003).
  */
 export function commandCredential(command: string, where: Where): string | undefined {
-  const words = command.split(/[\s'"`;|&()<>]+/).filter(Boolean);
+  const words = command
+    .replace(/["']/g, "")
+    .split(/[\s`;|&()<>]+/)
+    .filter(Boolean);
   const dirs = [where.cwd];
 
   for (let i = 0; i < words.length - 1; i++) {

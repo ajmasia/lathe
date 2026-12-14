@@ -255,3 +255,35 @@ test("shell commands: a bare name after cd is judged from where cd goes", () => 
 
   assert.ok(!commandTouchesCredential("cd src && cat config", { home, cwd }));
 });
+
+test("shell commands: a quoted home variable joined to the rest of the path is judged whole", () => {
+  assert.ok(commandTouchesCredential('cat "$HOME"/.aws/credentials', { home, cwd }));
+  assert.ok(commandTouchesCredential('cat "${HOME}"/.ssh/config', { home, cwd }));
+});
+
+test("credentials where their tools' environment variables put them are recognised", () => {
+  const env = {
+    XDG_CONFIG_HOME: "/home/u/.local/etc",
+    GH_CONFIG_DIR: "/srv/gh",
+    AWS_SHARED_CREDENTIALS_FILE: "/srv/aws/creds",
+    DOCKER_CONFIG: "/srv/docker",
+    KUBECONFIG: "/srv/k1:/srv/k2",
+    GNUPGHOME: "/home/u/.local/share/gnupg",
+  };
+  const where = { home, cwd, env };
+
+  for (const path of [
+    "/home/u/.local/etc/gh/hosts.yml",
+    "/home/u/.local/etc/tool/token",
+    "/srv/gh/hosts.yml",
+    "/srv/aws/creds",
+    "/srv/docker/config.json",
+    "/srv/k2",
+    "/home/u/.local/share/gnupg/private-keys-v1.d/x",
+  ]) {
+    assert.ok(isCredentialPath(path, where), path);
+  }
+
+  assert.ok(commandTouchesCredential("cat $XDG_CONFIG_HOME/gh/hosts.yml", where));
+  assert.ok(commandTouchesCredential("cat ${GH_CONFIG_DIR}/hosts.yml", where));
+});

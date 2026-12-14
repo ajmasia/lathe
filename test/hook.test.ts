@@ -176,3 +176,32 @@ test("the agent's own credentials in the account's home are denied when HOME poi
 
   assert.equal(hook(home, call(home, "Read", { file_path: join(real, ".claude.json") })).decision, "deny");
 });
+
+test("a glob that names a credential file outright is denied wherever it searches", (t) => {
+  const home = tempDir(t);
+
+  for (const glob of [
+    ".env.production",
+    "server.pem",
+    "prod.key",
+    "app.env",
+    "**/.env.production",
+    "apps/**/.env.production",
+    "apps/*/.env.production",
+  ]) {
+    assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob })).decision, "deny", glob);
+  }
+});
+
+test("a search of a folder that holds credential files is denied, unless a glob narrows it", (t) => {
+  const home = tempDir(t);
+  const grep = (path: string, glob?: string) => hook(home, call(home, "Grep", { pattern: "x", path, ...(glob ? { glob } : {}) })).decision;
+
+  assert.equal(grep(join(home, ".config", "gh")), "deny");
+  assert.equal(grep(join(home, ".kube")), "deny");
+  assert.equal(grep(join(home, ".config", "gh"), "**/*"), "deny");
+  assert.equal(grep(join(home, ".config"), "*.lua"), undefined);
+  assert.equal(grep(join(home, ".config", "nvim")), undefined);
+  assert.equal(grep(home), undefined);
+  assert.equal(grep(join(home, "project")), undefined);
+});

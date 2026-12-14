@@ -1,4 +1,4 @@
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { commandCredential, credentialPaths, credentialReason, expandBraces, type Where } from "./credentials.ts";
 
 /** What a tool call would read, in terms no agent owns. */
@@ -38,6 +38,8 @@ const CANDIDATES = [
   "token",
   "secret",
 ];
+
+const under = (path: string, dir: string) => path === dir || path.startsWith(dir + sep);
 
 const escape = (c: string) => c.replace(/[.+^${}()|\\\][]/g, "\\$&");
 
@@ -83,7 +85,10 @@ function probes(base: string, glob: string, where: Where): string[] {
 
   for (const path of credentialPaths(where)) out.push(path, `${path}/x`, ...CANDIDATES.map((c) => `${path}/${c}`));
 
-  for (const dir of folders) out.push(...CANDIDATES.map((c) => `${dir}/${c}`));
+  const last = glob.slice(glob.lastIndexOf("/") + 1);
+  const own = [fill(last), last.replace(/\[!?([^\]])[^\]]*\]/g, "$1").replace(/[*?]+/g, "")].filter(Boolean);
+
+  for (const dir of folders) out.push(...[...CANDIDATES, ...own].map((c) => `${dir}/${c}`));
 
   return out;
 }
@@ -141,6 +146,16 @@ export function judge(request: ReadRequest, where: Where): string | undefined {
         const kind = credentialReason(path, where);
 
         if (kind) return kind;
+      }
+
+      const narrowed = request.patterns.some((p) => /[^*?/[\]]/.test(p.replace(/\[[^\]]*\]/g, "")));
+
+      const homes = [where.home, where.env?.HOME].filter((h): h is string => !!h);
+
+      if (!narrowed && !homes.some((h) => under(h, base))) {
+        const held = credentialPaths(where).find((p) => p !== base && p.startsWith(base + "/"));
+
+        if (held) return credentialReason(held, where);
       }
 
       for (const pattern of request.patterns) {
