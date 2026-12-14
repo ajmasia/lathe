@@ -113,3 +113,15 @@ test("review 2: a run of exports may stay together", async () => {
 
   assert.deepEqual(result.messages, []);
 });
+
+test("review 3: a class that is not exported is a block too", async () => {
+  const result = await lint("g();\nclass C {\n  x = 1;\n}\nnew C();\n", true);
+
+  assert.equal(result.output, "g();\n\nclass C {\n  x = 1;\n}\n\nnew C();\n");
+});
+
+test("review 3: an enum that is not exported is a block too", async () => {
+  const result = await lint("g();\nenum E {\n  A,\n}\ng();\n", true);
+
+  assert.equal(result.output, "g();\n\nenum E {\n  A,\n}\n\ng();\n");
+});
