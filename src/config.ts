@@ -1,10 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { parse, stringify } from "yaml";
+import { Document, isMap, parseDocument } from "yaml";
 import { LthError } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
-
-type Tree = { [key: string]: unknown };
 
 const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -17,44 +15,44 @@ export function keyPath(key: string): string[] {
   return parts;
 }
 
-export function readRepoConfig(id: string): Tree {
+/**
+ * The repo's config as a YAML document, kept as written: comments stay, and every scalar is text
+ * (the failsafe schema), so `0123`, `1.10` or `false` never change meaning on the way through.
+ */
+export function readRepoConfig(id: string): Document {
   const file = repoConfigFile(id);
-  if (!existsSync(file)) return {};
-  const value: unknown = parse(readFileSync(file, "utf8"));
-  if (value === null || value === undefined) return {};
-  if (typeof value !== "object" || Array.isArray(value)) {
-    throw new LthError(`${file} is not a mapping`, "fix or remove the file, then run lth again");
-  }
-  return value as Tree;
+  if (!existsSync(file)) return new Document({}, { schema: "failsafe" });
+  const doc = parseDocument(readFileSync(file, "utf8"), { schema: "failsafe" });
+  const fix = "fix or remove the file, then run lth again";
+  if (doc.errors.length > 0) throw new LthError(`${file} is not valid YAML: ${doc.errors[0]!.message.split("\n")[0]}`, fix);
+  if (doc.contents === null) return new Document({}, { schema: "failsafe" });
+  if (!isMap(doc.contents)) throw new LthError(`${file} is not a mapping`, fix);
+  return doc;
 }
 
-export function getValue(tree: Tree, key: string): unknown {
-  let node: unknown = tree;
-  for (const part of keyPath(key)) {
-    if (node === null || typeof node !== "object" || !Object.hasOwn(node, part)) return undefined;
-    node = (node as Tree)[part];
-  }
-  return node;
+export function getValue(doc: Document, key: string): unknown {
+  const value: unknown = doc.getIn(keyPath(key));
+  // A mapping or list comes back as a node: give it as plain data.
+  return value !== null && typeof value === "object" && "toJSON" in value ? (value as { toJSON(): unknown }).toJSON() : value;
 }
 
-export function setValue(tree: Tree, key: string, value: unknown): Tree {
+export function setValue(doc: Document, key: string, value: string): Document {
   const parts = keyPath(key);
-  let node = tree;
-  for (const part of parts.slice(0, -1)) {
-    const next = Object.hasOwn(node, part) ? node[part] : undefined;
-    if (next === null || typeof next !== "object" || Array.isArray(next)) node[part] = {};
-    node = node[part] as Tree;
+  // Replace a scalar met on the way by a mapping, so a.b can be set where a was text.
+  for (let i = 1; i < parts.length; i++) {
+    const at = doc.getIn(parts.slice(0, i), true);
+    if (at !== undefined && !isMap(at)) doc.setIn(parts.slice(0, i), doc.createNode({}));
   }
-  node[parts.at(-1)!] = value;
-  return tree;
+  doc.setIn(parts, value);
+  return doc;
 }
 
 /** Writes the repo's config atomically, outside the repo (ADR 0002). */
-export function writeRepoConfig(id: string, tree: Tree): string {
+export function writeRepoConfig(id: string, doc: Document): string {
   const file = repoConfigFile(id);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, stringify(tree), { mode: 0o600 });
+  writeFileSync(tmp, doc.toString(), { mode: 0o600 });
   renameSync(tmp, file);
   return file;
 }

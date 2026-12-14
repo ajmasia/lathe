@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 
@@ -167,3 +167,32 @@ test("review 1: a worktree on an orphan branch shares the root-commit id of the 
   git(wt, env, "commit", "-q", "--allow-empty", "-m", "orphan");
   assert.equal(lth(wt, env, "repo").json.data.id, lth(repo, env, "repo").json.data.id);
 });
+
+test("review 1: config set keeps comments and leaves other values as written", (t) => {
+  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  lth(repo, env, "config", "set", "tracker.kind", "github");
+  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  writeFileSync(file, "# my notes\ntracker:\n  kind: github # inline\nnode: 1.10\nzip: 0123\nflag: false\n");
+  assert.equal(lth(repo, env, "config", "set", "other", "x").code, 0);
+  const text = readFileSync(file, "utf8");
+  for (const kept of ["# my notes", "kind: github # inline", "node: 1.10", "zip: 0123", "flag: false", "other: x"]) {
+    assert.ok(text.includes(kept), `${kept} in:\n${text}`);
+  }
+  assert.equal(lth(repo, env, "config", "get", "zip").json.data.value, "0123");
+  assert.equal(lth(repo, env, "config", "get", "flag").json.data.value, "false");
+});
+
+test("review 1: a broken config file gets a fix-the-file hint, and doctor is not ready", (t) => {
+  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  lth(repo, env, "config", "set", "a", "b");
+  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  writeFileSync(file, "a: [\n");
+  const r = lth(repo, env, "config", "get", "a");
+  assert.equal(r.code, 1);
+  assert.match(r.json.hint ?? "", /fix or remove/);
+  assert.doesNotMatch(r.json.hint ?? "", /bug in lth/);
+  const d = lth(repo, env, "doctor");
+  assert.equal(d.code, 3);
+  assert.ok(d.json.data.readiness.some((c: { name: string; ok: boolean }) => c.name === "repo config" && !c.ok));
+});
+

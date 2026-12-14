@@ -1,4 +1,5 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
@@ -39,9 +40,13 @@ export function readiness(cwd: string): Check[] {
     throw e;
   }
   const file = repoConfigFile(identity.id);
-  const configured = existsSync(file);
-  return [
-    { name: "repository", ok: true, detail: `${identity.id} (from ${identity.source})` },
-    { name: "repo config", ok: configured, detail: configured ? file : "no config for this repo yet" },
-  ];
+  const repo = { name: "repository", ok: true, detail: `${identity.id} (from ${identity.source})` };
+  if (!existsSync(file)) return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }];
+  try {
+    readRepoConfig(identity.id);
+  } catch (e) {
+    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }];
+    throw e;
+  }
+  return [repo, { name: "repo config", ok: true, detail: file }];
 }
