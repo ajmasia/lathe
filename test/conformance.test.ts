@@ -52,6 +52,10 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
     );
   });
 
+  test(`${name}: says who can read what it publishes, in the contract's words`, (t) => {
+    assert.ok(["public", "private", "unknown"].includes(make(t).tracker.visibility()));
+  });
+
   test(`${name}: ${writable ? "posts a comment exactly as given" : "refuses to write"}`, (t) => {
     const { tracker, issue, posted } = make(t);
     const body = "exact text\n\nwith `code` and a trailing space ";
@@ -161,5 +165,26 @@ test("external: a post that times out says the comment may already be on the iss
   assert.throws(
     () => toolTracker("standin", env).comment("7", "x"),
     (e: unknown) => e instanceof LthError && /may have posted/.test(e.hint),
+  );
+});
+
+test("github: a repo's visibility comes from GitHub, an internal one counts as public, and an error is unknown", (t) => {
+  const s = standIns(t, { ...ghState(1), visibility: { "owner/repo": "private", "owner/inner": "internal" } });
+  const env = withStandIns(isolatedEnv(tempDir(t)), s);
+  const of = (repo: string) => githubTracker({ host: "github.com", repo, env }).visibility();
+
+  assert.equal(of("owner/repo"), "private");
+  assert.equal(of("owner/inner"), "public");
+  assert.equal(of("owner/gone"), "unknown");
+});
+
+test("external: an adapter that answers repo.visibility is believed; one that does not is unknown", (t) => {
+  const s = standIns(t);
+
+  assert.equal(toolTracker("standin", withStandIns(isolatedEnv(tempDir(t)), s, { STANDIN_VISIBILITY: "private" })).visibility(), "private");
+  assert.equal(toolTracker("standin", withStandIns(isolatedEnv(tempDir(t)), s)).visibility(), "unknown");
+  assert.equal(
+    toolTracker("standin", withStandIns(isolatedEnv(tempDir(t)), s, { STANDIN_VISIBILITY: "sideways" })).visibility(),
+    "unknown",
   );
 });

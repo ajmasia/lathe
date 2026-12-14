@@ -121,5 +121,16 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
       return { url: String(posted.html_url) };
     },
+
+    visibility() {
+      try {
+        const v = (gh([`repos/${repo}`]) as { visibility?: unknown }).visibility;
+
+        // An internal repo is read by the whole enterprise: another audience, like a public one.
+        return v === "private" ? "private" : v === "public" || v === "internal" ? "public" : "unknown";
+      } catch {
+        return "unknown";
+      }
+    },
   };
 }

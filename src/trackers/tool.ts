@@ -124,5 +124,16 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
 
       return { url };
     },
+
+    /** An adapter that does not answer `repo.visibility` is treated as public. */
+    visibility() {
+      try {
+        const v = call("repo.visibility");
+
+        return v === "public" || v === "private" ? v : "unknown";
+      } catch {
+        return "unknown";
+      }
+    },
   };
 }

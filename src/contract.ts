@@ -32,7 +32,11 @@ export interface Tracker {
   fetchIssue(id: string): RawIssue;
   /** Posts a comment exactly as given; lathe calls it only after the scanner and the preview. */
   comment(id: string, body: string): { url: string };
+  /** Who can read what it publishes; `unknown` when it cannot tell, which lathe treats as public. */
+  visibility(): Visibility;
 }
+
+export type Visibility = "public" | "private" | "unknown";
 
 export interface Forge {
   name: string;
@@ -41,7 +45,7 @@ export interface Forge {
 }
 
 /** The operations an external adapter answers, one JSON request per run. */
-export type Operation = "capabilities" | "viewer" | "issue.fetch" | "issue.comment";
+export type Operation = "capabilities" | "viewer" | "issue.fetch" | "issue.comment" | "repo.visibility";
 
 export interface Request {
   op: Operation;

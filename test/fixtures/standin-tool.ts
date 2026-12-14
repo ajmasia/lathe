@@ -38,4 +38,6 @@ else if (request.op === "issue.fetch") {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 } else if (request.op === "issue.comment") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: { url: "https://tracker.example.org/7#c2" } });
+} else if (request.op === "repo.visibility" && process.env.STANDIN_VISIBILITY) {
+  answer({ ok: true, data: process.env.STANDIN_VISIBILITY });
 } else answer({ ok: false, error: `unknown operation ${request.op}` });

@@ -9,6 +9,8 @@ interface State {
   loggedIn: boolean;
   login: string;
   host: string;
+  /** By `owner/name`; a repo missing here answers 404. */
+  visibility?: Record<string, string>;
   issues: Record<
     string,
     {
@@ -56,6 +58,14 @@ const issueOf = (path: string) => {
 };
 
 if (rest.length === 1 && rest[0] === "user") out({ login: state.login });
+
+if (rest.length === 1 && /^repos\/[^/]+\/[^/]+$/.test(rest[0]!)) {
+  const visibility = state.visibility?.[rest[0]!.slice(6)];
+
+  if (!visibility) die(1, "gh: Not Found (HTTP 404)");
+
+  out({ full_name: rest[0]!.slice(6), private: visibility !== "public", visibility });
+}
 
 if (rest.length === 1 && /^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(rest[0]!)) {
   const { issue, repo } = issueOf(rest[0]!);
