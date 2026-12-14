@@ -223,6 +223,10 @@ test("a subagent with no tools gets none, no MCP server and no session kept", ()
   assert.ok(command.includes("--no-session-persistence"));
 });
 
+test("a subagent starts without the user's own instructions, memory or hooks", () => {
+  assert.ok(claude.subagentCommand({ system: "s", tools: [] }).includes("--safe-mode"));
+});
+
 test("a prompt that starts with a dash is never read as an option", () => {
   assert.ok(claude.subagentCommand({ system: "---\nx", tools: [] }).includes("--system-prompt=---\nx"));
   assert.equal(claude.sessionCommand({ prompt: "-x" }).at(-2), "--");

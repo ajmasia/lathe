@@ -384,10 +384,12 @@ export const claude: AgentAdapter = {
   subagentCommand({ system, tools, model }) {
     const list = tools.join(",");
 
-    // `--opt=value` keeps a value that starts with a dash a value; no MCP server and no session kept.
+    // `--opt=value` keeps a value that starts with a dash a value. Safe mode keeps the user's own
+    // instructions, memory, hooks and plugins out (not the login); no MCP server and no session kept.
     return [
       "claude",
       "-p",
+      "--safe-mode",
       `--system-prompt=${system}`,
       `--tools=${list}`,
       ...(tools.length > 0 ? [`--allowedTools=${list}`] : []),
