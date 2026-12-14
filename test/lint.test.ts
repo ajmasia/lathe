@@ -82,3 +82,21 @@ test("declarations, then assertions, then the next action are blocks", async () 
     /const ok = run\(\);\n\n {2}assert\.equal\(ok, 0\);\n\n {2}const bad = run\(\);\n\n {2}assert\.equal\(bad, 1\);/,
   );
 });
+
+test("review 1: exported declarations, types and interfaces are blocks too", async () => {
+  const result = await lint("g();\nexport const a = 1;\ng();\ntype T = string;\ng();\n", true);
+
+  assert.equal(result.output, "g();\n\nexport const a = 1;\n\ng();\n\ntype T = string;\n\ng();\n");
+});
+
+test("review 1: a CRLF file with its blank line after the shebang passes the shebang rule", async () => {
+  const result = await lint("#!/usr/bin/env node\r\n\r\ng();\r\n");
+
+  assert.ok(!result.messages.some((m) => m.ruleId === "lathe/blank-after-shebang"), JSON.stringify(result.messages));
+});
+
+test("review 1: a CRLF file without it gets a CRLF blank line", async () => {
+  const result = await lint("#!/usr/bin/env node\r\ng();\r\n", true);
+
+  assert.equal(result.output, "#!/usr/bin/env node\r\n\r\ng();\r\n");
+});

@@ -9,13 +9,13 @@ const blankAfterShebang = {
     return {
       Program() {
         const text = context.sourceCode.getText();
-        const match = /^#![^\n]*\n(?!\n)/.exec(text);
+        const match = /^#![^\r\n]*(\r?\n)(?!\r?\n)/.exec(text);
 
         if (match && match[0].length < text.length) {
           context.report({
             loc: { line: 1, column: 0 },
             messageId: "missing",
-            fix: (fixer) => fixer.insertTextAfterRange([0, match[0].length], "\n"),
+            fix: (fixer) => fixer.insertTextAfterRange([0, match[0].length], match[1]),
           });
         }
       },
@@ -23,7 +23,8 @@ const blankAfterShebang = {
   },
 };
 
-const declarations = ["const", "let", "var"];
+// Declarations, exported or not, and TypeScript types: each group is a block.
+const declarations = ["const", "let", "var", "export", "type", "interface"];
 
 export default tseslint.config({ ignores: ["node_modules/", "coverage/"] }, js.configs.recommended, ...tseslint.configs.recommended, {
   plugins: { "@stylistic": stylistic, lathe: { rules: { "blank-after-shebang": blankAfterShebang } } },
