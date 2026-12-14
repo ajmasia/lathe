@@ -12,8 +12,8 @@ import { gitleaks, privateOf, scanChunk, type Finding } from "./scanner.ts";
 export const hashOf = (tracker: string, repo: string, issue: string, text: string): string =>
   createHash("sha256").update(`${tracker}\0${repo}\0${issue}\0${text}`, "utf8").digest("hex");
 
-/** A path as one shell word. */
-const quoted = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+/** A value as one shell word. */
+const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 const RECOVER =
   "Recover: take it out of the text and preview again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.";
@@ -84,7 +84,7 @@ export function publishComment(
   if (approve === undefined) {
     return act(
       "preview: show this exact text to the user and post it only after their OK",
-      `after the user's OK: lth comment ${issue} --body-file ${quoted(file)} --approve ${hash}`,
+      `after the user's OK: lth comment ${quoted(issue)} --body-file ${quoted(file)} --approve ${hash}`,
       preview,
     );
   }
@@ -92,7 +92,7 @@ export function publishComment(
   if (approve !== hash) {
     return act(
       "the text, issue, tracker or repo changed since its preview, so it was not posted",
-      `preview it again: lth comment ${issue} --body-file ${quoted(file)}`,
+      `preview it again: lth comment ${quoted(issue)} --body-file ${quoted(file)}`,
       preview,
     );
   }

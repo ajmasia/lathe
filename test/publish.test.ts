@@ -214,3 +214,13 @@ test("lth help shows that tools test needs an issue", (t) => {
   assert.match(tools.usage, /--issue <number>/);
   assert.doesNotMatch(tools.usage, /\[--issue/);
 });
+
+test("hints quote the issue id too, so an id with shell syntax stays one word", (t) => {
+  const { home, env, repo } = setup(t);
+  const file = join(home, "comment.md");
+
+  writeFileSync(file, "Odd id.\n");
+  lth(repo, env, "config", "set", "tracker", "tool:standin");
+
+  assert.match(lth(repo, env, "comment", "7;echo x", "--body-file", file).json.hint ?? "", /lth comment '7;echo x' --body-file/);
+});
