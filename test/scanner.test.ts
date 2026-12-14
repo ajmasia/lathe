@@ -69,3 +69,13 @@ test("code that reads a secret from elsewhere is not a secret-looking value", ()
 test("allowed strings are blanked, keeping lengths", () => {
   assert.equal(blankAllowed("see jroe/tool here", ["jroe/tool"]), "see           here");
 });
+
+test("unquoted literal secrets in YAML, export lines and env files with comments are found", () => {
+  const value = "s3cr3tP4ssw0rd" + "XyZ12q";
+
+  for (const text of [`  POSTGRES_PASSWORD: ${value}`, `password: ${value}`, `export API_KEY=${value}`, `API_TOKEN=${value} # prod`]) {
+    assert.deepEqual(kinds(text, { ...priv, identity: [] }), ["a secret-looking value"], text);
+  }
+
+  assert.deepEqual(kinds("const token = SOME_CONSTANT_NAME_HERE;", { ...priv, identity: [] }), []);
+});

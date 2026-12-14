@@ -41,13 +41,14 @@ const SECRETS: { kind: string; pattern: RegExp }[] = [
 
 /**
  * A literal value given to a name that says it is secret: quoted (`api_key = "…"`, `token: '…'`), or
- * bare in an environment file's `NAME=value` form. Code that reads a value from elsewhere is not one.
+ * bare (`PASSWORD: …`, `export API_KEY=…`, `TOKEN=… # prod`) when it ends the word, has letters and
+ * digits, and is not followed by a call. Code that reads a value from elsewhere is not one.
  */
 const NAMES = "(?:secret|token|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|auth[_-]?token)";
 
 const ASSIGNED = [
   new RegExp(`${NAMES}[a-z0-9_-]*["']?\\s*[:=]\\s*["']([A-Za-z0-9+/_.=-]{16,})["']`, "gi"),
-  new RegExp(`^[A-Z0-9_]*${NAMES.toUpperCase()}[A-Z0-9_]*=([A-Za-z0-9+/_.=-]{16,})\\s*$`, "gm"),
+  new RegExp(`${NAMES}[a-z0-9_-]*\\s*[:=]\\s*([A-Za-z0-9+/_=-]{16,})(?=[\\s,;#]|$)`, "gim"),
 ];
 
 /** Shannon entropy in bits per character. */
@@ -105,7 +106,7 @@ export function scanChunk(chunk: Chunk, priv: Private): Finding[] {
 
   for (const pattern of ASSIGNED) {
     for (const m of text.matchAll(pattern)) {
-      if (entropy(m[1]!) >= 3.5) {
+      if (entropy(m[1]!) >= 3.5 && /\d/.test(m[1]!) && /[a-z]/i.test(m[1]!)) {
         add("a secret-looking value", m.index);
 
         break;
