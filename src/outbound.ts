@@ -551,7 +551,7 @@ function checkCall(call: GitCall, dir: string, home: string, deadline: number): 
 }
 
 /** The repo's own `host/owner/repo` and `owner/repo`, always fine to publish; none for a repo with no remote or commit yet. */
-function ownNames(dir: string): string[] {
+export function ownNames(dir: string): string[] {
   let id: string;
 
   try {
