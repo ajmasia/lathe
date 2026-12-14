@@ -108,13 +108,13 @@ const commands: Command[] = [
   },
   {
     name: "tools",
-    usage: "lth tools test <github|tool:name> [--issue <number>]",
+    usage: "lth tools test <github|tool:name> --issue <number>",
     summary: "prove a tracker adapter answers the contract (reading only) and, if it is read-only, that writing fails",
     values: ["issue"],
     positional: 2,
     run: ([action, name], options) => {
       if (action !== "test" || name === undefined)
-        return fail("wrong arguments for tools", "lth tools test <github|tool:name> [--issue <number>]");
+        return fail("wrong arguments for tools", "lth tools test <github|tool:name> --issue <number>");
 
       return testAdapter(trackerNamed(name, process.cwd()), options.values.issue);
     },

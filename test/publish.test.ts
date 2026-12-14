@@ -178,3 +178,39 @@ test("a post that is made but cannot be recorded still says it was posted", (t) 
   assert.match(r.json.data.warning ?? "", /not recorded/);
   assert.equal(posted().at(-1)?.body, "Posted once.\n");
 });
+
+test("an approval holds only in the repo it was previewed in", (t) => {
+  const { home, env, repo, posted } = setup(t);
+  const other = makeRepo(tempDir(t), env, "git@github.com:owner/other.git");
+  const file = join(home, "comment.md");
+
+  writeFileSync(file, "For owner/repo only.\n");
+
+  const preview = lth(repo, env, "comment", "6", "--body-file", file).json.data;
+
+  assert.equal(preview.repo, "github.com/owner/repo");
+  assert.equal(lth(other, env, "comment", "6", "--body-file", file, "--approve", preview.hash).code, 3);
+  assert.equal(posted().length, 150);
+});
+
+test("a post that fails for a known reason keeps that reason's hint", (t) => {
+  const { home, env, repo } = setup(t);
+  const file = join(home, "comment.md");
+
+  writeFileSync(file, "Logged out.\n");
+
+  const { hash } = lth(repo, env, "comment", "6", "--body-file", file).json.data;
+  const state = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify({ ...state, loggedIn: false }));
+
+  assert.match(lth(repo, env, "comment", "6", "--body-file", file, "--approve", hash).json.hint ?? "", /gh auth login/);
+});
+
+test("lth help shows that tools test needs an issue", (t) => {
+  const { env, repo } = setup(t);
+  const tools = lth(repo, env, "help").json.data.commands.find((c: { name: string }) => c.name === "tools");
+
+  assert.match(tools.usage, /--issue <number>/);
+  assert.doesNotMatch(tools.usage, /\[--issue/);
+});

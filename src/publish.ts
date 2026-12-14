@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs";
 import type { Tracker } from "./contract.ts";
 import { checkIssue } from "./contract.ts";
 import { recordEvent } from "./events.ts";
+import { repoIdentity } from "./identity.ts";
 import { ownNames } from "./outbound.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { gitleaks, privateOf, scanChunk, type Finding } from "./scanner.ts";
 
-/** What the user approves: this exact text, on this issue of this tracker. */
-export const hashOf = (tracker: string, issue: string, text: string): string =>
-  createHash("sha256").update(`${tracker}\0${issue}\0${text}`, "utf8").digest("hex");
+/** What the user approves: this exact text, on this issue, of this tracker, for this repo. */
+export const hashOf = (tracker: string, repo: string, issue: string, text: string): string =>
+  createHash("sha256").update(`${tracker}\0${repo}\0${issue}\0${text}`, "utf8").digest("hex");
 
 /** A path as one shell word. */
 const quoted = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
@@ -76,8 +77,9 @@ export function publishComment(
     return act(`This comment would publish ${list}`, RECOVER);
   }
 
-  const hash = hashOf(tracker.name, issue, text);
-  const preview = { tracker: tracker.name, issue, text, hash, ...(warning ? { warning } : {}) };
+  const repo = repoIdentity(cwd).id;
+  const hash = hashOf(tracker.name, repo, issue, text);
+  const preview = { tracker: tracker.name, repo, issue, text, hash, ...(warning ? { warning } : {}) };
 
   if (approve === undefined) {
     return act(
@@ -89,7 +91,7 @@ export function publishComment(
 
   if (approve !== hash) {
     return act(
-      "the text, issue or tracker changed since its preview, so it was not posted",
+      "the text, issue, tracker or repo changed since its preview, so it was not posted",
       `preview it again: lth comment ${issue} --body-file ${quoted(file)}`,
       preview,
     );
