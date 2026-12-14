@@ -19,3 +19,5 @@ consequences.
 | [0009](0009-agent-adapter.md) | A thin agent adapter from day one |
 | [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory |
 | [0011](0011-repository-conventions.md) | Repository conventions: git and language |
+| [0012](0012-judge.md) | A judge decides whether each criterion is met |
+| [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010) |
