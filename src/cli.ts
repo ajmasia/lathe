@@ -16,6 +16,8 @@ interface Command {
   flags?: string[];
   /** Takes its arguments as they are, with no option parsing (config values may start with a dash). */
   raw?: boolean;
+  /** How many positional arguments it takes; more are refused. Raw commands check their own. */
+  positional?: number;
   run(args: string[], options: Parsed): Result;
 }
 
@@ -83,6 +85,9 @@ function main(argv: string[]): Result {
     const options = command.raw
       ? { positional: args, values: Object.create(null), flags: Object.create(null) }
       : parseOptions(args, { usage: command.usage, values: command.values ?? [], flags: command.flags ?? [] });
+    if (!command.raw && options.positional.length > (command.positional ?? 0)) {
+      return fail(`unexpected argument: ${options.positional[command.positional ?? 0]}`, command.usage);
+    }
     return command.run(options.positional, options);
   } catch (e) {
     if (e instanceof LthError) return { ok: false, code: e.code, error: e.message, hint: e.hint };

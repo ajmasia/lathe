@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { git, mainWorktree } from "./git.ts";
+import { chomp, git, gitRaw, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
 
 export interface RepoIdentity {
@@ -107,9 +107,9 @@ function rootCommit(cwd: string): string | undefined {
 
 /** The identity of the repo containing `cwd` (ADR 0002). */
 export function repoIdentity(cwd: string): RepoIdentity {
-  const top = git(cwd, "rev-parse", "--show-toplevel");
+  const top = gitRaw(cwd, "rev-parse", "--show-toplevel");
   if (!top.ok) throw new LthError("not inside a git repository", "run lth from inside a git repository");
-  const root = top.out;
+  const root = chomp(top.out);
 
   const fromRemote = idFromRemote(cwd, new Set([resolve(root), git(cwd, "rev-parse", "--absolute-git-dir").out]));
   if (fromRemote) return { id: fromRemote, source: "remote", root };

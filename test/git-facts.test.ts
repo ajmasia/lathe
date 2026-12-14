@@ -219,3 +219,21 @@ test("review 2: a base named as origin/<branch> is the remote branch", (t) => {
   assert.equal(r.code, 0);
   assert.equal(r.json.data.base, "main");
 });
+
+test("review 2: extra arguments are refused", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  for (const args of [["git", "develop"], ["repo", "extra"], ["doctor", "x"], ["help", "x"]]) {
+    const r = lth(clone, env, ...args);
+    assert.equal(r.code, 1, args.join(" "));
+    assert.match(r.json.error ?? "", /unexpected argument/);
+  }
+});
+
+test("review 2: lth repo keeps a top directory name ending in a space", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const dir = join(tempDir(t), "proj ");
+  mkdirSync(dir);
+  makeRepo(dir, env);
+  assert.equal(lth(dir, env, "repo").json.data.root, dir);
+});
