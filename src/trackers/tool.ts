@@ -16,7 +16,7 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
       env,
       input: JSON.stringify({ op, args }),
       encoding: "utf8",
-      timeout: 30_000,
+      timeout: Number(env.LTH_TOOL_TIMEOUT_MS) || 30_000,
       maxBuffer: 256 * 1024 * 1024,
     });
 
@@ -105,7 +105,20 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
 
     /** Sent to the adapter even when it says it is read-only: `lth tools test` proves the adapter itself refuses. */
     comment(id, body) {
-      const url = (call("issue.comment", { id, body }) as { url?: unknown } | null)?.url;
+      let answer: unknown;
+
+      try {
+        answer = call("issue.comment", { id, body });
+      } catch (e) {
+        // An adapter killed or silent after posting may have posted already.
+        if (e instanceof LthError && /did not answer/.test(e.message)) {
+          throw new LthError(e.message, `look at issue ${id} before running it again: ${command} may have posted it`, e.code);
+        }
+
+        throw e;
+      }
+
+      const url = (answer as { url?: unknown } | null)?.url;
 
       if (typeof url !== "string") throw outside("issue.comment");
 

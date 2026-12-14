@@ -154,3 +154,12 @@ test("external: a large answer is read whole", (t) => {
 
   assert.equal(toolTracker("standin", env).fetchIssue("7").comments.length, 600);
 });
+
+test("external: a post that times out says the comment may already be on the issue", (t) => {
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t), { STANDIN_SLOW_POST: "1", LTH_TOOL_TIMEOUT_MS: "300" });
+
+  assert.throws(
+    () => toolTracker("standin", env).comment("7", "x"),
+    (e: unknown) => e instanceof LthError && /may have posted/.test(e.hint),
+  );
+});

@@ -34,6 +34,8 @@ else if (request.op === "capabilities") answer({ ok: true, data: { name: "standi
 else if (request.op === "viewer") answer({ ok: true, data: "standin-user" });
 else if (request.op === "issue.fetch") {
   answer(request.args.id === "7" ? { ok: true, data: issue } : { ok: false, error: `issue ${request.args.id} not found`, notFound: true });
+} else if (request.op === "issue.comment" && process.env.STANDIN_SLOW_POST === "1") {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 } else if (request.op === "issue.comment") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: { url: "https://tracker.example.org/7#c2" } });
 } else answer({ ok: false, error: `unknown operation ${request.op}` });
