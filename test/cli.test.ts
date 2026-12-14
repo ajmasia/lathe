@@ -132,3 +132,15 @@ test("using lathe leaves the repo unchanged, ignored files included", (t) => {
   }
   assert.deepEqual({ status: status(), exclude: exclude() }, before);
 });
+
+test("review 1: a relative XDG directory is ignored, so nothing lands in the repo", (t) => {
+  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const relEnv = { ...env, XDG_CONFIG_HOME: "rel", XDG_STATE_HOME: "rels" };
+  const before = git(repo, env, "status", "--porcelain", "--ignored", "--untracked-files=all");
+  const r = lth(repo, relEnv, "config", "set", "a", "b");
+  assert.equal(r.code, 0);
+  assert.ok(r.json.data.file.startsWith(join(home, ".config")));
+  lth(repo, relEnv, "doctor");
+  assert.equal(git(repo, env, "status", "--porcelain", "--ignored", "--untracked-files=all"), before);
+});
+

@@ -1,13 +1,18 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
+
+/** An XDG variable's value, ignored when relative as the XDG spec says: it would resolve inside the repo. */
+function xdg(value: string | undefined): string | undefined {
+  return value && isAbsolute(value) ? value : undefined;
+}
 
 /** XDG base directories, with their defaults. */
 export function configHome(env: NodeJS.ProcessEnv = process.env): string {
-  return env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config");
+  return xdg(env.XDG_CONFIG_HOME) ?? join(env.HOME || homedir(), ".config");
 }
 
 export function stateHome(env: NodeJS.ProcessEnv = process.env): string {
-  return env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
+  return xdg(env.XDG_STATE_HOME) ?? join(env.HOME || homedir(), ".local", "state");
 }
 
 /** Where a repo's config and state live: outside the repo, keyed by its id (ADR 0002). */
