@@ -13,13 +13,20 @@
   },
   "scripts": {
     "test": "node --test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint bin src test eslint.config.js && prettier --check bin src test .github eslint.config.js package.json tsconfig.json .prettierrc.json",
+    "format": "prettier --write bin src test .github eslint.config.js package.json tsconfig.json .prettierrc.json && eslint --fix bin src test eslint.config.js"
   },
   "dependencies": {
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@stylistic/eslint-plugin": "6.1.0",
     "@types/node": "24.19.5",
-    "typescript": "7.0.2"
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
   }
 }
