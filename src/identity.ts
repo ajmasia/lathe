@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { git } from "./git.ts";
+import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
 
 export interface RepoIdentity {
@@ -54,11 +54,6 @@ function remoteUrl(cwd: string): string | undefined {
   if (!first) return undefined;
   const url = git(cwd, "remote", "get-url", first);
   return url.ok ? url.out : undefined;
-}
-
-/** The main worktree's top: the first entry git lists. */
-function mainWorktree(cwd: string): string | undefined {
-  return /^worktree (.+)$/m.exec(git(cwd, "worktree", "list", "--porcelain").out)?.[1];
 }
 
 /** A local remote (a path or a file URL) as the directory it points to, resolved from `cwd`. */
