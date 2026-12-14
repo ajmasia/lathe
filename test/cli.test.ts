@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -290,4 +291,31 @@ test("review 3: a shallow clone without a remote id is refused with a hint", (t)
   const r = lth(e, env, "repo");
   assert.equal(r.code, 1);
   assert.match(r.json.hint ?? "", /unshallow/);
+});
+
+test("review 3: parallel config set calls keep every key", async (t) => {
+  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+  const runs = Array.from({ length: 10 }, (_, i) =>
+    new Promise<number | null>((done) => {
+      const p = spawn(process.execPath, [cli, "config", "set", `k${i}`, "v"], { cwd: repo, env, stdio: "ignore" });
+      p.on("close", done);
+    }),
+  );
+  assert.deepEqual(await Promise.all(runs), Array(10).fill(0));
+  const text = readFileSync(join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"), "utf8");
+  for (let i = 0; i < 10; i++) assert.match(text, new RegExp(`^k${i}: v$`, "m"));
+});
+
+test("review 3: YAML aliases resolve on get and are refused on the way of a set", (t) => {
+  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  lth(repo, env, "config", "set", "a", "b");
+  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  writeFileSync(file, "base: &b\n  kind: github\nother: *b\nscalar: &s hello\nref: *s\n");
+  assert.deepEqual(lth(repo, env, "config", "get", "other").json.data.value, { kind: "github" });
+  assert.equal(lth(repo, env, "config", "get", "ref").json.data.value, "hello");
+  assert.equal(lth(repo, env, "config", "get", "other.kind").json.data.value, "github");
+  const r = lth(repo, env, "config", "set", "other.y", "z");
+  assert.equal(r.code, 1);
+  assert.match(r.json.error ?? "", /alias/);
 });

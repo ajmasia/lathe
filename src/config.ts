@@ -1,6 +1,6 @@
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Document, isMap, isScalar, parseDocument } from "yaml";
+import { Document, isAlias, isMap, isScalar, parseDocument } from "yaml";
 import { LthError } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
 
@@ -37,10 +37,14 @@ export function readRepoConfig(id: string): Document {
   return doc;
 }
 
+/** The value at a dotted key, as plain data with aliases resolved. */
 export function getValue(doc: Document, key: string): unknown {
-  const value: unknown = doc.getIn(keyPath(key));
-  // A mapping or list comes back as a node: give it as plain data.
-  return value !== null && typeof value === "object" && "toJSON" in value ? (value as { toJSON(): unknown }).toJSON() : value;
+  let node: unknown = doc.toJS();
+  for (const part of keyPath(key)) {
+    if (node === null || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, part)) return undefined;
+    node = (node as Record<string, unknown>)[part];
+  }
+  return node;
 }
 
 export function setValue(doc: Document, key: string, value: string): Document {
@@ -49,6 +53,10 @@ export function setValue(doc: Document, key: string, value: string): Document {
   for (let i = 1; i < parts.length; i++) {
     const at = doc.getIn(parts.slice(0, i), true);
     if (at === undefined || isMap(at)) continue;
+    if (isAlias(at)) {
+      const where = parts.slice(0, i).join(".");
+      throw new LthError(`${where} is a YAML alias`, `edit ${where} in the file by hand: a change through an alias would change its anchor too`);
+    }
     if (isScalar(at)) {
       doc.setIn(parts.slice(0, i), doc.createNode({}));
       continue;
@@ -84,6 +92,42 @@ export function writeRepoConfig(id: string, doc: Document): string {
     renameSync(tmp, target);
     return file;
   });
+}
+
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Reads, changes and writes the repo's config under a lock, so parallel calls (tasks in several
+ * worktrees of one repo) never lose each other's keys. A lock older than 30 s is taken as stale.
+ */
+export function updateRepoConfig(id: string, change: (doc: Document) => void): string {
+  const file = repoConfigFile(id);
+  const lock = `${file}.lock`;
+  onDisk(file, () => mkdirSync(dirname(file), { recursive: true, mode: 0o700 }));
+  const deadline = Date.now() + 10_000;
+  let fd: number | undefined;
+  while (fd === undefined) {
+    try {
+      fd = openSync(lock, "wx", 0o600);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") onDisk(lock, () => { throw e; });
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 30_000) rmSync(lock, { force: true });
+      } catch {
+        // The lock went away between the two calls: try again.
+      }
+      if (Date.now() > deadline) throw new LthError(`${lock} is held by another lth`, "wait for the other lth to finish, or remove the lock if none is running");
+      sleep(10 + Math.random() * 20);
+    }
+  }
+  try {
+    const doc = readRepoConfig(id);
+    change(doc);
+    return writeRepoConfig(id, doc);
+  } finally {
+    closeSync(fd);
+    rmSync(lock, { force: true });
+  }
 }
 
 /** Appends one event to the repo's log in the state directory. */

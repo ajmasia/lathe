@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { getValue, readRepoConfig, recordEvent, setValue, writeRepoConfig } from "./config.ts";
+import { getValue, readRepoConfig, recordEvent, setValue, updateRepoConfig } from "./config.ts";
 import { health, readiness } from "./doctor.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
@@ -40,7 +40,7 @@ const commands: Command[] = [
         return done({ key, value: found });
       }
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
-        const file = writeRepoConfig(id, setValue(readRepoConfig(id), key, value));
+        const file = updateRepoConfig(id, (doc) => setValue(doc, key, value));
         recordEvent(id, { command: "config set", key });
         return done({ key, value, file });
       }
