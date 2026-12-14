@@ -155,3 +155,21 @@ test("known bypass (Safety Guard): traversal, doubled slashes and a symlink to t
 test("known bypass: direnv's .envrc holds secrets like .env", () => {
   assert.ok(isCredentialPath("/home/u/project/.envrc", { home, cwd }));
 });
+
+test("shell commands: a bare file name is judged from the cwd", () => {
+  assert.ok(commandTouchesCredential("cat id_rsa", { home, cwd }));
+  assert.ok(commandTouchesCredential("cat config", { home, cwd: "/home/u/.ssh" }));
+  assert.ok(commandTouchesCredential("cp credentials /tmp/x", { home, cwd: "/home/u/.aws" }));
+  assert.ok(!commandTouchesCredential("git status", { home, cwd }));
+  assert.ok(!commandTouchesCredential("cat config", { home, cwd }));
+});
+
+test("shell commands: braces are expanded before judging", () => {
+  assert.ok(commandTouchesCredential("cat {.env,README}", { home, cwd }));
+  assert.ok(commandTouchesCredential("cat ~/.{ssh,cache}/x", { home, cwd }));
+  assert.ok(!commandTouchesCredential("cat src/{a,b}.ts", { home, cwd }));
+});
+
+test("the agent's credential files may be absolute", () => {
+  assert.ok(isCredentialPath("/srv/claude/.credentials.json", { home, cwd, agent: ["/srv/claude/.credentials.json"] }));
+});

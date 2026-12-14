@@ -4,7 +4,7 @@ import { basename, isAbsolute, resolve, sep } from "node:path";
 export interface Where {
   home: string;
   cwd: string;
-  /** The agent's own credential files, home-relative, from its adapter. */
+  /** The agent's own credential files, absolute or home-relative, from its adapter. */
   agent?: string[];
 }
 
@@ -84,10 +84,35 @@ export function credentialReason(path: string, where: Where): string | undefined
 
 export const isCredentialPath = (path: string, where: Where): boolean => credentialReason(path, where) !== undefined;
 
+/** Every name a brace list writes: `a.{pem,key}` gives `a.pem` and `a.key`; nested lists too, at most 256 names. */
+export function expandBraces(text: string): string[] {
+  const out: string[] = [];
+  const pending = [text];
+
+  while (pending.length > 0 && out.length < 256) {
+    const item = pending.pop()!;
+    const open = item.lastIndexOf("{");
+    const close = open < 0 ? -1 : item.indexOf("}", open);
+
+    if (close < 0) {
+      out.push(item);
+
+      continue;
+    }
+
+    const head = item.slice(0, open);
+    const tail = item.slice(close + 1);
+
+    for (const option of item.slice(open + 1, close).split(",")) pending.push(head + option + tail);
+  }
+
+  return out;
+}
+
 /**
  * The credential a shell command names as plain text, or undefined. Words are split on spaces, quotes
- * and shell punctuation and judged as paths; `--opt=path` counts. No shell parsing: an obfuscated name
- * is outside the accident threat model (ADR 0003).
+ * and shell punctuation, their braces expanded, and each judged as a path from the cwd; `--opt=path`
+ * counts. No shell parsing: an obfuscated name is outside the accident threat model (ADR 0003).
  */
 export function commandCredential(command: string, where: Where): string | undefined {
   const words = command.split(/[\s'"`;|&()<>]+/).filter(Boolean);
@@ -95,11 +120,13 @@ export function commandCredential(command: string, where: Where): string | undef
   for (const word of words) {
     const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
 
-    if (!/[/.~$]/.test(value)) continue;
+    for (const name of expandBraces(value)) {
+      if (name === "") continue;
 
-    const kind = credentialReason(value, where);
+      const kind = credentialReason(name, where);
 
-    if (kind) return kind;
+      if (kind) return kind;
+    }
   }
 
   return undefined;

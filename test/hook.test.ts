@@ -90,3 +90,11 @@ test("the agent's own credentials are denied", (t) => {
   assert.equal(hook(home, call(home, "Read", { file_path: join(home, ".claude", ".credentials.json") })).decision, "deny");
   assert.equal(hook(home, call(home, "Read", { file_path: join(home, ".claude.json") })).decision, "deny");
 });
+
+test("a glob with braces is judged as each name it lists", (t) => {
+  const home = tempDir(t);
+
+  assert.equal(hook(home, call(home, "Grep", { pattern: "x", glob: "*.{pem,key}" })).decision, "deny");
+  assert.equal(hook(home, call(home, "Glob", { pattern: "{.env,.env.local}" })).decision, "deny");
+  assert.equal(hook(home, call(home, "Glob", { pattern: "src/**/*.{ts,js}" })).decision, undefined);
+});

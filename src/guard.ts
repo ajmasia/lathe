@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { commandCredential, credentialReason, type Where } from "./credentials.ts";
+import { commandCredential, credentialReason, expandBraces, type Where } from "./credentials.ts";
 
 /** What a tool call would read, in terms no agent owns. */
 export type ReadRequest =
@@ -8,12 +8,14 @@ export type ReadRequest =
   | { kind: "command"; command: string }
   | { kind: "none" };
 
-/** A glob judged as the paths it could match: `*` read as nothing and as a name. */
+/** A glob judged as the paths it could match: each name of a brace list, `*` read as nothing and as a name. */
 function patternReason(pattern: string, where: Where): string | undefined {
-  for (const fill of ["", "x"]) {
-    const kind = credentialReason(pattern.replaceAll("**", "x").replaceAll("*", fill), where);
+  for (const name of expandBraces(pattern)) {
+    for (const fill of ["", "x"]) {
+      const kind = credentialReason(name.replaceAll("**", "x").replaceAll("*", fill), where);
 
-    if (kind) return kind;
+      if (kind) return kind;
+    }
   }
 
   return undefined;
