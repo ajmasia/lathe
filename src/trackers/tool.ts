@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import type { Capabilities, Operation, RawIssue, Response, Tracker } from "../contract.ts";
+import { checkIssue, type Capabilities, type Operation, type Response, type Tracker } from "../contract.ts";
 import { LthError } from "../output.ts";
 
 /**
@@ -54,8 +54,20 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
     return answer.data;
   };
 
+  const outside = (what: string) =>
+    new LthError(
+      `${command} answered something that is not the contract (${what})`,
+      `fix the adapter; lth tools test tool:${name} shows what it answers`,
+    );
+
   const caps = () => {
-    capabilities ??= call("capabilities") as Capabilities;
+    if (!capabilities) {
+      const c = call("capabilities") as Partial<Capabilities> | null;
+
+      if (typeof c?.name !== "string" || typeof c.readOnly !== "boolean" || !Array.isArray(c.contracts)) throw outside("capabilities");
+
+      capabilities = c as Capabilities;
+    }
 
     return capabilities;
   };
@@ -68,16 +80,30 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
     },
 
     viewer() {
-      return String(call("viewer"));
+      const login = call("viewer");
+
+      if (typeof login !== "string" || login === "") throw outside("viewer");
+
+      return login;
     },
 
     fetchIssue(id) {
-      return call("issue.fetch", { id }) as RawIssue;
+      try {
+        return checkIssue(call("issue.fetch", { id }));
+      } catch (e) {
+        if (e instanceof LthError) throw e;
+
+        throw outside(e instanceof Error ? e.message : String(e));
+      }
     },
 
     /** Sent to the adapter even when it says it is read-only: `lth tools test` proves the adapter itself refuses. */
     comment(id, body) {
-      return { url: String((call("issue.comment", { id, body }) as { url: unknown }).url) };
+      const url = (call("issue.comment", { id, body }) as { url?: unknown } | null)?.url;
+
+      if (typeof url !== "string") throw outside("issue.comment");
+
+      return { url };
     },
   };
 }

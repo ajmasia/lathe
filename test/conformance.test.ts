@@ -126,3 +126,25 @@ test("external: a missing executable says which one and how to provide it", (t) 
     (e: unknown) => e instanceof LthError && /lth-tool-nowhere/.test(e.message),
   );
 });
+
+test("external: capabilities and viewer outside the contract are refused too", (t) => {
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t), { STANDIN_BROKEN: "1" });
+  const tracker = toolTracker("standin", env);
+
+  assert.throws(() => tracker.readOnly, /not the contract/);
+  assert.throws(() => tracker.viewer(), /not the contract/);
+  assert.throws(
+    () => tracker.fetchIssue("7"),
+    (e: unknown) => e instanceof LthError && /not the contract/.test(e.message),
+  );
+});
+
+test("github: an issue with comments over the default output buffer is read whole", (t) => {
+  const state = ghState(600);
+
+  for (const c of state.issues["owner/repo#6"].comments) c.body = "y".repeat(3000);
+
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t, state));
+
+  assert.equal(githubTracker({ host: "github.com", repo: "owner/repo", env }).fetchIssue("6").comments.length, 600);
+});

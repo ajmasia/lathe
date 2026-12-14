@@ -20,7 +20,13 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
   let viewer: string | undefined;
 
   const gh = (args: string[], input?: string): unknown => {
-    const r = spawnSync("gh", ["api", "--hostname", host, ...args], { env, input, encoding: "utf8", timeout: 30_000 });
+    const r = spawnSync("gh", ["api", "--hostname", host, ...args], {
+      env,
+      input,
+      encoding: "utf8",
+      timeout: 30_000,
+      maxBuffer: 256 * 1024 * 1024,
+    });
 
     if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
       throw new LthError("gh is not installed", "install GitHub's gh, log in with gh auth login, then run lth again");
@@ -96,9 +102,19 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
     },
 
     comment(id, body) {
-      const posted = gh(["-X", "POST", `repos/${repo}/issues/${number(id)}/comments`, "--input", "-"], JSON.stringify({ body })) as {
-        html_url: unknown;
-      };
+      const n = number(id);
+      let posted: { html_url: unknown };
+
+      try {
+        posted = gh(["-X", "POST", `repos/${repo}/issues/${n}/comments`, "--input", "-"], JSON.stringify({ body })) as {
+          html_url: unknown;
+        };
+      } catch (e) {
+        if (!(e instanceof LthError)) throw e;
+
+        // A timeout or a lost answer may come after GitHub accepted the comment.
+        throw new LthError(e.message, `look at issue ${n} before running it again: GitHub may have posted it`, e.code);
+      }
 
       return { url: String(posted.html_url) };
     },
