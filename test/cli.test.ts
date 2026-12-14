@@ -1,0 +1,134 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
+
+function setup(t: Parameters<typeof tempDir>[0], origin?: string) {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env, origin);
+  return { home, env, repo };
+}
+
+test("every answer is JSON with a typed exit code", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const ok = lth(repo, env, "repo");
+  assert.equal(ok.code, 0);
+  assert.equal(ok.json.ok, true);
+  assert.equal(ok.json.code, 0);
+
+  const bad = lth(repo, env, "no-such-command");
+  assert.equal(bad.code, 1);
+  assert.equal(bad.json.ok, false);
+  assert.equal(bad.json.code, 1);
+  assert.match(bad.json.hint ?? "", /lth help/);
+});
+
+test("help lists the commands", (t) => {
+  const { env, repo } = setup(t);
+  const r = lth(repo, env, "help");
+  assert.equal(r.code, 0);
+  assert.ok(r.json.data.commands.some((c: { name: string }) => c.name === "doctor"));
+});
+
+test("the repo id comes from the normalised origin", (t) => {
+  const { env, repo } = setup(t, "https://user:token@github.com/owner/repo.git");
+  const r = lth(repo, env, "repo");
+  assert.equal(r.json.data.id, "github.com/owner/repo");
+  assert.equal(r.json.data.source, "remote");
+  assert.equal(r.json.data.root, repo);
+  assert.doesNotMatch(JSON.stringify(r.json), /token/);
+});
+
+test("without a remote the root commit is the id", (t) => {
+  const { env, repo } = setup(t);
+  const root = git(repo, env, "rev-list", "--max-parents=0", "HEAD");
+  const r = lth(repo, env, "repo");
+  assert.equal(r.json.data.id, `root/${root}`);
+  assert.equal(r.json.data.source, "root-commit");
+});
+
+test("subdirectories, linked worktrees and clones share the id", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const sub = join(repo, "a", "b");
+  mkdirSync(sub, { recursive: true });
+  const wt = join(tempDir(t), "wt");
+  git(repo, env, "worktree", "add", "-q", wt, "-b", "other");
+  const clone = join(tempDir(t), "clone");
+  git(repo, env, "clone", "-q", repo, clone);
+  git(clone, env, "remote", "set-url", "origin", "https://github.com/owner/repo");
+
+  const id = lth(repo, env, "repo").json.data.id;
+  assert.equal(lth(sub, env, "repo").json.data.id, id);
+  assert.equal(lth(wt, env, "repo").json.data.id, id);
+  assert.equal(lth(clone, env, "repo").json.data.id, id);
+});
+
+test("worktrees of a repo without a remote share the root-commit id", (t) => {
+  const { env, repo } = setup(t);
+  const wt = join(tempDir(t), "wt");
+  git(repo, env, "worktree", "add", "-q", wt, "-b", "other");
+  assert.equal(lth(wt, env, "repo").json.data.id, lth(repo, env, "repo").json.data.id);
+});
+
+test("outside a repo, or in one with no commit and no remote, it fails with a hint", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const outside = lth(tempDir(t), env, "repo");
+  assert.equal(outside.code, 1);
+  assert.ok(outside.json.hint);
+
+  const empty = tempDir(t);
+  git(empty, env, "init", "-q");
+  const r = lth(empty, env, "repo");
+  assert.equal(r.code, 1);
+  assert.match(r.json.hint ?? "", /commit|remote/);
+});
+
+test("config lives in the user's config directory and state in the state directory", (t) => {
+  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const set = lth(repo, env, "config", "set", "tracker.kind", "github");
+  assert.equal(set.code, 0);
+  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  assert.match(readFileSync(file, "utf8"), /kind: github/);
+  assert.ok(existsSync(join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "events.jsonl")));
+
+  const get = lth(repo, env, "config", "get", "tracker.kind");
+  assert.equal(get.json.data.value, "github");
+  const missing = lth(repo, env, "config", "get", "tracker.nothing");
+  assert.equal(missing.code, 3);
+});
+
+test("config refuses keys that would reach the prototype", (t) => {
+  const { env, repo } = setup(t);
+  for (const key of ["__proto__.x", "a.constructor", "prototype", "a..b", ""]) {
+    assert.equal(lth(repo, env, "config", "set", key, "v").code, 1, key);
+  }
+});
+
+test("doctor tells health from readiness", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const before = lth(repo, env, "doctor");
+  assert.equal(before.code, 3);
+  assert.ok(before.json.data.health.every((c: { ok: boolean }) => c.ok));
+  assert.ok(before.json.data.readiness.some((c: { ok: boolean }) => !c.ok));
+  assert.ok(before.json.hint);
+
+  lth(repo, env, "config", "set", "tracker.kind", "github");
+  const after = lth(repo, env, "doctor");
+  assert.equal(after.code, 0);
+  assert.ok(after.json.data.readiness.every((c: { ok: boolean }) => c.ok));
+});
+
+test("using lathe leaves the repo unchanged, ignored files included", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const status = () => git(repo, env, "status", "--porcelain", "--ignored", "--untracked-files=all");
+  const exclude = () => readFileSync(join(repo, ".git", "info", "exclude"), "utf8");
+  const before = { status: status(), exclude: exclude() };
+
+  for (const args of [["help"], ["repo"], ["doctor"], ["config", "set", "tracker.kind", "github"], ["config", "get", "tracker.kind"], ["doctor"]]) {
+    lth(repo, env, ...args);
+  }
+  assert.deepEqual({ status: status(), exclude: exclude() }, before);
+});

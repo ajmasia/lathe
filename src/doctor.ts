@@ -1,0 +1,47 @@
+import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { git } from "./git.ts";
+import { repoIdentity } from "./identity.ts";
+import { LthError } from "./output.ts";
+import { configHome, repoConfigFile } from "./paths.ts";
+
+export interface Check {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** Whether lathe itself can run here. */
+export function health(): Check[] {
+  const major = Number(process.versions.node.split(".")[0]);
+  const gitVersion = git(process.cwd(), "--version");
+  let writable = true;
+  const dir = configHome();
+  try {
+    mkdirSync(dir, { recursive: true });
+    accessSync(dir, constants.W_OK);
+  } catch {
+    writable = false;
+  }
+  return [
+    { name: "node", ok: major >= 24, detail: `Node ${process.versions.node}${major >= 24 ? "" : ": lathe needs 24 or later"}` },
+    { name: "git", ok: gitVersion.ok, detail: gitVersion.ok ? gitVersion.out : "git not found on PATH" },
+    { name: "config directory", ok: writable, detail: writable ? dir : `${dir} is not writable` },
+  ];
+}
+
+/** Whether the repo in `cwd` is ready for lathe to work in. */
+export function readiness(cwd: string): Check[] {
+  let identity;
+  try {
+    identity = repoIdentity(cwd);
+  } catch (e) {
+    if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }];
+    throw e;
+  }
+  const file = repoConfigFile(identity.id);
+  const configured = existsSync(file);
+  return [
+    { name: "repository", ok: true, detail: `${identity.id} (from ${identity.source})` },
+    { name: "repo config", ok: configured, detail: configured ? file : "no config for this repo yet" },
+  ];
+}
