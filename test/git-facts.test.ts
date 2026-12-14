@@ -1,0 +1,139 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { nfc, sameName } from "../src/text.ts";
+import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
+
+function upstreamAndClone(t: Parameters<typeof tempDir>[0], base = "main") {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const upstream = tempDir(t);
+  git(upstream, env, "init", "-q", "-b", base);
+  git(upstream, env, "commit", "-q", "--allow-empty", "-m", "first");
+  const clone = join(tempDir(t), "clone");
+  git(upstream, env, "clone", "-q", upstream, clone);
+  return { home, env, upstream, clone };
+}
+
+test("facts: root, main worktree, branch and base from a normal clone", (t) => {
+  const { env, clone } = upstreamAndClone(t, "trunk");
+  const r = lth(clone, env, "git");
+  assert.equal(r.code, 0);
+  assert.equal(r.json.data.root, clone);
+  assert.equal(r.json.data.mainWorktree, clone);
+  assert.equal(r.json.data.branch, "trunk");
+  assert.equal(r.json.data.base, "trunk");
+  assert.equal(r.json.data.baseSource, "origin/HEAD");
+});
+
+test("base: without origin/HEAD it comes from what the remote reports", (t) => {
+  const { env, upstream } = upstreamAndClone(t, "trunk");
+  const clone = tempDir(t);
+  git(clone, env, "init", "-q", "-b", "work");
+  git(clone, env, "remote", "add", "origin", upstream);
+  git(clone, env, "fetch", "-q", "origin");
+  git(clone, env, "checkout", "-q", "-b", "work", "origin/trunk");
+  assert.throws(() => git(clone, env, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"), "no origin/HEAD");
+  const r = lth(clone, env, "git");
+  assert.equal(r.json.data.base, "trunk");
+  assert.equal(r.json.data.baseSource, "remote");
+});
+
+test("base: an unreachable remote does not hang and falls back to main or master", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env, "ssh://git@unreachable.invalid/x/y.git");
+  const start = Date.now();
+  const r = lth(repo, env, "git");
+  assert.ok(Date.now() - start < 15_000);
+  assert.equal(r.json.data.base, "main");
+  assert.equal(r.json.data.baseSource, "local");
+});
+
+test("base: the repo's config and --base win", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  lth(clone, env, "config", "set", "git.base", "develop");
+  assert.equal(lth(clone, env, "git").json.data.base, "develop");
+  assert.equal(lth(clone, env, "git").json.data.baseSource, "config");
+  assert.equal(lth(clone, env, "git", "--base", "release").json.data.base, "release");
+});
+
+test("facts: the same from a subdirectory and a linked worktree, whose main worktree is the clone", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  const sub = join(clone, "a", "b");
+  mkdirSync(sub, { recursive: true });
+  const wt = join(tempDir(t), "wt");
+  git(clone, env, "worktree", "add", "-q", wt, "-b", "feature");
+  const fromSub = lth(sub, env, "git").json.data;
+  assert.equal(fromSub.root, clone);
+  assert.equal(fromSub.base, "main");
+  const fromWt = lth(wt, env, "git").json.data;
+  assert.equal(fromWt.root, wt);
+  assert.equal(fromWt.mainWorktree, clone);
+  assert.equal(fromWt.branch, "feature");
+  assert.equal(fromWt.base, "main");
+});
+
+test("facts: a detached HEAD has no branch", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  git(clone, env, "checkout", "-q", "--detach");
+  assert.equal(lth(clone, env, "git").json.data.branch, null);
+});
+
+test("merge base: measured from the moved remote base, not a stale local one", (t) => {
+  const { env, upstream, clone } = upstreamAndClone(t);
+  git(clone, env, "checkout", "-q", "-b", "feature");
+  git(clone, env, "commit", "-q", "--allow-empty", "-m", "work");
+  git(upstream, env, "commit", "-q", "--allow-empty", "-m", "base moved");
+  git(clone, env, "fetch", "-q", "origin");
+  git(clone, env, "rebase", "-q", "origin/main");
+  const originMain = git(clone, env, "rev-parse", "origin/main");
+  assert.notEqual(git(clone, env, "rev-parse", "main"), originMain, "local main is stale");
+  const r = lth(clone, env, "git").json.data;
+  assert.equal(r.mergeBase, originMain);
+  assert.deepEqual(r.changed, []);
+});
+
+test("changed files: non-ASCII names come unquoted and in NFC, whatever form they were written in", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  git(clone, env, "checkout", "-q", "-b", "feature");
+  writeFileSync(join(clone, "résumé.md"), "x\n");
+  writeFileSync(join(clone, "plain.md"), "y\n");
+  git(clone, env, "add", "-A");
+  git(clone, env, "commit", "-q", "-m", "files");
+  const r = lth(clone, env, "git").json.data;
+  assert.ok(!r.changed.some((f: string) => f.includes("\\")), "unquoted");
+  assert.deepEqual(r.changed.map(nfc).sort(), ["plain.md", "résumé.md"]);
+  assert.ok(r.changed.some((f: string) => sameName(f, "résumé.md")));
+});
+
+test("paths: a repo under a non-ASCII directory, in NFD on disk, is found as it is on disk and compares equal to NFC", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const dir = join(tempDir(t), "répö");
+  mkdirSync(dir);
+  makeRepo(dir, env, "git@github.com:o/r.git");
+  const sub = join(dir, "sub dir");
+  mkdirSync(sub);
+  const r = lth(sub, env, "git");
+  assert.equal(r.code, 0);
+  assert.equal(r.json.data.root, dir);
+  assert.ok(existsSync(r.json.data.root));
+  assert.ok(sameName(r.json.data.root, join(dir.slice(0, dir.lastIndexOf("/")), "répö")));
+  const wt = join(tempDir(t), "wörk tree");
+  git(dir, env, "worktree", "add", "-q", wt, "-b", "w");
+  const fromWt = lth(wt, env, "git").json.data;
+  assert.equal(fromWt.mainWorktree, dir);
+  assert.equal(fromWt.root, wt);
+});
+
+test("cli: unknown options and options without values are refused before anything runs", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  const unknown = lth(clone, env, "git", "--nope");
+  assert.equal(unknown.code, 1);
+  assert.match(unknown.json.error ?? "", /unknown option --nope/);
+  assert.match(unknown.json.hint ?? "", /lth git/);
+  assert.equal(lth(clone, env, "git", "--base").code, 1);
+  assert.equal(lth(clone, env, "repo", "--force").code, 1);
+});

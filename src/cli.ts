@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 import { getValue, readRepoConfig, recordEvent, setValue, updateRepoConfig } from "./config.ts";
 import { health, readiness } from "./doctor.ts";
+import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
+import { parseOptions, type Parsed } from "./text.ts";
 
 interface Command {
   name: string;
   usage: string;
   summary: string;
-  run(args: string[]): Result;
+  /** Options with a value and flags this command takes; any other option is refused. */
+  values?: string[];
+  flags?: string[];
+  run(args: string[], options: Parsed): Result;
 }
 
 const commands: Command[] = [
@@ -48,6 +53,13 @@ const commands: Command[] = [
     },
   },
   {
+    name: "git",
+    usage: "lth git [--base <branch>]",
+    summary: "root, main worktree, branch, base, the merge base a branch is measured from and the files it changed",
+    values: ["base"],
+    run: (_args, options) => done(gitFacts(process.cwd(), options.values.base)),
+  },
+  {
     name: "doctor",
     usage: "lth doctor",
     summary: "lathe's health on this machine and whether this repo is ready, apart",
@@ -65,7 +77,8 @@ function main(argv: string[]): Result {
   const command = commands.find((c) => c.name === name);
   if (!command) return fail(`unknown command: ${name}`, "run lth help for the commands");
   try {
-    return command.run(args);
+    const options = parseOptions(args, { usage: command.usage, values: command.values ?? [], flags: command.flags ?? [] });
+    return command.run(options.positional, options);
   } catch (e) {
     if (e instanceof LthError) return { ok: false, code: e.code, error: e.message, hint: e.hint };
     return fail(e instanceof Error ? e.message : String(e), "this is a bug in lth: report it with the command you ran");
