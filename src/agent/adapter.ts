@@ -21,6 +21,8 @@ export interface Status {
 export interface HookEvent {
   request: ReadRequest;
   cwd: string;
+  /** The files the call would write, when it is a file tool that writes. */
+  writes?: string[];
 }
 
 /** The answer the agent expects from a hook. */

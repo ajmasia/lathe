@@ -206,3 +206,22 @@ test("a search of a folder that holds credential files is denied, unless a glob 
   assert.equal(grep(home), undefined);
   assert.equal(grep(join(home, "project")), undefined);
 });
+
+test("a file tool that would write a task's state or an event log is denied; reading it and editing the work file are not", (t) => {
+  const home = tempDir(t);
+  const task = join(home, ".local", "state", "lth", "repos", "github.com", "o", "r", "tasks", "8");
+
+  for (const [tool, input] of [
+    ["Write", { file_path: join(task, "state.json"), content: "{}" }],
+    ["Edit", { file_path: join(task, "events.jsonl"), old_string: "a", new_string: "b" }],
+    ["MultiEdit", { file_path: join(task, "state.json"), edits: [] }],
+  ] as const) {
+    const r = hook(home, call(home, tool, input));
+
+    assert.equal(r.decision, "deny", tool);
+    assert.match(r.reason ?? "", /Only lth writes a task's state.*lth work move/);
+  }
+
+  assert.equal(hook(home, call(home, "Read", { file_path: join(task, "state.json") })).decision, undefined);
+  assert.equal(hook(home, call(home, "Edit", { file_path: join(task, "work.md"), old_string: "a", new_string: "b" })).decision, undefined);
+});

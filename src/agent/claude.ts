@@ -322,6 +322,9 @@ const shellCommand = (value: unknown): ReadRequest => {
   return command ? { kind: "command", command } : { kind: "none" };
 };
 
+/** The tools that write a file, by the argument that names it. */
+const WRITERS: Record<string, string> = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
+
 export const claude: AgentAdapter = {
   name: "claude",
   capabilities: { hooks: true, subagent: true, otherModel: true, session: true },
@@ -457,16 +460,20 @@ export const claude: AgentAdapter = {
     if (args === null || typeof args !== "object") throw new LthError(`hook input for ${tool} without tool_input`, "this is a bug in lth");
 
     const a = args as Json;
+    const writer = WRITERS[tool];
+
+    // A tool that writes is judged as a read of the same file, and its file is named as written.
+    if (writer) {
+      const path = str(a[writer], writer);
+
+      return { cwd, request: { kind: "paths", paths: [path] }, writes: [path] };
+    }
 
     switch (tool) {
       case "Read":
-      case "Edit":
-      case "MultiEdit":
-      case "Write":
         return { cwd, request: { kind: "paths", paths: [str(a.file_path, "file_path")] } };
 
       case "NotebookRead":
-      case "NotebookEdit":
         return { cwd, request: { kind: "paths", paths: [str(a.notebook_path, "notebook_path")] } };
 
       case "Grep": {
