@@ -28,7 +28,7 @@ GitHub issues at https://github.com/ajmasia/lathe/issues. Labels: `type/*`, `sta
 ## Commands
 
 - Install: `npm ci`.
-- Test: `npm test` (runs `node --test`); one file: `node --test test/<file>.test.ts`.
+- Test: `npm test` (runs `node --test` on `test/*.test.ts`; `test/fixtures/` holds stand-ins, not tests); one file: `node --test test/<file>.test.ts`.
 - Type check: `npm run typecheck`.
 - Lint and format check: `npm run lint`; fix both: `npm run format` (ADR 0015). Code goes in logical blocks
   separated by blank lines; the lint enforces it.
