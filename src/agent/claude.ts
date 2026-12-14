@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { LthError } from "../output.ts";
@@ -70,12 +71,12 @@ function writeSettings(json: Json): void {
 }
 
 /** A copy of the settings as they are now (or a note that there were none), mode 600, before any change. */
-function backup(text: string | undefined): string {
+function backup(text: string | undefined, name?: string): string {
   const dir = join(stateHome(), "lth", "backups", "claude", new Date().toISOString().replaceAll(":", "-"));
 
   mkdirSync(dir, { recursive: true, mode: 0o700 });
 
-  const file = join(dir, text === undefined ? "settings.json.absent" : "settings.json");
+  const file = join(dir, name ?? (text === undefined ? "settings.json.absent" : "settings.json"));
 
   writeFileSync(file, text ?? "", { mode: 0o600 });
 
@@ -109,44 +110,104 @@ function ourSkills(): { name: string; text: string }[] {
 
 const skillFile = (name: string) => join(configDir(), "skills", name, "SKILL.md");
 
-/** Writes each skill whose installed copy differs; returns the files and whether any changed. */
-function installSkills(): { files: string[]; changed: boolean } {
+const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+
+/** What lathe installed, by skill name: the hash of the text it wrote, so an older copy of its own is told from the user's edit. */
+const installedMark = () => join(stateHome(), "lth", "claude-installed-skills.json");
+
+function installed(): Record<string, string> {
+  try {
+    const value: unknown = JSON.parse(readFileSync(installedMark(), "utf8"));
+
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function setInstalled(record: Record<string, string>): void {
+  if (Object.keys(record).length === 0) return rmSync(installedMark(), { force: true });
+
+  mkdirSync(dirname(installedMark()), { recursive: true, mode: 0o700 });
+  writeFileSync(installedMark(), JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
+}
+
+/** Whether the copy on disk is one lathe wrote (any version), not one the user changed. */
+function oursOnDisk(file: string, name: string, record: Record<string, string>): boolean {
+  return record[name] !== undefined && sha(readFileSync(file, "utf8")) === record[name];
+}
+
+/** Removes a skill's SKILL.md, and its folder only when nothing else is left in it. */
+function removeSkill(file: string): void {
+  rmSync(file, { force: true });
+
+  if (readdirSync(dirname(file)).length === 0) rmSync(dirname(file), { recursive: true, force: true });
+}
+
+/**
+ * Writes each skill whose copy differs. A copy the user changed is backed up before it is replaced,
+ * and a skill of an earlier lathe that is no longer shipped is removed when it is still lathe's own.
+ */
+function installSkills(): { files: string[]; backups: string[]; changed: boolean } {
+  const record = installed();
+  const next: Record<string, string> = {};
+  const backups: string[] = [];
   let changed = false;
-  const files = ourSkills().map(({ name, text }) => {
+  const skills = ourSkills();
+
+  const files = skills.map(({ name, text }) => {
     const file = skillFile(name);
 
-    if (!existsSync(file) || readFileSync(file, "utf8") !== text) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, text);
-      changed = true;
-    }
+    next[name] = sha(text);
+
+    if (existsSync(file) && readFileSync(file, "utf8") === text) return file;
+
+    if (existsSync(file) && !oursOnDisk(file, name, record)) backups.push(backup(readFileSync(file, "utf8"), `skill-${name}.md`));
+
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    changed = true;
 
     return file;
   });
 
-  return { files, changed };
+  for (const name of Object.keys(record)) {
+    const file = skillFile(name);
+
+    if (next[name] || !existsSync(file) || !oursOnDisk(file, name, record)) continue;
+
+    removeSkill(file);
+    changed = true;
+  }
+
+  setInstalled(next);
+
+  return { files, backups, changed };
 }
 
-/** Removes lathe's skills; a copy the user changed is left where it is. */
+/** Removes lathe's skills; a copy the user changed, and any file the user added, is left where it is. */
 function uninstallSkills(): { files: string[]; changed: boolean } {
+  const record = installed();
+  const kept: string[] = [];
   let changed = false;
-  const files: string[] = [];
 
-  for (const { name, text } of ourSkills()) {
+  for (const name of Object.keys(record)) {
     const file = skillFile(name);
 
     if (!existsSync(file)) continue;
 
-    if (readFileSync(file, "utf8") !== text) {
-      files.push(file);
+    if (!oursOnDisk(file, name, record)) {
+      kept.push(file);
       continue;
     }
 
-    rmSync(dirname(file), { recursive: true, force: true });
+    removeSkill(file);
     changed = true;
   }
 
-  return { files, changed };
+  setInstalled({});
+
+  return { files: kept, changed };
 }
 
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
@@ -267,28 +328,31 @@ export const claude: AgentAdapter = {
   },
 
   install(): InstallReport {
-    const skills = installSkills();
+    // Read first: a settings file lathe cannot read stops the install before anything changes.
     const { text, json } = readSettings();
+    const skills = installSkills();
+    const saved = skills.backups.length > 0 ? { skillBackups: skills.backups } : {};
     const command = `${quote(process.execPath)} ${quote(bin)} ${MARK}`;
     const entry: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command, timeout: 10, onFailure: "block" }] };
     const next = withoutOurs(json);
 
     next.hooks = { ...((next.hooks as Json | undefined) ?? {}), PreToolUse: [...preToolEntries(next), entry] };
 
-    if (JSON.stringify(next) === JSON.stringify(json)) return { settings: settingsFile(), changed: skills.changed, skills: skills.files };
+    if (JSON.stringify(next) === JSON.stringify(json))
+      return { settings: settingsFile(), changed: skills.changed, skills: skills.files, ...saved };
 
-    const saved = backup(text);
+    const backedUp = backup(text);
 
     if (text === undefined) setCreated([...created().filter((f) => f !== settingsFile()), settingsFile()]);
 
     writeSettings(next);
 
-    return { settings: settingsFile(), backup: saved, changed: true, skills: skills.files };
+    return { settings: settingsFile(), backup: backedUp, changed: true, skills: skills.files, ...saved };
   },
 
   uninstall(): InstallReport {
-    const skills = uninstallSkills();
     const { text, json } = readSettings();
+    const skills = uninstallSkills();
     // Copies the user changed stay; they are named so the user can remove them.
     const kept = skills.files.length > 0 ? { skills: skills.files } : {};
 

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 
 const skills = join(import.meta.dirname, "..", "skills");
@@ -102,4 +103,96 @@ test("lth setup detect says why it proposes nothing for a repo without a remote 
   assert.match(tracker.from, /no remote/);
   assert.equal(test.value, null);
   assert.match(test.from, /no package\.json/);
+});
+
+test("uninstall after lathe changed a skill removes lathe's older copy, and a skill no longer shipped goes on install", (t) => {
+  const { home, env, repo } = setup(t);
+  const grill = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+  const old = join(home, ".claude", "skills", "lth-old", "SKILL.md");
+  const record = join(home, ".local", "state", "lth", "claude-installed-skills.json");
+
+  lth(repo, env, "install");
+
+  // As if an earlier lathe had installed another grill text and a skill it no longer ships.
+  const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+  writeFileSync(grill, "grill of an earlier lathe\n");
+  mkdirSync(dirname(old), { recursive: true });
+  writeFileSync(old, "old skill\n");
+  writeFileSync(
+    record,
+    JSON.stringify({
+      ...JSON.parse(readFileSync(record, "utf8")),
+      "lth-grill": sha("grill of an earlier lathe\n"),
+      "lth-old": sha("old skill\n"),
+    }),
+  );
+
+  const again = lth(repo, env, "install");
+
+  assert.equal(again.json.data.skillBackups, undefined, "lathe's own older copy needs no backup");
+  assert.ok(!existsSync(old));
+
+  writeFileSync(grill, "grill of an earlier lathe\n");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), "lth-grill": sha("grill of an earlier lathe\n") }));
+
+  const u = lth(repo, env, "uninstall");
+
+  assert.equal(u.json.data.skills, undefined);
+  assert.ok(!existsSync(grill));
+});
+
+test("install backs up a skill the user changed before replacing it", (t) => {
+  const { home, env, repo } = setup(t);
+  const file = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+
+  lth(repo, env, "install");
+  writeFileSync(file, "mine\n");
+
+  const r = lth(repo, env, "install");
+
+  assert.equal(r.json.data.skillBackups.length, 1);
+  assert.equal(readFileSync(r.json.data.skillBackups[0], "utf8"), "mine\n");
+  assert.equal(readFileSync(file, "utf8"), readFileSync(join(skills, "grill", "SKILL.md"), "utf8"));
+});
+
+test("uninstall leaves files the user added next to a skill", (t) => {
+  const { home, env, repo } = setup(t);
+  const notes = join(home, ".claude", "skills", "lth-grill", "notes.md");
+
+  lth(repo, env, "install");
+  writeFileSync(notes, "my notes\n");
+  lth(repo, env, "uninstall");
+
+  assert.equal(readFileSync(notes, "utf8"), "my notes\n");
+  assert.ok(!existsSync(join(home, ".claude", "skills", "lth-grill", "SKILL.md")));
+});
+
+test("a settings file lathe cannot read stops install and uninstall before any skill changes", (t) => {
+  const { home, env, repo } = setup(t);
+
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  writeFileSync(join(home, ".claude", "settings.json"), "[1,2");
+
+  assert.equal(lth(repo, env, "install").code, 1);
+  assert.ok(!existsSync(join(home, ".claude", "skills")));
+});
+
+test("lth setup detect reads the package at the repo's top from a subfolder, even without a base branch, and says when it does not parse", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env);
+
+  git(repo, env, "branch", "-m", "trunk");
+  writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
+  mkdirSync(join(repo, "packages", "app"), { recursive: true });
+
+  const by = (r: ReturnType<typeof lth>) =>
+    Object.fromEntries((r.json.data.proposals as { key: string; value: string | null; from: string }[]).map((p) => [p.key, p]));
+
+  assert.equal(by(lth(join(repo, "packages", "app"), env, "setup", "detect"))["commands.test"]?.value, "npm test");
+
+  writeFileSync(join(repo, "package.json"), "{ broken,");
+
+  assert.match(by(lth(repo, env, "setup", "detect"))["commands.test"]?.from ?? "", /not valid JSON/);
 });
