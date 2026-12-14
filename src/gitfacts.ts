@@ -28,13 +28,23 @@ function remoteDefault(cwd: string): string | undefined {
     git(cwd, "config", "--get", "core.sshCommand").out ||
     (process.env.GIT_SSH ? `'${process.env.GIT_SSH.replaceAll("'", "'\\''")}'` : "ssh");
   const ssh = `${own} -o BatchMode=yes -o ConnectTimeout=5`;
-  const r = spawnSync("git", ["ls-remote", "--symref", "origin", "HEAD"], {
+  // An HTTP remote that accepts and stalls: curl gives up by itself, so no helper outlives the kill below.
+  const http = ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=5"];
+  const r = spawnSync("git", [...http, "ls-remote", "--symref", "origin", "HEAD"], {
     cwd,
     encoding: "utf8",
     timeout: 8_000,
     killSignal: "SIGKILL",
     stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, GIT_SSH_COMMAND: ssh, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" },
+    env: {
+      ...process.env,
+      GIT_SSH_COMMAND: ssh,
+      GIT_HTTP_LOW_SPEED_LIMIT: "1",
+      GIT_HTTP_LOW_SPEED_TIME: "5",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_ASKPASS: "",
+      SSH_ASKPASS: "",
+    },
   });
   if (r.status !== 0) return undefined;
   return /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(r.stdout)?.[1];
@@ -53,8 +63,11 @@ function resolveBase(cwd: string, option: string | undefined): Pick<GitFacts, "b
   if (option) return { base: branchName(cwd, option), baseSource: "option" };
   const configured = getValue(readRepoConfig(repoIdentity(cwd).id), "git.base");
   if (typeof configured === "string" && configured !== "") return { base: branchName(cwd, configured), baseSource: "config" };
-  const head = git(cwd, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD");
-  if (head.ok && head.out.startsWith("origin/")) return { base: head.out.slice("origin/".length), baseSource: "origin/HEAD" };
+  // Full ref names: --short turns them ambiguous when a branch or tag shares the name.
+  const head = git(cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD");
+  if (head.ok && head.out.startsWith("refs/remotes/origin/")) {
+    return { base: head.out.slice("refs/remotes/origin/".length), baseSource: "origin/HEAD" };
+  }
   const reported = git(cwd, "remote").out.split("\n").includes("origin") ? remoteDefault(cwd) : undefined;
   if (reported) return { base: reported, baseSource: "remote" };
   for (const name of ["main", "master"]) {
@@ -84,7 +97,8 @@ export function gitFacts(cwd: string, baseOption?: string): GitFacts {
   const top = gitRaw(cwd, "rev-parse", "--show-toplevel");
   if (!top.ok) throw new LthError("not inside a git repository", "run lth from inside a git repository");
   const root = chomp(top.out);
-  const branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD");
+  const head = git(cwd, "symbolic-ref", "-q", "HEAD");
+  const branch = head.ok && head.out.startsWith("refs/heads/") ? head.out.slice("refs/heads/".length) : null;
   const { base, baseSource } = resolveBase(cwd, baseOption);
   const mergeBase = newestMergeBase(cwd, base);
   if (!mergeBase) {
@@ -95,5 +109,5 @@ export function gitFacts(cwd: string, baseOption?: string): GitFacts {
     );
   }
   const changed = gitRaw(root, "diff", "--name-only", "-z", mergeBase, "HEAD").out.split("\0").filter(Boolean);
-  return { root, mainWorktree: mainWorktree(cwd) ?? root, branch: branch.ok ? branch.out : null, base, baseSource, mergeBase, changed };
+  return { root, mainWorktree: mainWorktree(cwd) ?? root, branch, base, baseSource, mergeBase, changed };
 }

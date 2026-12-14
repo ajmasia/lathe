@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { spawnSync } from "node:child_process";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 import { nfc, sameName } from "../src/text.ts";
 import { git, isolatedEnv, lth, lthAsync, makeRepo, tempDir } from "./helpers.ts";
@@ -236,4 +237,43 @@ test("review 2: lth repo keeps a top directory name ending in a space", (t) => {
   mkdirSync(dir);
   makeRepo(dir, env);
   assert.equal(lth(dir, env, "repo").json.data.root, dir);
+});
+
+test("review 3: a tag named like the branch does not change the branch's name", (t) => {
+  const { env, clone } = upstreamAndClone(t);
+  git(clone, env, "checkout", "-q", "-b", "v1");
+  git(clone, env, "tag", "v1");
+
+  assert.equal(lth(clone, env, "git").json.data.branch, "v1");
+});
+
+test("review 3: a local branch called origin/<x> does not hide origin/HEAD", (t) => {
+  const { env, clone } = upstreamAndClone(t, "trunk");
+  git(clone, env, "branch", "origin/trunk");
+
+  const r = lth(clone, env, "git").json.data;
+
+  assert.equal(r.base, "trunk");
+  assert.equal(r.baseSource, "origin/HEAD");
+});
+
+test("review 3: an HTTP remote that stalls leaves no git process behind", async (t) => {
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => sockets.add(socket));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    server.close();
+  });
+  const port = (server.address() as AddressInfo).port;
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env, `http://127.0.0.1:${port}/x/y.git`);
+
+  const r = await lthAsync(repo, env, "git");
+
+  assert.equal(r.json.data.base, "main");
+  await new Promise((done) => setTimeout(done, 300));
+  const left = spawnSync("pgrep", ["-f", `127.0.0.1:${port}`], { encoding: "utf8" }).stdout.trim();
+  assert.equal(left, "", "no git helper left");
 });
