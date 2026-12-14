@@ -11,8 +11,8 @@ test("text by others is flattened to one safe line", () => {
   assert.ok(flatten("x".repeat(300)).endsWith("…"));
 });
 
-test("mentions in text by others are quoted, so showing or quoting it notifies nobody", () => {
-  assert.equal(flatten("ping @jroe and @org/team, mail a@b.c"), "ping `@jroe` and `@org/team`, mail a@b.c");
+test("mentions in text by others are disarmed with a full-width at sign, so showing or quoting it notifies nobody", () => {
+  assert.equal(flatten("ping @jroe and @org/team, mail a@b.c"), "ping \uFF20jroe and \uFF20org/team, mail a@b.c");
 });
 
 test("an issue marks what others wrote and gives it an inline line; the viewer's own text is not marked", () => {
@@ -32,21 +32,17 @@ test("an issue marks what others wrote and gives it an inline line; the viewer's
   );
 
   assert.equal(issue.byOthers, true);
-  assert.equal(issue.inline, "Ping `@jroe` second line");
+  assert.equal(issue.inline, "Ping \uFF20jroe second line");
   assert.equal(issue.body, "Ping @jroe\nsecond line");
   assert.equal(issue.comments[0]!.byOthers, true);
   assert.equal(issue.comments[1]!.byOthers, false);
   assert.equal(issue.comments[1]!.inline, undefined);
 });
 
-test("a mention already inside code stays as it is, and a cut never splits a quoted mention", () => {
-  assert.equal(flatten("see `cc @alice` here, ping @bob"), "see `cc @alice` here, ping `@bob`");
-
-  const cut = flatten("x".repeat(195) + " @alice");
-
-  assert.match(cut, /`@al`…$/);
-  assert.equal((cut.match(/`/g) ?? []).length % 2, 0);
-  assert.equal((flatten("y".repeat(190) + " `code with @carol inside`").match(/`/g) ?? []).length % 2, 0);
+test("no Markdown form leaves a live mention: code spans, escaped backticks and backtick runs alike", () => {
+  for (const text of ["see `cc @alice` here", "\\` @alice \\`", "``` @alice `", "``x` @alice ``", "x".repeat(195) + " @alice"]) {
+    assert.ok(!/(^|[^\w@])@[A-Za-z0-9]/.test(flatten(text)), text);
+  }
 });
 
 test("the title of an issue by others gets its own safe line", () => {
@@ -55,5 +51,5 @@ test("the title of an issue by others gets its own safe line", () => {
     "me",
   );
 
-  assert.equal(issue.inlineTitle, "Hi `@bob` evil");
+  assert.equal(issue.inlineTitle, "Hi \uFF20bob evil");
 });

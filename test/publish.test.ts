@@ -26,7 +26,7 @@ test("lth issue gives the issue, its labels and every comment, with what others 
   assert.deepEqual(r.json.data.labels, ["type/feature", "area/forge"]);
   assert.equal(r.json.data.comments.length, 150);
   assert.equal(r.json.data.byOthers, true);
-  assert.equal(r.json.data.inline, "Ping `@jroe` second line");
+  assert.equal(r.json.data.inline, "Ping \uFF20jroe second line");
 });
 
 test("lth comment previews the exact text without posting, then posts only that text once approved", (t) => {
