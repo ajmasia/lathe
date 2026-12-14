@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "bin": {
-    "lth": "src/cli.ts"
+    "lth": "bin/lth.js"
   },
   "scripts": {
     "test": "node --test",

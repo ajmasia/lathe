@@ -10,7 +10,9 @@
     "verbatimModuleSyntax": true,
     "noUncheckedIndexedAccess": true,
     "types": ["node"],
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": true
   },
-  "include": ["src", "test"]
+  "include": ["bin", "src", "test"]
 }

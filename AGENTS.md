@@ -29,4 +29,4 @@ GitHub issues at https://github.com/ajmasia/lathe/issues. Labels: `type/*`, `sta
 - Install: `npm ci`.
 - Test: `npm test` (runs `node --test`); one file: `node --test test/<file>.test.ts`.
 - Type check: `npm run typecheck`.
-- CLI: `node src/cli.ts <command>` (`lth help` lists them).
+- CLI: `node bin/lth.js <command>` (`lth help` lists them); `bin/lth.js` checks the Node version, then loads `src/cli.ts`.
