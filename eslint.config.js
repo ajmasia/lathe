@@ -23,8 +23,9 @@ const blankAfterShebang = {
   },
 };
 
-// Declarations, exported or not, and TypeScript types: each group is a block.
-const declarations = ["const", "let", "var", "export", "type", "interface"];
+// Declarations and TypeScript types: each group is a block. Exports are blocks too, grouped only with exports.
+const declarations = ["const", "let", "var", "type", "interface"];
+const blocks = [...declarations, "export"];
 
 export default tseslint.config({ ignores: ["node_modules/", "coverage/"] }, js.configs.recommended, ...tseslint.configs.recommended, {
   plugins: { "@stylistic": stylistic, lathe: { rules: { "blank-after-shebang": blankAfterShebang } } },
@@ -38,9 +39,10 @@ export default tseslint.config({ ignores: ["node_modules/", "coverage/"] }, js.c
       "error",
       { blankLine: "always", prev: "import", next: "*" },
       { blankLine: "any", prev: "import", next: "import" },
-      { blankLine: "always", prev: "*", next: declarations },
-      { blankLine: "always", prev: declarations, next: "*" },
+      { blankLine: "always", prev: "*", next: blocks },
+      { blankLine: "always", prev: blocks, next: "*" },
       { blankLine: "any", prev: declarations, next: declarations },
+      { blankLine: "any", prev: "export", next: "export" },
       { blankLine: "always", prev: "*", next: ["block-like", "if", "return", "throw"] },
       { blankLine: "always", prev: ["block-like", "if"], next: "*" },
     ],

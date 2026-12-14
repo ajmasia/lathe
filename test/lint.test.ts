@@ -100,3 +100,16 @@ test("review 1: a CRLF file without it gets a CRLF blank line", async () => {
 
   assert.equal(result.output, "#!/usr/bin/env node\r\n\r\ng();\r\n");
 });
+
+test("review 2: exported classes and plain exports keep their blank lines", async () => {
+  const result = await lint("const a = 1;\nexport class C {\n  x = a;\n}\nconst b = 2;\nexport { b };\n", true);
+
+  assert.equal(result.output, "const a = 1;\n\nexport class C {\n  x = a;\n}\n\nconst b = 2;\n\nexport { b };\n");
+});
+
+test("review 2: a run of exports may stay together", async () => {
+  const code = "export const a = 1;\nexport const b = 2;\n";
+  const result = await lint(code);
+
+  assert.deepEqual(result.messages, []);
+});
