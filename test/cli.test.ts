@@ -144,3 +144,26 @@ test("review 1: a relative XDG directory is ignored, so nothing lands in the rep
   assert.equal(git(repo, env, "status", "--porcelain", "--ignored", "--untracked-files=all"), before);
 });
 
+test("review 1: a clone of a local clone shares the id of the repo it came from", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const b = join(tempDir(t), "b");
+  git(repo, env, "clone", "-q", repo, b);
+  const c = join(tempDir(t), "c");
+  git(b, env, "clone", "-q", b, c);
+  assert.equal(lth(b, env, "repo").json.data.id, "github.com/owner/repo");
+  assert.equal(lth(c, env, "repo").json.data.id, "github.com/owner/repo");
+});
+
+test("review 1: a local remote loop does not hang and falls back to the root commit", (t) => {
+  const { env, repo } = setup(t);
+  git(repo, env, "remote", "add", "origin", repo);
+  assert.match(lth(repo, env, "repo").json.data.id, /^root\//);
+});
+
+test("review 1: a worktree on an orphan branch shares the root-commit id of the repo", (t) => {
+  const { env, repo } = setup(t);
+  const wt = join(tempDir(t), "wt");
+  git(repo, env, "worktree", "add", "-q", "--orphan", "-b", "pages", wt);
+  git(wt, env, "commit", "-q", "--allow-empty", "-m", "orphan");
+  assert.equal(lth(wt, env, "repo").json.data.id, lth(repo, env, "repo").json.data.id);
+});

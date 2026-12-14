@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { git } from "./git.ts";
 import { LthError } from "./output.ts";
 
@@ -53,18 +55,62 @@ function remoteUrl(cwd: string): string | undefined {
   return url.ok ? url.out : undefined;
 }
 
+/** A local remote (a path or a file URL) as the directory it points to, resolved from `cwd`. */
+function localRemoteDir(url: string, cwd: string): string | undefined {
+  let path = url;
+  if (/^file:\/\//i.test(url)) {
+    try {
+      path = fileURLToPath(url);
+    } catch {
+      return undefined;
+    }
+  } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || /^[^/]+:/.test(url)) {
+    return undefined;
+  }
+  return resolve(cwd, path);
+}
+
+/**
+ * The id from the repo's remote. A local remote (a clone of a local clone) is followed to the repo it
+ * points to, so clones share the id of the repo they came from; loops and long chains stop.
+ */
+function idFromRemote(cwd: string, seen = new Set<string>()): string | undefined {
+  const url = remoteUrl(cwd);
+  if (!url) return undefined;
+  const fromUrl = normaliseRemote(url);
+  if (fromUrl) return fromUrl;
+  const dir = localRemoteDir(url, cwd);
+  if (!dir || seen.has(dir) || seen.size >= 8) return undefined;
+  const top = git(dir, "rev-parse", "--absolute-git-dir");
+  if (!top.ok) return undefined;
+  seen.add(dir);
+  seen.add(top.out);
+  return idFromRemote(dir, seen);
+}
+
+/** The root commit of the main worktree's history, so linked worktrees on other branches agree. */
+function rootCommit(cwd: string): string | undefined {
+  const list = git(cwd, "worktree", "list", "--porcelain").out;
+  const main = /^worktree (.+)$/m.exec(list)?.[1];
+  for (const dir of [main, cwd]) {
+    if (!dir) continue;
+    const roots = git(dir, "rev-list", "--max-parents=0", "HEAD");
+    const first = roots.ok ? roots.out.split("\n").filter(Boolean).sort()[0] : undefined;
+    if (first) return first;
+  }
+  return undefined;
+}
+
 /** The identity of the repo containing `cwd` (ADR 0002). */
 export function repoIdentity(cwd: string): RepoIdentity {
   const top = git(cwd, "rev-parse", "--show-toplevel");
   if (!top.ok) throw new LthError("not inside a git repository", "run lth from inside a git repository");
   const root = top.out;
 
-  const url = remoteUrl(cwd);
-  const fromRemote = url ? normaliseRemote(url) : undefined;
+  const fromRemote = idFromRemote(cwd, new Set([resolve(root), git(cwd, "rev-parse", "--absolute-git-dir").out]));
   if (fromRemote) return { id: fromRemote, source: "remote", root };
 
-  const roots = git(cwd, "rev-list", "--max-parents=0", "HEAD");
-  const first = roots.ok ? roots.out.split("\n").filter(Boolean).sort()[0] : undefined;
+  const first = rootCommit(cwd);
   if (!first) {
     throw new LthError(
       "this repository has no remote with a host and no commit yet",
