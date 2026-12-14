@@ -67,7 +67,9 @@ function localRemoteDir(url: string, cwd: string): string | undefined {
   } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || /^[^/]+:/.test(url)) {
     return undefined;
   }
-  return resolve(cwd, path);
+  // git resolves a relative remote from the top of the working tree, not from the cwd.
+  const top = git(cwd, "rev-parse", "--show-toplevel");
+  return resolve(top.ok ? top.out : cwd, path);
 }
 
 /**
@@ -88,14 +90,17 @@ function idFromRemote(cwd: string, seen = new Set<string>()): string | undefined
   return idFromRemote(dir, seen);
 }
 
-/** The root commit of the main worktree's history, so linked worktrees on other branches agree. */
+/**
+ * The root commit reached by first parents from the main worktree's HEAD, so linked worktrees on other
+ * branches agree, and merging an unrelated history (a second parent) does not change it.
+ */
 function rootCommit(cwd: string): string | undefined {
   const list = git(cwd, "worktree", "list", "--porcelain").out;
   const main = /^worktree (.+)$/m.exec(list)?.[1];
   for (const dir of [main, cwd]) {
     if (!dir) continue;
-    const roots = git(dir, "rev-list", "--max-parents=0", "HEAD");
-    const first = roots.ok ? roots.out.split("\n").filter(Boolean).sort()[0] : undefined;
+    const roots = git(dir, "rev-list", "--first-parent", "--max-parents=0", "HEAD");
+    const first = roots.ok ? roots.out.split("\n").filter(Boolean)[0] : undefined;
     if (first) return first;
   }
   return undefined;

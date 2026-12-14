@@ -196,3 +196,28 @@ test("review 1: a broken config file gets a fix-the-file hint, and doctor is not
   assert.ok(d.json.data.readiness.some((c: { name: string; ok: boolean }) => c.name === "repo config" && !c.ok));
 });
 
+test("review 2: a relative local remote resolves from the repo's top, also from a subdirectory", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const parent = tempDir(t);
+  const a = join(parent, "A");
+  git(repo, env, "clone", "-q", repo, a);
+  git(a, env, "remote", "set-url", "origin", "git@github.com:owner/repo.git");
+  const b = join(parent, "B");
+  git(a, env, "clone", "-q", a, b);
+  git(b, env, "remote", "set-url", "origin", "../A");
+  const sub = join(b, "x", "y");
+  mkdirSync(sub, { recursive: true });
+  assert.equal(lth(sub, env, "repo").json.data.id, "github.com/owner/repo");
+});
+
+test("review 2: merging unrelated histories keeps the root-commit id", (t) => {
+  const { env, repo } = setup(t);
+  const id = lth(repo, env, "repo").json.data.id;
+  for (let i = 0; i < 6; i++) {
+    git(repo, env, "checkout", "-q", "--orphan", `imp${i}`);
+    git(repo, env, "commit", "-q", "--allow-empty", "-m", `import ${i}`);
+    git(repo, env, "checkout", "-q", "main");
+    git(repo, env, "merge", "-q", "--allow-unrelated-histories", "--no-edit", `imp${i}`);
+  }
+  assert.equal(lth(repo, env, "repo").json.data.id, id);
+});
