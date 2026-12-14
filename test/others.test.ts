@@ -53,3 +53,15 @@ test("the title of an issue by others gets its own safe line", () => {
 
   assert.equal(issue.inlineTitle, "Hi \uFF20bob evil");
 });
+
+test("a second at sign and an at sign written as an entity are disarmed too", () => {
+  assert.equal(flatten("@@alice"), "@\uFF20alice");
+  assert.equal(flatten("&#64;bob &#x40;carol &commat;dave"), "\uFF20bob \uFF20carol \uFF20dave");
+});
+
+test("the cut never splits a character", () => {
+  const cut = flatten("a".repeat(198) + "\u{1F600}@bob");
+
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut));
+  assert.equal(Array.from(cut).length, 200);
+});

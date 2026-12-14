@@ -21,8 +21,11 @@ const INLINE_MAX = 200;
 // eslint-disable-next-line no-control-regex -- matching control characters is this pattern's purpose
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 
-/** An at sign that would start a mention: not inside a word or an email address. */
-const MENTION = /(^|[^\w@])@(?=[A-Za-z0-9])/g;
+/** An at sign that would start a mention: not inside a word or an email address (`@@login` counts). */
+const MENTION = /(^|\W)@(?=[A-Za-z0-9])/g;
+
+/** An at sign written as an HTML entity, which a forge decodes before it looks for mentions. */
+const AT_ENTITY = /&(?:#0*64|#x0*40|commat);/gi;
 
 /**
  * Text by others as one safe line: control, zero-width and bidirectional characters removed, line
@@ -35,7 +38,8 @@ export function flatten(text: string, max = INLINE_MAX): string {
     .replace(UNSAFE, (c) => (/\s/.test(c) ? " " : ""))
     .replace(/\s+/g, " ")
     .trim();
-  const cut = line.length > max ? line.slice(0, max - 1) + "…" : line;
+  const chars = Array.from(line.replace(AT_ENTITY, "\uFF20"));
+  const cut = chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
 
   return cut.replace(MENTION, "$1\uFF20");
 }
