@@ -16,7 +16,7 @@ function setup(t: T) {
 
   writeFileSync(gitconfig, "[user]\n\tname = Jane Roe\n\temail = jane@example.org\n[commit]\n\tgpgsign = false\n");
 
-  const env = { ...isolatedEnv(home), GIT_CONFIG_GLOBAL: gitconfig };
+  const env: NodeJS.ProcessEnv = { ...isolatedEnv(home), GIT_CONFIG_GLOBAL: gitconfig };
 
   mkdirSync(join(home, "repo"));
 
@@ -93,7 +93,7 @@ test("the message a commit carries is checked: -m and -F", (t) => {
   const named = bash(env, repo, "git commit -m 'thanks Jane Roe'");
   const filed = bash(env, repo, `git commit -F ${join(home, "msg.txt")}`);
 
-  assert.match(named.reason, /the user's identity in the commit command/);
+  assert.match(named.reason, /the user's identity in the commit message/);
   assert.match(filed.reason, /a home path in the commit message/);
 });
 
@@ -164,4 +164,73 @@ test("nothing is written into the repo or its .git folder", (t) => {
   assert.equal(readFileSync(join(repo, ".git", "config"), "utf8"), config);
   assert.equal(git(repo, env, "status", "--porcelain", "--ignored"), "A  a.txt");
   assert.ok(!existsSync(join(repo, ".lth")));
+});
+
+test("paths in cd, -C or -F are not what a commit publishes", (t) => {
+  const { home, env, repo } = setup(t);
+
+  stage(env, repo, "a.txt", "a\n");
+  writeFileSync(join(home, "msg.txt"), "fix: a\n");
+
+  for (const command of [`cd ${repo} && git commit -m ok`, `git -C ${repo} commit -m ok`, `git commit -F ${join(home, "msg.txt")}`]) {
+    const r = bash(env, repo, command);
+
+    assert.equal(r.decision, undefined, command);
+  }
+});
+
+test("git add then commit in one command is checked on what the add will stage", (t) => {
+  const { env, repo } = setup(t);
+
+  writeFileSync(join(repo, "new.ts"), "const t = '" + TOKEN + "';\n");
+
+  assert.match(bash(env, repo, "git add -A && git commit -m x").reason, /a GitHub token in new\.ts:1/);
+});
+
+test("git -C checks the repo git acts on", (t) => {
+  const { home, env, repo } = setup(t);
+  const other = tempDir(t);
+
+  stage(env, repo, "a.txt", TOKEN + "\n");
+
+  assert.match(bash(env, other, `git -C ${repo} commit -m x`).reason, /a GitHub token/);
+  assert.ok(home);
+});
+
+test("commits on a detached HEAD are checked at push", (t) => {
+  const { env, repo } = setup(t);
+
+  git(repo, env, "checkout", "-q", "--detach");
+  stage(env, repo, "a.txt", TOKEN + "\n");
+  git(repo, env, "commit", "-q", "-m", "a");
+
+  assert.match(bash(env, repo, "git push origin HEAD:refs/heads/fix").reason, /a GitHub token in commit/);
+});
+
+test("the allow list applies to gitleaks too", (t) => {
+  const { home, env, repo } = setup(t);
+
+  mkdirSync(join(home, ".config", "lth", "scanner"), { recursive: true });
+  writeFileSync(join(home, ".config", "lth", "scanner", "allow"), "EXAMPLEKEY123\n");
+  stage(env, repo, "a.txt", "EXAMPLEKEY123\n");
+
+  const dir = tempDir(t);
+  const file = join(dir, "gitleaks");
+
+  writeFileSync(file, "#!/bin/sh\nif grep -q EXAMPLEKEY123; then exit 3; fi\nexit 0\n");
+  chmodSync(file, 0o755);
+
+  assert.equal(bash({ ...env, PATH: `${dir}:${env.PATH}` }, repo, "git commit -m a").decision, undefined);
+});
+
+test("git commit -a before the first commit is checked on the staged changes", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = join(home, "fresh");
+
+  mkdirSync(repo);
+  git(repo, env, "init", "-q", "-b", "main");
+  stage(env, repo, "a.txt", TOKEN + "\n");
+
+  assert.match(bash(env, repo, "git commit -am init").reason, /a GitHub token in a\.txt:1/);
 });
