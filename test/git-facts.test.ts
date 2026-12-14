@@ -36,6 +36,8 @@ test("base: without origin/HEAD it comes from what the remote reports", (t) => {
   git(clone, env, "remote", "add", "origin", upstream);
   git(clone, env, "fetch", "-q", "origin");
   git(clone, env, "checkout", "-q", "-b", "work", "origin/trunk");
+  // git 2.48 and later create origin/HEAD on fetch: remove it to get the case being tested.
+  git(clone, env, "remote", "set-head", "origin", "-d");
   assert.throws(() => git(clone, env, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"), "no origin/HEAD");
   const r = lth(clone, env, "git");
   assert.equal(r.json.data.base, "trunk");
