@@ -83,9 +83,12 @@ export function commandWords(command: string): string[] {
 
           at = stop + 1;
 
-          if ((tabs ? line.replace(/^\t+/, "") : line) === delim) break;
+          // Bash strips a `<<-` body's leading tabs, the closing line's included.
+          const text = tabs ? line.replace(/^\t+/, "") : line;
 
-          lines.push(line + "\n");
+          if (text === delim) break;
+
+          lines.push(text + "\n");
         }
 
         words.push("\0" + lines.join(""));
@@ -228,7 +231,10 @@ export function gitActions(command: string): GitCall[] {
     if (action !== "commit" && action !== "push") return;
 
     const rest = part.slice(i + 1);
-    const stdin = rest.some((w, k) => ((w === "-F" || w === "--file") && rest[k + 1] === "-") || w === "--file=-" || w === "-F-");
+    // `-F -`, also at the end of a cluster of short options (`-aF -`, `-aF-`).
+    const stdin = rest.some(
+      (w, k) => ((w === "--file" || /^-[^-umSCct]*F$/.test(w)) && rest[k + 1] === "-") || w === "--file=-" || /^-[^-umSCct]*F-$/.test(w),
+    );
     const body = rest.find((w) => w.startsWith("\0"));
 
     out.push({
