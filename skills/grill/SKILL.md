@@ -52,6 +52,11 @@ is out) to a file outside the repo (a new temporary file, `mktemp`), and publish
    OK, run the command the hint gives, with `--approve <hash>`.
 2. Without a `hash`, the scanner stopped the text: say what it found, reword the agreement without
    it, and preview again. Never add anything to the scanner's allow list yourself.
+3. Once it is published, mark the task as aligned: `lth work move <id> aligned`.
+   - `no such task` means the task was not started yet: tell the user to start it with
+     `lth work start <id>`, then run the move again.
+   - Exit 3 refuses the move: the task is already aligned or has gone further. Show the user the
+     error and its hint, and leave the task where it is: never retry, and never move it another way.
 
 ## Rules
 
