@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+
+- v0.1's goal is now lathe as the harness for daily work (ADR 0016): complete GitHub and ClickUp trackers, a
+  knowledge vault and a minimal orchestrator move into v0.1, and it is done at a second handover.
+
 ### Added
 
 - `lth issue list [--state open|closed|all] [--label <l>]...` lists issues one line each, reading only, without pull

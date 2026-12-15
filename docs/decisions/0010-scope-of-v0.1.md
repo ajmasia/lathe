@@ -1,6 +1,6 @@
 # 0010. Scope of v0.1 and the direction towards a factory
 
-- Status: accepted · 2026-12-14
+- Status: accepted · 2026-12-14 · its first milestone and done-when superseded by ADR 0016
 
 ## Context
 lathe has to replace ai-rig without repeating its growth. The first milestone has to be small enough

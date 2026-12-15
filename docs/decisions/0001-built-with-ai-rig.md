@@ -1,6 +1,6 @@
 # 0001. lathe is built with ai-rig until it can build itself
 
-- Status: accepted · 2026-12-14
+- Status: accepted · 2026-12-14 · amended by ADR 0016: the handover moves to handover 2
 
 ## Context
 lathe replaces ai-rig, its author's previous harness (see [prior art](../prior-art.md)). Writing it
