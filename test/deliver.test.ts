@@ -57,7 +57,11 @@ function built(t: T, extra: Record<string, unknown> = {}) {
   git(repo, env, "add", "a.txt");
   git(repo, env, "commit", "-q", "-m", "feat(forge): a");
 
+  lth(repo, env, "judge", "criteria", "6");
+
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "6", s);
+
+  lth(repo, env, "judge", "6");
 
   return ctx;
 }
@@ -355,7 +359,11 @@ test("a stacked task's pull request targets its parent's branch and starts with 
   git(repo, env, "add", "c.txt");
   git(repo, env, "commit", "-q", "-m", "feat(forge): c");
 
+  lth(repo, env, "judge", "criteria", "7");
+
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
+
+  lth(repo, env, "judge", "7");
 
   lth(repo, env, "work", "push");
 
@@ -439,7 +447,11 @@ test("a stacked task whose parent was merged targets the parent's base, with no 
   git(repo, env, "add", "c.txt");
   git(repo, env, "commit", "-q", "-m", "feat(forge): c");
 
+  lth(repo, env, "judge", "criteria", "7");
+
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
+
+  lth(repo, env, "judge", "7");
 
   lth(repo, env, "work", "push");
 
@@ -520,7 +532,11 @@ test("a stacked task whose parent merged targets where the forge says the parent
   git(repo, env, "add", "c.txt");
   git(repo, env, "commit", "-q", "-m", "feat(forge): c");
 
+  lth(repo, env, "judge", "criteria", "7");
+
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
+
+  lth(repo, env, "judge", "7");
 
   lth(repo, env, "work", "push");
 

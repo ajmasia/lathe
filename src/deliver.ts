@@ -1,3 +1,4 @@
+import { verdictGate } from "./judge.ts";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { CheckRun, Forge, Tracker } from "./contract.ts";
@@ -246,6 +247,12 @@ export function createPr(
 
   if (head !== remote) return act(`${task.branch} on the remote is not this commit`, "push it first: lth work push");
 
+  const gate = verdictGate(dir, task.issue, head);
+
+  if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, gate.hint!);
+
+  const unverifiable = gate.unverifiable.map((c) => ({ n: c.n, criterion: c.criterion, ...(c.why ? { why: c.why } : {}) }));
+
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
   const stacked = stackedOn(forge, cwd, task.base);
   const base = stacked.base;
@@ -272,7 +279,9 @@ export function createPr(
   }
 
   const repo = repoIdentity(cwd).id;
-  const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text);
+  // The user's OK on the preview is also their answer to the criteria the judge could not verify.
+  const asked = unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "";
+  const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
   const again = `lth pr create --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
 
   if (opts.approve === undefined) {
@@ -287,6 +296,7 @@ export function createPr(
       body,
       hash,
       ...(review ? { review } : {}),
+      ...(unverifiable.length > 0 ? { unverifiable } : {}),
     };
     const warnings = [
       ...(scanWarning ? [scanWarning] : []),
@@ -298,7 +308,8 @@ export function createPr(
     if (warnings.length > 0) Object.assign(preview, { warning: warnings.join(" ") });
 
     return act(
-      "preview: show this exact title, description and branch (and the second review, if any) to the user, and open it only after their OK",
+      "preview: show this exact title, description and branch (and the second review, if any) to the user, and open it only after their OK" +
+        (unverifiable.length > 0 ? "; show them too the criteria the judge could not verify: their OK answers those" : ""),
       `after the user's OK: ${again} --approve ${hash}`,
       preview,
     );

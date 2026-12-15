@@ -8,6 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The judge (ADR 0012). `lth judge <issue>` starts a clean-context subagent in the task's checkout that may
+  read the repo and run only the repo's test commands (`commands.test`, `commands.test_changed`), inside
+  the agent's sandbox. It gets the issue's criteria, the user's own agreement comments, the diff and the
+  work file's evidence, never the author's reasoning, and answers `met`, `not met` or `unverifiable` per
+  criterion with a quote. lth drops a quote that is not at that line of the judged commit, or not in the
+  output of a command the judge ran; the criterion is then `unverifiable`. The verdict is written in the
+  task's folder, sealed with `HEAD`. `lth pr create` refuses a missing or stale verdict and any `not met`;
+  criteria left `unverifiable` are shown in the preview, and the user's OK on it answers them. After three
+  rounds with a criterion not met, the task is blocked and goes to the user; unblocking it gives three
+  rounds again. `judge.timeout` (600 s) and `judge.model` set how long it may take and which model runs it.
+- The light pass: `lth judge criteria <issue>` flags vague criteria before work starts, and a new task
+  cannot move to `aligned` until every criterion is checkable or the user accepted it (`--accept <n>`).
+  The grill skill runs it before marking a task as aligned.
 - Commit message checks in the hook: an agent's `git commit` is denied when its subject is over 72
   characters, its body does not follow a blank line, or its body is over 10 lines, saying how to fix it.
   The message is read as git builds it (several `-m`, `-F` files, a heredoc on stdin or in a

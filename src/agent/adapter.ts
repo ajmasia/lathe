@@ -32,6 +32,13 @@ export interface HookAnswer {
   exitCode: number;
 }
 
+/** What a judge run left: its last answer, and each command it ran with the output it got. */
+export interface JudgeRun {
+  answer: string;
+  /** `refused`: the agent's permissions stopped it, so it never ran. */
+  commands: { command: string; output: string; refused?: boolean }[];
+}
+
 /** The thin boundary between lathe and one agent (ADR 0009). Only adapters name an agent's tools or files. */
 export interface AgentAdapter {
   name: string;
@@ -57,6 +64,13 @@ export interface AgentAdapter {
    * agent's own instructions, the task comes on stdin, the answer on stdout, and nothing is kept.
    */
   subagentCommand(spec: { system: string; tools: string[]; model?: string }): string[];
+  /**
+   * The command that starts the judge (ADR 0012): a clean-context subagent that may read the repo and
+   * run only these test commands, contained by the agent's sandbox, with its tool calls in its output.
+   */
+  judgeCommand(spec: { system: string; tests: string[]; model?: string }): string[];
+  /** The judge's final answer and the commands it ran, with their output, from what its command printed. */
+  judgeRun(stdout: string): JudgeRun;
   /** The command that starts an interactive session with a first message. */
   sessionCommand(spec: { prompt: string }): string[];
   /** The command that runs a session with no one attached, to its end, with this first message. */

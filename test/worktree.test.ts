@@ -189,6 +189,7 @@ test("lth status shows each task with its worktree, pull request, CI and whether
   lth(repo, env, "work", "start", "6", "--worktree");
   lth(repo, env, "work", "start", "8", "--worktree");
 
+  lth(repo, env, "judge", "criteria", "6");
   for (const s of ["aligned", "building", "built", "delivering", "in_review"]) lth(repo, env, "work", "move", "6", s);
 
   const state = JSON.parse(readFileSync(stateFile, "utf8"));
@@ -239,6 +240,7 @@ test("lth work done removes a done task's worktree, and refuses one not done or 
 
   assert.equal(lth(repo, env, "work", "done", "6").code, 3, "not done yet");
 
+  lth(repo, env, "judge", "criteria", "6");
   for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", "6", s);
 
   writeFileSync(join(path, "scratch.txt"), "x");
@@ -278,6 +280,7 @@ test("two tasks in worktrees, opened in tmux, shown by lth status, and cleaned u
   );
 
   for (const n of ["6", "8"]) {
+    lth(repo, env, "judge", "criteria", n);
     for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", n, s);
 
     assert.equal(lth(repo, env, "work", "done", n).code, 0);
@@ -351,6 +354,7 @@ test("a done task is not started again, and its removed worktree is not built an
 
   lth(repo, env, "work", "start", "6", "--worktree");
 
+  lth(repo, env, "judge", "criteria", "6");
   for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", "6", s);
 
   lth(repo, env, "work", "done", "6");
@@ -381,6 +385,7 @@ test("lth work done run from inside the worktree still deletes the merged branch
 
   lth(repo, env, "work", "start", "6", "--worktree");
 
+  lth(repo, env, "judge", "criteria", "6");
   for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", "6", s);
 
   const r = lth(path, env, "work", "done", "6");

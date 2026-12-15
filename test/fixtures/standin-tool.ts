@@ -20,7 +20,7 @@ const issue = {
   url: "https://tracker.example.org/7",
   state: "open",
   author: "someone-else",
-  body: "Please look at this.",
+  body: "Please look at this.\n\n## Criteria\n- [ ] It works.",
   labels: ["bug"],
   comments:
     process.env.STANDIN_BIG === "1"

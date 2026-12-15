@@ -44,6 +44,8 @@ export interface TaskState {
   state: State;
   /** Where a blocked task returns to. */
   before?: State;
+  /** The judge's rounds in a row with a criterion not met, since it last passed or the task was unblocked (ADR 0012: at most three). */
+  judgeRounds?: number;
   /** The status the issue was moved to, once the tracker took it. */
   issueStatus?: string;
   /** The number of the task's pull request, once lth opened it. */
@@ -159,6 +161,9 @@ export function moveTask(dir: string, to: string): TaskState {
 
   if (to === "blocked") next.before = current.state;
   else delete next.before;
+
+  // The user unblocking a task gives the judge its three rounds again.
+  if (current.state === "blocked") delete next.judgeRounds;
 
   writeState(dir, next);
   appendEvent(dir, { event: "moved", from: current.state, to });

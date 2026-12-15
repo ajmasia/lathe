@@ -62,6 +62,7 @@ test("a task is moved only through lth work move, each move checked", (t) => {
 
   lth(repo, env, "work", "start", "6");
 
+  lth(repo, env, "judge", "criteria", "6");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
 
   const refused = lth(repo, env, "work", "move", "6", "done");
@@ -76,7 +77,7 @@ test("a task is moved only through lth work move, each move checked", (t) => {
 
   assert.deepEqual(
     events.map((e) => e.event),
-    ["started", "status", "moved"],
+    ["started", "status", "criteria-checked", "moved"],
   );
 });
 
@@ -98,11 +99,13 @@ test("the grill skill reads the task before moving it, and the answers are the o
   lth(repo, env, "work", "start", "6");
 
   assert.equal(lth(repo, env, "resume", "6").json.data.task.state, "new");
+  lth(repo, env, "judge", "criteria", "6");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
 
   // Gone further: the skill leaves it; a move back would be refused anyway.
   lth(repo, env, "work", "move", "6", "building");
 
+  lth(repo, env, "judge", "criteria", "6");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").code, 3);
   assert.match(grill, /Any other state \(already aligned or further on\): say so and leave the task where it is/);
 });
@@ -112,11 +115,13 @@ test("a task blocked after it was aligned would be unblocked by a move to aligne
   const grill = readFileSync(join(import.meta.dirname, "..", "skills", "grill", "SKILL.md"), "utf8");
 
   lth(repo, env, "work", "start", "6");
+  lth(repo, env, "judge", "criteria", "6");
   lth(repo, env, "work", "move", "6", "aligned");
   lth(repo, env, "work", "move", "6", "blocked");
 
   // What the skill reads: blocked. The move it must not run would succeed and drop the block.
   assert.equal(lth(repo, env, "resume", "6").json.data.task.state, "blocked");
+  lth(repo, env, "judge", "criteria", "6");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
   assert.match(grill, /`blocked`: what blocks it is the user's to solve; never move it yourself/);
 });
@@ -125,6 +130,7 @@ test("a task started, the session gone, and resumed: state, criteria, evidence a
   const { env, repo, taskDir } = setup(t);
 
   lth(repo, env, "work", "start", "6");
+  lth(repo, env, "judge", "criteria", "6");
   lth(repo, env, "work", "move", "6", "aligned");
   lth(repo, env, "work", "move", "6", "building");
 
@@ -239,6 +245,7 @@ test("starting again does not move back an issue whose task went past building",
   lth(repo, env, "config", "set", "tracker", "tool:standin");
   lth(repo, ro, "work", "start", "7");
 
+  lth(repo, env, "judge", "criteria", "7");
   for (const s of ["aligned", "building", "built", "delivering", "in_review"]) lth(repo, env, "work", "move", "7", s);
 
   const again = lth(repo, env, "work", "start", "7");
