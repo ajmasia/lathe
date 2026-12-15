@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specOf } from "../src/judge.ts";
@@ -371,7 +371,7 @@ test("criteria changed in the issue after the light pass or the verdict stop the
   state.issues["owner/repo#6"].body = state.issues["owner/repo#6"].body.replace("It says so.", "It says so, loudly.");
   writeFileSync(stateFile, JSON.stringify(state));
 
-  assert.match(preview().json.error ?? "", /criteria changed since the verdict/);
+  assert.match(preview().json.error ?? "", /criteria or agreement changed since the verdict/);
   assert.match(lth(repo, env, "judge", "6").json.error ?? "", /changed since the light pass/);
 
   lth(repo, env, "judge", "criteria", "6");
@@ -394,6 +394,129 @@ test("an issue someone else wrote is judged only on the criteria the user restat
 
   assert.equal(r.code, 3);
   assert.match(r.json.error ?? "", /written by someone else/);
+});
+
+test("ignored files a test run leaves are listed, not a change; new content in an ignored file that was there is", (t) => {
+  const { env, repo, taskDir } = built(t);
+
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".cache/\n.envrc\n");
+  writeFileSync(join(repo, ".envrc"), "export A=1\n");
+
+  const cached = lth(repo, { ...env, FAKE_JUDGE_WRITES: "cache" }, "judge", "6");
+
+  assert.equal(cached.code, 0, JSON.stringify(cached.json));
+  assert.deepEqual(JSON.parse(readFileSync(join(taskDir, "verdict.json"), "utf8")).newIgnored, [".cache/"]);
+
+  const planted = lth(repo, { ...env, FAKE_JUDGE_WRITES: "envrc" }, "judge", "6");
+
+  assert.match(planted.json.error ?? "", /changed the checkout \(files: \.envrc\)/);
+});
+
+test("a judge that keeps changing the checkout reaches the user after three rounds", (t) => {
+  const { env, repo, taskDir } = built(t);
+  const writes = { ...env, FAKE_JUDGE_WRITES: "untracked" };
+
+  for (const round of [1, 2]) {
+    assert.match(lth(repo, writes, "judge", "6").json.error ?? "", new RegExp(`round ${round} of 3`));
+    rmSync(join(repo, "planted.txt"));
+  }
+
+  assert.match(lth(repo, writes, "judge", "6").json.error ?? "", /round 3: its verdict is thrown away, and the task is blocked/);
+  assert.equal(JSON.parse(readFileSync(join(taskDir, "state.json"), "utf8")).state, "blocked");
+});
+
+test("with no test command configured, the judge does not run", (t) => {
+  const { env, repo } = built(t);
+
+  lth(repo, env, "config", "set", "commands.test", "");
+
+  const r = lth(repo, env, "judge", "6");
+
+  assert.equal(r.code, 3);
+  assert.match(r.json.error ?? "", /no test command/);
+});
+
+test("a quote that names the file by its absolute path inside the checkout is the same file", (t) => {
+  const { env, repo } = built(t);
+  const quote = JSON.stringify({ path: join(repo, "a.txt"), line: 1, text: "hello world" });
+  const kept = lth(repo, { ...env, FAKE_JUDGE_QUOTE: quote }, "judge", "6").json.data.criteria[0];
+
+  assert.equal(kept.verdict, "met");
+
+  const outside = JSON.stringify({ path: "/etc/hostname", line: 1, text: "x" });
+
+  assert.match(lth(repo, { ...env, FAKE_JUDGE_QUOTE: outside }, "judge", "6").json.data.criteria[0].dropped, /outside the repo/);
+});
+
+test("a criterion added after a clean light pass keeps the task from aligned, and an accept against an old pass is refused", (t) => {
+  const { env, repo } = setup(t, ["It ships.", "It looks nice."]);
+  const stateFile = env.FAKE_GH_STATE!;
+
+  const edit = (from: string, to: string) => {
+    const state = JSON.parse(readFileSync(stateFile, "utf8"));
+
+    state.issues["owner/repo#6"].body = state.issues["owner/repo#6"].body.replace(from, to);
+    writeFileSync(stateFile, JSON.stringify(state));
+  };
+
+  lth(repo, env, "work", "start", "6");
+  lth(repo, env, "judge", "criteria", "6");
+  edit("- [ ] It looks nice.", "- [ ] It looks nice.\n- [ ] It is fast.");
+
+  assert.match(lth(repo, env, "judge", "criteria", "6", "--accept", "2").json.error ?? "", /changed since the light pass/);
+  assert.match(lth(repo, env, "work", "move", "6", "aligned").json.error ?? "", /changed since the light pass/);
+
+  // Run again: the user's accept of #2 stands only once given against this pass.
+  lth(repo, env, "judge", "criteria", "6");
+  lth(repo, env, "judge", "criteria", "6", "--accept", "2,3");
+
+  assert.equal(lth(repo, env, "work", "move", "6", "aligned").code, 0);
+});
+
+test("a light pass run again keeps the user's accepts for criteria that did not change, and the judge heeds what it flags", (t) => {
+  const { env, repo } = setup(t, ["It ships.", "It looks nice."]);
+  const stateFile = env.FAKE_GH_STATE!;
+
+  lth(repo, env, "work", "start", "6");
+  writeFileSync(join(repo, "a.txt"), "hello world\n");
+  git(repo, env, "add", "a.txt");
+  git(repo, env, "commit", "-q", "-m", "feat(forge): a");
+  // Criterion 2 is flagged, and the user accepts it.
+  lth(repo, env, "judge", "criteria", "6");
+  lth(repo, env, "judge", "criteria", "6", "--accept", "2");
+
+  for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "6", s);
+
+  const again = lth(repo, env, "judge", "criteria", "6");
+
+  assert.deepEqual(again.json.data.accepted, [2]);
+
+  const state = JSON.parse(readFileSync(stateFile, "utf8"));
+
+  state.issues["owner/repo#6"].body = state.issues["owner/repo#6"].body.replace("It ships.", "It ships properly.");
+  writeFileSync(stateFile, JSON.stringify(state));
+  lth(repo, env, "judge", "criteria", "6");
+
+  assert.match(lth(repo, env, "judge", "6").json.error ?? "", /the light pass found criteria #1 vague/);
+});
+
+test("an agreement changed after the verdict stops the pull request", (t) => {
+  const { env, repo, preview } = built(t);
+
+  lth(repo, env, "judge", "6");
+
+  const stateFile = env.FAKE_GH_STATE!;
+  const state = JSON.parse(readFileSync(stateFile, "utf8"));
+
+  state.issues["owner/repo#6"].comments.push({
+    id: 99,
+    user: "jroe",
+    body: "## Changes to the agreement\n\n- Only to some.",
+    created_at: "2026-12-15T00:00:00Z",
+  });
+  writeFileSync(stateFile, JSON.stringify(state));
+
+  assert.match(preview().json.error ?? "", /criteria or agreement changed since the verdict/);
 });
 
 test("the judge refuses uncommitted changes and a branch that is not checked out", (t) => {

@@ -1,4 +1,4 @@
-import { specOf, verdictGate } from "./judge.ts";
+import { specHash, verdictGate } from "./judge.ts";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { CheckRun, Forge, Tracker } from "./contract.ts";
@@ -247,7 +247,7 @@ export function createPr(
 
   if (head !== remote) return act(`${task.branch} on the remote is not this commit`, "push it first: lth work push");
 
-  const gate = verdictGate(dir, task.issue, head, specOf(tracker.fetchIssue(task.issue), tracker.viewer()).criteria);
+  const gate = verdictGate(dir, task.issue, head, specHash(tracker, task.issue));
 
   if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, gate.hint!);
 

@@ -40,6 +40,7 @@ function setup(t: T, extra: Record<string, unknown> = {}) {
   git(repo, env, "push", "-q", "origin", "main");
   git(repo, env, "fetch", "-q", bare, "main:refs/remotes/origin/main");
   lth(repo, env, "config", "set", "git.base", "main");
+  lth(repo, env, "config", "set", "commands.test", "node --test");
 
   const gh = () => JSON.parse(readFileSync(s.stateFile, "utf8"));
   const taskLog = () =>

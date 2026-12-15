@@ -182,7 +182,7 @@ const commands: Command[] = [
 
       if (action === "done" && issue !== undefined && state === undefined) return done(removeWorktree(cwd, repoIdentity(cwd).id, issue));
 
-      if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, cwd);
+      if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, cwd, () => trackerFor(cwd));
 
       if (action === "push" && issue === undefined) return pushTask(cwd, home, options.flags.force === true);
 

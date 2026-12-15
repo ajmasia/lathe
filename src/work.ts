@@ -212,12 +212,12 @@ function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | un
 }
 
 /** `lth work move <issue> <state>`: the only way a task changes state. */
-export function moveCommand(issue: string, to: string, cwd: string): Result {
+export function moveCommand(issue: string, to: string, cwd: string, tracker: () => Tracker): Result {
   const dir = taskDir(repoIdentity(cwd).id, issue);
   const current = readState(dir);
 
   // ADR 0012: a task is aligned only once its criteria can be checked. A blocked task going back is not a new alignment.
-  if (to === "aligned" && current?.state === "new") alignedGate(dir, issue);
+  if (to === "aligned" && current?.state === "new") alignedGate(dir, issue, tracker());
 
   const task = moveTask(dir, to);
 

