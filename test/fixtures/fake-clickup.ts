@@ -12,6 +12,8 @@ interface Comment {
   comment_text: string;
   user: { username: string };
   date: string;
+  reply_count?: number;
+  replies?: Comment[];
 }
 
 interface Task {
@@ -34,7 +36,9 @@ export interface ClickUpState {
   workspace: string;
   lists: Record<string, { statuses: string[]; closed: string[] }>;
   tasks: Task[];
-  requests: { method: string; path: string; body?: unknown }[];
+  requests: { method: string; path: string; auth?: string; body?: unknown }[];
+  /** What a refused token is told, `Token invalid` by default. */
+  authErr?: string;
   /** Answer every write with this status and no change, as a server that failed after or before taking it. */
   failWrites?: number;
 }
@@ -57,11 +61,16 @@ const server = createServer((req, res) => {
       res.end(JSON.stringify(value));
     };
 
-    state.requests.push({ method: req.method!, path: `${rest.join("/")}${url.search}`, ...(body ? { body } : {}) });
+    state.requests.push({
+      method: req.method!,
+      path: `${rest.join("/")}${url.search}`,
+      auth: req.headers.authorization,
+      ...(body ? { body } : {}),
+    });
 
     if (api !== "api" || v2 !== "v2") return send(404, { err: "Route not found", ECODE: "APP_001" });
 
-    if (req.headers.authorization !== state.token) return send(401, { err: "Token invalid", ECODE: "OAUTH_025" });
+    if (req.headers.authorization !== state.token) return send(401, { err: state.authErr ?? "Token invalid", ECODE: "OAUTH_025" });
 
     const [kind, id, sub] = rest;
 
@@ -73,6 +82,12 @@ const server = createServer((req, res) => {
       const list = state.lists[id!];
 
       return list ? send(200, { id, statuses: list.statuses.map((s) => ({ status: s })) }) : send(404, { err: "List not found" });
+    }
+
+    if (kind === "comment" && sub === "reply" && req.method === "GET") {
+      const parent = state.tasks.flatMap((t) => t.comments).find((c) => c.id === id);
+
+      return parent ? send(200, { comments: parent.replies ?? [] }) : send(404, { err: "Comment not found" });
     }
 
     if (kind !== "task") return send(404, { err: "Route not found", ECODE: "APP_001" });
@@ -117,7 +132,15 @@ const server = createServer((req, res) => {
         .filter((c) => start === null || Number(c.date) < Number(start) || (c.date === start && c.id < startId!))
         .sort((a, b) => Number(b.date) - Number(a.date) || b.id.localeCompare(a.id));
 
-      return send(200, { comments: older.slice(0, 25) });
+      return send(200, {
+        comments: older.slice(0, 25).map((c) => {
+          const shown: Partial<Comment> = { ...c, reply_count: c.replies?.length ?? 0 };
+
+          delete shown.replies;
+
+          return shown;
+        }),
+      });
     }
 
     if (sub === "comment" && req.method === "POST") {

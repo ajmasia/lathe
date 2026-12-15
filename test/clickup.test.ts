@@ -1,11 +1,11 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LthError } from "../src/output.ts";
 import { testAdapter } from "../src/publish.ts";
 import { branchFor, criteriaOf } from "../src/task.ts";
-import { apiBase, clickupTracker } from "../src/trackers/clickup.ts";
+import { apiBase, clickupTracker, readToken } from "../src/trackers/clickup.ts";
 import { git, lth, makeRepo, tempDir } from "./helpers.ts";
 import { clickupEnv, clickupState, fakeClickUp, ghState, standIns, withStandIns } from "./trackers.ts";
 
@@ -17,10 +17,10 @@ after(() => server.stop());
 
 const MAP = { "in-progress": "in progress", done: "done" };
 
-function adapter(t: T, state = clickupState(), statuses: Record<string, string> = MAP) {
+function adapter(t: T, state = clickupState(), statuses: Record<string, string> = MAP, extra: NodeJS.ProcessEnv = {}) {
   const ctx = clickupEnv(t, server.port, state);
 
-  return { ...ctx, tracker: clickupTracker({ workspace: "W1", list: "L1", statuses, env: ctx.env }) };
+  return { ...ctx, tracker: clickupTracker({ workspace: "W1", list: "L1", statuses, env: { ...ctx.env, ...extra } }) };
 }
 
 const writes = (read: () => { requests: { method: string }[] }) => read().requests.filter((r) => r.method !== "GET");
@@ -107,36 +107,72 @@ test("closing moves the task to the done status once; with done unmapped it is r
   assert.throws(() => adapter(t, clickupState(0), { "in-progress": "in progress" }).tracker.closeIssue("PD-7"), /done is not mapped/);
 });
 
-test("the token comes only from its file, readable by the user alone, and never shows in an error", (t) => {
-  const { tracker, home } = adapter(t);
+test("the user's token comes only from its file, readable by the user alone, and never shows in an error", (t) => {
+  const home = tempDir(t);
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, ".config") };
   const file = join(home, ".config", "lathe", "clickup-token");
 
-  chmodSync(file, 0o644);
-  assert.throws(() => tracker.viewer(), /can be read by other users/);
-
-  rmSync(file);
-
-  const fresh = clickupTracker({ statuses: MAP, env: clickupEnv(t, server.port).env });
-
-  assert.equal(fresh.viewer(), "jroe");
-
-  const missing = clickupTracker({
-    statuses: MAP,
-    env: { ...clickupEnv(t, server.port).env, HOME: tempDir(t), XDG_CONFIG_HOME: undefined },
-  });
-
   assert.throws(
-    () => missing.viewer(),
+    () => readToken(env),
     (e: unknown) => e instanceof LthError && /no ClickUp token/.test(e.message) && /lathe\/clickup-token/.test(e.hint),
   );
 
-  const wrong = adapter(t);
+  mkdirSync(join(home, ".config", "lathe"), { recursive: true });
+  writeFileSync(file, "pk_users_own\n", { mode: 0o644 });
+  chmodSync(file, 0o644);
+  assert.throws(() => readToken(env), /can be read by other users/);
 
-  writeFileSync(join(wrong.home, ".config", "lathe", "clickup-token"), "pk_wrong\n", { mode: 0o600 });
+  chmodSync(file, 0o600);
+  assert.equal(readToken(env), "pk_users_own");
+
+  const wrong = adapter(t, clickupState(0), MAP, { LTH_CLICKUP_TEST_TOKEN: "pk_wrong" });
+
   assert.throws(
     () => wrong.tracker.viewer(),
-    (e: unknown) => e instanceof LthError && /refused the token/.test(e.message) && !/pk_wrong|pk_test/.test(e.message + e.hint),
+    (e: unknown) => e instanceof LthError && /refused the token/.test(e.message) && !/pk_/.test(e.message + e.hint),
   );
+});
+
+test("pointed at another address, lathe never reads or sends the user's token: only the test's own", (t) => {
+  const { tracker, read, env } = adapter(t, clickupState(1));
+
+  tracker.fetchIssue("PD-7");
+  tracker.comment("PD-7", "x");
+
+  assert.ok(read().requests.length > 0);
+  assert.ok(
+    read().requests.every((r) => r.auth === "pk_test_token"),
+    "only the test token reached the server",
+  );
+  assert.throws(() => readToken({ ...env, LTH_CLICKUP_TEST_TOKEN: undefined }), /without LTH_CLICKUP_TEST_TOKEN/);
+});
+
+test("a 401 is about the token even when it says not found; a workspace the token cannot see says so", (t) => {
+  const state = { ...clickupState(0), workspace: "W2" };
+  const { tracker } = adapter(t, state);
+
+  assert.throws(() => tracker.fetchIssue("PD-7"), /cannot see this workspace/);
+
+  const revoked = adapter(t, { ...clickupState(0), authErr: "Oauth token not found" }, MAP, { LTH_CLICKUP_TEST_TOKEN: "revoked" });
+
+  assert.throws(
+    () => revoked.tracker.fetchIssue("86c7"),
+    (e: unknown) => e instanceof LthError && e.code !== 3 && /refused the token/.test(e.message),
+  );
+});
+
+test("replies in a comment's thread are read too, in time order", (t) => {
+  const state = clickupState(2);
+
+  state.tasks[0]!.comments[0]!.replies = [
+    { id: "5000", comment_text: "## Agreement\nA reply.", user: { username: "jroe" }, date: String(Date.UTC(2026, 11, 1) + 500) },
+  ];
+
+  const got = adapter(t, state)
+    .tracker.fetchIssue("PD-7")
+    .comments.map((c) => c.body);
+
+  assert.deepEqual(got, ["comment 1", "comment 2", "## Agreement\nA reply."]);
 });
 
 test("the API address can only be ClickUp's or this machine's, so the token goes nowhere else", () => {
@@ -326,4 +362,13 @@ test("a branch pattern without the ticket, with an unknown field or an unclosed 
   assert.throws(() => branchFor("PD-7", "x", [], "{ticket}-{slug"), /unclosed brace/);
   assert.equal(branchFor("6", "GitHub on the contract", ["type/feature"]), "feat/6-github-on-the-contract");
   assert.equal(branchFor("PD-7", "Pegar imágenes", [], "cc_{slug}_{ticket}"), "cc_pegar-imagenes_PD-7");
+});
+
+test("checklists fill an empty criteria heading of the description, which is the one criteria are read from", (t) => {
+  const state = clickupState(0);
+
+  state.tasks[0]!.markdown_description = "Intro\n\n## Criteria\n\nTo be written.\n\n## Notes\nx";
+  state.tasks[0]!.checklists = [{ name: "QA", items: [{ name: "Works", resolved: false }] }];
+
+  assert.deepEqual(criteriaOf(adapter(t, state).tracker.fetchIssue("PD-7").body), ["- [ ] Works"]);
 });

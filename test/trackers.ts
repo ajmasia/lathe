@@ -112,16 +112,21 @@ export async function fakeClickUp(): Promise<{ port: number; stop: () => void }>
 }
 
 /**
- * An environment for the ClickUp adapter: an isolated home with the token in its file (mode 600), and
- * the API pointed at the fake server with this test's own state file.
+ * An environment for the ClickUp adapter: the API pointed at the fake server with this test's own state
+ * file and the test's token, and an isolated home whose token file holds a different one.
  */
 export function clickupEnv(t: T, port: number, state: ClickUpState = clickupState()) {
   const home = tempDir(t);
   const stateFile = join(home, "clickup-state.json");
-  const env = { ...isolatedEnv(home), LTH_CLICKUP_API: `http://127.0.0.1:${port}/${encodeURIComponent(stateFile)}/api/v2/` };
+  const env = {
+    ...isolatedEnv(home),
+    LTH_CLICKUP_API: `http://127.0.0.1:${port}/${encodeURIComponent(stateFile)}/api/v2/`,
+    LTH_CLICKUP_TEST_TOKEN: state.token,
+  };
 
+  // The user's own token is there too, and must never reach a test server.
   mkdirSync(join(home, ".config", "lathe"), { recursive: true });
-  writeFileSync(join(home, ".config", "lathe", "clickup-token"), `${state.token}\n`, { mode: 0o600 });
+  writeFileSync(join(home, ".config", "lathe", "clickup-token"), "pk_the_users_own\n", { mode: 0o600 });
   writeFileSync(stateFile, JSON.stringify(state));
 
   const read = () => JSON.parse(readFileSync(stateFile, "utf8")) as ClickUpState;

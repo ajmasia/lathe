@@ -34,8 +34,9 @@ export const tokenFile = (env: NodeJS.ProcessEnv) => {
 };
 
 /**
- * The API's address: ClickUp's own, or, for tests, one on this machine. Any other host is refused, so
- * the token can never be sent anywhere but ClickUp or loopback.
+ * The API's address: ClickUp's own, or, for tests, one on this machine. Any other host is refused; and
+ * with an address of its own the user's token is never read (`readToken`), so nothing the agent points
+ * lathe at can receive it.
  */
 export function apiBase(env: NodeJS.ProcessEnv): string {
   const given = env.LTH_CLICKUP_API;
@@ -57,7 +58,21 @@ export function apiBase(env: NodeJS.ProcessEnv): string {
   return given;
 }
 
-function readToken(env: NodeJS.ProcessEnv): string {
+/**
+ * The token to send. Against ClickUp's own API, the user's, from its file. Against a test server
+ * (`LTH_CLICKUP_API`), only the test's own `LTH_CLICKUP_TEST_TOKEN`: the file is never read then, or an
+ * agent could start a listener on loopback and point lathe at it to receive the user's token.
+ */
+export function readToken(env: NodeJS.ProcessEnv): string {
+  if (apiBase(env) !== API) {
+    const test = env.LTH_CLICKUP_TEST_TOKEN ?? "";
+
+    if (test === "")
+      throw new LthError("LTH_CLICKUP_API is set without LTH_CLICKUP_TEST_TOKEN", "unset LTH_CLICKUP_API: only tests set it");
+
+    return test;
+  }
+
   const file = tokenFile(env);
   const hint = `put your ClickUp personal token in ${file}, readable only by you (chmod 600), then run lth again`;
 
@@ -72,6 +87,13 @@ function readToken(env: NodeJS.ProcessEnv): string {
 
   return token;
 }
+
+const asComment = (c: Record<string, unknown>): RawComment => ({
+  id: String(c.id),
+  author: String((c.user as { username?: unknown } | null)?.username ?? "unknown"),
+  body: String(c.comment_text ?? ""),
+  createdAt: new Date(Number(c.date)).toISOString(),
+});
 
 /** Comment ids are numbers in text: a shorter one is smaller. */
 const idOrder = (a: string, b: string) => a.length - b.length || a.localeCompare(b);
@@ -120,12 +142,20 @@ export function clickupTracker({
     const err = (answer.body as { err?: unknown; ECODE?: unknown } | null)?.err;
     const said = typeof err === "string" ? err.slice(0, 200) : `HTTP ${status}`;
 
+    // A 401 is about the token, even when its text says "not found" (a revoked token); a workspace the
+    // token cannot see is its own case.
+    if (status === 401 && /team not authorized/i.test(String(err ?? ""))) {
+      throw new LthError(
+        `ClickUp says the token cannot see this workspace: ${said}`,
+        "check clickup.workspace and that your user is in it",
+      );
+    }
+
+    if (status === 401)
+      throw new LthError(`ClickUp refused the token: ${said}`, `check the token in ${tokenFile(env)}, then run lth again`);
+
     if (status === 404 || /not found|does not exist/i.test(String(err ?? "")))
       throw new LthError(`not found on ClickUp: ${said}`, "check the id", 3);
-
-    if (status === 401 && /token|oauth|authoriz/i.test(String(err ?? ""))) {
-      throw new LthError(`ClickUp refused the token: ${said}`, `check the token in ${tokenFile(env)}, then run lth again`);
-    }
 
     if (status >= 400) throw new LthError(`ClickUp refused it: ${said}`, `check the task and the repo's ClickUp settings${maybe}`);
 
@@ -168,18 +198,21 @@ export function clickupTracker({
     const seen = new Map<string, RawComment>();
     let from: { date: string; id: string } | undefined;
 
-    for (let page = 0; page < 1000; page++) {
+    for (let n = 0; n < 1000; n++) {
       const path = from ? withQuery(task(id, "/comment"), `start=${from.date}&start_id=${from.id}`) : task(id, "/comment");
       const page = (call("GET", path) as { comments?: Record<string, unknown>[] }).comments ?? [];
       const got = page.filter((c) => !seen.has(String(c.id)));
 
       for (const c of got) {
-        seen.set(String(c.id), {
-          id: String(c.id),
-          author: String((c.user as { username?: unknown } | null)?.username ?? "unknown"),
-          body: String(c.comment_text ?? ""),
-          createdAt: new Date(Number(c.date)).toISOString(),
-        });
+        seen.set(String(c.id), asComment(c));
+
+        // Replies live in the comment's thread, read apart: an agreement may be one of them.
+        if (Number(c.reply_count) > 0) {
+          const replies =
+            (call("GET", `comment/${encodeURIComponent(String(c.id))}/reply`) as { comments?: Record<string, unknown>[] }).comments ?? [];
+
+          for (const r of replies) seen.set(String(r.id), asComment(r));
+        }
       }
 
       // A short page is the last; a page of comments already seen would page forever.
@@ -317,8 +350,8 @@ export function clickupTracker({
 }
 
 /**
- * The description, with the task's checklists as a `## Criteria` section when it has none of its own:
- * criteria come from the description first, then from the checklists.
+ * The description, with the task's checklists as its criteria when it has none of its own: under its
+ * own criteria heading when it has an empty one (`criteriaOf` reads the first), else under a new one.
  */
 function withChecklists(description: string, checklists: unknown): string {
   if (criteriaOf(description).length > 0) return description;
@@ -328,6 +361,11 @@ function withChecklists(description: string, checklists: unknown): string {
   if (items.length === 0) return description;
 
   const lines = items.map((i) => `- [${i.resolved === true ? "x" : " "}] ${String(i.name ?? "").trim()}`);
+  const section = `From the task's checklists.\n\n${lines.join("\n")}\n`;
+  const all = description.split(/\r?\n/);
+  const at = all.findIndex((l) => /^##\s+criteri(a|os)\s*$/i.test(l.trim()));
 
-  return `${description.trimEnd()}${description.trim() === "" ? "" : "\n\n"}## Criteria\n\nFrom the task's checklists.\n\n${lines.join("\n")}\n`;
+  if (at >= 0) return [...all.slice(0, at + 1), "", section, ...all.slice(at + 1)].join("\n");
+
+  return `${description.trimEnd()}${description.trim() === "" ? "" : "\n\n"}## Criteria\n\n${section}`;
 }
