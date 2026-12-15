@@ -25,6 +25,8 @@ export function isolatedEnv(home: string): NodeJS.ProcessEnv {
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     LANG: "C",
+    // A sandbox (the judge's, ADR 0012) may let processes write only under its own temporary folder.
+    ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
   };
 }
 
