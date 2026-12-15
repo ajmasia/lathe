@@ -38,6 +38,32 @@ export interface Tracker {
   setStatus(id: string, status: string): void;
   /** Closes the issue as done; says whether it was open or already closed. */
   closeIssue(id: string): "closed" | "already";
+  /** The labels the repo has (ClickUp: the space's tags), so an unknown one is refused before anything is published. */
+  labels(): string[];
+  /**
+   * Creates an issue exactly as given; lathe calls it only after the scanner and the preview. `labels`
+   * are the ones the issue got, when the tracker says: it may drop some without failing.
+   */
+  createIssue(issue: { title: string; body: string; labels: string[] }): { id: string; url: string; labels?: string[] };
+  /** The issues in a state, with every label given, newest first; pull requests are not issues. */
+  listIssues(filter: { state: "open" | "closed" | "all"; labels: string[] }): IssueLine[];
+  /** Changes the title or the body exactly as given; lathe calls it only after the scanner and the preview. */
+  editIssue(id: string, change: { title?: string; body?: string }): { url: string };
+  /** Adds and removes labels; answers the labels the issue has after. */
+  changeLabels(id: string, change: { add: string[]; remove: string[] }): string[];
+  /** The repo's milestones by title, open or closed. */
+  milestones(): string[];
+  /** Sets the issue's milestone by title, or clears it with null. */
+  setMilestone(id: string, milestone: string | null): void;
+}
+
+/** One issue in a list: no body and no comments. */
+export interface IssueLine {
+  id: string;
+  title: string;
+  state: "open" | "closed";
+  author: string;
+  labels: string[];
 }
 
 export type Visibility = "public" | "private" | "unknown";
@@ -91,6 +117,13 @@ export type Operation =
   | "repo.visibility"
   | "issue.status"
   | "issue.close"
+  | "issue.create"
+  | "issue.list"
+  | "issue.edit"
+  | "issue.labels"
+  | "issue.milestone"
+  | "repo.milestones"
+  | "repo.labels"
   | "pr.view"
   | "pr.create"
   | "pr.checks"

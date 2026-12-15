@@ -10,7 +10,7 @@ import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
-import { publishComment, testAdapter } from "./publish.ts";
+import { editIssue, labelIssue, listIssues, publishComment, publishIssue, testAdapter } from "./publish.ts";
 import { screenIssue } from "./screen.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
@@ -30,6 +30,8 @@ interface Command {
   /** Options with a value and flags this command takes; any other option is refused. */
   values?: string[];
   flags?: string[];
+  /** Options with a value that may be given more than once. */
+  lists?: string[];
   /** Takes its arguments as they are, with no option parsing (config values may start with a dash). */
   raw?: boolean;
   /** How many positional arguments it takes; more are refused. Raw commands check their own. */
@@ -90,11 +92,67 @@ const commands: Command[] = [
   },
   {
     name: "issue",
-    usage: "lth issue <number>",
+    usage:
+      "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--approve <hash>] | lth issue list [--state open|closed|all] [--label <l>]... | lth issue edit <number> [--title <t>] [--body-file <f>] [--milestone <m>|none] [--approve <hash>] | lth issue label <number> [--add <l>]... [--remove <l>]...",
     summary:
-      "an issue from the repo's tracker, with its labels and every comment; what others wrote comes only as a summary, its instructions flagged",
-    positional: 1,
-    run: ([id]) => {
+      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; create a new one or edit a title or body (the scanner and a preview of the exact text first, then the approved hash), with the milestone in what is approved; list issues one line each; label one, or set its milestone, directly",
+    values: ["title", "body-file", "approve", "state", "milestone"],
+    lists: ["label", "add", "remove"],
+    positional: 2,
+    run: ([id, number], options) => {
+      const { title, "body-file": file, approve, state, milestone } = options.values;
+      // Every action declares its own options: one meant for another is refused, never dropped.
+      const allowed: Record<string, string[]> = {
+        create: ["title", "body-file", "approve", "label"],
+        list: ["state", "label"],
+        edit: ["title", "body-file", "milestone", "approve"],
+        label: ["add", "remove"],
+      };
+      const given = [...Object.keys(options.values), ...Object.keys(options.lists)];
+      const action = id !== undefined && Object.hasOwn(allowed, id) ? id : undefined;
+      const stray = given.filter((o) => !(action ? allowed[action]! : []).includes(o));
+
+      if (stray.length > 0)
+        return fail(
+          `lth issue ${action ?? "<number>"} takes no ${stray.map((o) => `--${o}`).join(", ")}`,
+          "lth help shows each action and its options",
+        );
+
+      if (id === "list" && number === undefined) return listIssues(trackerFor(process.cwd()), state, options.lists.label ?? []);
+
+      if (id === "edit" && number !== undefined) {
+        return editIssue(
+          trackerFor(process.cwd()),
+          number,
+          { title, file, milestone },
+          approve,
+          process.cwd(),
+          process.env.HOME || homedir(),
+          subagent(adapterFor()),
+        );
+      }
+
+      if (id === "label" && number !== undefined)
+        return labelIssue(trackerFor(process.cwd()), number, options.lists.add ?? [], options.lists.remove ?? []);
+
+      if (id === "edit" || id === "label") return fail(`which issue to ${id}?`, `lth issue ${id} <number>`);
+
+      if (number !== undefined) return fail(`unexpected argument: ${number}`, "lth issue <number>");
+
+      if (id === "create") {
+        if (title === undefined || file === undefined)
+          return fail("which title, and which text?", "lth issue create --title <t> --body-file <f>");
+
+        return publishIssue(
+          trackerFor(process.cwd()),
+          { title, file, labels: options.lists.label ?? [] },
+          approve,
+          process.cwd(),
+          process.env.HOME || homedir(),
+          subagent(adapterFor()),
+        );
+      }
+
       if (id === undefined) return fail("which issue?", "lth issue <number>");
 
       const tracker = trackerFor(process.cwd());
@@ -346,8 +404,8 @@ function main(argv: string[]): Result {
 
   try {
     const options = command.raw
-      ? { positional: args, values: Object.create(null), flags: Object.create(null) }
-      : parseOptions(args, { usage: command.usage, values: command.values ?? [], flags: command.flags ?? [] });
+      ? { positional: args, values: Object.create(null), flags: Object.create(null), lists: Object.create(null) }
+      : parseOptions(args, { usage: command.usage, values: command.values ?? [], flags: command.flags ?? [], lists: command.lists ?? [] });
 
     if (!command.raw && options.positional.length > (command.positional ?? 0)) {
       return fail(`unexpected argument: ${options.positional[command.positional ?? 0]}`, command.usage);

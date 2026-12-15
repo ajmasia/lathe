@@ -5,6 +5,7 @@ import {
   checkRuns,
   type Capabilities,
   type Forge,
+  type IssueLine,
   type Operation,
   type Response,
   type Tracker,
@@ -163,6 +164,94 @@ export function toolTracker(
       if (answer !== "closed" && answer !== "already") throw outside("issue.close");
 
       return answer;
+    },
+
+    labels() {
+      const answer = call("repo.labels");
+
+      if (!Array.isArray(answer) || !answer.every((l) => typeof l === "string")) throw outside("repo.labels");
+
+      return answer;
+    },
+
+    /** Sent even when the adapter says it is read-only, as comment is: the adapter itself must refuse. */
+    createIssue({ title, body, labels }) {
+      let answer: unknown;
+
+      try {
+        answer = call("issue.create", { title, body, labels: JSON.stringify(labels) });
+      } catch (e) {
+        if (e instanceof LthError && /did not answer/.test(e.message)) {
+          throw new LthError(e.message, `look for the issue before running it again: ${command} may have created it`, e.code);
+        }
+
+        throw e;
+      }
+
+      const { id, url } = (answer ?? {}) as { id?: unknown; url?: unknown };
+
+      // The adapter answered after doing something: the issue may exist even if the answer is wrong.
+      if (typeof id !== "string" || id === "" || typeof url !== "string") {
+        const e = outside("issue.create");
+
+        throw new LthError(e.message, `${e.hint}; ${command} may have created it: look for the issue before running it again`);
+      }
+
+      return { id, url };
+    },
+
+    listIssues({ state, labels }) {
+      const answer = call("issue.list", { state, labels: JSON.stringify(labels) });
+
+      const ok = (i: unknown): i is IssueLine => {
+        const l = i as Partial<IssueLine> | null;
+
+        return (
+          typeof l?.id === "string" &&
+          typeof l.title === "string" &&
+          (l.state === "open" || l.state === "closed") &&
+          typeof l.author === "string" &&
+          Array.isArray(l.labels) &&
+          l.labels.every((x) => typeof x === "string")
+        );
+      };
+
+      if (!Array.isArray(answer) || !answer.every(ok)) throw outside("issue.list");
+
+      return answer.map(({ id, title, state, author, labels }) => ({ id, title, state, author, labels }));
+    },
+
+    editIssue(id, change) {
+      const answer = call("issue.edit", {
+        id,
+        ...(change.title !== undefined ? { title: change.title } : {}),
+        ...(change.body !== undefined ? { body: change.body } : {}),
+      });
+      const url = (answer as { url?: unknown } | null)?.url;
+
+      if (typeof url !== "string") throw outside("issue.edit");
+
+      return { url };
+    },
+
+    changeLabels(id, { add, remove }) {
+      const answer = call("issue.labels", { id, add: JSON.stringify(add), remove: JSON.stringify(remove) });
+
+      if (!Array.isArray(answer) || !answer.every((l) => typeof l === "string")) throw outside("issue.labels");
+
+      return answer;
+    },
+
+    milestones() {
+      const answer = call("repo.milestones");
+
+      if (!Array.isArray(answer) || !answer.every((m) => typeof m === "string")) throw outside("repo.milestones");
+
+      return answer;
+    },
+
+    setMilestone(id, milestone) {
+      call("issue.milestone", { id, milestone: milestone ?? "" });
     },
 
     /** An adapter answers `null` when the branch has no pull request. */

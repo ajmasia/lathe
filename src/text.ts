@@ -37,12 +37,16 @@ export interface OptionSpec {
   values: string[];
   /** Options that take none: `--name`. */
   flags: string[];
+  /** Options that take a value and may be given more than once: `--name <value>...`. */
+  lists?: string[];
 }
 
 export interface Parsed {
   positional: string[];
   values: Record<string, string>;
   flags: Record<string, true>;
+  /** Each list option's values, in the order given. */
+  lists: Record<string, string[]>;
 }
 
 /**
@@ -50,7 +54,8 @@ export interface Parsed {
  * without a value and a value given twice are refused; words after a bare `--` are positional.
  */
 export function parseOptions(argv: string[], spec: OptionSpec): Parsed {
-  const out: Parsed = { positional: [], values: Object.create(null), flags: Object.create(null) };
+  const out: Parsed = { positional: [], values: Object.create(null), flags: Object.create(null), lists: Object.create(null) };
+  const lists = spec.lists ?? [];
   const refuse = (msg: string) => new LthError(msg, spec.usage || "lth help");
 
   for (let i = 0; i < argv.length; i++) {
@@ -68,12 +73,20 @@ export function parseOptions(argv: string[], spec: OptionSpec): Parsed {
 
     const eq = /^--([^=]+)=/.exec(arg);
 
-    if (eq && spec.values.includes(eq[1]!)) throw refuse(`write --${eq[1]} <value> as two words: --${eq[1]} ${arg.slice(eq[0].length)}`);
+    if (eq && (spec.values.includes(eq[1]!) || lists.includes(eq[1]!)))
+      throw refuse(`write --${eq[1]} <value> as two words: --${eq[1]} ${arg.slice(eq[0].length)}`);
 
     const name = arg.startsWith("--") ? arg.slice(2) : "";
 
     if (name && spec.flags.includes(name)) {
       out.flags[name] = true;
+    } else if (name && lists.includes(name)) {
+      const value = argv[i + 1];
+
+      if (value === undefined || value === "" || value.startsWith("-")) throw refuse(`--${name} needs a value`);
+
+      (out.lists[name] ??= []).push(value);
+      i++;
     } else if (name && spec.values.includes(name)) {
       const value = argv[i + 1];
 

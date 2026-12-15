@@ -373,3 +373,23 @@ test("a review that did not run is still said in the preview when the event log 
   assert.equal(r.json.data.review.ran, false);
   assert.match(r.json.data.review.reason, /not recorded in the event log either/);
 });
+
+test("lth tools test reads the repo's labels, and a read-only adapter must refuse to create an issue too", (t) => {
+  const { env, repo } = setup(t);
+  const r = lth(repo, { ...env, STANDIN_READONLY: "1" }, "tools", "test", "tool:standin", "--issue", "7");
+  const names = (r.json.data.checks as { name: string }[]).map((c) => c.name);
+
+  assert.ok(names.includes("list labels"), names.join(", "));
+  assert.ok(names.includes("creating fails"), names.join(", "));
+});
+
+test("lth tools test lists issues and milestones, and a read-only adapter must refuse to edit or label, probed without changing anything", (t) => {
+  const { env, repo } = setup(t);
+  const r = lth(repo, { ...env, STANDIN_READONLY: "1" }, "tools", "test", "tool:standin", "--issue", "7");
+  const names = (r.json.data.checks as { name: string }[]).map((c) => c.name);
+
+  for (const name of ["list issues", "list milestones", "editing fails", "labelling fails"])
+    assert.ok(names.includes(name), `${name} in ${names.join(", ")}`);
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+});
