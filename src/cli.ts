@@ -257,7 +257,7 @@ const commands: Command[] = [
     name: "pr",
     usage: "lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>]",
     summary:
-      "open the task's pull request in ai-rig's shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none)",
+      "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none)",
     values: ["title", "body-file", "approve", "timeout"],
     flags: ["draft", "wait"],
     positional: 2,
