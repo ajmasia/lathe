@@ -11,7 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The judge (ADR 0012). `lth judge <issue>` starts a clean-context subagent in the task's checkout that may
   read the repo and run commands only inside the agent's sandbox, with no network, told to run the repo's
   test commands (`commands.test`, `commands.test_changed`). A verdict is thrown away when the judge moved
-  `HEAD` or changed a tracked file, and nothing counts as met when it did not run the tests (a command the
+  `HEAD`, changed a tracked or untracked file, or wrote into an ignored file that was already there (new
+  ignored entries, a test run's caches, are listed in the verdict instead), and that costs a round; and nothing counts as met when it did not run the tests (a command the
   agent's permissions refused did not run). The verdict keeps the end of what each command printed. It gets the issue's criteria, the user's own agreement comments, the diff and the
   work file's evidence, never the author's reasoning, and answers `met`, `not met` or `unverifiable` per
   criterion with a quote. lth drops a quote that is not at that line of the judged commit, or not in the

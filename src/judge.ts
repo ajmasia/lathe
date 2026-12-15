@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -332,10 +332,45 @@ function runJudge(adapter: AgentAdapter, cwd: string, input: string, tests: stri
 }
 
 /** What the judge changed in the checkout it judged: the commit, or tracked files; undefined when nothing. */
+const hashFile = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/** A folder's files and their contents as one hash, its own .git left out. */
+function hashFolder(dir: string): string {
+  const all = createHash("sha256");
+
+  const walk = (at: string): void => {
+    for (const entry of readdirSync(at, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name === ".git") continue;
+
+      const path = join(at, entry.name);
+
+      all.update(path);
+
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile()) all.update(hashFile(path));
+    }
+  };
+
+  walk(dir);
+
+  return all.digest("hex");
+}
+
 /** Each entry git lists in the checkout (changed, untracked, ignored), with its kind and, for a file, a hash of its content. */
 function filesOf(checkout: string): Map<string, { kind: string; hash?: string }> {
   const out = new Map<string, { kind: string; hash?: string }>();
-  const listed = gitRaw(checkout, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching").out;
+  // Run outside the sandbox right after the judge: no fsmonitor command and no submodule config of its making runs.
+  const listed = gitRaw(
+    checkout,
+    "-c",
+    "core.fsmonitor=false",
+    "status",
+    "--porcelain",
+    "-z",
+    "--ignore-submodules=all",
+    "--untracked-files=all",
+    "--ignored=matching",
+  ).out;
 
   for (const entry of listed.split("\0").filter(Boolean)) {
     const kind = entry.slice(0, 2);
@@ -343,11 +378,10 @@ function filesOf(checkout: string): Map<string, { kind: string; hash?: string }>
     let hash: string | undefined;
 
     try {
-      // A folder ignored as a whole (node_modules/) comes as one entry, ending in a slash: only files are hashed.
-      if (!path.endsWith("/"))
-        hash = createHash("sha256")
-          .update(readFileSync(join(checkout, path)))
-          .digest("hex");
+      // A folder ignored as a whole (node_modules/) comes as one entry, ending in a slash, and is not
+      // hashed; an untracked folder that comes whole (a repository of its own) is, file by file.
+      if (!path.endsWith("/")) hash = hashFile(join(checkout, path));
+      else if (kind === "??") hash = hashFolder(join(checkout, path));
     } catch {
       hash = "unreadable";
     }
@@ -403,7 +437,8 @@ function checkoutOf(cwd: string, task: TaskState): string {
     throw new LthError("the branch has uncommitted changes", "the judge judges a commit: commit them first", 3);
   }
 
-  return dir;
+  // git lists paths from the top of the work tree: the judge runs there, and lth reads files from there.
+  return git(dir, "rev-parse", "--show-toplevel").out;
 }
 
 /** `lth judge <issue>`: one round of the judge, its verdict sealed with HEAD in the task's folder. */

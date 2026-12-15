@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specOf } from "../src/judge.ts";
@@ -519,6 +519,47 @@ test("an agreement changed after the verdict stops the pull request", (t) => {
   assert.match(preview().json.error ?? "", /criteria or agreement changed since the verdict/);
 });
 
+test("run from a subdirectory, the judge still sees its writes and keeps a quote by absolute path", (t) => {
+  const { env, repo } = built(t);
+  const sub = join(repo, "docs");
+
+  mkdirSync(sub);
+  writeFileSync(join(repo, "notes.txt"), "mine\n");
+
+  const quote = JSON.stringify({ path: join(repo, "a.txt"), line: 1, text: "hello world" });
+
+  assert.equal(lth(sub, { ...env, FAKE_JUDGE_QUOTE: quote }, "judge", "6").json.data.criteria[0].verdict, "met");
+
+  // An untracked file that was there, rewritten by the judge from wherever it runs.
+  const r = lth(sub, { ...env, FAKE_JUDGE_WRITES: "untracked" }, "judge", "6");
+
+  assert.match(r.json.error ?? "", /changed the checkout \(files: planted\.txt\)/);
+});
+
+test("writes inside an untracked repository of its own are seen", (t) => {
+  const { env, repo } = built(t);
+  const lib = join(repo, "vendor", "lib");
+
+  mkdirSync(lib, { recursive: true });
+  git(lib, env, "init", "-q");
+  writeFileSync(join(lib, "run.sh"), "echo ok\n");
+
+  const r = lth(repo, { ...env, FAKE_JUDGE_WRITES: "nested" }, "judge", "6");
+
+  assert.match(r.json.error ?? "", /changed the checkout \(files: vendor\/lib\/\)/);
+});
+
+test("git config the judge sets does not make lth's own git status run a command", (t) => {
+  const { env, repo, home } = built(t);
+  const mark = join(home, "fsmonitor-ran");
+  const script = join(home, "fsmonitor.sh");
+
+  writeFileSync(script, `#!/bin/sh\ntouch ${mark}\n`, { mode: 0o755 });
+  lth(repo, { ...env, FAKE_JUDGE_WRITES: "fsmonitor", FAKE_JUDGE_MARK_SCRIPT: script }, "judge", "6");
+
+  assert.ok(!existsSync(mark), "lth ran the fsmonitor command");
+});
+
 test("the judge refuses uncommitted changes and a branch that is not checked out", (t) => {
   const { env, repo } = built(t);
 
@@ -622,6 +663,20 @@ test("Claude's judge may read and run only the test commands, in its sandbox, an
       type: "user",
       message: { content: [{ type: "tool_result", tool_use_id: "d", is_error: true, content: "✖ a read of .env is denied\nℹ fail 1" }] },
     },
+    { type: "assistant", message: { content: [{ type: "tool_use", id: "e", name: "Bash", input: { command: "npm test | tail" } }] } },
+    {
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "e",
+            is_error: true,
+            content: "Claude requested permissions to use Bash, but you haven't granted it yet.",
+          },
+        ],
+      },
+    },
     { type: "result", result: '{"criteria":[]}' },
   ]
     .map((e) => JSON.stringify(e))
@@ -633,6 +688,7 @@ test("Claude's judge may read and run only the test commands, in its sandbox, an
       { command: "npm test", output: "ok 1" },
       { command: "npm test", output: "This command requires approval", refused: true },
       { command: "npm test", output: "✖ a read of .env is denied\nℹ fail 1" },
+      { command: "npm test | tail", output: "Claude requested permissions to use Bash, but you haven't granted it yet.", refused: true },
     ],
   });
 });

@@ -330,7 +330,7 @@ const hookCommand = () => `${quote(process.execPath)} ${quote(bin)} ${MARK}`;
 
 /** Claude Code's own words when it did not run a command: a permission it lacked, or a hook that denied it. */
 const REFUSAL =
-  /^(This (Bash )?command (contains multiple operations\. The following part )?requires approval|This command requires approval|Permission to use \S+ .*has been denied|PreToolUse:\S+ hook error)/;
+  /^(This (Bash )?command (contains multiple operations\. The following part )?requires approval|This command requires approval|Permission to use \S+ .*has been denied|PreToolUse:\S+ hook error|Claude requested permissions to use \S+, but you haven't granted it yet)/;
 
 /** A tool result's text: a plain string, or the text parts of a list. */
 function resultText(content: unknown): string {
