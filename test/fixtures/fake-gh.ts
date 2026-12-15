@@ -30,6 +30,10 @@ interface State {
   /** Check runs and commit statuses by commit. */
   checkRuns?: Record<string, { name: string; status: string; conclusion: string | null }[]>;
   statuses?: Record<string, { context: string; state: string }[]>;
+  /** GitHub drops the labels of a new issue (a user without push access). */
+  dropLabels?: boolean;
+  /** GitHub refuses to create an issue (HTTP 410, issues turned off). */
+  refuseCreate?: boolean;
   /** The labels a repo has, by `owner/name`; missing, every label its issues carry. */
   repoLabels?: Record<string, string[]>;
   /** Required checks by `owner/name@branch`; a branch missing here has no protection (404). */
@@ -307,6 +311,8 @@ if (
 
   if (!input.title) die(1, "gh: Validation Failed (HTTP 422)");
 
+  if (state.refuseCreate) die(1, "gh: Issues are disabled for this repo (HTTP 410)");
+
   // GitHub creates a label it does not know; lathe must refuse one before asking.
   const unknown = (input.labels ?? []).filter((l) => !repoLabels(repo).includes(l));
 
@@ -323,11 +329,15 @@ if (
     state: "open",
     user: state.login,
     body: input.body ?? "",
-    labels: input.labels ?? [],
+    labels: state.dropLabels ? [] : (input.labels ?? []),
     comments: [],
   };
   save();
-  out({ number, html_url: `https://${state.host}/${repo}/issues/${number}` });
+  out({
+    number,
+    html_url: `https://${state.host}/${repo}/issues/${number}`,
+    labels: state.issues[`${repo}#${number}`]!.labels.map((name) => ({ name })),
+  });
 }
 
 die(1, `unknown call ${JSON.stringify(argv)} for fake gh`);

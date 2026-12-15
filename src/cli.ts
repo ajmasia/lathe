@@ -117,10 +117,6 @@ const commands: Command[] = [
 
       if (id === undefined) return fail("which issue?", "lth issue <number>");
 
-      // A lowercase word is an action, not an issue: only create exists.
-      if (/^[a-z]+$/.test(id))
-        return fail(`unknown action: lth issue ${id}`, "lth issue <number> | lth issue create --title <t> --body-file <f>");
-
       if (Object.keys(options.values).length > 0 || Object.keys(options.lists).length > 0)
         return fail("lth issue <number> takes no options", "lth issue <number>");
 

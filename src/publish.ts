@@ -200,6 +200,13 @@ export function publishIssue(
 ): Result {
   const { title, file, labels } = issue;
   const text = readBody(file);
+  const repo = repoIdentity(cwd).id;
+  const hash = hashOf(tracker.name, repo, "new", `${title}\0${labels.join("\n")}\0${text}`);
+  const before = createdBefore(repo, hash);
+
+  // Approved and created already: the same answer again, whatever changed in the repo since.
+  if (approve === hash && before) return done({ tracker: tracker.name, ...before, hash, created: false });
+
   const inTitle = scan(title, cwd, home, "the title");
   const inBody = scan(text, cwd, home, "the body");
   const findings = [...inTitle.findings, ...inBody.findings];
@@ -210,17 +217,16 @@ export function publishIssue(
     return act(`This issue would publish ${list}`, RECOVER);
   }
 
-  const known = labels.length > 0 ? tracker.labels() : [];
+  // An issue already created keeps its labels: one renamed since must not hide that it exists.
+  const known = labels.length > 0 && !before ? tracker.labels() : labels;
   const unknown = labels.filter((l) => !known.includes(l));
 
   if (unknown.length > 0) {
     return act(`the repo has no label ${unknown.join(", ")}`, "use labels the repo has, or create them in the tracker first");
   }
 
-  const repo = repoIdentity(cwd).id;
-  const hash = hashOf(tracker.name, repo, "new", `${title}\0${labels.join("\n")}\0${text}`);
   const again = `lth issue create --title ${quoted(title)} --body-file ${quoted(file)}${labels.map((l) => ` --label ${quoted(l)}`).join("")}`;
-  const warning = [inTitle.warning, inBody.warning].find(Boolean);
+  const warning = [inTitle.warning, inBody.warning].filter(Boolean).join(" ") || undefined;
 
   if (approve === undefined) {
     const review = secondReview(tracker, `${title}\n\n${text}`, cwd, ask);
@@ -232,9 +238,11 @@ export function publishIssue(
     ];
 
     return act(
-      review
-        ? "preview: show this exact title, text and labels and the second review (its findings, or that it did not run) to the user, and create the issue only after their OK"
-        : "preview: show this exact title, text and labels to the user and create the issue only after their OK",
+      before
+        ? `this exact issue was already created as ${before.id}: approving it answers with that issue and creates nothing`
+        : review
+          ? "preview: show this exact title, text and labels and the second review (its findings, or that it did not run) to the user, and create the issue only after their OK"
+          : "preview: show this exact title, text and labels to the user and create the issue only after their OK",
       `after the user's OK: ${again} --approve ${hash}`,
       {
         tracker: tracker.name,
@@ -243,6 +251,7 @@ export function publishIssue(
         text,
         labels,
         hash,
+        ...(before ? { exists: before } : {}),
         ...(review ? { review } : {}),
         ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
       },
@@ -260,13 +269,15 @@ export function publishIssue(
     });
   }
 
-  const before = createdBefore(repo, hash);
-
-  if (before) return done({ tracker: tracker.name, ...before, hash, created: false });
-
   if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "create it through a tracker that can write");
 
   const made = tracker.createIssue({ title, body: text, labels });
+  const dropped = made.labels === undefined ? [] : labels.filter((l) => !made.labels!.includes(l));
+  const notes = [
+    ...(warning ? [warning] : []),
+    ...(dropped.length > 0 ? [`created without the labels ${dropped.join(", ")}: the tracker dropped them (no right to label?)`] : []),
+  ];
+  const answer = { tracker: tracker.name, id: made.id, url: made.url, labels: made.labels ?? labels, hash, created: true };
 
   try {
     recordEvent(cwd, { event: "published", kind: "issue", tracker: tracker.name, hash, id: made.id, url: made.url });
@@ -274,16 +285,10 @@ export function publishIssue(
     const why = e instanceof Error ? e.message : String(e);
 
     // Created is created: say so, and that approving it again would create it twice.
-    return done({
-      tracker: tracker.name,
-      ...made,
-      hash,
-      created: true,
-      warning: `created, but not recorded in the event log (${why}): approving it again would create a second issue`,
-    });
+    notes.push(`created, but not recorded in the event log (${why}): approving it again would create a second issue`);
   }
 
-  return done({ tracker: tracker.name, ...made, hash, created: true, ...(warning ? { warning } : {}) });
+  return done({ ...answer, ...(notes.length > 0 ? { warning: notes.join(" ") } : {}) });
 }
 
 interface Check {

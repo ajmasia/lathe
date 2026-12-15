@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -135,5 +135,75 @@ test("lth issue <number> still reads an issue, and a word that is not an action 
   const { env, repo } = setup(t);
 
   assert.equal(lth(repo, env, "issue", "6").code, 0);
-  assert.equal(lth(repo, env, "issue", "close").code, 1);
+  assert.notEqual(lth(repo, env, "issue", "close").code, 0);
+});
+
+test("an issue already created answers with it on approval even if a label is gone, and its new preview says it exists", (t) => {
+  const state = privateRepo();
+  const { create, env, repo, body } = setup(t, state);
+  const { hash } = create("--label", "type/bug").json.data;
+
+  create("--label", "type/bug", "--approve", hash);
+
+  const file = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+
+  file.repoLabels["owner/repo"] = ["area/forge"];
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(file));
+
+  const again = create("--label", "type/bug", "--approve", hash);
+
+  assert.equal(again.code, 0, JSON.stringify(again.json));
+  assert.equal(again.json.data.created, false);
+
+  writeFileSync(body, "## What\nA follow-up.\n");
+
+  const preview = lth(repo, env, "issue", "create", "--title", "A follow-up", "--body-file", body, "--label", "type/bug");
+
+  assert.equal(preview.json.data.exists?.id, "7");
+});
+
+test("labels GitHub drops on create are said, never reported as applied", (t) => {
+  const { create, env } = setup(t, { ...privateRepo(), dropLabels: true });
+  const { hash } = create("--label", "type/bug").json.data;
+  const made = create("--label", "type/bug", "--approve", hash);
+
+  assert.equal(made.code, 0);
+  assert.deepEqual(made.json.data.labels, []);
+  assert.match(made.json.data.warning ?? "", /without the labels type\/bug/);
+  void env;
+});
+
+test("a refusal from GitHub keeps its own reason, without saying the issue may exist", (t) => {
+  const { create } = setup(t, { ...privateRepo(), refuseCreate: true });
+  const { hash } = create().json.data;
+  const r = create("--approve", hash);
+
+  assert.equal(r.code, 1);
+  assert.doesNotMatch(r.json.hint ?? "", /may have created/);
+});
+
+test("an issue id made of lowercase letters still reaches the tracker", (t) => {
+  const { env, repo } = setup(t);
+
+  lth(repo, env, "config", "set", "tracker", "tool:standin");
+
+  const r = lth(repo, { ...env, STANDIN_ID: "abc" }, "issue", "abc");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+});
+
+test("an issue created but not recorded says so, and that approving again would create a second one", (t) => {
+  const { home, issues, create } = setup(t);
+  const { hash } = create().json.data;
+  const state = join(home, ".local", "state", "lth", "repos", "github.com", "owner");
+
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, "repo"), "not a folder");
+
+  const r = create("--approve", hash);
+
+  assert.equal(r.code, 0);
+  assert.equal(r.json.data.created, true);
+  assert.match(r.json.data.warning ?? "", /not recorded .* second issue/);
+  assert.equal(Object.keys(issues()).length, 2);
 });

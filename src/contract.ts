@@ -40,8 +40,11 @@ export interface Tracker {
   closeIssue(id: string): "closed" | "already";
   /** The labels the repo has (ClickUp: the space's tags), so an unknown one is refused before anything is published. */
   labels(): string[];
-  /** Creates an issue exactly as given; lathe calls it only after the scanner and the preview. */
-  createIssue(issue: { title: string; body: string; labels: string[] }): { id: string; url: string };
+  /**
+   * Creates an issue exactly as given; lathe calls it only after the scanner and the preview. `labels`
+   * are the ones the issue got, when the tracker says: it may drop some without failing.
+   */
+  createIssue(issue: { title: string; body: string; labels: string[] }): { id: string; url: string; labels?: string[] };
 }
 
 export type Visibility = "public" | "private" | "unknown";

@@ -168,20 +168,21 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
     },
 
     createIssue({ title, body, labels }) {
-      let posted: { number: unknown; html_url: unknown };
+      let posted: { number: unknown; html_url: unknown; labels?: unknown[] };
 
       try {
-        posted = gh(["-X", "POST", `repos/${repo}/issues`, "--input", "-"], JSON.stringify({ title, body, labels })) as {
-          number: unknown;
-          html_url: unknown;
-        };
+        posted = gh(["-X", "POST", `repos/${repo}/issues`, "--input", "-"], JSON.stringify({ title, body, labels })) as typeof posted;
       } catch (e) {
-        if (!(e instanceof LthError) || !/^gh (did not answer|failed)/.test(e.message)) throw e;
+        // A refusal GitHub answered (4xx) created nothing; a lost or failed answer may come after it did.
+        if (!(e instanceof LthError) || !/^gh (did not answer|failed)/.test(e.message) || /HTTP 4\d\d/.test(e.message)) throw e;
 
         throw new LthError(e.message, `look for the issue in ${repo} before running it again: GitHub may have created it`, e.code);
       }
 
-      return { id: String(posted.number), url: String(posted.html_url) };
+      // Without push access GitHub drops the labels and still creates the issue.
+      const got = (posted.labels ?? []).map((l) => (typeof l === "string" ? l : String((l as { name: unknown }).name)));
+
+      return { id: String(posted.number), url: String(posted.html_url), labels: got };
     },
 
     pullRequest(head) {
