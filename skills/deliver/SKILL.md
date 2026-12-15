@@ -40,7 +40,8 @@ do.
   user. Caused by this change: `lth work move <id> building`, fix it with a test, commit,
   `lth work move <id> built`, run the judge and both lenses again (the build skill), `lth work push`,
   then the same `lth pr create` command: with the pull request open it only moves the task back to
-  in review. Then wait again.
+  in review, with no new preview. So show the user anything new the judge or the review gave (a
+  criterion it could not verify, a decision, a declined finding) before you wait again.
 - `missing` or `pending` at the timeout: tell the user what it waits for.
 - `none`: no check ran on the pull request; tell the user (the repo may have no CI).
 - Stop after three fixes that do not turn it green: hand it to the user.

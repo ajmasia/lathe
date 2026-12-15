@@ -20,7 +20,8 @@ function formOf(all: string[], command: string) {
   const [, verb, first] = command.split(" ");
 
   // A bare first word is a subcommand: it must be one, never matched to the verb's other forms.
-  if (first && !first.startsWith("<") && !first.startsWith("-")) return all.find((f) => f.startsWith(`lth ${verb} ${first}`));
+  if (first && !first.startsWith("<") && !first.startsWith("-"))
+    return all.find((f) => f === `lth ${verb} ${first}` || f.startsWith(`lth ${verb} ${first} `));
 
   return all.find((f) => f.startsWith(`lth ${verb} `) || f === `lth ${verb}`);
 }
@@ -55,6 +56,7 @@ test("a flag of another command, or a subcommand lth does not have, is caught", 
 
   assert.equal(formOf(all, "lth pr merge <id>"), undefined);
   assert.equal(formOf(all, "lth work finish <id>"), undefined);
+  assert.equal(formOf(all, "lth pr check <id>"), undefined, "a subcommand cut short");
 
   assert.ok(!formOf(all, "lth work push --approve <hash>")!.includes("--approve"));
   assert.ok(formOf(all, "lth work close <id> --approve <hash>")!.includes("--approve"));
