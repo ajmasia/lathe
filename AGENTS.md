@@ -25,6 +25,23 @@ A personal harness for coding agents, run as `lth`. Status: design; see [README.
 GitHub issues at https://github.com/ajmasia/lathe/issues. Labels: `type/*`, `status/*`, `area/*`
 (the components); milestones by version.
 
+## Workflow
+
+lathe builds itself. Each issue goes through `lth` and its skills, which `lth install` puts at user
+level:
+
+- `lth-setup` configures a repo once; `lth doctor` says whether it is ready.
+- `lth work start <issue> --worktree` starts a task: its branch, its own worktree and its work file.
+- `lth-grill` aligns the issue with the user before any code.
+- `lth-build` builds it tests first, with evidence per criterion, then runs the judge and the review.
+- `lth-deliver` pushes through the scanner, opens the pull request through the user's preview,
+  follows CI and closes the task after the user merges.
+- `lth resume <issue>` gives a task's state, criteria, evidence and next step; `lth status` lists
+  every task.
+
+A task's work file, state and event log live outside the repo (ADR 0006); nothing of them is
+committed.
+
 ## Commands
 
 - Install: `npm ci`.
