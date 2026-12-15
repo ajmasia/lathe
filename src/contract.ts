@@ -34,20 +34,67 @@ export interface Tracker {
   comment(id: string, body: string): { url: string };
   /** Who can read what it publishes; `unknown` when it cannot tell, which lathe treats as public. */
   visibility(): Visibility;
-  /** Moves the issue to a workflow status (`in-progress`), replacing the status it had. */
+  /** Moves the issue to a workflow status (`in-progress`), replacing the status it had; an empty status only clears it. */
   setStatus(id: string, status: string): void;
+  /** Closes the issue as done; says whether it was open or already closed. */
+  closeIssue(id: string): "closed" | "already";
 }
 
 export type Visibility = "public" | "private" | "unknown";
+
+/** A pull request as an adapter returns it. */
+export interface PullRequest {
+  number: string;
+  url: string;
+  state: "open" | "closed" | "merged";
+  head: string;
+  base: string;
+  /** The commit the pull request's head points at. */
+  headSha: string;
+}
+
+/** One check on a commit, as the forge reports it. */
+export interface CheckRun {
+  name: string;
+  state: "success" | "failure" | "pending" | "skipped";
+  url?: string;
+}
 
 export interface Forge {
   name: string;
   readOnly: boolean;
   viewer(): string;
+  visibility(): Visibility;
+  /** The newest pull request from `head`, open or not, or undefined when there is none. */
+  pullRequest(head: string): PullRequest | undefined;
+  /**
+   * Opens a pull request exactly as given, assigned to `assignee`; lathe calls it only after the scanner
+   * and the preview. `assigned` is false when the pull request opened but could not be assigned.
+   */
+  createPullRequest(pr: { title: string; body: string; head: string; base: string; draft: boolean; assignee: string }): {
+    number: string;
+    url: string;
+    assigned: boolean;
+  };
+  /** Every check reported on a commit. */
+  checks(sha: string): CheckRun[];
+  /** The checks the base branch requires, or undefined when the forge does not say (no protection, or no right to read it). */
+  requiredChecks(base: string): string[] | undefined;
 }
 
 /** The operations an external adapter answers, one JSON request per run. */
-export type Operation = "capabilities" | "viewer" | "issue.fetch" | "issue.comment" | "repo.visibility" | "issue.status";
+export type Operation =
+  | "capabilities"
+  | "viewer"
+  | "issue.fetch"
+  | "issue.comment"
+  | "repo.visibility"
+  | "issue.status"
+  | "issue.close"
+  | "pr.view"
+  | "pr.create"
+  | "pr.checks"
+  | "pr.required";
 
 export interface Request {
   op: Operation;
@@ -107,4 +154,42 @@ export function checkIssue(value: unknown): RawIssue {
       createdAt: c.createdAt!,
     })),
   };
+}
+
+/** Checks an adapter's pull request against the contract; only its fields come back. */
+export function checkPullRequest(value: unknown): PullRequest {
+  const o = value as Record<string, unknown>;
+
+  if (o === null || typeof o !== "object") throw new Error("pull request is not an object");
+
+  for (const key of ["number", "url", "head", "base", "headSha"]) {
+    if (!isString(o[key])) throw new Error(`pullRequest.${key} is not text`);
+  }
+
+  if (o.state !== "open" && o.state !== "closed" && o.state !== "merged")
+    throw new Error("pullRequest.state is not open, closed or merged");
+
+  return {
+    number: o.number as string,
+    url: o.url as string,
+    state: o.state,
+    head: o.head as string,
+    base: o.base as string,
+    headSha: o.headSha as string,
+  };
+}
+
+const CHECK_STATES = ["success", "failure", "pending", "skipped"];
+
+/** Checks an adapter's list of checks against the contract. */
+export function checkRuns(value: unknown): CheckRun[] {
+  if (!Array.isArray(value)) throw new Error("checks is not a list");
+
+  return value.map((c: Record<string, unknown>, i) => {
+    if (!isString(c?.name)) throw new Error(`checks[${i}].name is not text`);
+
+    if (!CHECK_STATES.includes(c.state as string)) throw new Error(`checks[${i}].state is not one of ${CHECK_STATES.join(", ")}`);
+
+    return { name: c.name, state: c.state as CheckRun["state"], ...(isString(c.url) ? { url: c.url } : {}) };
+  });
 }

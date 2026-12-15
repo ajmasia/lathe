@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import type { RawComment, RawIssue, Tracker } from "../contract.ts";
+import type { CheckRun, Forge, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
 import { LthError } from "../output.ts";
 
 interface Options {
@@ -16,7 +16,7 @@ const firstLine = (s: string) => s.trim().split("\n")[0] ?? "";
  * GitHub on the tracker contract, through `gh` and the login it already has (ADR 0004): no token of
  * lathe's own. Every call names the host, so the remote's host is the one asked.
  */
-export function githubTracker({ host, repo, env = process.env }: Options): Tracker {
+export function githubTracker({ host, repo, env = process.env }: Options): Tracker & Forge {
   let viewer: string | undefined;
 
   const gh = (args: string[], input?: string): unknown => {
@@ -133,13 +133,13 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       }
     },
 
-    /** GitHub has no status field: the `status/*` labels are the status, one at a time. */
+    /** GitHub has no status field: the `status/*` labels are the status, one at a time; an empty status clears them. */
     setStatus(id, status) {
       const n = number(id);
 
-      if (!/^[a-z0-9-]+$/.test(status)) throw new LthError(`not a status: ${status}`, "use a status such as in-progress");
+      if (!/^[a-z0-9-]*$/.test(status)) throw new LthError(`not a status: ${status}`, "use a status such as in-progress");
 
-      const label = `status/${status}`;
+      const label = status === "" ? undefined : `status/${status}`;
       const pages = gh(["--paginate", "--slurp", `repos/${repo}/issues/${n}/labels?per_page=100`]) as { name: unknown }[][];
       const current = pages.flat().map((l) => String(l.name));
 
@@ -147,8 +147,108 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
         if (old.startsWith("status/") && old !== label) gh(["-X", "DELETE", `repos/${repo}/issues/${n}/labels/${encodeURIComponent(old)}`]);
       }
 
-      if (!current.includes(label))
+      if (label && !current.includes(label))
         gh(["-X", "POST", `repos/${repo}/issues/${n}/labels`, "--input", "-"], JSON.stringify({ labels: [label] }));
+    },
+
+    closeIssue(id) {
+      const n = number(id);
+
+      if ((gh([`repos/${repo}/issues/${n}`]) as { state?: unknown }).state === "closed") return "already";
+
+      gh(["-X", "PATCH", `repos/${repo}/issues/${n}`, "--input", "-"], JSON.stringify({ state: "closed", state_reason: "completed" }));
+
+      return "closed";
+    },
+
+    pullRequest(head) {
+      const owner = repo.split("/")[0]!;
+      const pages = gh([
+        "--paginate",
+        "--slurp",
+        `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${head}`)}&per_page=100`,
+      ]) as Record<string, unknown>[][];
+      const newest = pages.flat().sort((a, b) => Number(b.number) - Number(a.number))[0];
+
+      if (!newest) return undefined;
+
+      const ref = (r: unknown) => r as { ref?: unknown; sha?: unknown };
+      const pr: PullRequest = {
+        number: String(newest.number),
+        url: String(newest.html_url),
+        state: newest.merged_at ? "merged" : newest.state === "closed" ? "closed" : "open",
+        head: String(ref(newest.head).ref),
+        base: String(ref(newest.base).ref),
+        headSha: String(ref(newest.head).sha),
+      };
+
+      return pr;
+    },
+
+    createPullRequest({ title, body, head, base, draft, assignee }) {
+      let posted: { number: unknown; html_url: unknown };
+
+      try {
+        posted = gh(["-X", "POST", `repos/${repo}/pulls`, "--input", "-"], JSON.stringify({ title, body, head, base, draft })) as {
+          number: unknown;
+          html_url: unknown;
+        };
+      } catch (e) {
+        if (!(e instanceof LthError) || !/^gh (did not answer|failed)/.test(e.message)) throw e;
+
+        throw new LthError(e.message, `look for a pull request from ${head} before running it again: GitHub may have opened it`, e.code);
+      }
+
+      const number = String(posted.number);
+      let assigned = true;
+
+      try {
+        gh(["-X", "POST", `repos/${repo}/issues/${number}/assignees`, "--input", "-"], JSON.stringify({ assignees: [assignee] }));
+      } catch {
+        assigned = false;
+      }
+
+      return { number, url: String(posted.html_url), assigned };
+    },
+
+    /** Check runs (Actions and apps) and commit statuses (older integrations), as one list. */
+    checks(sha) {
+      if (!/^[0-9a-f]{7,64}$/.test(sha)) throw new LthError(`not a commit: ${sha}`, "this is a bug in lth");
+
+      const runs = (gh(["--paginate", "--slurp", `repos/${repo}/commits/${sha}/check-runs?per_page=100`]) as { check_runs?: unknown[] }[])
+        .flatMap((p) => p.check_runs ?? [])
+        .map((r) => r as Record<string, unknown>);
+      const statuses = ((gh([`repos/${repo}/commits/${sha}/status`]) as { statuses?: unknown[] }).statuses ?? []).map(
+        (s) => s as Record<string, unknown>,
+      );
+
+      const fromRun = (r: Record<string, unknown>): CheckRun["state"] => {
+        if (r.status !== "completed") return "pending";
+
+        return r.conclusion === "success" ? "success" : r.conclusion === "skipped" || r.conclusion === "neutral" ? "skipped" : "failure";
+      };
+
+      const fromStatus = (s: Record<string, unknown>): CheckRun["state"] =>
+        s.state === "success" ? "success" : s.state === "pending" ? "pending" : "failure";
+
+      return [
+        ...runs.map((r) => ({ name: String(r.name), state: fromRun(r), ...(r.html_url ? { url: String(r.html_url) } : {}) })),
+        ...statuses.map((s) => ({ name: String(s.context), state: fromStatus(s), ...(s.target_url ? { url: String(s.target_url) } : {}) })),
+      ];
+    },
+
+    /** From branch protection; a branch without it, or a login that may not read it, says nothing. */
+    requiredChecks(base) {
+      try {
+        const r = gh([`repos/${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`]) as {
+          contexts?: unknown[];
+          checks?: { context?: unknown }[];
+        };
+
+        return [...new Set([...(r.contexts ?? []).map(String), ...(r.checks ?? []).map((c) => String(c.context))])];
+      } catch {
+        return undefined;
+      }
     },
   };
 }

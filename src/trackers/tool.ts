@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { checkIssue, type Capabilities, type Operation, type Response, type Tracker } from "../contract.ts";
+import {
+  checkIssue,
+  checkPullRequest,
+  checkRuns,
+  type Capabilities,
+  type Forge,
+  type Operation,
+  type Response,
+  type Tracker,
+} from "../contract.ts";
 import { LthError } from "../output.ts";
 
 /**
@@ -7,7 +16,7 @@ import { LthError } from "../output.ts";
  * one JSON request on stdin and one JSON answer on stdout per operation. Only that process gets any
  * credential it needs; lathe passes none.
  */
-export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env): Tracker {
+export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env): Tracker & Forge {
   const command = `lth-tool-${name}`;
   let capabilities: Capabilities | undefined;
 
@@ -138,6 +147,72 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
 
     setStatus(id, status) {
       call("issue.status", { id, status });
+    },
+
+    closeIssue(id) {
+      const answer = call("issue.close", { id });
+
+      if (answer !== "closed" && answer !== "already") throw outside("issue.close");
+
+      return answer;
+    },
+
+    /** An adapter answers `null` when the branch has no pull request. */
+    pullRequest(head) {
+      const answer = call("pr.view", { head });
+
+      if (answer === null) return undefined;
+
+      try {
+        return checkPullRequest(answer);
+      } catch (e) {
+        throw outside(e instanceof Error ? e.message : String(e));
+      }
+    },
+
+    createPullRequest({ title, body, head, base, draft, assignee }) {
+      let answer: unknown;
+
+      try {
+        answer = call("pr.create", { title, body, head, base, draft: String(draft), assignee });
+      } catch (e) {
+        if (e instanceof LthError && /did not answer/.test(e.message)) {
+          throw new LthError(
+            e.message,
+            `look for a pull request from ${head} before running it again: ${command} may have opened it`,
+            e.code,
+          );
+        }
+
+        throw e;
+      }
+
+      const { number, url, assigned } = (answer ?? {}) as { number?: unknown; url?: unknown; assigned?: unknown };
+
+      if (typeof number !== "string" || typeof url !== "string") throw outside("pr.create");
+
+      return { number, url, assigned: assigned !== false };
+    },
+
+    checks(sha) {
+      try {
+        return checkRuns(call("pr.checks", { sha }));
+      } catch (e) {
+        if (e instanceof LthError) throw e;
+
+        throw outside(e instanceof Error ? e.message : String(e));
+      }
+    },
+
+    /** An adapter that cannot say which checks are required answers `null`. */
+    requiredChecks(base) {
+      try {
+        const answer = call("pr.required", { base });
+
+        return Array.isArray(answer) && answer.every((c) => typeof c === "string") ? answer : undefined;
+      } catch {
+        return undefined;
+      }
     },
   };
 }

@@ -50,4 +50,26 @@ else if (request.op === "issue.fetch") {
       ? { ok: false, error: readOnly ? "this adapter is read-only" : "the tracker is down" }
       : { ok: true, data: null },
   );
+} else if (request.op === "issue.close") {
+  answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: "closed" });
+} else if (request.op === "pr.view") {
+  // STANDIN_PR=open|merged gives the branch a pull request; unset, it has none.
+  const state = process.env.STANDIN_PR;
+
+  answer({
+    ok: true,
+    data: state
+      ? { number: "12", url: "https://forge.example.org/pr/12", state, head: request.args.head, base: "main", headSha: "a".repeat(40) }
+      : null,
+  });
+} else if (request.op === "pr.create") {
+  answer(
+    readOnly
+      ? { ok: false, error: "this adapter is read-only" }
+      : { ok: true, data: { number: "12", url: "https://forge.example.org/pr/12" } },
+  );
+} else if (request.op === "pr.checks") {
+  answer({ ok: true, data: [{ name: "test", state: "success" }] });
+} else if (request.op === "pr.required") {
+  answer({ ok: true, data: ["test"] });
 } else answer({ ok: false, error: `unknown operation ${request.op}` });
