@@ -8,9 +8,36 @@ on:
 permissions:
   contents: read
 
+# Runs on every pull request, whatever its base, so each pull request of a stack has its own CI.
 jobs:
-  # Runs on every pull request, whatever its base, so each pull request of a stack has its own CI.
-  test:
+  # Whether a pull request changes documentation only (lathe's tier 0, less the skills and the agent's
+  # instructions). If git cannot tell, everything runs. A push to main always runs everything.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      docs: ${{ steps.scope.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The base branch too, to compare against it.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          # --no-renames: a file moved under docs/ counts by its old name too.
+          if git diff --name-only --no-renames "origin/$BASE...HEAD" | node .github/scripts/docs-only.ts; then
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+            echo "Documentation only: nothing to install, check or test."
+          fi
+
+  checks:
+    needs: scope
+    if: needs.scope.outputs.docs != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,4 +48,42 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
+
+  # The suite in eight parts at once. A private repo's runner has 2 CPUs, where node's default runs one
+  # test file at a time: each part runs four (measured on 2 CPUs: 908 s at one, 270 s at four). Four
+  # parts took 6 min 10 s, unbalanced by the slow whole-cycle files, so eight.
+  tests:
+    needs: scope
+    if: needs.scope.outputs.docs != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:ci
+        env:
+          SHARD: ${{ matrix.shard }}/8
+
+  # The one check branch protection requires: green only when every part passed, or when the pull request
+  # changes documentation only and nothing had to run.
+  test:
+    needs: [scope, checks, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          SCOPE: ${{ needs.scope.result }}
+          CHECKS: ${{ needs.checks.result }}
+          TESTS: ${{ needs.tests.result }}
+          DOCS: ${{ needs.scope.outputs.docs }}
+        run: |
+          echo "scope: $SCOPE, checks: $CHECKS, tests: $TESTS, docs only: ${DOCS:-false}"
+          [ "$SCOPE" = success ] || exit 1
+          if [ "$DOCS" = true ]; then exit 0; fi
+          [ "$CHECKS" = success ] && [ "$TESTS" = success ]

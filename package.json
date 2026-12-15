@@ -13,9 +13,10 @@
   },
   "scripts": {
     "test": "node --test test/*.test.ts",
+    "test:ci": "node --test --test-concurrency=4 --test-shard=${SHARD:-1/1} test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint bin src test eslint.config.js && prettier --check bin src test .github eslint.config.js package.json tsconfig.json .prettierrc.json",
-    "format": "prettier --write bin src test .github eslint.config.js package.json tsconfig.json .prettierrc.json && eslint --fix bin src test eslint.config.js"
+    "lint": "eslint bin src test .github/scripts eslint.config.js && prettier --check bin src test .github eslint.config.js package.json tsconfig.json .prettierrc.json",
+    "format": "prettier --write bin src test .github eslint.config.js package.json tsconfig.json .prettierrc.json && eslint --fix bin src test .github/scripts eslint.config.js"
   },
   "dependencies": {
     "yaml": "2.9.1"

@@ -1,4 +1,5 @@
 import { matchesGlob } from "node:path";
+import { isDoc } from "./docs.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import { git, gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
@@ -10,9 +11,6 @@ export interface Risk {
   why: string;
   areas: { area: string; files: string[] }[];
 }
-
-/** Documentation: Markdown and reStructuredText files, and anything under docs/. */
-const isDoc = (file: string) => /\.(md|mdx|rst)$/i.test(file) || file.startsWith("docs/");
 
 /** A file's area: the first two levels of its path (src/agent), or the file itself at the top. */
 const areaOf = (file: string) => file.split("/").slice(0, 2).join("/");
