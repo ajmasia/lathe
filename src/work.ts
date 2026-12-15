@@ -70,7 +70,7 @@ function fromRef(cwd: string, base: string): string {
  * branch from the base, and the issue moved to in progress. Starting a task again keeps what is there
  * and switches back to its branch.
  */
-export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string, inWorktree = false): Result {
+export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string, inWorktree = false, apart = false): Result {
   const { id } = repoIdentity(cwd);
   const dir = taskDir(id, issue);
   const files = taskFiles(dir);
@@ -127,7 +127,17 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     updatedAt: now,
     areas: raw.labels.filter((l) => l.startsWith("area/")),
   };
-  const near = overlaps(id, issue, state.areas);
+  // Asked before anything is made: once the task exists, stacking it is no longer a start option.
+  const near = after === undefined && !apart ? overlaps(id, issue, state.areas) : [];
+
+  if (near.length > 0) {
+    return act(
+      `open tasks share an area with this one (${near.join(", ")}): they may touch the same code`,
+      `stack it on one: lth work start ${issue} --after <issue>; or start it apart: lth work start ${issue} --apart${inWorktree ? " --worktree" : ""}`,
+      { near },
+    );
+  }
+
   const branch = inWorktree ? "worktree" : switchTo(cwd, state.branch, base);
 
   writeState(dir, state);
@@ -138,13 +148,9 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
 
   const setup = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
 
-  const warnings = [
-    moveIssue(tracker, dir, readState(dir)!),
-    setup === "worktree" || setup === undefined ? undefined : setup,
-    near.length > 0
-      ? `open tasks share an area with this one (${near.join(", ")}): if they touch the same code, stack on one with lth work start ${issue} --after <issue>`
-      : undefined,
-  ].filter(Boolean);
+  const warnings = [moveIssue(tracker, dir, readState(dir)!), setup === "worktree" || setup === undefined ? undefined : setup].filter(
+    Boolean,
+  );
   const task = readState(dir)!;
 
   return done({

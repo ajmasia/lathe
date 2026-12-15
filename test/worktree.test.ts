@@ -102,16 +102,36 @@ test("past the limit of tasks with a worktree, another is refused, naming them",
   assert.match(r.json.error ?? "", /limit is 1\): 6/);
 });
 
-test("starting a task that shares an area with an open one warns and proposes stacking", (t) => {
-  const { env, repo } = setup(t);
+test("starting a task that shares an area with an open one stops before making anything, proposing to stack or to go apart", (t) => {
+  const { env, repo, worktrees, home } = setup(t);
+  const tasks = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks");
 
   lth(repo, env, "work", "start", "6", "--worktree");
 
   const near = lth(repo, env, "work", "start", "7", "--worktree");
-  const apart = lth(repo, env, "work", "start", "8", "--worktree");
 
-  assert.match(near.json.data.warning, /share an area with this one \(6\).*--after/);
-  assert.equal(apart.json.data.warning, undefined);
+  assert.equal(near.code, 3);
+  assert.deepEqual(near.json.data.near, ["6"]);
+  assert.match(near.json.hint ?? "", /--after <issue>.*--apart --worktree/);
+  assert.ok(!existsSync(join(tasks, "7")), "no task made");
+  assert.ok(!existsSync(join(worktrees, "feat", "7-task-7")), "no worktree made");
+
+  const stacked = lth(repo, env, "work", "start", "7", "--worktree", "--after", "6");
+
+  assert.equal(stacked.code, 0, JSON.stringify(stacked.json));
+  assert.equal(stacked.json.data.task.base, "feat/6-task-6");
+  assert.equal(lth(repo, env, "work", "start", "8", "--worktree").code, 0, "another area goes ahead");
+});
+
+test("--apart starts a task that shares an area, as asked", (t) => {
+  const { env, repo } = setup(t);
+
+  lth(repo, env, "work", "start", "6", "--worktree");
+
+  const r = lth(repo, env, "work", "start", "7", "--worktree", "--apart");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.task.base, "main");
 });
 
 test("lth work open starts the agent in a new tmux window in the worktree, ready to resume", (t) => {
