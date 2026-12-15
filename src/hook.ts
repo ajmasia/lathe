@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import type { AgentAdapter, HookAnswer } from "./agent/adapter.ts";
 import { adapterFor } from "./agent/index.ts";
+import { commitMessageProblem } from "./commitmsg.ts";
 import { recordEvent } from "./events.ts";
 import { judge, RECOVER } from "./guard.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
@@ -66,6 +67,15 @@ function outbound(adapter: AgentAdapter, command: string, cwd: string, home: str
   }
 }
 
+/** A commit message's shape (#33): a check of style, so a failure of its own lets the command through. */
+function messageStyle(command: string, cwd: string): string | undefined {
+  try {
+    return commitMessageProblem(command, cwd);
+  } catch {
+    return undefined;
+  }
+}
+
 function answer(result: HookAnswer): never {
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
@@ -110,6 +120,10 @@ export function runHook(kind: string | undefined, agent?: string): never {
     }
 
     if (event.request.kind !== "command") return answer(adapter.allow());
+
+    const style = messageStyle(event.request.command, event.cwd);
+
+    if (style) return answer(adapter.deny(style));
 
     return answer(outbound(adapter, event.request.command, event.cwd, process.env.HOME || homedir()));
   } catch (e) {
