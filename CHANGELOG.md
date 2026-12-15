@@ -12,8 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   same mechanics as the judge (the agent's sandbox, lathe's read hook, the checkout checked before and
   after), with tools that only read. Each finding quotes the code with its line and says how to confirm it;
   lth drops a finding whose quote is not in the code, that says nothing about how to confirm it, or that
-  raises an earlier one again with no new scenario. The reviewer hears which earlier findings were fixed
-  (their quote is gone) and which the author declined, and why (`--declined "<id>=<why>"`). Technical
+  raises an earlier one again with no new scenario. The reviewer hears which earlier findings are open,
+  fixed or declined; a finding is closed only when a reviewer confirms the fix, quoting the code that fixes
+  it. The author may decline a defect with a reason (`--declined "<id>=<why>"`), never a decision, and the
+  preview lists every decline. Technical
   findings are to fix; decisions go to the user in the pull request's preview, whose OK answers them. The
   review is sealed with `HEAD` and the criteria; `lth pr create` needs both lenses on the current commit with
   nothing left to fix, and shows the reviews with the preview. After three rounds of a lens with findings

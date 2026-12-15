@@ -320,6 +320,40 @@ test("a decision cannot be declined, a decline needs a reason, and a different d
   );
 });
 
+test("a declined finding raised again with its own scenario is dropped, even when another finding shares its line", (t) => {
+  const { env, repo, reviewAs, sealed } = judged(t);
+
+  reviewAs("code", [finding(), finding({ title: "second", scenario: "scenario B" })]);
+  lth(
+    repo,
+    { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
+    "review",
+    "6",
+    "--lens",
+    "code",
+    "--declined",
+    "C1-2=x; see the notes",
+  );
+  reviewAs("code", [finding({ title: "second again", scenario: "scenario B" })]);
+
+  assert.deepEqual(
+    sealed("code").dropped.map((d: { why: string }) => d.why),
+    ["it repeats C1-2 with no new scenario"],
+  );
+  assert.equal(sealed("code").earlier.find((e: { id: string }) => e.id === "C1-2").status, "declined: x; see the notes");
+});
+
+test("a review does not undo a move made while it ran", (t) => {
+  const { reviewAs, taskDir } = judged(t);
+
+  reviewAs("code", [finding()], { FAKE_REVIEW_MOVES: "blocked" });
+
+  const state = JSON.parse(readFileSync(join(taskDir, "state.json"), "utf8"));
+
+  assert.equal(state.state, "blocked");
+  assert.equal(state.reviewRounds.code, 1);
+});
+
 test("a technical finding the author declined reaches the user in the preview, with the reason", (t) => {
   const { env, repo, reviewAs, create } = judged(t);
 

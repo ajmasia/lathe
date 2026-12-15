@@ -6,7 +6,7 @@ import { git } from "./git.ts";
 import { checkoutOf, diffOf, hashOf, quoteProblem, repoPath, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { answerObject, reason } from "./subagent.ts";
-import { appendEvent, moveTask, writeState, type TaskState } from "./task.ts";
+import { appendEvent, moveTask, readState, writeState, type TaskState } from "./task.ts";
 
 /** The review's lenses (ADR 0013): defects in the code, and in its security. */
 export const LENSES = ["code", "security"] as const;
@@ -107,14 +107,16 @@ function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: st
   if (typeof item.confirm !== "string" || item.confirm.trim() === "") return "it says nothing about how to confirm it";
 
   const quote = { ...(item.quote as Finding["quote"]), path: repoPath(checkout, (item.quote as Finding["quote"]).path)! };
-  const before = earlier.find(
+  const scenario = squash(String(item.scenario ?? ""));
+  // The same scenario on the same code is the same finding: a settled one does not come back, an open
+  // one stays open anyway. A different scenario there is a different defect. Any earlier finding on
+  // that code counts, not only the first.
+  const matching = earlier.filter(
     (e) => e.id === item.repeats || (e.quote.path === quote.path && squash(e.quote.text) === squash(String(quote.text))),
   );
-  const scenario = squash(String(item.scenario ?? ""));
+  const before = matching.find((e) => scenario === "" || scenario === squash(e.scenario));
 
-  // The same scenario on the same code is the same finding: a settled one does not come back, an open
-  // one stays open anyway. A different scenario there is a different defect.
-  if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
+  if (!before) return undefined;
 
   return settled(before.status) ? `it repeats ${before.id} with no new scenario` : `the same as ${before.id}, still open`;
 }
@@ -123,7 +125,8 @@ function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: st
 export function parseDeclined(text: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
 
-  for (const part of (text ?? "").split(";")) {
+  // A new entry starts only where an id does, so a reason may hold a semicolon.
+  for (const part of (text ?? "").split(/;\s*(?=[A-Za-z]\d+-\d+\s*(?:=|;|$))/)) {
     const at = part.indexOf("=");
 
     // An id with no reason is kept with an empty one, so the review refuses it instead of ignoring it.
@@ -208,20 +211,33 @@ export function reviewTask(
   });
   const watched = watchedRun(adapter, checkout, head, { what: "review", system: systemOf(lens), input, tests: [] }, env);
 
-  const save = (next: Partial<Record<Lens, number>>) => {
-    const state: TaskState = { ...task, reviewRounds: next, updatedAt: new Date().toISOString() };
+  // The state is read again before it is written: the run may have taken minutes, and the other lens,
+  // the judge or the user may have moved the task meanwhile (blocked it, say).
+  const save = (count: number | undefined) => {
+    const now = readState(dir) ?? task;
+    const counts = { ...now.reviewRounds };
 
-    if (Object.keys(next).length === 0) delete state.reviewRounds;
+    if (count === undefined) delete counts[lens];
+    else counts[lens] = count;
+
+    const state: TaskState = { ...now, reviewRounds: counts, updatedAt: new Date().toISOString() };
+
+    if (Object.keys(counts).length === 0) delete state.reviewRounds;
 
     writeState(dir, state);
   };
 
+  // Blocked by the other lens or the judge meanwhile: it stays so, and is not blocked twice.
+  const block = () => {
+    if (readState(dir)?.state !== "blocked") moveTask(dir, "blocked");
+  };
+
   if (watched.changed) {
     appendEvent(dir, { event: "review-wrote", lens, what: watched.changed, round });
-    save({ ...rounds, [lens]: round });
+    save(round);
 
     if (round >= MAX_ROUNDS) {
-      moveTask(dir, "blocked");
+      block();
 
       return act(
         `the ${lens} reviewer changed the checkout (${watched.changed}) in round ${round}: its review is thrown away, and the task is blocked and goes to the user`,
@@ -319,15 +335,11 @@ export function reviewTask(
   writeFileSync(reviewFile(dir, lens), JSON.stringify(sealed, null, 2) + "\n", { mode: 0o600 });
 
   // A round counts while there is something to fix; a clean round starts the count again.
-  const next = { ...rounds, [lens]: round };
-
-  if (technical.length === 0) delete next[lens];
-
-  save(next);
+  save(technical.length > 0 ? round : undefined);
   appendEvent(dir, { event: "reviewed", lens, head, round, technical: technical.map((f) => f.id), decisions: decisions.map((f) => f.id) });
 
   if (technical.length > 0 && round >= MAX_ROUNDS) {
-    moveTask(dir, "blocked");
+    block();
 
     return act(
       `after ${round} ${lens} rounds, ${technical.map((f) => f.id).join(", ")} are still to fix: the task is blocked and goes to the user`,

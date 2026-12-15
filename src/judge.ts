@@ -6,7 +6,7 @@ import { git } from "./git.ts";
 import { checkoutOf, config, diffOf, hashOf, quoteProblem, specHash, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { answerObject, reason, type Ask } from "./subagent.ts";
-import { appendEvent, moveTask, section, taskFiles, writeState, type TaskState } from "./task.ts";
+import { appendEvent, moveTask, readState, section, taskFiles, writeState, type TaskState } from "./task.ts";
 
 export { specHash, specOf } from "./inspect.ts";
 
@@ -280,10 +280,10 @@ export function judgeTask(
   if (changed) {
     appendEvent(dir, { event: "judge-wrote", what: changed, round });
     // It counts as a round, so a judge that keeps writing reaches the user instead of looping.
-    writeState(dir, { ...task, judgeRounds: round, updatedAt: new Date().toISOString() });
+    writeState(dir, { ...(readState(dir) ?? task), judgeRounds: round, updatedAt: new Date().toISOString() });
 
     if (round >= MAX_ROUNDS) {
-      moveTask(dir, "blocked");
+      if (readState(dir)?.state !== "blocked") moveTask(dir, "blocked");
 
       return act(
         `the judge changed the checkout (${changed}) in round ${round}: its verdict is thrown away, and the task is blocked and goes to the user`,
@@ -342,7 +342,8 @@ export function judgeTask(
 
   writeFileSync(verdictFile(dir), JSON.stringify(sealed, null, 2) + "\n", { mode: 0o600 });
 
-  const next: TaskState = { ...task, judgeRounds: round, updatedAt: new Date().toISOString() };
+  // Read again: a review or the user may have moved the task while the judge ran.
+  const next: TaskState = { ...(readState(dir) ?? task), judgeRounds: round, updatedAt: new Date().toISOString() };
 
   if (notMet.length === 0) delete next.judgeRounds;
 
@@ -350,7 +351,8 @@ export function judgeTask(
   appendEvent(dir, { event: "judged", head, round, notMet: notMet.map((c) => c.n), unverifiable: unverifiable.map((c) => c.n) });
 
   if (notMet.length > 0 && round >= MAX_ROUNDS) {
-    moveTask(dir, "blocked");
+    if (readState(dir)?.state !== "blocked") moveTask(dir, "blocked");
+
     appendEvent(dir, { event: "judge-gave-up", round });
 
     return act(
