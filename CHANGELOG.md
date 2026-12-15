@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `lth pr create` writes the pull request's Risk section from the change itself: the tier (0 when only
+  documentation changes, 2 when a file matches the repo's `risk.tier2` globs, else 1) and the changed files
+  grouped by area (the first two levels of each path). An author's own Risk text stays, with lth's part under
+  it; the section is part of the preview, so the published body is the one approved. The author no longer has
+  to write the section.
 - The review (ADR 0013). `lth review <issue> --lens code|security` starts a clean-context reviewer through the
   same mechanics as the judge (the agent's sandbox, lathe's read hook, the checkout checked before and
   after), with tools that only read. Each finding quotes the code with its line and says how to confirm it;

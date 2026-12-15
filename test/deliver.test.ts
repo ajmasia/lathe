@@ -11,6 +11,9 @@ type T = Parameters<typeof tempDir>[0];
 const BODY = (issue: string) =>
   `## Problem\nCloses #${issue}\n\nThe need.\n\n## Solution\nWhat changed.\n\n## Testing\nnpm test.\n\n## How to revert\nRevert this PR.\n\n## Risk\nTier 1.\n`;
 
+/** lth's part of the Risk section, added under the author's own (#38), for a change to these top-level files. */
+const RISK = (...files: string[]) => `\n**Tier 1**: code changes.\n\n${files.map((f) => `- \`${f}\`: \`${f}\``).join("\n")}\n`;
+
 /**
  * A repo whose origin names GitHub (so the tracker is GitHub) while its pushes go to a local bare repo,
  * and fetches to GitHub fail at once: no test reaches the network.
@@ -135,7 +138,16 @@ test("lth pr create previews the exact title, description and branch, then opens
   const preview = lth(repo, env, "pr", "create", "--title", "feat(forge): delivery", "--body-file", file);
 
   assert.equal(preview.code, 3, JSON.stringify(preview.json));
-  assert.equal(preview.json.data.body, BODY("6"));
+  assert.equal(preview.json.data.body, BODY("6") + RISK("a.txt"));
+
+  // The repo's own sensitive paths make it tier 2, in the very text the user approves.
+  lth(repo, env, "config", "set", "risk.tier2", "docs/**, *.txt");
+
+  const sensitive = lth(repo, env, "pr", "create", "--title", "feat(forge): delivery", "--body-file", file);
+
+  assert.match(sensitive.json.data.body, /\*\*Tier 2\*\*: sensitive paths \(risk\.tier2\): a\.txt\./);
+  assert.notEqual(sensitive.json.data.hash, preview.json.data.hash);
+  lth(repo, env, "config", "set", "risk.tier2", "");
   assert.equal(preview.json.data.head, "feat/6-github-on-the-contract");
   assert.equal(preview.json.data.base, "main");
   assert.equal(gh().pulls, undefined, "nothing opened by a preview");
@@ -157,7 +169,7 @@ test("lth pr create previews the exact title, description and branch, then opens
   assert.equal(opened.code, 0, JSON.stringify(opened.json));
   assert.equal(opened.json.data.task.state, "in_review");
   assert.equal(pr.title, "feat(forge): delivery");
-  assert.equal(pr.body, BODY("6"));
+  assert.equal(pr.body, BODY("6") + RISK("a.txt"));
   assert.deepEqual(pr.assignees, ["jroe"]);
   assert.match(taskLog(), /"event":"pr-opened"/);
   assert.equal(lth(repo, env, "pr", "create", "--title", "feat(forge): delivery", "--body-file", file).json.data.created, false);
@@ -470,7 +482,7 @@ test("a stacked task whose parent was merged targets the parent's base, with no 
   const preview = lth(repo, env, "pr", "create", "--title", "feat(forge): stacked", "--body-file", file);
 
   assert.equal(preview.json.data.base, "main");
-  assert.equal(preview.json.data.body, BODY("7"));
+  assert.equal(preview.json.data.body, BODY("7") + RISK("a.txt", "c.txt"), "against main, the parent's change shows too");
 });
 
 test("a read-only tracker is never asked to close the issue; the task still closes and the user is told", (t) => {

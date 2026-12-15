@@ -1,5 +1,6 @@
 import { specHash, verdictGate } from "./judge.ts";
 import { reviewGate } from "./review.ts";
+import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { CheckRun, Forge, Tracker } from "./contract.ts";
@@ -152,7 +153,8 @@ const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\
 
 const TITLE_MAX = 100;
 
-const SECTIONS = ["Problem", "Solution", "Testing", "How to revert", "Risk"];
+/** The sections the author writes; lth adds Risk itself. */
+const SECTIONS = ["Problem", "Solution", "Testing", "How to revert"];
 
 /** A co-author trailer, whatever the agent; each agent's own attribution wording comes from its adapter. */
 const CO_AUTHOR = /co-authored-by:/i;
@@ -266,7 +268,11 @@ export function createPr(
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
   const stacked = stackedOn(forge, cwd, task.base);
   const base = stacked.base;
-  const body = (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file);
+  // lth writes the Risk section from the change itself (#38), under the author's own when there is one.
+  const body = withRisk(
+    (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file),
+    riskText(riskOf(changedFiles(cwd, base, task.base), sensitiveOf(cwd))),
+  );
   const problems = shapeProblems(opts.title, body, closes, opts.attribution);
 
   if (problems.length > 0) {
