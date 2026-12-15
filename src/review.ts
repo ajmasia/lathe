@@ -114,7 +114,11 @@ function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: st
   const matching = earlier.filter(
     (e) => e.id === item.repeats || (e.quote.path === quote.path && squash(e.quote.text) === squash(String(quote.text))),
   );
-  const before = matching.find((e) => scenario === "" || scenario === squash(e.scenario));
+  // A real reviewer words a scenario anew each round, so a settled finding on this code comes back only
+  // when the reviewer names it in "repeats", as it is told to; an open one is the same when its scenario is.
+  const before =
+    matching.find((e) => settled(e.status) && (item.repeats !== e.id || scenario === "" || scenario === squash(e.scenario))) ??
+    matching.find((e) => !settled(e.status) && (scenario === "" || scenario === squash(e.scenario)));
 
   if (!before) return undefined;
 

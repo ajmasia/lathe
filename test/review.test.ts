@@ -224,7 +224,7 @@ test("after three rounds with findings to fix, the task is blocked and goes to t
   );
 
   // A new finding, then rounds that say nothing: it stays open, and each round counts.
-  assert.match(reviewAs("code", [finding({ scenario: "s2" })]).json.error ?? "", /round 1 of 3/);
+  assert.match(reviewAs("code", [finding({ scenario: "s2", repeats: "C1-1" })]).json.error ?? "", /round 1 of 3/);
   assert.match(reviewAs("code", []).json.error ?? "", /round 2 of 3/);
 
   const third = reviewAs("code", []);
@@ -248,7 +248,7 @@ test("ids never repeat, even after a clean round", (t) => {
     "--declined",
     "C1-1=wording",
   );
-  reviewAs("code", [finding({ title: "another", scenario: "other" })]);
+  reviewAs("code", [finding({ title: "another", scenario: "other", repeats: "C1-1" })]);
 
   assert.deepEqual(
     sealed("code").findings.map((f: { id: string }) => f.id),
@@ -352,6 +352,37 @@ test("a review does not undo a move made while it ran", (t) => {
 
   assert.equal(state.state, "blocked");
   assert.equal(state.reviewRounds.code, 1);
+});
+
+test("a declined finding reworded by a new reviewer is still a repeat, unless it names it; a path is one spelling", (t) => {
+  const { env, repo, reviewAs, sealed } = judged(t);
+
+  reviewAs("code", [finding()]);
+  lth(
+    repo,
+    { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
+    "review",
+    "6",
+    "--lens",
+    "code",
+    "--declined",
+    "C1-1=wording",
+  );
+
+  // Reworded, through ./a.txt: still C1-1, dropped.
+  reviewAs("code", [finding({ quote: { path: "./a.txt", line: 1, text: "hello world" }, scenario: "readers expect their own name" })]);
+
+  assert.deepEqual(
+    sealed("code").dropped.map((d: { why: string }) => d.why),
+    ["it repeats C1-1 with no new scenario"],
+  );
+
+  // Named, with a new scenario: kept, on a.txt.
+  reviewAs("code", [
+    finding({ quote: { path: "./a.txt", line: 1, text: "hello world" }, scenario: "it breaks the screen reader", repeats: "C1-1" }),
+  ]);
+
+  assert.equal(sealed("code").findings[0].quote.path, "a.txt");
 });
 
 test("a technical finding the author declined reaches the user in the preview, with the reason", (t) => {

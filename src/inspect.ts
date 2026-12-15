@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, normalize, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { RawIssue, Tracker } from "./contract.ts";
@@ -72,7 +72,8 @@ export function taskOf(cwd: string, issue: string): { dir: string; task: TaskSta
 
 /** A path as the repo names it: one the agent's tools gave as absolute, inside this checkout, is the same file. */
 export function repoPath(cwd: string, path: string): string | undefined {
-  const inside = isAbsolute(path) ? relative(cwd, path) : path;
+  // One spelling per file: ./a.txt and src/../a.txt are a.txt.
+  const inside = normalize(isAbsolute(path) ? relative(cwd, path) : path);
 
   return inside.startsWith("..") || isAbsolute(inside) ? undefined : inside;
 }
