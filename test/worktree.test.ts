@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -245,7 +246,12 @@ test("two tasks in worktrees, opened in tmux, shown by lth status, and cleaned u
     lth(repo, tmux, "work", "open", n);
   }
 
-  assert.equal(readFileSync(tmuxLog, "utf8").split("\n").filter((l) => l.startsWith("new-window")).length, 2);
+  assert.equal(
+    readFileSync(tmuxLog, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("new-window")).length,
+    2,
+  );
   assert.deepEqual(
     lth(repo, env, "status", "--local").json.data.tasks.map((r: { worktree: string | null }) => r.worktree !== null),
     [true, true],
@@ -261,4 +267,77 @@ test("two tasks in worktrees, opened in tmux, shown by lth status, and cleaned u
     lth(repo, env, "status", "--local").json.data.tasks.map((r: { worktree: string | null }) => r.worktree),
     [null, null],
   );
+});
+
+test("a task started again into a worktree says when its setup fails", (t) => {
+  const { env, repo } = setup(t);
+
+  lth(repo, env, "work", "start", "6");
+  git(repo, env, "switch", "-q", "main");
+  lth(repo, env, "config", "set", "worktree.setup", "exit 4");
+
+  const r = lth(repo, env, "work", "start", "6", "--worktree");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.branch, "worktree");
+  assert.match(r.json.data.warning, /setup failed/);
+});
+
+test("a worktree that cannot be made leaves the work file, and starting again builds the worktree", (t) => {
+  const { env, repo, worktrees, home } = setup(t);
+  const work = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "6", "work.md");
+
+  mkdirSync(worktrees, { recursive: true });
+  writeFileSync(join(worktrees, "feat"), "in the way");
+
+  assert.notEqual(lth(repo, env, "work", "start", "6", "--worktree").code, 0);
+  assert.match(readFileSync(work, "utf8"), /- \[ \] It works\./);
+
+  rmSync(join(worktrees, "feat"));
+
+  const again = lth(repo, env, "work", "start", "6", "--worktree");
+
+  assert.equal(again.code, 0, JSON.stringify(again.json));
+  assert.ok(existsSync(join(worktrees, "feat", "6-task-6")));
+});
+
+test("the background launcher fails when the agent cannot be started", (t) => {
+  const { env, repo, home } = setup(t);
+  const bin = join(home, "onlygit");
+
+  lth(repo, env, "work", "start", "6", "--worktree");
+  mkdirSync(bin);
+  symlinkSync(spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim(), join(bin, "git"));
+
+  const r = lth(repo, { ...env, PATH: bin }, "work", "open", "6", "--launcher", "background");
+
+  assert.equal(r.code, 1, JSON.stringify(r.json));
+  assert.match(r.json.error ?? "", /could not be started/);
+});
+
+test("the limit holds when a task started without a worktree asks for one", (t) => {
+  const { env, repo } = setup(t);
+
+  lth(repo, env, "config", "set", "tasks.max", "1");
+  lth(repo, env, "work", "start", "6", "--worktree");
+  lth(repo, env, "work", "start", "8");
+  git(repo, env, "switch", "-q", "main");
+
+  assert.equal(lth(repo, env, "work", "start", "8", "--worktree").code, 3);
+});
+
+test("a done task is not started again, and its removed worktree is not built anew", (t) => {
+  const { env, repo, worktrees } = setup(t);
+
+  lth(repo, env, "work", "start", "6", "--worktree");
+
+  for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", "6", s);
+
+  lth(repo, env, "work", "done", "6");
+
+  const r = lth(repo, env, "work", "start", "6");
+
+  assert.equal(r.code, 3);
+  assert.match(r.json.error ?? "", /is done/);
+  assert.ok(!existsSync(join(worktrees, "feat", "6-task-6")));
 });

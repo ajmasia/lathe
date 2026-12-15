@@ -3,7 +3,7 @@ import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
-import { done, LthError, type Result } from "./output.ts";
+import { act, done, LthError, type Result } from "./output.ts";
 import {
   type State,
   type TaskState,
@@ -77,17 +77,39 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
   const existing = readState(dir);
 
   if (existing) {
-    const branch = inWorktree || existing.worktree ? worktreeFor(cwd, id, dir, existing) : switchTo(cwd, existing.branch, existing.base);
+    // A done task is not reopened: no branch to switch to, no worktree to build again.
+    if (existing.state === "done") return act(`task ${issue} is done`, "start another issue, or look at it with lth resume " + issue);
+
+    const wantsWorktree = inWorktree || existing.worktree !== undefined;
+    const needsNew = wantsWorktree && !(existing.worktree && existsSync(existing.worktree));
+
+    if (needsNew) checkLimit(id);
+
+    const setup = wantsWorktree ? worktreeFor(cwd, id, dir, existing) : undefined;
+    const branch = wantsWorktree ? "worktree" : switchTo(cwd, existing.branch, existing.base);
 
     appendEvent(dir, { event: "resumed-start", branch });
+
+    // A work file lost to a start that failed half way is written again, from the issue.
+    if (!existsSync(files.work))
+      writeFileSync(files.work, workTemplate(existing, criteriaOf(tracker.fetchIssue(issue).body)), { mode: 0o600 });
 
     // A move to in progress that failed the first time is tried again, only while the task has not
     // gone further: a later status (in review, closed) must not be moved back.
     const retry = existing.issueStatus !== IN_PROGRESS && EARLY.includes(existing.state);
-    const warning = retry ? moveIssue(tracker, dir, existing) : undefined;
+    const warnings = [retry ? moveIssue(tracker, dir, readState(dir)!) : undefined, setup === "worktree" ? undefined : setup].filter(
+      Boolean,
+    );
     const task = readState(dir)!;
 
-    return done({ task, files, branch, created: false, next: nextStep(task), ...(warning ? { warning } : {}) });
+    return done({
+      task,
+      files,
+      branch,
+      created: false,
+      next: nextStep(task),
+      ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
+    });
   }
 
   if (inWorktree) checkLimit(id);
@@ -110,11 +132,11 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
 
   writeState(dir, state);
 
-  const setup = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
-
   if (!existsSync(files.work)) writeFileSync(files.work, workTemplate(state, criteriaOf(raw.body)), { mode: 0o600 });
 
   appendEvent(dir, { event: "started", branch: state.branch, base });
+
+  const setup = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
 
   const warnings = [
     moveIssue(tracker, dir, readState(dir)!),

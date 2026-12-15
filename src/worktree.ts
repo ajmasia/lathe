@@ -6,7 +6,7 @@ import { getValue, readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
-import { appendEvent, readState, taskDir, type TaskState } from "./task.ts";
+import { appendEvent, readState, taskDir, writeState, type TaskState } from "./task.ts";
 
 /** At most this many tasks with a worktree at once, unless the repo's config says otherwise (ADR 0007). */
 const DEFAULT_MAX = 3;
@@ -170,6 +170,10 @@ export function openTask(
     stdio: ["ignore", fd, fd],
   });
 
+  // A command that cannot start has no pid, and its error would come after lth has answered.
+  if (child.pid === undefined)
+    throw new LthError(`${background[0]} could not be started`, `check that ${background[0]} is on PATH, then open the task again`);
+
   child.unref();
   appendEvent(dir, { event: "opened", launcher, pid: child.pid });
 
@@ -205,6 +209,11 @@ export function removeWorktree(cwd: string, repoId: string, issue: string): { re
   // Deleted only when merged into what git can see; a branch with work not merged stays.
   const branch = git(cwd, "branch", "-d", task.branch).ok ? "deleted" : "kept";
 
+  // The state forgets the worktree: starting the task again must not build it anew.
+  const rest: TaskState = { ...task };
+
+  delete rest.worktree;
+  writeState(dir, rest);
   appendEvent(dir, { event: "worktree-removed", path: task.worktree, branch });
 
   return { removed: task.worktree, branch };
