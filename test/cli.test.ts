@@ -37,6 +37,14 @@ test("help lists the commands", (t) => {
   assert.ok(r.json.data.commands.some((c: { name: string }) => c.name === "doctor"));
 });
 
+test("help names the pull request shape as lathe's, not ai-rig's", (t) => {
+  const { env, repo } = setup(t);
+  const pr = lth(repo, env, "help").json.data.commands.find((c: { name: string }) => c.name === "pr");
+
+  assert.match(pr.summary, /lathe's pull request shape/);
+  assert.doesNotMatch(pr.summary, /ai-rig/);
+});
+
 test("the repo id comes from the normalised origin", (t) => {
   const { env, repo } = setup(t, "https://user:token@github.com/owner/repo.git");
   const r = lth(repo, env, "repo");

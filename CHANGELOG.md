@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The handover from ai-rig (ADR 0001): lathe builds its own issues. `AGENTS.md` names lathe's workflow (`lth work
+  start`, the `lth-setup`, `lth-grill`, `lth-build` and `lth-deliver` skills, `lth resume` and `lth status`), and
+  the test that checks every `lth` command and flag the skills name also covers `AGENTS.md`.
 - The build and deliver skills (`lth-build`, `lth-deliver`), installed with the others by `lth install`. Build
   takes an aligned task to built tests first, with evidence per criterion, then runs the judge and both review
   lenses and fixes what they find; deliver pushes through the scanner, opens the pull request through the
@@ -135,6 +138,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- The pull request format is named lathe's pull request shape, in `lth help` and in the code, instead of ai-rig's.
 - The grill skill moves the task to `aligned` once the agreement is published, and only from `new`: it
   reads the task first. A task not started yet gets the user told to start it first; a blocked task is
   left to the user to unblock; a task already aligned or further on is left where it is.

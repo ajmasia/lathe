@@ -192,7 +192,7 @@ test("a description changed after its preview opens nothing", (t) => {
   assert.equal(gh().pulls, undefined);
 });
 
-test("a pull request out of ai-rig's shape is refused before any preview, naming what is missing", (t) => {
+test("a pull request out of lathe's shape is refused before any preview, naming what is missing", (t) => {
   const { env, repo, home } = built(t);
   const file = join(home, "pr.md");
 

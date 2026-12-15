@@ -148,7 +148,7 @@ export function pushTask(cwd: string, home: string, force: boolean): Result {
   });
 }
 
-/** ai-rig's pull request shape: a Conventional Commits title and these sections, in its description. */
+/** lathe's pull request shape: a Conventional Commits title and these sections, in its description. */
 const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([a-z0-9][a-z0-9/._-]*\))?!?: \S.*$/;
 
 const TITLE_MAX = 100;
@@ -214,7 +214,7 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
 
 /**
  * `lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>]`: the task's pull request in
- * ai-rig's shape, against the task's base (a stacked task's parent branch). Without `approve`: the shape,
+ * lathe's pull request shape, against the task's base (a stacked task's parent branch). Without `approve`: the shape,
  * the scanner and the second review, then the exact title, description and branch and their hash, exit
  * 3, nothing opened. With the approved hash: opened as previewed, assigned to the user, and the task
  * moves to in review.

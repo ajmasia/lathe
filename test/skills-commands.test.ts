@@ -4,7 +4,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { lth, tempDir } from "./helpers.ts";
 
-const skills = join(import.meta.dirname, "..", "skills");
+const root = join(import.meta.dirname, "..");
+
+const skills = join(root, "skills");
+
+/** Every text that names lth commands to an agent: each skill and the repo's agent instructions. */
+const docs = () => [
+  ...readdirSync(skills).map((name) => ({ name, text: readFileSync(join(skills, name, "SKILL.md"), "utf8") })),
+  { name: "AGENTS.md", text: readFileSync(join(root, "AGENTS.md"), "utf8") },
+];
 
 /** Every `lth …` a skill names in inline code. */
 const named = (text: string) => [...text.matchAll(/`(lth [^`]+)`/g)].map((m) => m[1]!);
@@ -26,11 +34,11 @@ function formOf(all: string[], command: string) {
   return all.find((f) => f.startsWith(`lth ${verb} `) || f === `lth ${verb}`);
 }
 
-test("every lth command a skill names is one lth has, with its flags on that same command", (t) => {
+test("every lth command a skill or AGENTS.md names is one lth has, with its flags on that same command", (t) => {
   const all = forms(t);
 
-  for (const name of readdirSync(skills)) {
-    for (const command of named(readFileSync(join(skills, name, "SKILL.md"), "utf8"))) {
+  for (const { name, text } of docs()) {
+    for (const command of named(text)) {
       const form = formOf(all, command);
 
       assert.ok(form, `${name}: ${command}`);
@@ -41,11 +49,11 @@ test("every lth command a skill names is one lth has, with its flags on that sam
   }
 });
 
-test("a flag a skill names on its own is a flag of some lth command", (t) => {
+test("a flag a skill or AGENTS.md names on its own is a flag of some lth command", (t) => {
   const all = forms(t).join(" ");
 
-  for (const name of readdirSync(skills)) {
-    for (const m of readFileSync(join(skills, name, "SKILL.md"), "utf8").matchAll(/`(--[a-z-]+)[^`]*`/g)) {
+  for (const { name, text } of docs()) {
+    for (const m of text.matchAll(/`(--[a-z-]+)[^`]*`/g)) {
       assert.match(all, new RegExp(`${m[1]!}(?![a-z-])`), `${name}: ${m[1]}`);
     }
   }
@@ -61,4 +69,19 @@ test("a flag of another command, or a subcommand lth does not have, is caught", 
   assert.ok(!formOf(all, "lth work push --approve <hash>")!.includes("--approve"));
   assert.ok(formOf(all, "lth work close <id> --approve <hash>")!.includes("--approve"));
   assert.ok(!formOf(all, "lth work start <id> --summary-file x")!.includes("--summary-file"));
+});
+
+test("AGENTS.md names lathe's workflow, its commands and skills, and not ai-rig's", () => {
+  const text = readFileSync(join(root, "AGENTS.md"), "utf8");
+  const commands = named(text);
+
+  for (const verb of ["lth work start", "lth resume", "lth status"])
+    assert.ok(
+      commands.some((c) => c.startsWith(verb)),
+      `AGENTS.md does not name \`${verb}\``,
+    );
+
+  for (const skill of readdirSync(skills)) assert.match(text, new RegExp(`\`lth-${skill}\``), `AGENTS.md does not name lth-${skill}`);
+
+  assert.doesNotMatch(text, /ai-rig|\brig\b|\.rig\//);
 });
