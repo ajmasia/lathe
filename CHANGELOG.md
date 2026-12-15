@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The build and deliver skills (`lth-build`, `lth-deliver`), installed with the others by `lth install`. Build
+  takes an aligned task to built tests first, with evidence per criterion, then runs the judge and both review
+  lenses and fixes what they find; deliver pushes through the scanner, opens the pull request through the
+  user's preview, follows CI until green and closes the task once the user has merged. Neither merges. A test
+  checks that every `lth` command and flag the skills name exists, and another walks both skills in order on a
+  scratch repo.
 - `lth pr create` writes the pull request's Risk section from the change itself: the tier (0 when only
   documentation changes, 2 when a file matches the repo's `risk.tier2` globs, else 1) and the changed files
   grouped by area (the first two levels of each path). An author's own Risk text stays, with lth's part under

@@ -1,0 +1,63 @@
+---
+name: lth-build
+description: Builds an aligned lathe task to its criteria, tests first, with evidence per criterion, then runs the judge and the review and fixes what they find. Use when the user asks to build, implement or work on an issue whose task is aligned.
+---
+
+# Build
+
+An aligned task, built to its criteria with evidence, then judged and reviewed. Every step goes
+through `lth`; the task's state moves only with `lth work move`.
+
+## 1. Start
+
+1. `lth resume <id>`. It gives the task's state, its criteria, its evidence and the next step.
+   - `no task for <id>`: run the grill first (it aligns the task), or `lth work start <id>`.
+   - `new`: the task is not aligned yet: run the grill.
+   - `aligned`: `lth work move <id> building`.
+   - `building`: go on from the evidence it gives back.
+   - Any other state: say so to the user and stop.
+2. Read what the criteria touch: the repo's docs, its decision records, the code of the area.
+
+## 2. Build, tests first
+
+For each criterion, in order:
+
+1. Write the test that shows it, and see it fail for the right reason.
+2. Write the least code that makes it pass, then tidy it with the test green.
+3. Commit: one logical change per commit, a short subject, a brief body only when needed.
+4. Write the evidence in the task's work file (`files.work` in `lth resume`, its `## Evidence`): the
+   command you ran and what it showed. Anything you could not run is written as `not run` with the reason.
+
+A doubt about product or scope is not decided by you: write it to the work file's `## Decisions` and
+ask the user. A technical choice the repo already answers is yours.
+
+When every criterion has its evidence: run the repo's whole test command, then
+`lth work move <id> built`.
+
+## 3. The judge
+
+`lth judge <id>`. It reruns the tests in a clean context and answers per criterion.
+
+- Exit 0: every criterion is met. Go on with the review.
+- `not met`: fix it with a test, commit, and run the judge again.
+- `unverifiable`: tell the user which and why; they answer in the pull request's preview.
+- Blocked after three rounds: show the user what the judge found and stop.
+- Any other refusal: show the error and its hint to the user. Never edit lathe's files to get past it.
+
+## 4. The review
+
+`lth review <id> --lens code`, then `lth review <id> --lens security`.
+
+- A technical finding: confirm it (its "confirm" says how), fix it with a test that fails without the
+  fix, commit, then review that lens again.
+- One you are sure is wrong: review again with `--declined "<id>=<why>"`. The user sees every decline.
+- A decision: leave it; the user answers it in the preview.
+- After any commit, the judge's verdict is stale: run `lth judge <id>` again before the pull request.
+- Blocked after three rounds: show the user what is open and stop.
+
+Done when the judge and both lenses pass on the same commit. Next: the deliver skill.
+
+## Rules
+
+- Never weaken or skip a test to make it pass; never write lathe's state files.
+- Never push, open a pull request or merge here.

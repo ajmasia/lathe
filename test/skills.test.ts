@@ -20,7 +20,7 @@ function setup(t: T) {
 test("each skill stays under 120 lines and names itself as lathe's", () => {
   const names = readdirSync(skills);
 
-  assert.deepEqual(names.sort(), ["grill", "setup"]);
+  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "setup"]);
 
   for (const name of names) {
     const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
@@ -38,7 +38,7 @@ test("install puts the skills in the agent's user folder, in a throwaway home, a
 
   assert.equal(r.code, 0);
 
-  for (const name of ["setup", "grill"]) {
+  for (const name of ["setup", "grill", "build", "deliver"]) {
     assert.equal(readFileSync(installed(name), "utf8"), readFileSync(join(skills, name, "SKILL.md"), "utf8"));
     assert.ok(r.json.data.skills.includes(installed(name)));
   }
