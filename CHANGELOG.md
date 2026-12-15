@@ -8,6 +8,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The build and deliver skills (`lth-build`, `lth-deliver`), installed with the others by `lth install`. Build
+  takes an aligned task to built tests first, with evidence per criterion, then runs the judge and both review
+  lenses and fixes what they find; deliver pushes through the scanner, opens the pull request through the
+  user's preview, follows CI until green and closes the task once the user has merged. Neither merges. A test
+  checks that every `lth` command and flag the skills name exists, and another walks both skills in order on a
+  scratch repo.
+- `lth pr create` writes the pull request's Risk section from the change itself: the tier (0 when only
+  documentation changes, 2 when a file matches the repo's `risk.tier2` globs, else 1) and the changed files
+  grouped by area (the first two levels of each path). An author's own Risk text stays, with lth's part under
+  it; the section is part of the preview, so the published body is the one approved. The author no longer has
+  to write the section.
+- The review (ADR 0013). `lth review <issue> --lens code|security` starts a clean-context reviewer through the
+  same mechanics as the judge (the agent's sandbox, lathe's read hook, the checkout checked before and
+  after), with tools that only read. Each finding quotes the code with its line and says how to confirm it;
+  lth drops a finding whose quote is not in the code, that says nothing about how to confirm it, or that
+  raises an earlier one again with no new scenario. The reviewer hears which earlier findings are open,
+  fixed or declined; a finding is closed only when a reviewer confirms the fix, quoting the code that fixes
+  it. The author may decline a defect with a reason (`--declined "<id>=<why>"`), never a decision, and the
+  preview lists every decline. Technical
+  findings are to fix; decisions go to the user in the pull request's preview, whose OK answers them. The
+  review is sealed with `HEAD` and the criteria; `lth pr create` needs both lenses on the current commit with
+  nothing left to fix, and shows the reviews with the preview. After three rounds of a lens with findings
+  still to fix, the task is blocked and goes to the user. `review.timeout` and `review.model` as for the judge.
 - The judge (ADR 0012). `lth judge <issue>` starts a clean-context subagent in the task's checkout that may
   read the repo and run commands only inside the agent's sandbox, with no network, told to run the repo's
   test commands (`commands.test`, `commands.test_changed`). A verdict is thrown away when the judge moved

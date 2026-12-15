@@ -1,0 +1,160 @@
+import { matchesGlob } from "node:path";
+import { getValue, readRepoConfig } from "./config.ts";
+import { git, gitRaw } from "./git.ts";
+import { repoIdentity } from "./identity.ts";
+import { LthError } from "./output.ts";
+
+/** A change's risk, from its files alone: the tier, why, and the files grouped by area. */
+export interface Risk {
+  tier: 0 | 1 | 2;
+  why: string;
+  areas: { area: string; files: string[] }[];
+}
+
+/** Documentation: Markdown and reStructuredText files, and anything under docs/. */
+const isDoc = (file: string) => /\.(md|mdx|rst)$/i.test(file) || file.startsWith("docs/");
+
+/** A file's area: the first two levels of its path (src/agent), or the file itself at the top. */
+const areaOf = (file: string) => file.split("/").slice(0, 2).join("/");
+
+/** Globs given as one text: split at commas and lines, but not inside a brace list like {a,b}. */
+export function splitGlobs(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let current = "";
+
+  for (const c of text) {
+    if (c === "{") depth++;
+    else if (c === "}") depth = Math.max(0, depth - 1);
+
+    if ((c === "," && depth === 0) || c === "\n") {
+      out.push(current);
+      current = "";
+    } else current += c;
+  }
+
+  return [...out, current];
+}
+
+/** The repo's sensitive paths, `risk.tier2`: a list of globs, or one glob per line or comma. */
+export function sensitiveOf(cwd: string): string[] {
+  const raw = getValue(readRepoConfig(repoIdentity(cwd).id), "risk.tier2");
+  const list = Array.isArray(raw) ? raw : typeof raw === "string" ? splitGlobs(raw) : [];
+
+  return list.map((g) => String(g).trim()).filter(Boolean);
+}
+
+/**
+ * The files the branch changes against the pull request's base (where it left it), as the pull request
+ * will show them. A base not fetched here (one the forge named) falls back to the next one given: the
+ * branch the task started from. A rename counts as both its names, so moving a file out of a sensitive path shows.
+ */
+export function changedFiles(cwd: string, ...bases: string[]): string[] {
+  const from = bases.flatMap((b) => [`origin/${b}`, b]).find((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
+
+  if (!from) throw new LthError(`the base ${bases[0]} is not here`, "fetch it, then preview again");
+
+  const point = git(cwd, "merge-base", "HEAD", from);
+
+  // No common commit (a shallow clone, unrelated histories): the list would be empty and say nothing.
+  if (!point.ok || point.out === "")
+    throw new LthError(`the branch and ${from} share no commit here`, "fetch more history (git fetch --unshallow), then preview again");
+
+  // -z: names as they are, quotes and backslashes included, not C-quoted.
+  return gitRaw(cwd, "diff", "--name-only", "-z", "--no-renames", `${point.out}..HEAD`).out.split("\0").filter(Boolean);
+}
+
+/** Tier 0 when only documentation changes, 2 when a file matches the repo's `risk.tier2`, else 1. */
+export function riskOf(files: string[], sensitive: string[]): Risk {
+  const hits = files.filter((f) => sensitive.some((g) => matchesGlob(f, g)));
+  const areas = new Map<string, string[]>();
+
+  for (const f of files) areas.set(areaOf(f), [...(areas.get(areaOf(f)) ?? []), f]);
+
+  const grouped = [...areas].map(([area, list]) => ({ area, files: list }));
+
+  if (hits.length > 0) return { tier: 2, why: `sensitive paths (risk.tier2): ${hits.join(", ")}`, areas: grouped };
+
+  if (files.length > 0 && files.every(isDoc)) return { tier: 0, why: "documentation only", areas: grouped };
+
+  return { tier: 1, why: "code changes", areas: grouped };
+}
+
+/** At most this many files named per area, and areas listed: a forge caps a description's length. */
+const FILES_PER_AREA = 10;
+const AREAS = 40;
+const MAX_CHARS = 20_000;
+
+/** lth's part of the Risk section; a large change is summed up past the caps. */
+export function riskText(risk: Risk): string {
+  const more = (n: number, what: string) => (n > 0 ? ` and ${n} more ${what}` : "");
+  const lines = risk.areas.slice(0, AREAS).map(
+    ({ area, files }) =>
+      `- \`${area}\`: ${files
+        .slice(0, FILES_PER_AREA)
+        .map((f) => `\`${f}\``)
+        .join(", ")}${more(files.length - FILES_PER_AREA, "files")}`,
+  );
+  // Lines go in only while the text stays well under a forge's limit, long paths included.
+  let size = 0;
+  const fits = lines.findIndex((l) => (size += l.length + 1) > MAX_CHARS);
+  const shown = fits < 0 ? lines.length : fits;
+  const rest = risk.areas.slice(shown);
+
+  lines.length = shown;
+
+  if (rest.length > 0) lines.push(`- ${rest.length} more areas, ${rest.reduce((n, a) => n + a.files.length, 0)} files`);
+
+  return [`**Tier ${risk.tier}**: ${risk.why.length > 500 ? risk.why.slice(0, 499) + "…" : risk.why}.`, "", ...lines].join("\n");
+}
+
+/** Each line's kind: a heading outside any fenced code block, or anything else. */
+function headingsOf(lines: string[]): boolean[] {
+  let fence: string | undefined;
+
+  return lines.map((l) => {
+    const open = /^\s*(`{3,}|~{3,})/.exec(l);
+
+    if (fence) {
+      if (open && open[1]!.startsWith(fence[0]!) && open[1]!.length >= fence.length) fence = undefined;
+
+      return false;
+    }
+
+    if (open) {
+      fence = open[1];
+
+      return false;
+    }
+
+    return /^#{1,2}\s/.test(l);
+  });
+}
+
+/** The body with lth's Risk part: under the author's own Risk section when there is one, else as a new section at the end. */
+export function withRisk(body: string, text: string): string {
+  const lines = body.replace(/\s+$/, "").split("\n");
+  // Headings count only outside fenced code blocks: a sample there is not the author's section.
+  const heading = headingsOf(lines);
+  const at = lines.findIndex((l, i) => heading[i] && /^##\s+risk\s*$/i.test(l.trim()));
+
+  if (at < 0) return `${lines.join("\n")}\n\n## Risk\n\n${text}\n`;
+
+  // The author's section runs to the next heading of the same level or above.
+  let end = heading.findIndex((h, i) => i > at && h);
+
+  if (end < 0) end = lines.length;
+
+  const mine = lines
+    .slice(at + 1, end)
+    .join("\n")
+    .replace(/\s+$/, "");
+
+  return (
+    [
+      ...lines.slice(0, at + 1),
+      mine.replace(/^\n+/, "") ? `${mine}\n\n${text}` : `\n${text}`,
+      ...(end < lines.length ? ["", ...lines.slice(end)] : []),
+    ].join("\n") + "\n"
+  );
+}

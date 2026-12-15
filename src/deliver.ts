@@ -1,4 +1,6 @@
 import { specHash, verdictGate } from "./judge.ts";
+import { reviewGate } from "./review.ts";
+import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { CheckRun, Forge, Tracker } from "./contract.ts";
@@ -151,7 +153,8 @@ const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\
 
 const TITLE_MAX = 100;
 
-const SECTIONS = ["Problem", "Solution", "Testing", "How to revert", "Risk"];
+/** The sections the author writes; lth adds Risk itself. */
+const SECTIONS = ["Problem", "Solution", "Testing", "How to revert"];
 
 /** A co-author trailer, whatever the agent; each agent's own attribution wording comes from its adapter. */
 const CO_AUTHOR = /co-authored-by:/i;
@@ -247,16 +250,29 @@ export function createPr(
 
   if (head !== remote) return act(`${task.branch} on the remote is not this commit`, "push it first: lth work push");
 
-  const gate = verdictGate(dir, task.issue, head, specHash(tracker, task.issue));
+  const spec = specHash(tracker, task.issue);
+  const gate = verdictGate(dir, task.issue, head, spec);
 
   if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, gate.hint!);
 
   const unverifiable = gate.unverifiable.map((c) => ({ n: c.n, criterion: c.criterion, ...(c.why ? { why: c.why } : {}) }));
+  const reviewed = reviewGate(dir, task.issue, head, spec);
+
+  if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, reviewed.hint!);
+
+  const decisions = [
+    ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
+    ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
+  ];
 
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
   const stacked = stackedOn(forge, cwd, task.base);
   const base = stacked.base;
-  const body = (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file);
+  // lth writes the Risk section from the change itself (#38), under the author's own when there is one.
+  const body = withRisk(
+    (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file),
+    riskText(riskOf(changedFiles(cwd, base, task.base), sensitiveOf(cwd))),
+  );
   const problems = shapeProblems(opts.title, body, closes, opts.attribution);
 
   if (problems.length > 0) {
@@ -280,7 +296,10 @@ export function createPr(
 
   const repo = repoIdentity(cwd).id;
   // The user's OK on the preview is also their answer to the criteria the judge could not verify.
-  const asked = unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "";
+  // So is it to the review's decisions.
+  const asked =
+    (unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "") +
+    (decisions.length > 0 ? `\n\ndecisions: ${decisions.map((d) => d.id).join(",")} @ ${head}` : "");
   const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
   const again = `lth pr create --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
 
@@ -297,6 +316,8 @@ export function createPr(
       hash,
       ...(review ? { review } : {}),
       ...(unverifiable.length > 0 ? { unverifiable } : {}),
+      reviews: reviewed.summary,
+      ...(decisions.length > 0 ? { decisions } : {}),
     };
     const warnings = [
       ...(scanWarning ? [scanWarning] : []),
@@ -309,7 +330,10 @@ export function createPr(
 
     return act(
       "preview: show this exact title, description and branch (and the second review, if any) to the user, and open it only after their OK" +
-        (unverifiable.length > 0 ? "; show them too the criteria the judge could not verify: their OK answers those" : ""),
+        (unverifiable.length > 0 ? "; show them too the criteria the judge could not verify: their OK answers those" : "") +
+        (decisions.length > 0
+          ? "; and the review's findings that need their decision, the declined ones with the author's reason: their OK answers those"
+          : ""),
       `after the user's OK: ${again} --approve ${hash}`,
       preview,
     );

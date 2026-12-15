@@ -17,6 +17,7 @@ import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
+import { isLens, parseDeclined, reviewTask } from "./review.ts";
 import { board } from "./status.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
@@ -233,6 +234,23 @@ const commands: Command[] = [
       if (first !== undefined && first !== "criteria" && second === undefined) return judgeTask(trackerFor(cwd), adapterFor(), first, cwd);
 
       return fail("wrong arguments for judge", "lth judge <issue> | lth judge criteria <issue> [--accept <n,n>]");
+    },
+  },
+  {
+    name: "review",
+    usage: 'lth review <issue> --lens code|security [--declined "<id>=<why>; ..."]',
+    summary:
+      "the review (ADR 0013): a clean-context reviewer that reads the change through one lens, its findings kept only when their quotes are in the code, sealed with HEAD",
+    values: ["lens", "declined"],
+    positional: 1,
+    run: ([issue], options) => {
+      const lens = options.values.lens ?? "";
+
+      if (issue === undefined || !isLens(lens)) return fail("which issue, and which lens?", "lth review <issue> --lens code|security");
+
+      const cwd = process.cwd();
+
+      return reviewTask(trackerFor(cwd), adapterFor(), issue, lens, cwd, parseDeclined(options.values.declined));
     },
   },
   {
