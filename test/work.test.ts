@@ -278,3 +278,18 @@ test("a read-only tracker is never asked to move the issue, and the user is told
   assert.match(r.json.data.warning, /read-only, so move the issue to in-progress by hand/);
   assert.doesNotMatch(readFileSync(join(home, "tool.log"), "utf8"), /issue\.status/);
 });
+
+test("a branch pattern that gives a name git refuses starts nothing; a good one names the branch", (t) => {
+  const { env, repo, taskDir } = setup(t);
+
+  lth(repo, env, "config", "set", "git.branch", "cc..{slug}_{ticket}");
+
+  const refused = lth(repo, env, "work", "start", "6");
+
+  assert.equal(refused.code, 1);
+  assert.match(refused.json.error ?? "", /not a branch name git takes/);
+  assert.ok(!existsSync(join(taskDir, "state.json")), "no task was made");
+
+  lth(repo, env, "config", "set", "git.branch", "{type}-{ticket}");
+  assert.equal(lth(repo, env, "work", "start", "6").json.data.task.branch, "feat-6");
+});

@@ -1,6 +1,8 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "./helpers.ts";
+import type { ClickUpState } from "./fixtures/fake-clickup.ts";
+import { isolatedEnv, tempDir } from "./helpers.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures");
 
@@ -64,3 +66,65 @@ export const withStandIns = (env: NodeJS.ProcessEnv, s: { bin: string; stateFile
   FAKE_GH_STATE: s.stateFile,
   ...extra,
 });
+
+/** A ClickUp state: task PD-7 (`86c7`) by someone else, with `comments` comments, in a list with three statuses. */
+export function clickupState(comments = 30): ClickUpState {
+  return {
+    token: "pk_test_token",
+    user: "jroe",
+    workspace: "W1",
+    lists: { L1: { statuses: ["to do", "in progress", "done"], closed: ["done"] } },
+    tasks: [
+      {
+        id: "86c7",
+        custom_id: "PD-7",
+        name: "Paste images in the page",
+        url: "https://app.clickup.com/t/86c7",
+        list: "L1",
+        status: { status: "to do", type: "open" },
+        creator: { username: "someone-else" },
+        tags: [{ name: "frontend" }],
+        markdown_description: "What to do\n\n## Criteria\n\n- [ ] A pasted image lands on the page",
+        comments: Array.from({ length: comments }, (_, i) => ({
+          id: String(1000 + i),
+          comment_text: `comment ${i + 1}`,
+          user: { username: i === 0 ? "someone-else" : "jroe" },
+          // Two comments share each second, so paging must not lose one at a page's edge.
+          date: String(Date.UTC(2026, 11, 1) + Math.floor(i / 2) * 1000),
+        })),
+      },
+    ],
+    requests: [],
+  };
+}
+
+/** The fake ClickUp server, one per test file: its own process, stopped when the file's tests end. */
+export async function fakeClickUp(): Promise<{ port: number; stop: () => void }> {
+  const child = spawn(process.execPath, [join(fixtures, "fake-clickup.ts")], { stdio: ["ignore", "pipe", "inherit"] });
+  const port = await new Promise<number>((done, fail) => {
+    child.stdout.once("data", (d: Buffer) => done(Number(d.toString().trim())));
+    child.once("exit", (code) => fail(new Error(`the fake ClickUp exited: ${code}`)));
+  });
+
+  child.unref();
+
+  return { port, stop: () => child.kill() };
+}
+
+/**
+ * An environment for the ClickUp adapter: an isolated home with the token in its file (mode 600), and
+ * the API pointed at the fake server with this test's own state file.
+ */
+export function clickupEnv(t: T, port: number, state: ClickUpState = clickupState()) {
+  const home = tempDir(t);
+  const stateFile = join(home, "clickup-state.json");
+  const env = { ...isolatedEnv(home), LTH_CLICKUP_API: `http://127.0.0.1:${port}/${encodeURIComponent(stateFile)}/api/v2/` };
+
+  mkdirSync(join(home, ".config", "lathe"), { recursive: true });
+  writeFileSync(join(home, ".config", "lathe", "clickup-token"), `${state.token}\n`, { mode: 0o600 });
+  writeFileSync(stateFile, JSON.stringify(state));
+
+  const read = () => JSON.parse(readFileSync(stateFile, "utf8")) as ClickUpState;
+
+  return { env, home, stateFile, read };
+}

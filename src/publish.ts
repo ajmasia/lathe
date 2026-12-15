@@ -7,7 +7,7 @@ import { recordEvent } from "./events.ts";
 import { repoIdentity } from "./identity.ts";
 import { ownNames } from "./outbound.ts";
 import { repoStateDir } from "./paths.ts";
-import { act, done, LthError, type Result } from "./output.ts";
+import { act, done, LthError, NotSupported, type Result } from "./output.ts";
 import { gitleaks, privateOf, scanChunk, type Finding } from "./scanner.ts";
 import { reviewText, type Review } from "./screen.ts";
 import type { Ask } from "./subagent.ts";
@@ -535,7 +535,8 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
     try {
       checks.push({ name, ok: true, detail: fn() });
     } catch (e) {
-      checks.push({ name, ok: false, detail: e instanceof Error ? e.message : String(e) });
+      // An operation the adapter says it does not offer yet is its answer, not a failure.
+      checks.push({ name, ok: e instanceof NotSupported, detail: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -575,6 +576,17 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
     // A milestone has no such probe (the issue's own is not in the contract), so it is not probed.
     refuses("editing fails", "an edit", () => tracker.editIssue(issue, { title: tracker.fetchIssue(issue).title }));
     refuses("labelling fails", "a label change", () => tracker.changeLabels(issue, { add: [], remove: [] }));
+  }
+
+  // An adapter's own checks, such as ClickUp's statuses against the repo's map.
+  const own = (tracker as { selfCheck?: () => Check[] }).selfCheck;
+
+  if (own) {
+    try {
+      checks.push(...own.call(tracker));
+    } catch (e) {
+      checks.push({ name: "the adapter's own checks", ok: false, detail: e instanceof Error ? e.message : String(e) });
+    }
   }
 
   const data = { tracker: tracker.name, checks };

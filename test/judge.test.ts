@@ -625,3 +625,25 @@ test("the grill skill runs the light pass before it marks a task as aligned, and
   assert.ok(pass > 0 && pass < grill.indexOf("`lth work move <id> aligned`"));
   assert.match(grill, /Only the user may accept a criterion[^]*--accept <n>/);
 });
+
+test("an agreement in Spanish counts, and its criteria restate a task someone else wrote", () => {
+  const issue = {
+    id: "PD-7",
+    title: "t",
+    url: "u",
+    state: "open" as const,
+    author: "other",
+    labels: [],
+    body: "## Criterios\n- [ ] Lo suyo.",
+    comments: [
+      { id: "1", author: "jroe", body: "## Acuerdo\nVale.\n\n## Criterios\n- [ ] Se pega la imagen.", createdAt: "" },
+      { id: "2", author: "jroe", body: "## Cambios en el acuerdo\nAlgo más.", createdAt: "" },
+    ],
+  };
+
+  assert.deepEqual(specOf(issue, "jroe"), {
+    criteria: ["Se pega la imagen."],
+    agreement: "## Acuerdo\nVale.\n\n## Criterios\n- [ ] Se pega la imagen.\n\n## Cambios en el acuerdo\nAlgo más.",
+    byOthers: true,
+  });
+});

@@ -217,7 +217,7 @@ test("lth help shows that tools test needs an issue", (t) => {
   const { env, repo } = setup(t);
   const tools = lth(repo, env, "help").json.data.commands.find((c: { name: string }) => c.name === "tools");
 
-  assert.match(tools.usage, /--issue <number>/);
+  assert.match(tools.usage, /--issue <id>/);
   assert.doesNotMatch(tools.usage, /\[--issue/);
 });
 
