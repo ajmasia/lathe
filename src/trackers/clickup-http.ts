@@ -41,7 +41,10 @@ async function main() {
 
     answer({ status: res.status, body });
   } catch (e) {
-    answer({ error: e instanceof Error ? (e.cause instanceof Error ? `${e.message}: ${e.cause.message}` : e.message) : String(e) });
+    const why = e instanceof Error ? (e.cause instanceof Error ? `${e.message}: ${e.cause.message}` : e.message) : String(e);
+
+    // An error may quote what was sent, headers included: never the token.
+    answer({ error: ask.token === "" ? why : why.split(ask.token).join("<token>") });
   }
 }
 

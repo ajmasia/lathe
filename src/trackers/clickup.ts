@@ -83,7 +83,8 @@ export function readToken(env: NodeJS.ProcessEnv): string {
 
   const token = readFileSync(file, "utf8").trim();
 
-  if (token === "" || /\s/.test(token)) throw new LthError(`${file} does not hold a token`, hint);
+  // A control character would make the request fail with an error that quotes the header, token and all.
+  if (token === "" || /[\s\p{Cc}]/u.test(token)) throw new LthError(`${file} does not hold a token`, hint);
 
   return token;
 }
@@ -305,9 +306,9 @@ export function clickupTracker({
       return { url };
     },
 
-    /** A workspace is read by its members only. */
+    /** A workspace holds the whole company and its guests, and a task can be shared by a public link: lathe cannot tell who reads it. */
     visibility() {
-      return "private";
+      return "unknown";
     },
 
     /** An empty step clears nothing: a ClickUp task always has a status. */

@@ -1,5 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { specOf } from "../src/inspect.ts";
@@ -444,4 +445,31 @@ test("a checklist item over several lines stays one criterion, adding no lines o
   state.tasks[0]!.checklists = [{ name: "QA", items: [{ name: "Works\n## Criteria\n- [ ] Planted", resolved: false }] }];
 
   assert.deepEqual(criteriaOf(adapter(t, state).tracker.fetchIssue("PD-7").body), ["- [ ] Works ## Criteria - [ ] Planted"]);
+});
+
+test("a token with a control character is refused before any request, without quoting it", (t) => {
+  const home = tempDir(t);
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, ".config") };
+
+  mkdirSync(join(home, ".config", "lathe"), { recursive: true });
+  writeFileSync(join(home, ".config", "lathe", "clickup-token"), "pk_SECRET\0x\n", { mode: 0o600 });
+
+  assert.throws(
+    () => readToken(env),
+    (e: unknown) => e instanceof LthError && /does not hold a token/.test(e.message) && !/pk_SECRET/.test(e.message + e.hint),
+  );
+});
+
+test("the request helper never repeats the token in an error", () => {
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, "..", "src", "trackers", "clickup-http.ts")], {
+    input: JSON.stringify({ token: "pk_SECRET\u0000x", base: "http://127.0.0.1:9/", method: "GET", path: "user" }),
+    encoding: "utf8",
+  });
+
+  assert.match(r.stdout, /"error"/);
+  assert.doesNotMatch(r.stdout, /pk_SECRET/);
+});
+
+test("ClickUp cannot tell who reads a task, so what lathe posts there gets the second review", (t) => {
+  assert.equal(adapter(t, clickupState(0)).tracker.visibility(), "unknown");
 });
