@@ -55,8 +55,9 @@ is out) to a file outside the repo (a new temporary file, `mktemp`), and publish
 3. Once it is published, mark the task as aligned: `lth work move <id> aligned`.
    - `no such task` means the task was not started yet: tell the user to start it with
      `lth work start <id>`, then run the move again.
-   - Exit 3 refuses the move: the task is already aligned or has gone further. Show the user the
-     error and its hint, and leave the task where it is: never retry, and never move it another way.
+   - Exit 3 refuses the move. Show the user the error and its hint, and never move the task another
+     way. A task `blocked` before it was aligned: once the user unblocks it, run the move again.
+     Any other refusal (already aligned or gone further): leave the task where it is, never retry.
 
 ## Rules
 

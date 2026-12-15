@@ -108,6 +108,24 @@ test("the grill skill's move to aligned gets the answers the skill expects", (t)
   assert.equal(lth(repo, env, "resume", "6").json.data.task.state, "building");
 });
 
+test("a blocked task refuses the grill's move to aligned, and the skill moves it once it is unblocked", (t) => {
+  const { env, repo } = setup(t);
+  const grill = readFileSync(join(import.meta.dirname, "..", "skills", "grill", "SKILL.md"), "utf8");
+
+  lth(repo, env, "work", "start", "6");
+  lth(repo, env, "work", "move", "6", "blocked");
+
+  const refused = lth(repo, env, "work", "move", "6", "aligned");
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.json.error ?? "", /from blocked/);
+  assert.match(grill, /`blocked`[^]*once the user unblocks it, run the move again/);
+
+  lth(repo, env, "work", "move", "6", "new");
+
+  assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
+});
+
 test("a task started, the session gone, and resumed: state, criteria, evidence and next step come back", (t) => {
   const { env, repo, taskDir } = setup(t);
 
