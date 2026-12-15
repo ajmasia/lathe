@@ -25,7 +25,7 @@ Exit 1 means lathe cannot run here: show the error and its hint, and stop.
 
 In one message, in the user's language:
 
-1. The repo's id (`lth repo`) and where its config will live.
+1. The repo's id and where its config will live: `id` and `config` from `lth repo`.
 2. Each key with the proposed value and where it came from.
 3. For each `null`, what you would propose and why, or that it stays unset.
 

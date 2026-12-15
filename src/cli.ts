@@ -9,7 +9,7 @@ import { runHook } from "./hook.ts";
 import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
-import { repoStateDir } from "./paths.ts";
+import { repoConfigFile, repoStateDir } from "./paths.ts";
 import { publishComment, testAdapter } from "./publish.ts";
 import { screenIssue } from "./screen.ts";
 import { detect } from "./setup.ts";
@@ -45,7 +45,7 @@ const commands: Command[] = [
     run: () => {
       const identity = repoIdentity(process.cwd());
 
-      return done({ ...identity, state: repoStateDir(identity.id) });
+      return done({ ...identity, config: repoConfigFile(identity.id), state: repoStateDir(identity.id) });
     },
   },
   {
