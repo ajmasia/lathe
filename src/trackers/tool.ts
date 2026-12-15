@@ -202,6 +202,7 @@ export function toolTracker(
 
     listIssues({ state, labels }) {
       const answer = call("issue.list", { state, labels: JSON.stringify(labels) });
+
       const ok = (i: unknown): i is IssueLine => {
         const l = i as Partial<IssueLine> | null;
 

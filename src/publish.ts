@@ -498,6 +498,8 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
 
   run("fetch an issue", () => `${checkIssue(tracker.fetchIssue(issue)).comments.length} comments, in the contract's shape`);
   run("list labels", () => `${tracker.labels().length} labels`);
+  run("list issues", () => `${tracker.listIssues({ state: "open", labels: [] }).length} open issues, in the contract's shape`);
+  run("list milestones", () => `${tracker.milestones().length} milestones`);
 
   if (checks[0]?.detail === "read-only") {
     try {
@@ -513,6 +515,19 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
     } catch (e) {
       checks.push({ name: "creating fails", ok: true, detail: e instanceof Error ? e.message : String(e) });
     }
+
+    const refuses = (name: string, what: string, write: () => unknown) => {
+      try {
+        write();
+        checks.push({ name, ok: false, detail: `the adapter says it is read-only but accepted ${what}` });
+      } catch (e) {
+        checks.push({ name, ok: true, detail: e instanceof Error ? e.message : String(e) });
+      }
+    };
+
+    refuses("editing fails", "an edit", () => tracker.editIssue(issue, { title: "lth tools test: write probe" }));
+    refuses("labelling fails", "a label change", () => tracker.changeLabels(issue, { add: [], remove: [] }));
+    refuses("setting a milestone fails", "a milestone", () => tracker.setMilestone(issue, null));
   }
 
   const data = { tracker: tracker.name, checks };

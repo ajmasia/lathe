@@ -382,3 +382,14 @@ test("lth tools test reads the repo's labels, and a read-only adapter must refus
   assert.ok(names.includes("list labels"), names.join(", "));
   assert.ok(names.includes("creating fails"), names.join(", "));
 });
+
+test("lth tools test lists issues and milestones, and a read-only adapter must refuse to edit, label or set a milestone", (t) => {
+  const { env, repo } = setup(t);
+  const r = lth(repo, { ...env, STANDIN_READONLY: "1" }, "tools", "test", "tool:standin", "--issue", "7");
+  const names = (r.json.data.checks as { name: string }[]).map((c) => c.name);
+
+  for (const name of ["list issues", "list milestones", "editing fails", "labelling fails", "setting a milestone fails"])
+    assert.ok(names.includes(name), `${name} in ${names.join(", ")}`);
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+});

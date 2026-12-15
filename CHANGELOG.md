@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `lth issue list [--state open|closed|all] [--label <l>]...` lists issues one line each, reading only, without pull
+  requests and with titles by others marked. `lth issue edit <n> [--title <t>] [--body-file <f>] [--milestone <m>|none]`
+  changes a title or body through the scanner and the preview, with the milestone part of what is approved; a
+  milestone alone, and `lth issue label <n> [--add <l>]... [--remove <l>]...`, change directly, and a label or
+  milestone the repo does not have is refused, naming it. The tracker contract and `lth tools test` cover them.
 - `lth issue create --title <t> --body-file <f> [--label <l>]...` creates an issue through the scanner (title and body)
   and a preview of the exact title, text and labels, with the second review where the repo is not private; the issue
   is created only with the approved hash, and approving the same hash again answers with the issue it created. A label
