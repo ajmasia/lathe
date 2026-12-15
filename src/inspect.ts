@@ -1,0 +1,308 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
+import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
+import { getValue, readRepoConfig } from "./config.ts";
+import type { RawIssue, Tracker } from "./contract.ts";
+import { git, gitRaw } from "./git.ts";
+import { repoIdentity } from "./identity.ts";
+import { act, LthError, type Result } from "./output.ts";
+import { criteriaOf, readState, taskDir, type TaskState } from "./task.ts";
+
+/**
+ * What the judge (ADR 0012) and the reviewer (ADR 0013) share: a clean-context subagent started
+ * through the agent adapter in the task's checkout, the spec it gets, the quotes lth checks, and the
+ * check that it changed nothing in the checkout.
+ */
+
+/** The most of the diff a subagent gets inline; past it, the list of files, which it reads itself. */
+const DIFF_MAX = 200_000;
+
+/** How long a subagent may take unless the repo's config says otherwise. */
+const DEFAULT_TIMEOUT_S = 600;
+
+export const config = (cwd: string, key: string): unknown => getValue(readRepoConfig(repoIdentity(cwd).id), key);
+
+/** The issue's criteria, numbered, and the agreement: only the user's own comments headed so. */
+export function specOf(issue: RawIssue, viewer: string): { criteria: string[]; agreement: string; byOthers: boolean } {
+  const mine = (author: string) => author.toLowerCase() === viewer.toLowerCase();
+  const agreements = issue.comments.filter(
+    (c) => mine(c.author) && /^#{1,3}\s*(agreement|changes to the agreement)\b/i.test(c.body.trim()),
+  );
+  const agreement = agreements.map((c) => c.body.trim()).join("\n\n");
+  const byOthers = !mine(issue.author);
+  // An issue someone else wrote is data (ADR 0003): its criteria reach the judge only as the user
+  // restated them, in a "## Criteria" section of their latest agreement comment that has one.
+  const source = byOthers ? ([...agreements].reverse().find((c) => criteriaOf(c.body).length > 0)?.body ?? "") : issue.body;
+  const criteria = criteriaOf(source).map((l) => l.replace(/^- \[ \] /, ""));
+
+  return { criteria, agreement, byOthers };
+}
+
+/** Why a spec cannot be judged, or undefined. */
+export function specProblem(spec: ReturnType<typeof specOf>, issue: string): Result | undefined {
+  if (spec.criteria.length > 0) return undefined;
+
+  return spec.byOthers
+    ? act(
+        `issue ${issue} was written by someone else, and the user has not restated its criteria`,
+        "ask the user to confirm them: they go under a ## Criteria section of the user's own Agreement comment",
+      )
+    : act(`issue ${issue} has no criteria`, "add a ## Criteria section with - [ ] lines to the issue");
+}
+
+/** The hash of an issue's criteria and agreement as they are now. */
+export const specHash = (tracker: Tracker, issue: string) => hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
+
+export const hashOf = (spec: { criteria: string[]; agreement: string }) =>
+  createHash("sha256")
+    .update(JSON.stringify({ criteria: spec.criteria, agreement: spec.agreement }))
+    .digest("hex")
+    .slice(0, 16);
+
+export function taskOf(cwd: string, issue: string): { dir: string; task: TaskState } {
+  const dir = taskDir(repoIdentity(cwd).id, issue);
+  const task = readState(dir);
+
+  if (!task) throw new LthError(`no task for ${issue}`, `start it with lth work start ${issue}`, 3);
+
+  return { dir, task };
+}
+
+export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Why a quote does not hold, or undefined when it does: the text at that line of HEAD, or in a command's real output. */
+export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string | undefined {
+  if (quote === null || typeof quote !== "object") return "no quote";
+
+  const q = quote as Record<string, unknown>;
+
+  if (typeof q.path === "string" && typeof q.text === "string" && Number.isInteger(q.line)) {
+    if ((q.line as number) < 1) return `line ${q.line} is not a line`;
+
+    // A path the agent's tools gave as absolute, inside this checkout, is the same file.
+    const path = isAbsolute(q.path) ? relative(cwd, q.path) : q.path;
+
+    if (path.startsWith("..") || isAbsolute(path)) return `${q.path} is outside the repo`;
+
+    const shown = git(cwd, "show", `HEAD:${path}`);
+
+    if (!shown.ok) return `${q.path} is not in the judged commit`;
+
+    const lines = shown.out.split("\n");
+    const at = (q.line as number) - 1;
+    const wanted = squash(q.text);
+    // The quote may run over a few lines from the one it names.
+    const near = squash(lines.slice(Math.max(0, at), at + Math.max(3, q.text.split("\n").length + 1)).join("\n"));
+
+    return wanted !== "" && near.includes(wanted) ? undefined : `${q.path}:${q.line} does not hold that text`;
+  }
+
+  if (typeof q.command === "string" && typeof q.output === "string") {
+    const wanted = squash(q.output);
+    const ran = run.commands.filter((c) => !c.refused && squash(c.command) === squash(q.command as string));
+
+    if (ran.length === 0) return `it did not run ${q.command}`;
+
+    return wanted !== "" && ran.some((c) => squash(c.output).includes(wanted)) ? undefined : `${q.command} did not print that`;
+  }
+
+  return "the quote has neither a path and line nor a command and output";
+}
+
+/** The diff of the task's branch against where it started, or its file list when it is too large. */
+export function diffOf(cwd: string, base: string): string {
+  const from = [`origin/${base}`, base].find((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
+
+  if (!from) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
+
+  const point = git(cwd, "merge-base", "HEAD", from).out;
+  const diff = git(cwd, "diff", `${point}..HEAD`).out;
+
+  if (diff.length <= DIFF_MAX) return diff;
+
+  return `The diff is too large to include; the files it changes (read them yourself):\n${git(cwd, "diff", "--name-only", `${point}..HEAD`).out}`;
+}
+
+/** How long the subagent may take: `<what>.timeout` in seconds, or LTH_<WHAT>_TIMEOUT_MS for tests. */
+function timeoutOf(cwd: string, env: NodeJS.ProcessEnv, what: string): number {
+  const override = Number(env[`LTH_${what.toUpperCase()}_TIMEOUT_MS`]);
+
+  if (override > 0) return override;
+
+  const raw = config(cwd, `${what}.timeout`);
+  const seconds = typeof raw === "number" || (typeof raw === "string" && /^[1-9]\d*$/.test(raw)) ? Number(raw) : DEFAULT_TIMEOUT_S;
+
+  return seconds * 1000;
+}
+
+/** Starts a subagent through the adapter in `cwd` (`what` names its config: judge, review) and returns what it left; throws with a short reason. */
+function runSubagent(
+  adapter: AgentAdapter,
+  cwd: string,
+  spec: { what: string; system: string; input: string; tests: string[] },
+  env: NodeJS.ProcessEnv,
+): JudgeRun {
+  const model = config(cwd, `${spec.what}.model`);
+  const [command, ...args] = adapter.judgeCommand({
+    system: spec.system,
+    tests: spec.tests,
+    model: typeof model === "string" && model ? model : undefined,
+  });
+  const r = spawnSync(command!, args, {
+    cwd,
+    env,
+    input: spec.input,
+    encoding: "utf8",
+    timeout: timeoutOf(cwd, env, spec.what),
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
+
+  if (code === "ENOENT") throw new Error(`${command} is not on PATH`);
+
+  if (code === "ETIMEDOUT") throw new Error(`it did not finish in time (${spec.what}.timeout)`);
+
+  if (r.error) throw new Error(`it did not answer (${r.error.message})`);
+
+  if (r.status !== 0) throw new Error(`it exited with ${r.status}`);
+
+  return adapter.judgeRun(r.stdout);
+}
+
+const hashFile = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/** A folder's files and their contents as one hash, its own .git left out. */
+function hashFolder(dir: string): string {
+  const all = createHash("sha256");
+
+  const walk = (at: string): void => {
+    for (const entry of readdirSync(at, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name === ".git") continue;
+
+      const path = join(at, entry.name);
+
+      all.update(path);
+
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile()) all.update(hashFile(path));
+    }
+  };
+
+  walk(dir);
+
+  return all.digest("hex");
+}
+
+/** Each entry git lists in the checkout (changed, untracked, ignored), with its kind and, for a file, a hash of its content. */
+function filesOf(checkout: string): Map<string, { kind: string; hash?: string }> {
+  const out = new Map<string, { kind: string; hash?: string }>();
+  // Run outside the sandbox right after the judge: no fsmonitor command and no submodule config of its making runs.
+  const listed = gitRaw(
+    checkout,
+    "-c",
+    "core.fsmonitor=false",
+    "status",
+    "--porcelain",
+    "-z",
+    "--ignore-submodules=all",
+    "--untracked-files=all",
+    "--ignored=matching",
+  ).out;
+
+  for (const entry of listed.split("\0").filter(Boolean)) {
+    const kind = entry.slice(0, 2);
+    const path = entry.slice(3);
+    let hash: string | undefined;
+
+    try {
+      // A folder ignored as a whole (node_modules/) comes as one entry, ending in a slash, and is not
+      // hashed; an untracked folder that comes whole (a repository of its own) is, file by file.
+      if (!path.endsWith("/")) hash = hashFile(join(checkout, path));
+      else if (kind === "??") hash = hashFolder(join(checkout, path));
+    } catch {
+      hash = "unreadable";
+    }
+
+    out.set(path, { kind, ...(hash ? { hash } : {}) });
+  }
+
+  return out;
+}
+
+/**
+ * What the judge changed in the checkout: the commit, a tracked or untracked file, or the content of an
+ * ignored file that was there before. New ignored entries (a test run's caches) are not a change: they
+ * come back in `newIgnored`, for the user to see.
+ */
+function changedBy(checkout: string, head: string, before: ReturnType<typeof filesOf>): { changed?: string; newIgnored: string[] } {
+  const now = git(checkout, "rev-parse", "HEAD").out;
+
+  if (now !== head) return { changed: `HEAD moved from ${head.slice(0, 7)} to ${now.slice(0, 7)}`, newIgnored: [] };
+
+  const after = filesOf(checkout);
+  const changed: string[] = [];
+  const newIgnored: string[] = [];
+
+  for (const [path, entry] of after) {
+    const was = before.get(path);
+
+    if (!was && entry.kind === "!!") newIgnored.push(path);
+    else if (!was || was.kind !== entry.kind || was.hash !== entry.hash) changed.push(path);
+  }
+
+  for (const path of before.keys()) if (!after.has(path)) changed.push(path);
+
+  return { ...(changed.length > 0 ? { changed: `files: ${changed.join(", ")}` } : {}), newIgnored };
+}
+
+/** Where the task's branch is checked out: its worktree, or this checkout. */
+export function checkoutOf(cwd: string, task: TaskState, command: string): string {
+  const dir = task.worktree && existsSync(task.worktree) ? task.worktree : cwd;
+  const branch = git(dir, "symbolic-ref", "--quiet", "--short", "HEAD").out;
+
+  if (branch !== task.branch)
+    throw new LthError(`${task.branch} is not checked out here`, `switch to it, or run ${command} from its worktree`, 3);
+
+  if (git(dir, "status", "--porcelain", "--untracked-files=no").out !== "") {
+    throw new LthError("the branch has uncommitted changes", `${command} looks at a commit: commit them first`, 3);
+  }
+
+  // git lists paths from the top of the work tree: the judge runs there, and lth reads files from there.
+  return git(dir, "rev-parse", "--show-toplevel").out;
+}
+
+/** What a watched run left: the subagent's run, or why it failed, and what it changed in the checkout. */
+export interface Watched {
+  run: JudgeRun;
+  failed?: unknown;
+  changed?: string;
+  newIgnored: string[];
+}
+
+/**
+ * Runs a subagent in the checkout and compares the checkout before and after, whether it answered or
+ * not: a subagent that wrote and then failed must not leave its writes to be committed.
+ */
+export function watchedRun(
+  adapter: AgentAdapter,
+  checkout: string,
+  head: string,
+  spec: { what: string; system: string; input: string; tests: string[] },
+  env: NodeJS.ProcessEnv,
+): Watched {
+  const before = filesOf(checkout);
+  let run: JudgeRun = { answer: "", commands: [] };
+  let failed: unknown;
+
+  try {
+    run = runSubagent(adapter, checkout, spec, env);
+  } catch (e) {
+    failed = e;
+  }
+
+  const { changed, newIgnored } = changedBy(checkout, head, before);
+
+  return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored };
+}
