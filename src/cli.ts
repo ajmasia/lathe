@@ -30,6 +30,8 @@ interface Command {
   /** Options with a value and flags this command takes; any other option is refused. */
   values?: string[];
   flags?: string[];
+  /** Options with a value that may be given more than once. */
+  lists?: string[];
   /** Takes its arguments as they are, with no option parsing (config values may start with a dash). */
   raw?: boolean;
   /** How many positional arguments it takes; more are refused. Raw commands check their own. */
@@ -346,8 +348,8 @@ function main(argv: string[]): Result {
 
   try {
     const options = command.raw
-      ? { positional: args, values: Object.create(null), flags: Object.create(null) }
-      : parseOptions(args, { usage: command.usage, values: command.values ?? [], flags: command.flags ?? [] });
+      ? { positional: args, values: Object.create(null), flags: Object.create(null), lists: Object.create(null) }
+      : parseOptions(args, { usage: command.usage, values: command.values ?? [], flags: command.flags ?? [], lists: command.lists ?? [] });
 
     if (!command.raw && options.positional.length > (command.positional ?? 0)) {
       return fail(`unexpected argument: ${options.positional[command.positional ?? 0]}`, command.usage);

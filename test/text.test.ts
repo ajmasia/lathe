@@ -62,6 +62,17 @@ test("options: unknown options, --x=v forms and repeated values are refused", ()
   assert.throws(() => parseOptions(["--dry-run=yes"], spec), /unknown option/);
 });
 
+test("options: a list option is given as many times as needed, in order, and still needs a value", () => {
+  const lists = { usage: "lth x [--label <l>]...", values: ["title"], flags: [], lists: ["label"] };
+  const r = parseOptions(["--label", "a", "--title", "t", "--label", "b"], lists);
+
+  assert.deepEqual([...r.lists.label!], ["a", "b"]);
+  assert.equal(r.values.title, "t");
+  assert.deepEqual(Object.keys(parseOptions([], lists).lists), []);
+  assert.throws(() => parseOptions(["--label"], lists), /--label needs a value/);
+  assert.throws(() => parseOptions(["--label=a"], lists), /--label a/);
+});
+
 test("options: prototype names are never options", () => {
   assert.throws(() => parseOptions(["--__proto__", "x"], { usage: "", values: [], flags: [] }), /unknown option/);
 
