@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { shapeProblems } from "../src/deliver.ts";
-import { changedFiles, riskOf, riskText, withRisk } from "../src/risk.ts";
+import { changedFiles, riskOf, riskText, splitGlobs, withRisk } from "../src/risk.ts";
 import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
 
 type T = Parameters<typeof tempDir>[0];
@@ -81,6 +81,21 @@ test("headings inside fenced code are not sections, and a large change is summed
   assert.ok(text.length < 20_000, `${text.length} characters: a forge takes about 65 000 in all`);
   assert.match(text, /and 23 more files/);
   assert.match(text, /- 20 more areas, 660 files/);
+});
+
+test("a brace list in the sensitive paths stays whole, and moving a file out of one counts", (t) => {
+  assert.deepEqual(splitGlobs("src/{guard,agent}.ts, docs/**\nsecrets/*"), ["src/{guard,agent}.ts", " docs/**", "secrets/*"]);
+
+  const { env, repo } = branch(t, ["src/auth/session.ts"]);
+
+  git(repo, env, "switch", "-q", "-c", "feat/move");
+  git(repo, env, "mv", "src/auth/session.ts", "src/session.ts");
+  git(repo, env, "commit", "-q", "-m", "refactor: move session");
+
+  const files = changedFiles(repo, "feat/x");
+
+  assert.deepEqual(files.sort(), ["src/auth/session.ts", "src/session.ts"]);
+  assert.equal(riskOf(files, ["src/auth/**"]).tier, 2);
 });
 
 test("the author no longer has to write the Risk section", () => {

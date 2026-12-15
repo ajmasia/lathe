@@ -17,10 +17,29 @@ const isDoc = (file: string) => /\.(md|mdx|rst)$/i.test(file) || file.startsWith
 /** A file's area: the first two levels of its path (src/agent), or the file itself at the top. */
 const areaOf = (file: string) => file.split("/").slice(0, 2).join("/");
 
+/** Globs given as one text: split at commas and lines, but not inside a brace list like {a,b}. */
+export function splitGlobs(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let current = "";
+
+  for (const c of text) {
+    if (c === "{") depth++;
+    else if (c === "}") depth = Math.max(0, depth - 1);
+
+    if ((c === "," && depth === 0) || c === "\n") {
+      out.push(current);
+      current = "";
+    } else current += c;
+  }
+
+  return [...out, current];
+}
+
 /** The repo's sensitive paths, `risk.tier2`: a list of globs, or one glob per line or comma. */
 export function sensitiveOf(cwd: string): string[] {
   const raw = getValue(readRepoConfig(repoIdentity(cwd).id), "risk.tier2");
-  const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[\n,]/) : [];
+  const list = Array.isArray(raw) ? raw : typeof raw === "string" ? splitGlobs(raw) : [];
 
   return list.map((g) => String(g).trim()).filter(Boolean);
 }
@@ -28,7 +47,7 @@ export function sensitiveOf(cwd: string): string[] {
 /**
  * The files the branch changes against the pull request's base (where it left it), as the pull request
  * will show them. A base not fetched here (one the forge named) falls back to the next one given: the
- * branch the task started from.
+ * branch the task started from. A rename counts as both its names, so moving a file out of a sensitive path shows.
  */
 export function changedFiles(cwd: string, ...bases: string[]): string[] {
   const from = bases.flatMap((b) => [`origin/${b}`, b]).find((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
@@ -37,7 +56,7 @@ export function changedFiles(cwd: string, ...bases: string[]): string[] {
 
   const point = git(cwd, "merge-base", "HEAD", from).out;
 
-  return git(cwd, "-c", "core.quotePath=false", "diff", "--name-only", `${point}..HEAD`).out.split("\n").filter(Boolean);
+  return git(cwd, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", `${point}..HEAD`).out.split("\n").filter(Boolean);
 }
 
 /** Tier 0 when only documentation changes, 2 when a file matches the repo's `risk.tier2`, else 1. */
