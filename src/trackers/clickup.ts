@@ -154,7 +154,8 @@ export function clickupTracker({
     if (status === 401)
       throw new LthError(`ClickUp refused the token: ${said}`, `check the token in ${tokenFile(env)}, then run lth again`);
 
-    if (status === 404 || /not found|does not exist/i.test(String(err ?? "")))
+    // Only a read is about a missing task: a write refused as "does not exist" (a status the list lacks) is not.
+    if (status === 404 || (method === "GET" && /not found|does not exist/i.test(String(err ?? ""))))
       throw new LthError(`not found on ClickUp: ${said}`, "check the id", 3);
 
     if (status >= 400) throw new LthError(`ClickUp refused it: ${said}`, `check the task and the repo's ClickUp settings${maybe}`);

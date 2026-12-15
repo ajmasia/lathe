@@ -117,6 +117,13 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
   if (inWorktree) checkLimit(id);
 
   const raw = tracker.fetchIssue(issue);
+
+  // One task, one folder: a task started by another of its ids (a ClickUp task's own id, when it has a
+  // custom one) would be a second task on the same branch.
+  if (raw.id !== issue) {
+    return act(`${issue} is ${raw.id} on ${tracker.name}`, `start it by that id: lth work start ${raw.id}`, { id: raw.id });
+  }
+
   const base = after === undefined ? gitFacts(cwd).base : parentBranch(id, after);
   const now = new Date().toISOString();
   const state = {

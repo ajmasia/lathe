@@ -372,3 +372,37 @@ test("checklists fill an empty criteria heading of the description, which is the
 
   assert.deepEqual(criteriaOf(adapter(t, state).tracker.fetchIssue("PD-7").body), ["- [ ] Works"]);
 });
+
+test("a write ClickUp refuses as does not exist is a refusal, not a missing task", (t) => {
+  const { tracker } = adapter(t, clickupState(0), { "in-progress": "doing", done: "done" });
+
+  assert.throws(
+    () => tracker.setStatus("PD-7", "in-progress"),
+    (e: unknown) => e instanceof LthError && e.code !== 3 && /refused it: Status does not exist/.test(e.message),
+  );
+});
+
+test("a task started by its own id when it has a custom id is refused, naming the id to start it by", (t) => {
+  const state = clickupState(0);
+
+  state.tasks[0]!.creator = { username: "jroe" };
+
+  const cu = clickupEnv(t, server.port, state);
+  const gh = standIns(t);
+  const env = withStandIns(cu.env, gh);
+  const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
+
+  for (const [key, value] of [
+    ["tracker", "clickup"],
+    ["clickup.workspace", "W1"],
+    ["git.base", "main"],
+  ]) {
+    lth(repo, env, "config", "set", key!, value!);
+  }
+
+  const r = lth(repo, env, "work", "start", "86c7");
+
+  assert.equal(r.code, 3, JSON.stringify(r.json));
+  assert.match(r.json.hint ?? "", /lth work start PD-7/);
+  assert.equal(git(repo, env, "symbolic-ref", "--short", "HEAD"), "main");
+});
