@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -485,4 +485,93 @@ test("the shape check: a reference to another issue does not count, and the titl
   assert.equal(shapeProblems("feat: x", BODY("12"), "Closes #1").length, 1);
   assert.equal(shapeProblems("feat(forge): " + "a".repeat(100), BODY("6"), "Closes #6").length, 1);
   assert.deepEqual(shapeProblems("feat(forge): " + "a".repeat(80), BODY("6"), "Closes #6"), []);
+});
+
+test("lth pr checks reads required checks from the pull request's own base, even when it moved", (t) => {
+  const { env, repo } = inReview(t);
+  const state = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+
+  state.pulls["owner/repo"][0].base = "release";
+  state.protection = { "owner/repo@release": ["e2e"] };
+  state.checkRuns = { ["f".repeat(40)]: [{ name: "test", status: "completed", conclusion: "success" }] };
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(state));
+
+  const r = lth(repo, env, "pr", "checks");
+
+  assert.equal(r.json.data.state, "missing");
+  assert.deepEqual(r.json.data.missing, ["e2e"]);
+});
+
+test("a stacked task whose parent merged targets where the forge says the parent went", (t) => {
+  const { env, repo, home } = inReview(t);
+  const state = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+
+  state.issues["owner/repo#7"] = { ...state.issues["owner/repo#6"], number: 7, title: "Stacked work", comments: [] };
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(state));
+  lth(repo, env, "work", "start", "7", "--after", "6");
+  merge(env.FAKE_GH_STATE!);
+
+  const merged = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+
+  // As if the parent's own pull request had been retargeted when its parent merged.
+  merged.pulls["owner/repo"][0].base = "trunk";
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(merged));
+  writeFileSync(join(repo, "c.txt"), "c\n");
+  git(repo, env, "add", "c.txt");
+  git(repo, env, "commit", "-q", "-m", "feat(forge): c");
+
+  for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
+
+  lth(repo, env, "work", "push");
+
+  const file = join(home, "pr7.md");
+
+  writeFileSync(file, BODY("7"));
+
+  assert.equal(lth(repo, env, "pr", "create", "--title", "feat(forge): stacked", "--body-file", file).json.data.base, "trunk");
+});
+
+test("a pull request preview says so loudly when the scanner itself failed", (t) => {
+  const { env, repo, home } = built(t);
+  const bin = join(home, "bin");
+  const file = join(home, "pr.md");
+
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gitleaks"), "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+  writeFileSync(file, BODY("6"));
+  lth(repo, env, "work", "push");
+
+  const r = lth(repo, { ...env, PATH: `${bin}:${env.PATH}` }, "pr", "create", "--title", "feat(forge): delivery", "--body-file", file);
+
+  assert.equal(r.code, 3);
+  assert.match(r.json.data.warning, /the scanner failed/);
+});
+
+test("a task whose pull request was opened and merged outside lth still closes to done", (t) => {
+  const { env, repo } = built(t);
+  const state = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+
+  lth(repo, env, "work", "push");
+  state.pulls = {
+    "owner/repo": [
+      {
+        number: 77,
+        title: "t",
+        body: "b",
+        head: "feat/6-github-on-the-contract",
+        base: "main",
+        sha: "f".repeat(40),
+        state: "closed",
+        merged: true,
+        draft: false,
+        assignees: [],
+      },
+    ],
+  };
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(state));
+
+  const r = lth(repo, env, "work", "close", "6");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.task, "done");
 });

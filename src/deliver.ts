@@ -188,7 +188,8 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
   if (pr.state !== "merged") return { line: `Stacked on #${pr.number}: merge it first.`, base };
 
   // The parent is merged: its branch is done with, so the pull request goes where the parent's went.
-  return { base: readState(taskDir(id, parent))?.base ?? pr.base };
+  // The forge's own base for it: its branch may have been retargeted when its own parent merged.
+  return { base: pr.base };
 }
 
 /**
@@ -246,9 +247,9 @@ export function createPr(
   }
 
   const text = `${opts.title}\n\n${body}`;
-  const findings = [task.branch, opts.title, body].flatMap(
-    (t, i) => scan(t, cwd, home, ["the branch name", "the title", "the description"][i]).findings,
-  );
+  const scans = [task.branch, opts.title, body].map((t, i) => scan(t, cwd, home, ["the branch name", "the title", "the description"][i]));
+  const findings = scans.flatMap((s) => s.findings);
+  const scanWarning = scans.find((s) => s.warning)?.warning;
 
   if (findings.length > 0) {
     return act(`This pull request would publish ${findings.map((f) => `${f.kind} in ${f.where}`).join("; ")}`, RECOVER);
@@ -270,10 +271,15 @@ export function createPr(
       body,
       hash,
       ...(review ? { review } : {}),
-      ...(review && !review.ran
-        ? { warning: `WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.` }
-        : {}),
     };
+    const warnings = [
+      ...(scanWarning ? [scanWarning] : []),
+      ...(review && !review.ran
+        ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
+        : []),
+    ];
+
+    if (warnings.length > 0) Object.assign(preview, { warning: warnings.join(" ") });
 
     return act(
       "preview: show this exact title, description and branch (and the second review, if any) to the user, and open it only after their OK",
@@ -349,7 +355,6 @@ function required(forge: Forge, cwd: string, base: string): { names: string[]; f
 /** `lth pr checks [<issue>] [--wait] [--timeout <s>]`: the task's pull request's CI, typed; with `--wait`, until it settles. */
 export function prChecks(forge: Forge, cwd: string, opts: { issue?: string; wait: boolean; timeout: number }): Result {
   const { task } = currentTask(cwd, opts.issue);
-  const req = required(forge, cwd, task.base);
   const interval = Number(process.env.LTH_POLL_MS) || 30_000;
   const deadline = Date.now() + opts.timeout * 1000;
 
@@ -358,6 +363,8 @@ export function prChecks(forge: Forge, cwd: string, opts: { issue?: string; wait
 
     if (!pr) return act(`${task.branch} has no pull request`, "open it with lth pr create");
 
+    // The pull request's own base: a stacked one may have been retargeted since the task recorded it.
+    const req = required(forge, cwd, pr.base);
     const checks = forge.checks(pr.headSha);
     const { state, missing } = ciState(checks, req.names);
     const data = { pr, state, checks, required: req.names, requiredFrom: req.from, missing };
@@ -455,7 +462,11 @@ export function closeTask(
   }
 
   const wasDone = task.state === "done";
-  const final = wasDone ? task : task.state === "in_review" ? moveTask(dir, "done") : task;
+  // A pull request opened or merged outside lth is the task's too: the task goes through review to done.
+  const final =
+    wasDone || !["built", "delivering", "in_review"].includes(task.state)
+      ? task
+      : advance(dir, task, ["built", "delivering", "in_review", "done"]);
 
   appendEvent(dir, { event: "closed", issue: closed, summary, status });
 
