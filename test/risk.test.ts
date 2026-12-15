@@ -67,6 +67,22 @@ test("lth's part goes under the author's Risk section, or as a new section at th
   assert.equal(withRisk("## Problem\nx\n\n## Risk\n", part), `## Problem\nx\n\n## Risk\n\n${part}\n`);
 });
 
+test("headings inside fenced code are not sections, and a large change is summed up", () => {
+  const part = "**Tier 1**: code changes.";
+  const sample = "## Testing\n\n```md\n## Risk\nnot this\n```\n";
+  const shell = "## Risk\nRun:\n\n```sh\n# reset the cache\nnpm test\n```\n";
+
+  assert.equal(withRisk(sample, part), `${sample}\n## Risk\n\n${part}\n`);
+  assert.equal(withRisk(shell, part), `${shell}\n${part}\n`);
+
+  const files = Array.from({ length: 2000 }, (_, i) => `src/m${i % 60}/f${i}.ts`);
+  const text = riskText(riskOf(files, []));
+
+  assert.ok(text.length < 20_000, `${text.length} characters: a forge takes about 65 000 in all`);
+  assert.match(text, /and 23 more files/);
+  assert.match(text, /- 20 more areas, 660 files/);
+});
+
 test("the author no longer has to write the Risk section", () => {
   const body = "## Problem\nCloses #6\n\n## Solution\ns\n\n## Testing\nt\n\n## How to revert\nr\n";
 

@@ -56,22 +56,61 @@ export function riskOf(files: string[], sensitive: string[]): Risk {
   return { tier: 1, why: "code changes", areas: grouped };
 }
 
-/** lth's part of the Risk section. */
-export function riskText(risk: Risk): string {
-  const lines = risk.areas.map(({ area, files }) => `- \`${area}\`: ${files.map((f) => `\`${f}\``).join(", ")}`);
+/** At most this many files named per area, and areas listed: a forge caps a description's length. */
+const FILES_PER_AREA = 10;
+const AREAS = 40;
 
-  return [`**Tier ${risk.tier}**: ${risk.why}.`, "", ...lines].join("\n");
+/** lth's part of the Risk section; a large change is summed up past the caps. */
+export function riskText(risk: Risk): string {
+  const more = (n: number, what: string) => (n > 0 ? ` and ${n} more ${what}` : "");
+  const lines = risk.areas.slice(0, AREAS).map(
+    ({ area, files }) =>
+      `- \`${area}\`: ${files
+        .slice(0, FILES_PER_AREA)
+        .map((f) => `\`${f}\``)
+        .join(", ")}${more(files.length - FILES_PER_AREA, "files")}`,
+  );
+  const rest = risk.areas.slice(AREAS);
+
+  if (rest.length > 0) lines.push(`- ${rest.length} more areas, ${rest.reduce((n, a) => n + a.files.length, 0)} files`);
+
+  return [`**Tier ${risk.tier}**: ${risk.why.length > 500 ? risk.why.slice(0, 499) + "…" : risk.why}.`, "", ...lines].join("\n");
+}
+
+/** Each line's kind: a heading outside any fenced code block, or anything else. */
+function headingsOf(lines: string[]): boolean[] {
+  let fence: string | undefined;
+
+  return lines.map((l) => {
+    const open = /^\s*(`{3,}|~{3,})/.exec(l);
+
+    if (fence) {
+      if (open && open[1]!.startsWith(fence[0]!) && open[1]!.length >= fence.length) fence = undefined;
+
+      return false;
+    }
+
+    if (open) {
+      fence = open[1];
+
+      return false;
+    }
+
+    return /^#{1,2}\s/.test(l);
+  });
 }
 
 /** The body with lth's Risk part: under the author's own Risk section when there is one, else as a new section at the end. */
 export function withRisk(body: string, text: string): string {
   const lines = body.replace(/\s+$/, "").split("\n");
-  const at = lines.findIndex((l) => /^##\s+risk\s*$/i.test(l.trim()));
+  // Headings count only outside fenced code blocks: a sample there is not the author's section.
+  const heading = headingsOf(lines);
+  const at = lines.findIndex((l, i) => heading[i] && /^##\s+risk\s*$/i.test(l.trim()));
 
   if (at < 0) return `${lines.join("\n")}\n\n## Risk\n\n${text}\n`;
 
   // The author's section runs to the next heading of the same level or above.
-  let end = lines.findIndex((l, i) => i > at && /^#{1,2}\s/.test(l));
+  let end = heading.findIndex((h, i) => i > at && h);
 
   if (end < 0) end = lines.length;
 
