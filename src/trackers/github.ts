@@ -218,9 +218,9 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       const runs = (gh(["--paginate", "--slurp", `repos/${repo}/commits/${sha}/check-runs?per_page=100`]) as { check_runs?: unknown[] }[])
         .flatMap((p) => p.check_runs ?? [])
         .map((r) => r as Record<string, unknown>);
-      const statuses = ((gh([`repos/${repo}/commits/${sha}/status`]) as { statuses?: unknown[] }).statuses ?? []).map(
-        (s) => s as Record<string, unknown>,
-      );
+      const statuses = (gh(["--paginate", "--slurp", `repos/${repo}/commits/${sha}/status?per_page=100`]) as { statuses?: unknown[] }[])
+        .flatMap((p) => p.statuses ?? [])
+        .map((s) => s as Record<string, unknown>);
 
       const fromRun = (r: Record<string, unknown>): CheckRun["state"] => {
         if (r.status !== "completed") return "pending";

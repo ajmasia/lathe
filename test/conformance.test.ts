@@ -309,3 +309,11 @@ test("github: closing an issue twice closes it once", (t) => {
   assert.equal(forge.closeIssue("6"), "closed");
   assert.equal(forge.closeIssue("6"), "already");
 });
+
+test("github: commit statuses are read over every page", (t) => {
+  const sha = "c".repeat(40);
+  const statuses = Array.from({ length: 130 }, (_, i) => ({ context: `s${i}`, state: "success" }));
+  const { forge } = ghForge(t, { statuses: { [sha]: statuses } });
+
+  assert.equal(forge.checks(sha).length, 130);
+});

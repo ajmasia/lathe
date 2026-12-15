@@ -16,7 +16,10 @@ import { LthError } from "../output.ts";
  * one JSON request on stdin and one JSON answer on stdout per operation. Only that process gets any
  * credential it needs; lathe passes none.
  */
-export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env): Tracker & Forge {
+export function toolTracker(
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Tracker & Forge & { contracts: Capabilities["contracts"] } {
   const command = `lth-tool-${name}`;
   let capabilities: Capabilities | undefined;
 
@@ -89,6 +92,11 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
 
   return {
     name: `tool:${name}`,
+
+    /** The contracts the adapter says it implements: a tracker-only one is never asked as a forge. */
+    get contracts() {
+      return caps().contracts;
+    },
 
     get readOnly() {
       return caps().readOnly === true;

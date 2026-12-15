@@ -34,7 +34,8 @@ const issue = {
 };
 
 if (process.env.STANDIN_BROKEN === "1") answer({ ok: true, data: { id: 7 } });
-else if (request.op === "capabilities") answer({ ok: true, data: { name: "standin", readOnly, contracts: ["tracker", "forge"] } });
+else if (request.op === "capabilities")
+  answer({ ok: true, data: { name: "standin", readOnly, contracts: (process.env.STANDIN_CONTRACTS ?? "tracker,forge").split(",") } });
 else if (request.op === "viewer") answer({ ok: true, data: "standin-user" });
 else if (request.op === "issue.fetch") {
   answer(request.args.id === id ? { ok: true, data: issue } : { ok: false, error: `issue ${request.args.id} not found`, notFound: true });

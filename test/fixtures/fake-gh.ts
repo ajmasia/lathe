@@ -234,9 +234,17 @@ const runsMatch =
 
 if (runsMatch) out([{ check_runs: state.checkRuns?.[runsMatch[1]!] ?? [] }]);
 
-const statusMatch = rest.length === 1 ? /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]+)\/status$/.exec(rest[0]!) : null;
+const statusMatch =
+  rest.length === 3 && rest[0] === "--paginate" ? /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]+)\/status\?per_page=100$/.exec(rest[2]!) : null;
 
-if (statusMatch) out({ statuses: state.statuses?.[statusMatch[1]!] ?? [] });
+if (statusMatch) {
+  const all = state.statuses?.[statusMatch[1]!] ?? [];
+  const pages = [];
+
+  for (let i = 0; i < Math.max(1, all.length); i += 100) pages.push({ statuses: all.slice(i, i + 100) });
+
+  out(pages);
+}
 
 const protMatch =
   rest.length === 1 ? /^repos\/([^/]+\/[^/]+)\/branches\/([^/]+)\/protection\/required_status_checks$/.exec(rest[0]!) : null;

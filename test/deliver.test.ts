@@ -369,3 +369,120 @@ test("a stacked task's pull request targets its parent's branch and starts with 
   assert.equal(preview.json.data.base, "feat/6-github-on-the-contract");
   assert.ok(preview.json.data.body.startsWith("Stacked on #100: merge it first.\n\n"));
 });
+
+test("a push with more unpushed commits than the scanner reads goes ahead with a warning and an event", (t) => {
+  const { env, repo, taskLog } = built(t);
+
+  for (let i = 0; i < 201; i++) git(repo, env, "commit", "-q", "--allow-empty", "-m", `chore: ${i}`);
+
+  const r = lth(repo, env, "work", "push");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.match(r.json.data.warning, /checked only the newest unpushed commits/);
+  assert.match(taskLog(), /scanner-partial/);
+});
+
+test("a push a server hook refuses keeps git's reason, not a rewrite hint", (t) => {
+  const { env, repo, bare } = built(t);
+
+  writeFileSync(join(bare, "hooks", "pre-receive"), "#!/bin/sh\necho 'policy: no pushes today' >&2\nexit 1\n", { mode: 0o755 });
+
+  const r = lth(repo, env, "work", "push");
+
+  assert.equal(r.code, 1, JSON.stringify(r.json));
+  assert.doesNotMatch(r.json.hint ?? "", /--force/);
+});
+
+test("an open pull request lth did not open becomes the task's, and the task moves to in review", (t) => {
+  const { env, repo, home, taskLog } = built(t);
+  const file = join(home, "pr.md");
+  const state = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+
+  lth(repo, env, "work", "push");
+  state.pulls = {
+    "owner/repo": [
+      {
+        number: 55,
+        title: "t",
+        body: "b",
+        head: "feat/6-github-on-the-contract",
+        base: "main",
+        sha: "f".repeat(40),
+        state: "open",
+        merged: false,
+        draft: false,
+        assignees: [],
+      },
+    ],
+  };
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(state));
+  writeFileSync(file, BODY("6"));
+
+  const r = lth(repo, env, "pr", "create", "--title", "feat(forge): delivery", "--body-file", file);
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.created, false);
+  assert.equal(r.json.data.task.state, "in_review");
+  assert.equal(r.json.data.task.pr, "55");
+  assert.match(taskLog(), /pr-adopted/);
+});
+
+test("a stacked task whose parent was merged targets the parent's base, with no stacked line", (t) => {
+  const { env, repo, home } = inReview(t);
+  const state = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+
+  state.issues["owner/repo#7"] = { ...state.issues["owner/repo#6"], number: 7, title: "Stacked work", comments: [] };
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(state));
+  lth(repo, env, "work", "start", "7", "--after", "6");
+  merge(env.FAKE_GH_STATE!);
+  writeFileSync(join(repo, "c.txt"), "c\n");
+  git(repo, env, "add", "c.txt");
+  git(repo, env, "commit", "-q", "-m", "feat(forge): c");
+
+  for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
+
+  lth(repo, env, "work", "push");
+
+  const file = join(home, "pr7.md");
+
+  writeFileSync(file, BODY("7"));
+
+  const preview = lth(repo, env, "pr", "create", "--title", "feat(forge): stacked", "--body-file", file);
+
+  assert.equal(preview.json.data.base, "main");
+  assert.equal(preview.json.data.body, BODY("7"));
+});
+
+test("a read-only tracker is never asked to close the issue; the task still closes and the user is told", (t) => {
+  const { env, repo } = inReview(t);
+  const ro = { ...env, STANDIN_READONLY: "1", STANDIN_ID: "6" };
+
+  merge(env.FAKE_GH_STATE!);
+  lth(repo, ro, "config", "set", "tracker", "tool:standin");
+  lth(repo, ro, "config", "set", "forge", "github");
+
+  const r = lth(repo, ro, "work", "close", "6");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.match(r.json.data.issue, /read-only, close it by hand/);
+  assert.equal(r.json.data.task, "done");
+});
+
+test("a tracker-only external adapter is never asked as a forge: GitHub answers for the remote", (t) => {
+  const { env, repo } = inReview(t);
+  const ext = { ...env, STANDIN_CONTRACTS: "tracker", STANDIN_ID: "6" };
+
+  setChecks(env.FAKE_GH_STATE!, [{ name: "test", status: "completed", conclusion: "success" }]);
+  lth(repo, ext, "config", "set", "tracker", "tool:standin");
+
+  const r = lth(repo, ext, "pr", "checks", "6");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.pr.number, "100");
+});
+
+test("the shape check: a reference to another issue does not count, and the title as a whole is at most 100 characters", () => {
+  assert.equal(shapeProblems("feat: x", BODY("12"), "Closes #1").length, 1);
+  assert.equal(shapeProblems("feat(forge): " + "a".repeat(100), BODY("6"), "Closes #6").length, 1);
+  assert.deepEqual(shapeProblems("feat(forge): " + "a".repeat(80), BODY("6"), "Closes #6"), []);
+});

@@ -62,7 +62,13 @@ export function pushTask(cwd: string, home: string, force: boolean): Result {
   let warning: string | undefined;
 
   try {
-    const findings = checkOutbound(`git push origin ${quoted(task.branch)}`, cwd, home).flatMap((r) => r.findings);
+    const results = checkOutbound(`git push origin ${quoted(task.branch)}`, cwd, home);
+    const findings = results.flatMap((r) => r.findings);
+
+    if (results.some((r) => r.truncated)) {
+      warning = "WARNING: the outbound scanner checked only the newest unpushed commits of this push; the rest went unchecked.";
+      appendEvent(dir, { event: "scanner-partial", action: "push" });
+    }
 
     if (findings.length > 0) {
       const list = findings.map((f) => `${f.kind} in ${f.where}`).join("; ");
@@ -96,7 +102,8 @@ export function pushTask(cwd: string, home: string, force: boolean): Result {
         .split("\n")
         .find((l) => /rejected|error|fatal/.test(l)) ?? r.stderr.trim();
 
-    if (/non-fast-forward|fetch first|stale info|rejected/.test(r.stderr)) {
+    // A rewrite or a stale lease; a server hook or rule refusing the push (`remote rejected`) is not one.
+    if (/non-fast-forward|fetch first|stale info/.test(r.stderr) && !/remote rejected/.test(r.stderr)) {
       return act(
         `the push was refused: ${first}`,
         force
@@ -124,7 +131,9 @@ export function pushTask(cwd: string, home: string, force: boolean): Result {
 }
 
 /** ai-rig's pull request shape: a Conventional Commits title and these sections, in its description. */
-const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([a-z0-9][a-z0-9/._-]*\))?!?: \S.{0,99}$/;
+const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([a-z0-9][a-z0-9/._-]*\))?!?: \S.*$/;
+
+const TITLE_MAX = 100;
 
 const SECTIONS = ["Problem", "Solution", "Testing", "How to revert", "Risk"];
 
@@ -144,11 +153,15 @@ export function shapeProblems(title: string, body: string, closes: string): stri
       : [],
   );
 
-  if (!TITLE.test(title)) problems.push("the title is not `type(scope): summary` (Conventional Commits, at most 100 characters)");
+  if (!TITLE.test(title) || title.length > TITLE_MAX)
+    problems.push("the title is not `type(scope): summary` (Conventional Commits, at most 100 characters)");
 
   for (const s of SECTIONS) if (!headings.includes(s.toLowerCase())) problems.push(`no \`## ${s}\` section`);
 
-  if (!body.includes(closes)) problems.push(`no \`${closes}\` in the description`);
+  // `Closes #12` must not pass for issue 1: the reference ends where the number does.
+  const escaped = closes.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  if (!new RegExp(`(^|\\s)${escaped}(?![\\w/-])`, "m").test(body)) problems.push(`no \`${closes}\` in the description`);
 
   if (ATTRIBUTION.test(body)) problems.push("an AI attribution line: lathe's pull requests carry none");
 
@@ -156,11 +169,11 @@ export function shapeProblems(title: string, body: string, closes: string): stri
 }
 
 /** The pull request a stacked task's description starts with, or an error when the parent has none yet. */
-function stackedLine(forge: Forge, cwd: string, base: string): string | undefined {
+function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; base: string } {
   const { id } = repoIdentity(cwd);
   const parent = taskOfBranch(id, base);
 
-  if (!parent) return undefined;
+  if (!parent) return { base };
 
   const pr = forge.pullRequest(base);
 
@@ -172,7 +185,10 @@ function stackedLine(forge: Forge, cwd: string, base: string): string | undefine
     );
   }
 
-  return pr.state === "merged" ? undefined : `Stacked on #${pr.number}: merge it first.`;
+  if (pr.state !== "merged") return { line: `Stacked on #${pr.number}: merge it first.`, base };
+
+  // The parent is merged: its branch is done with, so the pull request goes where the parent's went.
+  return { base: readState(taskDir(id, parent))?.base ?? pr.base };
 }
 
 /**
@@ -193,7 +209,16 @@ export function createPr(
   const { dir, task } = currentTask(cwd);
   const existing = forge.pullRequest(task.branch);
 
-  if (existing && existing.state === "open") return done({ task, pr: existing, created: false });
+  // A pull request already open (opened by hand, or by a call that timed out after the forge took it)
+  // is the task's: the task moves to in review and records it, as if lth had opened it.
+  if (existing && existing.state === "open") {
+    if (["built", "delivering"].includes(task.state)) {
+      writeState(dir, { ...advance(dir, task, ["built", "delivering", "in_review"]), pr: existing.number });
+      appendEvent(dir, { event: "pr-adopted", number: existing.number, url: existing.url });
+    }
+
+    return done({ task: readState(dir), pr: existing, created: false });
+  }
 
   if (!["built", "delivering"].includes(task.state)) {
     return act(`the task is ${task.state}: a pull request opens for a built task`, `finish it, then lth work move ${task.issue} built`);
@@ -205,8 +230,9 @@ export function createPr(
   if (head !== remote) return act(`${task.branch} on the remote is not this commit`, "push it first: lth work push");
 
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
-  const stacked = stackedLine(forge, cwd, task.base);
-  const body = (stacked ? `${stacked}\n\n` : "") + readBody(opts.file);
+  const stacked = stackedOn(forge, cwd, task.base);
+  const base = stacked.base;
+  const body = (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file);
   const problems = shapeProblems(opts.title, body, closes);
 
   if (problems.length > 0) {
@@ -229,7 +255,7 @@ export function createPr(
   }
 
   const repo = repoIdentity(cwd).id;
-  const hash = hashOf(forge.name, repo, `${task.base}<-${task.branch}${opts.draft ? " draft" : ""}`, text);
+  const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text);
   const again = `lth pr create --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
 
   if (opts.approve === undefined) {
@@ -238,7 +264,7 @@ export function createPr(
       forge: forge.name,
       repo,
       head: task.branch,
-      base: task.base,
+      base,
       draft: opts.draft,
       title: opts.title,
       body,
@@ -265,13 +291,13 @@ export function createPr(
     title: opts.title,
     body,
     head: task.branch,
-    base: task.base,
+    base,
     draft: opts.draft,
     assignee: forge.viewer(),
   });
   const moved = advance(dir, task, ["built", "delivering", "in_review"]);
 
-  writeState(dir, { ...moved, pr: opened.number });
+  writeState(dir, { ...moved, base, pr: opened.number });
   appendEvent(dir, { event: "pr-opened", hash, number: opened.number, url: opened.url });
 
   return done({
@@ -416,13 +442,16 @@ export function closeTask(
     }
   }
 
-  const closed = tracker.closeIssue(issue);
-  let status = "cleared";
+  // A tracker that says it is read-only is never written to: the user closes the issue by hand.
+  const closed = tracker.readOnly ? `not closed: ${tracker.name} is read-only, close it by hand` : tracker.closeIssue(issue);
+  let status = tracker.readOnly ? "not cleared: read-only tracker" : "cleared";
 
-  try {
-    tracker.setStatus(issue, "");
-  } catch (e) {
-    status = `not cleared (${e instanceof Error ? e.message : String(e)})`;
+  if (!tracker.readOnly) {
+    try {
+      tracker.setStatus(issue, "");
+    } catch (e) {
+      status = `not cleared (${e instanceof Error ? e.message : String(e)})`;
+    }
   }
 
   const wasDone = task.state === "done";

@@ -35,12 +35,24 @@ export function trackerFor(cwd: string): Tracker & Forge {
   throw new LthError("this repo has no tracker set", "set it with lth config set tracker github (or tool:<name>)");
 }
 
-/** The repo's forge: `forge` in its config, else the tracker's own adapter (GitHub is both). */
+/**
+ * The repo's forge: `forge` in its config, else the tracker's own adapter when it is a forge too (GitHub
+ * is both; an external adapter says so in its capabilities), else GitHub when the remote is on github.com.
+ */
 export function forgeFor(cwd: string): Forge {
   const { id } = repoIdentity(cwd);
   const configured = getValue(readRepoConfig(id), "forge");
 
   if (typeof configured === "string" && configured !== "") return trackerNamed(configured, cwd);
 
-  return trackerFor(cwd);
+  const tracker: Tracker & Forge & { contracts?: string[] } = trackerFor(cwd);
+
+  if (!tracker.name.startsWith("tool:") || tracker.contracts?.includes("forge")) return tracker;
+
+  if (id.startsWith("github.com/")) return trackerNamed("github", cwd);
+
+  throw new LthError(
+    `${tracker.name} is not a forge, and this repo has no forge set`,
+    "set it with lth config set forge github (or tool:<name>)",
+  );
 }
