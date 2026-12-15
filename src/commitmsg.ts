@@ -11,6 +11,28 @@ export interface Limits {
 
 export const DEFAULT_LIMITS: Limits = { subjectMax: 72, bodyMaxLines: 10 };
 
+/** `git commit`'s short options that take a value, attached or as the next word. */
+const SHORT_VALUES = new Set(["m", "F", "C", "c", "t"]);
+
+/** Short options whose value can only be attached (`-unormal`, `-S<keyid>`): the rest of the word. */
+const OPTIONAL_VALUE = new Set(["u", "S"]);
+
+/** Long options that take the next word as their value when it is not attached with `=`. */
+const LONG_VALUES = new Set([
+  "--message",
+  "--file",
+  "--reuse-message",
+  "--reedit-message",
+  "--fixup",
+  "--squash",
+  "--author",
+  "--date",
+  "--template",
+  "--cleanup",
+  "--trailer",
+  "--pathspec-from-file",
+]);
+
 /**
  * The message a `git commit` with these words would get, built as git builds it: each `-m` a
  * paragraph, `-F` the file (or stdin), in order. Undefined when git would open an editor or reuse a
@@ -24,16 +46,42 @@ export function messageOf(cwd: string, words: string[], stdin?: string): string 
     const w = words[i]!;
     const next = words[i + 1];
 
-    if ((w === "-m" || w === "--message" || /^-[a-zA-Z]*m$/.test(w)) && next !== undefined) {
-      paragraphs.push(next);
-      i++;
-    } else if (w.startsWith("--message=")) paragraphs.push(w.slice(10));
-    else if (/^-[a-zA-Z]*m./.test(w) && !w.startsWith("--")) paragraphs.push(w.slice(w.indexOf("m") + 1));
-    else if ((w === "-F" || w === "--file") && next !== undefined) {
-      file = next;
-      i++;
-    } else if (w.startsWith("--file=")) file = w.slice(7);
-    else if (/^-F./.test(w)) file = w.slice(2);
+    if (w === "--") break;
+
+    if (w.startsWith("--")) {
+      const [name, value] = w.includes("=") ? [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)] : [w, undefined];
+      const taken = value ?? (LONG_VALUES.has(name) ? next : undefined);
+
+      if (value === undefined && LONG_VALUES.has(name)) i++;
+
+      if (taken === undefined) continue;
+
+      if (name === "--message") paragraphs.push(taken);
+      else if (name === "--file") file = taken;
+
+      continue;
+    }
+
+    if (!w.startsWith("-") || w === "-") continue;
+
+    // A cluster of short options (`-am text`, `-aFfile`): the first that takes a value ends it.
+    for (let k = 1; k < w.length; k++) {
+      const o = w[k]!;
+
+      if (OPTIONAL_VALUE.has(o)) break;
+
+      if (!SHORT_VALUES.has(o)) continue;
+
+      const attached = w.slice(k + 1);
+      const value = attached !== "" ? attached : next;
+
+      if (attached === "") i++;
+
+      if (value !== undefined && o === "m") paragraphs.push(value);
+      else if (value !== undefined && o === "F") file = value;
+
+      break;
+    }
   }
 
   if (paragraphs.length > 0) return paragraphs.join("\n\n");

@@ -83,6 +83,20 @@ test("the message is read as git builds it: several -m are paragraphs, -F reads 
   assert.equal(messageOf(dir, ["-F", "missing.txt"]), undefined, "a file git cannot read either");
 });
 
+test("a value attached to another short option is not read as a message, and -F in a cluster is", (t) => {
+  const dir = tempDir(t);
+
+  writeFileSync(join(dir, "msg.txt"), "feat: from a file\n");
+
+  assert.equal(messageOf(dir, ["-unormal", "-m", long]), long);
+  assert.equal(messageOf(dir, ["-Smykey", "-m", "feat: a"]), "feat: a");
+  assert.equal(messageOf(dir, ["-Ctmp", "-m", "feat: a"]), "feat: a");
+  assert.equal(messageOf(dir, ["--author", "Ann -m", "-m", "feat: a"]), "feat: a");
+  assert.equal(messageOf(dir, ["-aF", "msg.txt"]), "feat: from a file\n");
+  assert.equal(messageOf(dir, ["-aFmsg.txt"]), "feat: from a file\n");
+  assert.equal(messageOf(dir, ["-m", "feat: a", "--", "-m"]), "feat: a");
+});
+
 test("git's whitespace cleanup is applied before counting", () => {
   assert.equal(messageProblem("\n\nfeat: a   \n\n\n\nwhy\n\n", LIMITS), undefined);
 });
@@ -110,6 +124,7 @@ test("the hook checks -F files, several -m and heredocs, and lets through what i
 
   assert.match(bash(env, repo, `git commit -m 'feat: a' ${body}`).reason, /12 lines/);
   assert.match(bash(env, repo, `git commit -F - <<'EOF'\n${long}\nEOF`).reason, /82 characters/);
+  assert.notEqual(bash(env, repo, `git commit -F - <<-'EOF'\n\t${"x".repeat(72)}\n\tEOF`).decision, "deny", "<<- strips the tabs");
   assert.notEqual(bash(env, repo, "git commit").decision, "deny", "an editor");
   assert.notEqual(bash(env, repo, "git commit --amend --no-edit").decision, "deny");
 });

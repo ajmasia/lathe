@@ -83,9 +83,12 @@ export function commandWords(command: string): string[] {
 
           at = stop + 1;
 
-          if ((tabs ? line.replace(/^\t+/, "") : line) === delim) break;
+          // Bash strips a `<<-` body's leading tabs, the closing line's included.
+          const text = tabs ? line.replace(/^\t+/, "") : line;
 
-          lines.push(line + "\n");
+          if (text === delim) break;
+
+          lines.push(text + "\n");
         }
 
         words.push("\0" + lines.join(""));
