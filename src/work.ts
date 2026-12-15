@@ -20,6 +20,7 @@ import {
   workTemplate,
   writeState,
 } from "./task.ts";
+import { addWorktree, checkLimit, overlaps, pickPort, prepare } from "./worktree.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -47,12 +48,7 @@ function switchTo(cwd: string, branch: string, base: string): "created" | "switc
     return "switched";
   }
 
-  // The remote's copy when it holds commits the local one lacks; a local parent branch may be ahead.
-  const remote = `refs/remotes/origin/${base}`;
-  const from =
-    hasRef(cwd, remote) && (!hasRef(cwd, `refs/heads/${base}`) || git(cwd, "merge-base", "--is-ancestor", base, remote).ok)
-      ? `origin/${base}`
-      : base;
+  const from = fromRef(cwd, base);
   const r = git(cwd, "switch", "--quiet", "--no-track", "-c", branch, from);
 
   if (!r.ok)
@@ -61,19 +57,27 @@ function switchTo(cwd: string, branch: string, base: string): "created" | "switc
   return "created";
 }
 
+/** Where a new branch starts: the remote's copy of the base when it holds commits the local one lacks; a local parent branch may be ahead. */
+function fromRef(cwd: string, base: string): string {
+  const remote = `refs/remotes/origin/${base}`;
+  const useRemote = hasRef(cwd, remote) && (!hasRef(cwd, `refs/heads/${base}`) || git(cwd, "merge-base", "--is-ancestor", base, remote).ok);
+
+  return useRemote ? `origin/${base}` : base;
+}
+
 /**
  * `lth work start <issue>`: the task's folder (work file, state, event log) outside the repo, its
  * branch from the base, and the issue moved to in progress. Starting a task again keeps what is there
  * and switches back to its branch.
  */
-export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string): Result {
+export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string, inWorktree = false): Result {
   const { id } = repoIdentity(cwd);
   const dir = taskDir(id, issue);
   const files = taskFiles(dir);
   const existing = readState(dir);
 
   if (existing) {
-    const branch = switchTo(cwd, existing.branch, existing.base);
+    const branch = inWorktree || existing.worktree ? worktreeFor(cwd, id, dir, existing) : switchTo(cwd, existing.branch, existing.base);
 
     appendEvent(dir, { event: "resumed-start", branch });
 
@@ -86,6 +90,8 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     return done({ task, files, branch, created: false, next: nextStep(task), ...(warning ? { warning } : {}) });
   }
 
+  if (inWorktree) checkLimit(id);
+
   const raw = tracker.fetchIssue(issue);
   const base = after === undefined ? gitFacts(cwd).base : parentBranch(id, after);
   const now = new Date().toISOString();
@@ -97,19 +103,49 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     base,
     state: "new" as const,
     updatedAt: now,
+    areas: raw.labels.filter((l) => l.startsWith("area/")),
   };
-  const branch = switchTo(cwd, state.branch, base);
+  const near = overlaps(id, issue, state.areas);
+  const branch = inWorktree ? "worktree" : switchTo(cwd, state.branch, base);
 
   writeState(dir, state);
+
+  const setup = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
 
   if (!existsSync(files.work)) writeFileSync(files.work, workTemplate(state, criteriaOf(raw.body)), { mode: 0o600 });
 
   appendEvent(dir, { event: "started", branch: state.branch, base });
 
-  const warning = moveIssue(tracker, dir, state);
+  const warnings = [
+    moveIssue(tracker, dir, readState(dir)!),
+    setup === "worktree" || setup === undefined ? undefined : setup,
+    near.length > 0
+      ? `open tasks share an area with this one (${near.join(", ")}): if they touch the same code, stack on one with lth work start ${issue} --after <issue>`
+      : undefined,
+  ].filter(Boolean);
   const task = readState(dir)!;
 
-  return done({ task, files, branch, created: true, next: nextStep(task), ...(warning ? { warning } : {}) });
+  return done({
+    task,
+    files,
+    branch,
+    created: true,
+    next: nextStep(task),
+    ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
+  });
+}
+
+/** The task's worktree, created and prepared the first time; answers "worktree" or the setup's warning. */
+function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState): string {
+  if (task.worktree && existsSync(task.worktree)) return "worktree";
+
+  const port = pickPort(repoId);
+  const path = addWorktree(cwd, repoId, task.branch, fromRef(cwd, task.base));
+
+  writeState(dir, { ...readState(dir)!, worktree: path, ...(port ? { port } : {}) });
+  appendEvent(dir, { event: "worktree", path, ...(port ? { port } : {}) });
+
+  return prepare(repoId, dir, path, port) ?? "worktree";
 }
 
 /** A stacked task's base: the branch of the task it goes on, which must exist. */

@@ -48,6 +48,11 @@ export interface TaskState {
   issueStatus?: string;
   /** The number of the task's pull request, once lth opened it. */
   pr?: string;
+  /** The task's own worktree, outside the repo, and the port it was given. */
+  worktree?: string;
+  port?: number;
+  /** The issue's `area/*` labels when it started, to warn about overlapping tasks. */
+  areas?: string[];
   updatedAt: string;
 }
 

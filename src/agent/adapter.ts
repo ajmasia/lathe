@@ -59,4 +59,6 @@ export interface AgentAdapter {
   subagentCommand(spec: { system: string; tools: string[]; model?: string }): string[];
   /** The command that starts an interactive session with a first message. */
   sessionCommand(spec: { prompt: string }): string[];
+  /** The command that runs a session with no one attached, to its end, with this first message. */
+  backgroundCommand(spec: { prompt: string }): string[];
 }

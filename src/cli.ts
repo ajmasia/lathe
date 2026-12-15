@@ -16,6 +16,8 @@ import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
+import { board } from "./status.ts";
+import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { moveCommand, resumeTask, startTask } from "./work.ts";
 
@@ -153,19 +155,31 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue>] | lth work move <issue> <state> | lth work push [--force] | lth work close <issue> [--summary-file <f>] [--approve <hash>]",
+      "lth work start <issue> [--after <issue>] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> | lth work push [--force] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
     summary:
-      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it on another task), move it, push its branch through the scanner, or close it after the merge",
-    values: ["after", "summary-file", "approve"],
-    flags: ["force"],
+      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, push its branch through the scanner, close it after the merge, or remove its worktree",
+    values: ["after", "summary-file", "approve", "launcher"],
+    flags: ["force", "worktree"],
     positional: 3,
     run: ([action, issue, state], options) => {
       const cwd = process.cwd();
       const home = process.env.HOME || homedir();
-      const usage = "lth work start <issue> | lth work move <issue> <state> | lth work push | lth work close <issue>";
+      const usage =
+        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push | lth work close <issue> | lth work done <issue>";
 
       if (action === "start" && issue !== undefined && state === undefined)
-        return startTask(trackerFor(cwd), issue, cwd, options.values.after);
+        return startTask(trackerFor(cwd), issue, cwd, options.values.after, options.flags.worktree === true);
+
+      if (action === "open" && issue !== undefined && state === undefined) {
+        const launcher = options.values.launcher;
+
+        if (launcher !== undefined && !["tmux", "print", "background"].includes(launcher))
+          return fail(`unknown launcher: ${launcher}`, "use tmux, print or background");
+
+        return done(openTask(adapterFor(), repoIdentity(cwd).id, issue, launcher as Launcher | undefined));
+      }
+
+      if (action === "done" && issue !== undefined && state === undefined) return done(removeWorktree(cwd, repoIdentity(cwd).id, issue));
 
       if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, cwd);
 
@@ -179,6 +193,18 @@ const commands: Command[] = [
       }
 
       return fail("wrong arguments for work", usage);
+    },
+  },
+  {
+    name: "status",
+    usage: "lth status [--local]",
+    summary: "every task at a glance: its state, worktree, pull request, CI and whether it waits for the user; --local skips the forge",
+    flags: ["local"],
+    run: (_args, options) => {
+      const cwd = process.cwd();
+      const { id } = repoIdentity(cwd);
+
+      return done(board(options.flags.local ? undefined : forgeFor(cwd), id));
     },
   },
   {

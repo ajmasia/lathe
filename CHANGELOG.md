@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Parallel tasks (ADR 0007). `lth work start <issue> --worktree` gives a task its own worktree under
+  `~/.local/share/lth/worktrees/<repo>/<branch>`, outside the repo, runs the repo's `worktree.setup` there with
+  its own `PORT` (from `worktree.port_base`), refuses past `tasks.max` (3 by default), and warns when an open
+  task shares an `area/*` label, proposing `--after`. `lth work open <issue>` starts the agent in the worktree
+  with `lth resume <issue>` as its first message: a new tmux window inside tmux, otherwise the command printed,
+  or `--launcher background` for a session with no one attached, its output kept with the task. `lth status`
+  lists every task with its state, worktree, pull request, CI and whether it waits for the user (`--local`
+  skips the forge). `lth work done <issue>` removes a done task's worktree, never one with changes.
 - Delivery. `lth work push [--force]` pushes the task's branch after the outbound scanner, a rewrite only as
   a lease that must include the remote tip, and reports how far it is behind its base. `lth pr create
   --title <t> --body-file <f>` checks ai-rig's pull request shape (a Conventional Commits title; Problem

@@ -537,4 +537,8 @@ export const claude: AgentAdapter = {
   sessionCommand({ prompt }) {
     return ["claude", "--", prompt];
   },
+
+  backgroundCommand({ prompt }) {
+    return ["claude", "-p", "--", prompt];
+  },
 };
