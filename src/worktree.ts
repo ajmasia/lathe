@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, openSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
-import { git } from "./git.ts";
+import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
 import { appendEvent, readState, taskDir, writeState, type TaskState } from "./task.ts";
@@ -75,10 +75,21 @@ export function addWorktree(cwd: string, repoId: string, branch: string, from: s
 
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 
+  // A worktree folder deleted by hand stays registered in git until pruned, and blocks a new one there.
+  git(cwd, "worktree", "prune");
+
   const exists = git(cwd, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok;
   const r = exists
     ? git(cwd, "worktree", "add", "--quiet", path, branch)
     : git(cwd, "worktree", "add", "--quiet", "--no-track", "-b", branch, path, from);
+
+  if (!r.ok && /already (used by|checked out at) worktree/.test(r.err)) {
+    throw new LthError(
+      `${branch} is checked out in another worktree (${r.err.split("\n")[0]})`,
+      `switch that checkout off ${branch} first (commit or stash its work: it does not move), then lth work start again with --worktree`,
+      3,
+    );
+  }
 
   if (!r.ok)
     throw new LthError(`cannot create the worktree for ${branch}: ${r.err.split("\n")[0]}`, "fix what git says, then lth work start again");
@@ -201,13 +212,15 @@ export function removeWorktree(cwd: string, repoId: string, issue: string): { re
     );
   }
 
-  const r = git(cwd, "worktree", "remove", task.worktree);
+  // From the repo's own checkout: run from inside the worktree, removing it would leave no folder to run in.
+  const main = mainWorktree(cwd) ?? cwd;
+  const r = git(main, "worktree", "remove", task.worktree);
 
   if (!r.ok)
     throw new LthError(`git could not remove the worktree: ${r.err.split("\n")[0]}`, "fix what git says, then lth work done again");
 
   // Deleted only when merged into what git can see; a branch with work not merged stays.
-  const branch = git(cwd, "branch", "-d", task.branch).ok ? "deleted" : "kept";
+  const branch = git(main, "branch", "-d", task.branch).ok ? "deleted" : "kept";
 
   // The state forgets the worktree: starting the task again must not build it anew.
   const rest: TaskState = { ...task };

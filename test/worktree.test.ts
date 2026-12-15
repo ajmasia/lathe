@@ -361,3 +361,41 @@ test("a done task is not started again, and its removed worktree is not built an
   assert.match(r.json.error ?? "", /is done/);
   assert.ok(!existsSync(join(worktrees, "feat", "6-task-6")));
 });
+
+test("a worktree deleted by hand is built again", (t) => {
+  const { env, repo, worktrees } = setup(t);
+  const path = join(worktrees, "feat", "6-task-6");
+
+  lth(repo, env, "work", "start", "6", "--worktree");
+  rmSync(path, { recursive: true, force: true });
+
+  const r = lth(repo, env, "work", "start", "6");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.ok(existsSync(path));
+});
+
+test("lth work done run from inside the worktree still deletes the merged branch", (t) => {
+  const { env, repo, worktrees } = setup(t);
+  const path = join(worktrees, "feat", "6-task-6");
+
+  lth(repo, env, "work", "start", "6", "--worktree");
+
+  for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", "6", s);
+
+  const r = lth(path, env, "work", "done", "6");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.branch, "deleted");
+});
+
+test("a task whose branch is checked out in the main checkout is told how to move it into a worktree", (t) => {
+  const { env, repo } = setup(t);
+
+  lth(repo, env, "work", "start", "6");
+
+  const r = lth(repo, env, "work", "start", "6", "--worktree");
+
+  assert.equal(r.code, 3, JSON.stringify(r.json));
+  assert.match(r.json.hint ?? "", /switch that checkout off feat\/6-task-6 first/);
+});
