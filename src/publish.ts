@@ -330,10 +330,18 @@ export function listIssues(tracker: Tracker, state: string | undefined, labels: 
   if (wanted !== "open" && wanted !== "closed" && wanted !== "all")
     throw new LthError(`not a state: ${wanted}`, "use --state open, closed or all");
 
-  const viewer = tracker.viewer();
-  const issues = tracker.listIssues({ state: wanted, labels }).map((i) => ({ ...i, byOthers: i.author !== viewer }));
+  // A filter by a label the repo does not have would answer an empty list as if it were true.
+  const known = labels.length > 0 ? tracker.labels() : [];
+  const named = labels.map((l) => known.find((k) => k.toLowerCase() === l.toLowerCase()));
+  const unknown = labels.filter((_, i) => named[i] === undefined);
 
-  return done({ tracker: tracker.name, state: wanted, labels, issues });
+  if (unknown.length > 0) return act(`the repo has no label ${unknown.join(", ")}`, "filter by labels the repo has");
+
+  const asNamed = named as string[];
+  const viewer = tracker.viewer();
+  const issues = tracker.listIssues({ state: wanted, labels: asNamed }).map((i) => ({ ...i, byOthers: i.author !== viewer }));
+
+  return done({ tracker: tracker.name, state: wanted, labels: asNamed, issues });
 }
 
 /** A milestone the repo has, or `none` to clear it; anything else is refused, naming it. */
@@ -453,6 +461,10 @@ export function editIssue(
 export function labelIssue(tracker: Tracker, id: string, add: string[], remove: string[]): Result {
   if (add.length === 0 && remove.length === 0) throw new LthError("no label to add or remove", "give --add <label> or --remove <label>");
 
+  const both = add.filter((a) => remove.some((r) => r.toLowerCase() === a.toLowerCase()));
+
+  if (both.length > 0) throw new LthError(`${both.join(", ")} is both added and removed`, "add it or remove it, not both");
+
   const known = tracker.labels();
   // Without case, as GitHub names labels; the change uses the repo's own name.
   const named = (l: string) => known.find((k) => k.toLowerCase() === l.toLowerCase());
@@ -525,9 +537,10 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
       }
     };
 
-    refuses("editing fails", "an edit", () => tracker.editIssue(issue, { title: "lth tools test: write probe" }));
+    // Probes that change nothing if the adapter wrongly accepts them: the issue's own title, no label.
+    // A milestone has no such probe (the issue's own is not in the contract), so it is not probed.
+    refuses("editing fails", "an edit", () => tracker.editIssue(issue, { title: tracker.fetchIssue(issue).title }));
     refuses("labelling fails", "a label change", () => tracker.changeLabels(issue, { add: [], remove: [] }));
-    refuses("setting a milestone fails", "a milestone", () => tracker.setMilestone(issue, null));
   }
 
   const data = { tracker: tracker.name, checks };

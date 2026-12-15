@@ -19,12 +19,12 @@ const firstLine = (s: string) => s.trim().split("\n")[0] ?? "";
 export function githubTracker({ host, repo, env = process.env }: Options): Tracker & Forge {
   let viewer: string | undefined;
 
-  const gh = (args: string[], input?: string): unknown => {
+  const gh = (args: string[], input?: string, timeout = 30_000): unknown => {
     const r = spawnSync("gh", ["api", "--hostname", host, ...args], {
       env,
       input,
       encoding: "utf8",
-      timeout: 30_000,
+      timeout,
       maxBuffer: 256 * 1024 * 1024,
     });
 
@@ -194,7 +194,8 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
     listIssues({ state, labels }) {
       const query = `state=${state}${labels.length > 0 ? `&labels=${encodeURIComponent(labels.join(","))}` : ""}&per_page=100`;
-      const pages = gh(["--paginate", "--slurp", `repos/${repo}/issues?${query}`]) as Record<string, unknown>[][];
+      // Every page of a large repo, pull requests included, in one call: more time than a single request.
+      const pages = gh(["--paginate", "--slurp", `repos/${repo}/issues?${query}`], undefined, 180_000) as Record<string, unknown>[][];
       const login = (u: unknown) => String((u as { login?: unknown } | null)?.login ?? "ghost");
 
       return pages

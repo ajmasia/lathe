@@ -187,3 +187,51 @@ test("labels match without case and change under the repo's own name", (t) => {
   assert.equal(r.code, 0, JSON.stringify(r.json));
   assert.deepEqual(issues()["owner/repo#7"]!.labels, ["area/forge"]);
 });
+
+test("an option of another issue action is refused, naming it, never silently dropped", (t) => {
+  const { home, run } = setup(t);
+  const body = join(home, "body.md");
+
+  writeFileSync(body, "x\n");
+
+  for (const [args, option] of [
+    [["issue", "create", "--title", "T", "--body-file", body, "--milestone", "v0.1"], "--milestone"],
+    [["issue", "edit", "7", "--title", "T", "--label", "type/bug"], "--label"],
+    [["issue", "edit", "7", "--title", "T", "--add", "type/bug"], "--add"],
+    [["issue", "list", "--milestone", "v0.1"], "--milestone"],
+    [["issue", "label", "7", "--add", "type/bug", "--title", "T"], "--title"],
+  ] as const) {
+    const r = run(...args);
+
+    assert.equal(r.code, 1, args.join(" "));
+    assert.match(r.json.error ?? "", new RegExp(option));
+  }
+});
+
+test("a label both added and removed is refused, naming it", (t) => {
+  const { issues, run } = setup(t);
+  const r = run("issue", "label", "7", "--add", "area/forge", "--remove", "AREA/forge");
+
+  assert.equal(r.code, 1);
+  assert.match(r.json.error ?? "", /area\/forge/);
+  assert.deepEqual(issues()["owner/repo#7"]!.labels, ["type/bug"]);
+});
+
+test("a list filter by a label the repo does not have is refused, and one in another case finds it", (t) => {
+  const { run } = setup(t);
+  const bad = run("issue", "list", "--label", "type/bgu");
+
+  assert.equal(bad.code, 3);
+  assert.match(bad.json.error ?? "", /type\/bgu/);
+  assert.deepEqual(
+    run("issue", "list", "--label", "TYPE/Bug").json.data.issues.map((i: { id: string }) => i.id),
+    ["7"],
+  );
+});
+
+test("lth help says every issue action", (t) => {
+  const { run } = setup(t);
+  const issue = (run("help").json.data.commands as { name: string; summary: string }[]).find((c) => c.name === "issue")!;
+
+  for (const word of ["list", "edit", "label", "milestone"]) assert.match(issue.summary, new RegExp(word));
+});

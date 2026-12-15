@@ -95,12 +95,27 @@ const commands: Command[] = [
     usage:
       "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--approve <hash>] | lth issue list [--state open|closed|all] [--label <l>]... | lth issue edit <number> [--title <t>] [--body-file <f>] [--milestone <m>|none] [--approve <hash>] | lth issue label <number> [--add <l>]... [--remove <l>]...",
     summary:
-      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; or a new issue: first the scanner and a preview of the exact title, text and labels, then, with the approved hash, the issue",
+      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; create a new one or edit a title or body (the scanner and a preview of the exact text first, then the approved hash), with the milestone in what is approved; list issues one line each; label one, or set its milestone, directly",
     values: ["title", "body-file", "approve", "state", "milestone"],
     lists: ["label", "add", "remove"],
     positional: 2,
     run: ([id, number], options) => {
       const { title, "body-file": file, approve, state, milestone } = options.values;
+      // Every action declares its own options: one meant for another is refused, never dropped.
+      const allowed: Record<string, string[]> = {
+        create: ["title", "body-file", "approve", "label"],
+        list: ["state", "label"],
+        edit: ["title", "body-file", "milestone", "approve"],
+        label: ["add", "remove"],
+      };
+      const given = [...Object.keys(options.values), ...Object.keys(options.lists)];
+      const stray = given.filter((o) => !(allowed[id ?? ""] ?? []).includes(o));
+
+      if (stray.length > 0)
+        return fail(
+          `lth issue ${allowed[id ?? ""] ? id : "<number>"} takes no ${stray.map((o) => `--${o}`).join(", ")}`,
+          "lth help shows each action and its options",
+        );
 
       if (id === "list" && number === undefined) return listIssues(trackerFor(process.cwd()), state, options.lists.label ?? []);
 
@@ -138,9 +153,6 @@ const commands: Command[] = [
       }
 
       if (id === undefined) return fail("which issue?", "lth issue <number>");
-
-      if (Object.keys(options.values).length > 0 || Object.keys(options.lists).length > 0)
-        return fail("lth issue <number> takes no options", "lth issue <number>");
 
       const tracker = trackerFor(process.cwd());
       const { issue, failed } = screenIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), subagent(adapterFor()));
