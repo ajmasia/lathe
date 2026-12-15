@@ -95,6 +95,9 @@ export function readReview(dir: string, lens: Lens): SealedReview | undefined {
  * "declined: <the author's reason>", or "for the user" (a decision, until the preview).
  */
 const OPEN = "open";
+
+/** How far apart two quotes of the same text may be and still be the same code. */
+const NEAR_LINES = 5;
 const FOR_THE_USER = "for the user";
 const settled = (status: string) => status.startsWith("fixed") || status.startsWith("declined");
 
@@ -108,16 +111,22 @@ function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: st
 
   const quote = { ...(item.quote as Finding["quote"]), path: repoPath(checkout, (item.quote as Finding["quote"]).path)! };
   const scenario = squash(String(item.scenario ?? ""));
-  // The same scenario on the same code is the same finding: a settled one does not come back, an open
-  // one stays open anyway. A different scenario there is a different defect. Any earlier finding on
-  // that code counts, not only the first.
-  const matching = earlier.filter(
-    (e) => e.id === item.repeats || (e.quote.path === quote.path && squash(e.quote.text) === squash(String(quote.text))),
-  );
-  // A real reviewer words a scenario anew each round, so a settled finding on this code comes back only
-  // when the reviewer names it in "repeats", as it is told to; an open one is the same when its scenario is.
+  // "The same code": the same file and text, at about the same line (lines shift a little as code is
+  // edited above them; a short line like `return out;` recurs, and is not the same code far off).
+  const near = (e: Finding) =>
+    e.quote.path === quote.path &&
+    squash(e.quote.text) === squash(String(quote.text)) &&
+    Math.abs(e.quote.line - Number(quote.line)) <= NEAR_LINES;
+  const matching = earlier.filter((e) => e.id === item.repeats || near(e));
+  const named = matching.find((e) => e.id === item.repeats);
+
+  // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real
+  // reviewer words a scenario anew each round, so wording alone cannot tell); naming one is enough, whatever
+  // else was settled on that code. An open one is the same finding when its scenario is.
+  if (named && settled(named.status) && scenario !== "" && scenario !== squash(named.scenario)) return undefined;
+
   const before =
-    matching.find((e) => settled(e.status) && (item.repeats !== e.id || scenario === "" || scenario === squash(e.scenario))) ??
+    matching.find((e) => settled(e.status)) ??
     matching.find((e) => !settled(e.status) && (scenario === "" || scenario === squash(e.scenario)));
 
   if (!before) return undefined;

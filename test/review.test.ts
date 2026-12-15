@@ -385,6 +385,32 @@ test("a declined finding reworded by a new reviewer is still a repeat, unless it
   assert.equal(sealed("code").findings[0].quote.path, "a.txt");
 });
 
+test("of two settled findings on one line, the one named comes back; the same text far off is other code", (t) => {
+  const { env, repo, reviewAs, sealed } = judged(t);
+
+  reviewAs("code", [finding(), finding({ title: "second", scenario: "scenario B" })]);
+  lth(
+    repo,
+    { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
+    "review",
+    "6",
+    "--lens",
+    "code",
+    "--declined",
+    "C1-1=a; C1-2=b",
+  );
+  reviewAs("code", [finding({ title: "second, again", scenario: "scenario C", repeats: "C1-2" })]);
+
+  assert.equal(sealed("code").findings[0]?.repeats, "C1-2");
+
+  // The same text eleven lines down, unrelated: kept.
+  writeFileSync(join(repo, "a.txt"), "hello world\n" + "x\n".repeat(9) + "hello world\n");
+  git(repo, env, "commit", "-q", "-am", "feat(forge): another greeting");
+  reviewAs("code", [finding({ title: "far off", quote: { path: "a.txt", line: 11, text: "hello world" }, scenario: "unrelated" })]);
+
+  assert.deepEqual(sealed("code").findings.filter((f: { title: string }) => f.title === "far off").length, 1);
+});
+
 test("a technical finding the author declined reaches the user in the preview, with the reason", (t) => {
   const { env, repo, reviewAs, create } = judged(t);
 
