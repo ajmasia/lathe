@@ -42,6 +42,31 @@ export function scan(text: string, cwd: string, home: string, where = "the comme
   return { findings };
 }
 
+/**
+ * The scanner on several parts that leave together (an issue's title and body): lathe's patterns name
+ * the part, gitleaks runs once on all of them, so a failure warns once and is logged once.
+ */
+export function scanParts(parts: { where: string; text: string }[], cwd: string, home: string): { findings: Finding[]; warning?: string } {
+  const priv = privateOf(cwd, home, ownNames(cwd));
+  const findings = parts.flatMap(({ where, text }) => scanChunk({ where, line: 1, text }, priv));
+
+  try {
+    const hit = parts.find(({ text }) => gitleaks(text));
+
+    if (hit) findings.push({ kind: "a secret (gitleaks)", where: hit.where });
+  } catch (e) {
+    if (findings.length > 0) return { findings };
+
+    const why = e instanceof Error ? e.message : String(e);
+
+    recordEvent(cwd, { event: "scanner-failed", error: why });
+
+    return { findings, warning: `WARNING: the scanner failed (${why}); this text was checked by lathe's own patterns only.` };
+  }
+
+  return { findings };
+}
+
 export function readBody(file: string): string {
   let text: string;
 
@@ -207,9 +232,14 @@ export function publishIssue(
   // Approved and created already: the same answer again, whatever changed in the repo since.
   if (approve === hash && before) return done({ tracker: tracker.name, ...before, hash, created: false });
 
-  const inTitle = scan(title, cwd, home, "the title");
-  const inBody = scan(text, cwd, home, "the body");
-  const findings = [...inTitle.findings, ...inBody.findings];
+  const { findings, warning } = scanParts(
+    [
+      { where: "the title", text: title },
+      { where: "the body", text },
+    ],
+    cwd,
+    home,
+  );
 
   if (findings.length > 0) {
     const list = findings.map((f) => `${f.kind} in ${f.where}`).join("; ");
@@ -219,14 +249,15 @@ export function publishIssue(
 
   // An issue already created keeps its labels: one renamed since must not hide that it exists.
   const known = labels.length > 0 && !before ? tracker.labels() : labels;
-  const unknown = labels.filter((l) => !known.includes(l));
+  // GitHub names labels without case: `Bug` is the repo's `bug`, and the issue gets the repo's own name.
+  const named = labels.map((l) => known.find((k) => k.toLowerCase() === l.toLowerCase()));
+  const unknown = labels.filter((_, i) => named[i] === undefined);
 
   if (unknown.length > 0) {
     return act(`the repo has no label ${unknown.join(", ")}`, "use labels the repo has, or create them in the tracker first");
   }
 
   const again = `lth issue create --title ${quoted(title)} --body-file ${quoted(file)}${labels.map((l) => ` --label ${quoted(l)}`).join("")}`;
-  const warning = [inTitle.warning, inBody.warning].filter(Boolean).join(" ") || undefined;
 
   if (approve === undefined) {
     const review = secondReview(tracker, `${title}\n\n${text}`, cwd, ask);
@@ -271,13 +302,14 @@ export function publishIssue(
 
   if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "create it through a tracker that can write");
 
-  const made = tracker.createIssue({ title, body: text, labels });
-  const dropped = made.labels === undefined ? [] : labels.filter((l) => !made.labels!.includes(l));
+  const asNamed = named.filter((l): l is string => l !== undefined);
+  const made = tracker.createIssue({ title, body: text, labels: asNamed });
+  const dropped = made.labels === undefined ? [] : asNamed.filter((l) => !made.labels!.includes(l));
   const notes = [
     ...(warning ? [warning] : []),
     ...(dropped.length > 0 ? [`created without the labels ${dropped.join(", ")}: the tracker dropped them (no right to label?)`] : []),
   ];
-  const answer = { tracker: tracker.name, id: made.id, url: made.url, labels: made.labels ?? labels, hash, created: true };
+  const answer = { tracker: tracker.name, id: made.id, url: made.url, labels: made.labels ?? asNamed, hash, created: true };
 
   try {
     recordEvent(cwd, { event: "published", kind: "issue", tracker: tracker.name, hash, id: made.id, url: made.url });

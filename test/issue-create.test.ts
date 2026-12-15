@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -206,4 +206,53 @@ test("an issue created but not recorded says so, and that approving again would 
   assert.equal(r.json.data.created, true);
   assert.match(r.json.data.warning ?? "", /not recorded .* second issue/);
   assert.equal(Object.keys(issues()).length, 2);
+});
+
+test("a secret in the title or the body stops it before the preview, never repeating it", (t) => {
+  const { body, create, env, repo } = setup(t);
+  const token = "ghp_" + "a".repeat(36);
+
+  writeFileSync(body, `token ${token}\n`);
+
+  const inBody = create();
+
+  assert.equal(inBody.code, 3);
+  assert.equal(inBody.json.data?.hash, undefined);
+  assert.ok(!JSON.stringify(inBody.json).includes(token));
+
+  writeFileSync(body, "Clean.\n");
+
+  const inTitle = lth(repo, env, "issue", "create", "--title", `uses ${token}`, "--body-file", body);
+
+  assert.equal(inTitle.code, 3);
+  assert.match(inTitle.json.error ?? "", /in the title/);
+  assert.ok(!JSON.stringify(inTitle.json).includes(token));
+});
+
+test("a label is matched without case, as GitHub names them, and created with the repo's own name", (t) => {
+  const { issues, create } = setup(t);
+  const { hash } = create("--label", "TYPE/Bug").json.data;
+  const made = create("--label", "TYPE/Bug", "--approve", hash);
+
+  assert.equal(made.code, 0, JSON.stringify(made.json));
+  assert.deepEqual(issues()["owner/repo#7"]!.labels, ["type/bug"]);
+  assert.equal(made.json.data.warning, undefined);
+});
+
+test("a scanner that fails warns once and logs once, for title and body together", (t) => {
+  const { home, env, repo, body } = setup(t);
+  const dir = tempDir(t);
+
+  writeFileSync(join(dir, "gitleaks"), "#!/bin/sh\ncat >/dev/null\nexit 2\n");
+  chmodSync(join(dir, "gitleaks"), 0o755);
+
+  const r = lth(repo, { ...env, PATH: `${dir}:${env.PATH}` }, "issue", "create", "--title", "A follow-up", "--body-file", body);
+  const log = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "events.jsonl");
+  const failed = readFileSync(log, "utf8")
+    .split("\n")
+    .filter((l) => l.includes("scanner-failed"));
+
+  assert.equal(r.code, 3);
+  assert.equal((r.json.data.warning ?? "").split("the scanner failed").length - 1, 1);
+  assert.equal(failed.length, 1);
 });
