@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, lth } from "./helpers.ts";
-import { BODY, setup } from "./cycle.ts";
+import { BODY, built, setup } from "./cycle.ts";
 
 /** The build and deliver skills, walked command by command on a scratch repo with the stand-ins. */
 
@@ -128,4 +128,65 @@ test("the build and deliver skills, followed in order, take an aligned task to a
 
   // A task with no worktree has nothing for done to remove.
   assert.match(run("work", "done", "6").json.error ?? "", /no worktree/);
+});
+
+test("a CI failure this change caused goes back through build, the judge and the review, to the same pull request", (t) => {
+  const { env, repo, body } = built(t);
+  const stateFile = env.FAKE_GH_STATE!;
+  const gh = () => JSON.parse(readFileSync(stateFile, "utf8"));
+  const run = (...args: string[]) => lth(repo, env, ...args);
+
+  const judgeAndReview = () => {
+    assert.equal(run("judge", "6").code, 0);
+
+    for (const lens of ["code", "security"]) assert.equal(run("review", "6", "--lens", lens).code, 0, lens);
+  };
+
+  writeFileSync(body, BODY.replace(/## Risk[\s\S]*$/, ""));
+  judgeAndReview();
+
+  const { hash } = run("pr", "create", "--title", "feat(forge): ship", "--body-file", body).json.data;
+
+  assert.equal(run("pr", "create", "--title", "feat(forge): ship", "--body-file", body, "--approve", hash).code, 0);
+
+  // The deliver skill's steps for a failure, in the order it names them.
+  const ci = text.slice(text.indexOf("`failing`"));
+  const steps = ["lth work move <id> building", "lth work move <id> built", "lth work push", "lth pr create"].map((c) =>
+    ci.indexOf("`" + c),
+  );
+
+  assert.ok(
+    steps.every((i) => i >= 0),
+    JSON.stringify(steps),
+  );
+  assert.deepEqual(
+    steps,
+    [...steps].sort((a, b) => a - b),
+  );
+
+  // In review, the judge and the review refuse: the task goes back to building first.
+  assert.equal(run("judge", "6").code, 3);
+  assert.equal(run("work", "move", "6", "building").code, 0);
+
+  writeFileSync(join(repo, "a.txt"), "hello again\n");
+  git(repo, env, "commit", "-q", "-am", "fix(forge): what CI found");
+
+  assert.equal(run("work", "move", "6", "built").code, 0);
+  judgeAndReview();
+  assert.equal(run("work", "push").code, 0);
+
+  const again = run("pr", "create", "--title", "feat(forge): ship", "--body-file", body);
+
+  assert.equal(again.code, 0, JSON.stringify(again.json));
+  assert.equal(again.json.data.created, false);
+  assert.equal(again.json.data.task.state, "in_review");
+  assert.equal(gh().pulls["owner/repo"].length, 1, "the same pull request");
+});
+
+test("the skills go on from every state they send a task back to, and fix a scanner finding in its own commit", () => {
+  const start = text.slice(text.indexOf("## 1. Start"), text.indexOf("## 2."));
+
+  assert.match(start, /`built` or `delivering`[^\n]*\n[^\n]*judge/);
+  assert.match(text, /A finding stops it: take the text out of the commit that added it \(amend it/);
+  assert.match(text, /`none`: /);
 });

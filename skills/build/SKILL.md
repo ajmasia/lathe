@@ -15,6 +15,8 @@ through `lth`; the task's state moves only with `lth work move`.
    - `new`: the task is not aligned yet: run the grill.
    - `aligned`: `lth work move <id> building`.
    - `building`: go on from the evidence it gives back.
+   - `built` or `delivering` (after a break, or sent back by the deliver skill): go on with the
+     judge, section 3.
    - Any other state: say so to the user and stop.
 2. Read what the criteria touch: the repo's docs, its decision records, the code of the area.
 

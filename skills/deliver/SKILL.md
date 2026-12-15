@@ -12,8 +12,9 @@ do.
 
 `lth work push`. The scanner checks what would leave first.
 
-- A finding stops it: take the text out, commit, and push again. Never add to the scanner's allow
-  list yourself.
+- A finding stops it: take the text out of the commit that added it (amend it, or rewrite the unpushed
+  commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD
+  changed: run the judge and both lenses again first. Never add to the scanner's allow list yourself.
 - Behind its base: tell the user; rebase only with their yes.
 - A rewritten branch needs `--force`, and only with the user's yes.
 
@@ -35,10 +36,13 @@ do.
 `lth pr checks <id> --wait`.
 
 - `green`: tell the user the pull request is ready for them.
-- `failing`: read the failing job. Caused by this change: fix it with a test, commit, push, then
-  judge and review again before you wait again. Not this change's (red on the base too, or a flaky
-  job): tell the user.
+- `failing`: read the failing job. Not this change's (red on the base too, or a flaky job): tell the
+  user. Caused by this change: `lth work move <id> building`, fix it with a test, commit,
+  `lth work move <id> built`, run the judge and both lenses again (the build skill), `lth work push`,
+  then the same `lth pr create` command: with the pull request open it only moves the task back to
+  in review. Then wait again.
 - `missing` or `pending` at the timeout: tell the user what it waits for.
+- `none`: no check ran on the pull request; tell the user (the repo may have no CI).
 - Stop after three fixes that do not turn it green: hand it to the user.
 
 ## 4. After the merge
