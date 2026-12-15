@@ -52,8 +52,8 @@ test("CI runs the suite in parts at once, each at an explicit level, and the loc
   );
   assert.doesNotMatch(pkg.scripts.test!, /--test-concurrency|--test-shard/, "a machine with more CPUs keeps them");
   assert.match(ci, /run: npm run test:ci/);
-  assert.match(ci, /shard: \[1, 2, 3, 4\]/);
-  assert.match(ci, /SHARD: \$\{\{ matrix\.shard \}\}\/4/);
+  assert.match(ci, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/);
+  assert.match(ci, /SHARD: \$\{\{ matrix\.shard \}\}\/8/);
 });
 
 test("the check branch protection requires is one job that waits for every part, and fails if any did not pass", () => {

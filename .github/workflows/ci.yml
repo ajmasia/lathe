@@ -49,15 +49,16 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
 
-  # The suite in four parts at once. A private repo's runner has 2 CPUs, where node's default runs one
-  # test file at a time: each part runs four (measured on 2 CPUs: 908 s at one, 270 s at four).
+  # The suite in eight parts at once. A private repo's runner has 2 CPUs, where node's default runs one
+  # test file at a time: each part runs four (measured on 2 CPUs: 908 s at one, 270 s at four). Four
+  # parts took 6 min 10 s, unbalanced by the slow whole-cycle files, so eight.
   tests:
     needs: scope
     if: needs.scope.outputs.docs != 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,7 +68,7 @@ jobs:
       - run: npm ci
       - run: npm run test:ci
         env:
-          SHARD: ${{ matrix.shard }}/4
+          SHARD: ${{ matrix.shard }}/8
 
   # The one check branch protection requires: green only when every part passed, or when the pull request
   # changes documentation only and nothing had to run.
