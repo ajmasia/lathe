@@ -17,9 +17,10 @@ consequences.
 | [0007](0007-parallel-work-in-worktrees.md) | Parallel work in worktrees with a swappable launcher |
 | [0008](0008-typescript-on-node.md) | TypeScript on Node, without a build step |
 | [0009](0009-agent-adapter.md) | A thin agent adapter from day one |
-| [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory |
+| [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory (first milestone superseded by 0016) |
 | [0011](0011-repository-conventions.md) | Repository conventions: git and language |
 | [0012](0012-judge.md) | A judge decides whether each criterion is met |
 | [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010) |
 | [0014](0014-yaml-dependency.md) | `yaml` is the one runtime dependency |
 | [0015](0015-lint-and-format.md) | Lint and format with enforced spacing |
+| [0016](0016-v0.1-for-daily-work.md) | v0.1 is the harness for daily work (supersedes part of 0010, amends 0001) |
