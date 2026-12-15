@@ -10,7 +10,7 @@ import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
-import { publishComment, testAdapter } from "./publish.ts";
+import { publishComment, publishIssue, testAdapter } from "./publish.ts";
 import { screenIssue } from "./screen.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
@@ -92,12 +92,37 @@ const commands: Command[] = [
   },
   {
     name: "issue",
-    usage: "lth issue <number>",
+    usage: "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--approve <hash>]",
     summary:
-      "an issue from the repo's tracker, with its labels and every comment; what others wrote comes only as a summary, its instructions flagged",
+      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; or a new issue: first the scanner and a preview of the exact title, text and labels, then, with the approved hash, the issue",
+    values: ["title", "body-file", "approve"],
+    lists: ["label"],
     positional: 1,
-    run: ([id]) => {
+    run: ([id], options) => {
+      if (id === "create") {
+        const { title, "body-file": file, approve } = options.values;
+
+        if (title === undefined || file === undefined)
+          return fail("which title, and which text?", "lth issue create --title <t> --body-file <f>");
+
+        return publishIssue(
+          trackerFor(process.cwd()),
+          { title, file, labels: options.lists.label ?? [] },
+          approve,
+          process.cwd(),
+          process.env.HOME || homedir(),
+          subagent(adapterFor()),
+        );
+      }
+
       if (id === undefined) return fail("which issue?", "lth issue <number>");
+
+      // A lowercase word is an action, not an issue: only create exists.
+      if (/^[a-z]+$/.test(id))
+        return fail(`unknown action: lth issue ${id}`, "lth issue <number> | lth issue create --title <t> --body-file <f>");
+
+      if (Object.keys(options.values).length > 0 || Object.keys(options.lists).length > 0)
+        return fail("lth issue <number> takes no options", "lth issue <number>");
 
       const tracker = trackerFor(process.cwd());
       const { issue, failed } = screenIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), subagent(adapterFor()));

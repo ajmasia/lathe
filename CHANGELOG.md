@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `lth issue create --title <t> --body-file <f> [--label <l>]...` creates an issue through the scanner (title and body)
+  and a preview of the exact title, text and labels, with the second review where the repo is not private; the issue
+  is created only with the approved hash, and approving the same hash again answers with the issue it created. A label
+  the repo does not have is refused before the preview. The tracker contract gains `labels()` and `createIssue()`
+  (`repo.labels`, `issue.create` for external adapters), and CLI options can be given more than once.
 - The handover from ai-rig (ADR 0001): lathe builds its own issues. `AGENTS.md` names lathe's workflow (`lth work
   start`, the `lth-setup`, `lth-grill`, `lth-build` and `lth-deliver` skills, `lth resume` and `lth status`), and
   the test that checks every `lth` command and flag the skills name also covers `AGENTS.md`.

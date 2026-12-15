@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Tracker } from "./contract.ts";
 import { checkIssue } from "./contract.ts";
 import { recordEvent } from "./events.ts";
 import { repoIdentity } from "./identity.ts";
 import { ownNames } from "./outbound.ts";
+import { repoStateDir } from "./paths.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { gitleaks, privateOf, scanChunk, type Finding } from "./scanner.ts";
 import { reviewText, type Review } from "./screen.ts";
@@ -161,6 +163,127 @@ export function publishComment(
   }
 
   return done({ tracker: tracker.name, issue, url, hash });
+}
+
+/** The issue an approved hash already created in this repo, from its event log, so approving it twice creates one. */
+function createdBefore(repo: string, hash: string): { id: string; url: string } | undefined {
+  const file = join(repoStateDir(repo), "events.jsonl");
+
+  if (!existsSync(file)) return undefined;
+
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    try {
+      const e = JSON.parse(line) as Record<string, unknown>;
+
+      if (e.event === "published" && e.kind === "issue" && e.hash === hash) return { id: String(e.id), url: String(e.url) };
+    } catch {
+      // A line cut short by a crash is not an issue created.
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Creates an issue in two steps, as a comment is published: the scanner on the title and the body,
+ * labels the repo does not have refused, the second review where the repo is not private, then the
+ * exact title, body and labels with their hash, exit 3, nothing created. With the approved hash: created
+ * once; the same hash again answers with the issue it created.
+ */
+export function publishIssue(
+  tracker: Tracker,
+  issue: { title: string; file: string; labels: string[] },
+  approve: string | undefined,
+  cwd: string,
+  home: string,
+  ask: Ask,
+): Result {
+  const { title, file, labels } = issue;
+  const text = readBody(file);
+  const inTitle = scan(title, cwd, home, "the title");
+  const inBody = scan(text, cwd, home, "the body");
+  const findings = [...inTitle.findings, ...inBody.findings];
+
+  if (findings.length > 0) {
+    const list = findings.map((f) => `${f.kind} in ${f.where}`).join("; ");
+
+    return act(`This issue would publish ${list}`, RECOVER);
+  }
+
+  const known = labels.length > 0 ? tracker.labels() : [];
+  const unknown = labels.filter((l) => !known.includes(l));
+
+  if (unknown.length > 0) {
+    return act(`the repo has no label ${unknown.join(", ")}`, "use labels the repo has, or create them in the tracker first");
+  }
+
+  const repo = repoIdentity(cwd).id;
+  const hash = hashOf(tracker.name, repo, "new", `${title}\0${labels.join("\n")}\0${text}`);
+  const again = `lth issue create --title ${quoted(title)} --body-file ${quoted(file)}${labels.map((l) => ` --label ${quoted(l)}`).join("")}`;
+  const warning = [inTitle.warning, inBody.warning].find(Boolean);
+
+  if (approve === undefined) {
+    const review = secondReview(tracker, `${title}\n\n${text}`, cwd, ask);
+    const warnings = [
+      ...(warning ? [warning] : []),
+      ...(review && !review.ran
+        ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
+        : []),
+    ];
+
+    return act(
+      review
+        ? "preview: show this exact title, text and labels and the second review (its findings, or that it did not run) to the user, and create the issue only after their OK"
+        : "preview: show this exact title, text and labels to the user and create the issue only after their OK",
+      `after the user's OK: ${again} --approve ${hash}`,
+      {
+        tracker: tracker.name,
+        repo,
+        title,
+        text,
+        labels,
+        hash,
+        ...(review ? { review } : {}),
+        ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
+      },
+    );
+  }
+
+  if (approve !== hash) {
+    return act("the title, text, labels, tracker or repo changed since its preview, so nothing was created", `preview it again: ${again}`, {
+      tracker: tracker.name,
+      repo,
+      title,
+      text,
+      labels,
+      hash,
+    });
+  }
+
+  const before = createdBefore(repo, hash);
+
+  if (before) return done({ tracker: tracker.name, ...before, hash, created: false });
+
+  if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "create it through a tracker that can write");
+
+  const made = tracker.createIssue({ title, body: text, labels });
+
+  try {
+    recordEvent(cwd, { event: "published", kind: "issue", tracker: tracker.name, hash, id: made.id, url: made.url });
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+
+    // Created is created: say so, and that approving it again would create it twice.
+    return done({
+      tracker: tracker.name,
+      ...made,
+      hash,
+      created: true,
+      warning: `created, but not recorded in the event log (${why}): approving it again would create a second issue`,
+    });
+  }
+
+  return done({ tracker: tracker.name, ...made, hash, created: true, ...(warning ? { warning } : {}) });
 }
 
 interface Check {
