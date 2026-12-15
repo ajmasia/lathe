@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 
@@ -123,8 +123,8 @@ test("uninstall after lathe changed a skill removes lathe's older copy, and a sk
     record,
     JSON.stringify({
       ...JSON.parse(readFileSync(record, "utf8")),
-      "lth-grill": sha("grill of an earlier lathe\n"),
-      "lth-old": sha("old skill\n"),
+      [grill]: sha("grill of an earlier lathe\n"),
+      [old]: sha("old skill\n"),
     }),
   );
 
@@ -134,7 +134,7 @@ test("uninstall after lathe changed a skill removes lathe's older copy, and a sk
   assert.ok(!existsSync(old));
 
   writeFileSync(grill, "grill of an earlier lathe\n");
-  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), "lth-grill": sha("grill of an earlier lathe\n") }));
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), [grill]: sha("grill of an earlier lathe\n") }));
 
   const u = lth(repo, env, "uninstall");
 
@@ -176,6 +176,32 @@ test("a settings file lathe cannot read stops install and uninstall before any s
 
   assert.equal(lth(repo, env, "install").code, 1);
   assert.ok(!existsSync(join(home, ".claude", "skills")));
+
+  // Installed while the settings were readable, then the settings break: uninstall keeps the skills.
+  writeFileSync(join(home, ".claude", "settings.json"), "{}");
+  lth(repo, env, "install");
+  writeFileSync(join(home, ".claude", "settings.json"), "[1,2");
+
+  assert.equal(lth(repo, env, "uninstall").code, 1);
+  assert.ok(existsSync(join(home, ".claude", "skills", "lth-grill", "SKILL.md")));
+});
+
+test("each agent config folder keeps its own record, and a lost record still lets uninstall remove this lathe's skills", (t) => {
+  const { home, env, repo } = setup(t);
+  const work = join(home, ".claude-work");
+  const plain = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+
+  lth(repo, env, "install");
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: work }, "install");
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: work }, "uninstall");
+
+  assert.ok(!existsSync(join(work, "skills", "lth-grill", "SKILL.md")));
+  assert.ok(existsSync(plain));
+
+  rmSync(join(home, ".local", "state", "lth", "claude-installed-skills.json"), { force: true });
+  lth(repo, env, "uninstall");
+
+  assert.ok(!existsSync(plain));
 });
 
 test("lth setup detect reads the package at the repo's top from a subfolder, even without a base branch, and says when it does not parse", (t) => {

@@ -112,7 +112,10 @@ const skillFile = (name: string) => join(configDir(), "skills", name, "SKILL.md"
 
 const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
-/** What lathe installed, by skill name: the hash of the text it wrote, so an older copy of its own is told from the user's edit. */
+/**
+ * What lathe installed, by the skill file's full path (one agent config folder or several): the hash
+ * of the text it wrote, so an older copy of its own is told from the user's edit.
+ */
 const installedMark = () => join(stateHome(), "lth", "claude-installed-skills.json");
 
 function installed(): Record<string, string> {
@@ -132,10 +135,15 @@ function setInstalled(record: Record<string, string>): void {
   writeFileSync(installedMark(), JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
 }
 
-/** Whether the copy on disk is one lathe wrote (any version), not one the user changed. */
-function oursOnDisk(file: string, name: string, record: Record<string, string>): boolean {
-  return record[name] !== undefined && sha(readFileSync(file, "utf8")) === record[name];
+/** Whether the copy on disk is one lathe wrote (as recorded, or this lathe's own text), not one the user changed. */
+function oursOnDisk(file: string, record: Record<string, string>, current?: string): boolean {
+  const text = readFileSync(file, "utf8");
+
+  return (record[file] !== undefined && sha(text) === record[file]) || text === current;
 }
+
+/** Whether a recorded skill file is in this agent config folder's skills. */
+const isHere = (file: string) => file.startsWith(join(configDir(), "skills") + "/");
 
 /** Removes a skill's SKILL.md, and its folder only when nothing else is left in it. */
 function removeSkill(file: string): void {
@@ -150,19 +158,18 @@ function removeSkill(file: string): void {
  */
 function installSkills(): { files: string[]; backups: string[]; changed: boolean } {
   const record = installed();
-  const next: Record<string, string> = {};
+  const next: Record<string, string> = Object.fromEntries(Object.entries(record).filter(([file]) => !isHere(file)));
   const backups: string[] = [];
   let changed = false;
-  const skills = ourSkills();
 
-  const files = skills.map(({ name, text }) => {
+  const files = ourSkills().map(({ name, text }) => {
     const file = skillFile(name);
 
-    next[name] = sha(text);
+    next[file] = sha(text);
 
     if (existsSync(file) && readFileSync(file, "utf8") === text) return file;
 
-    if (existsSync(file) && !oursOnDisk(file, name, record)) backups.push(backup(readFileSync(file, "utf8"), `skill-${name}.md`));
+    if (existsSync(file) && !oursOnDisk(file, record)) backups.push(backup(readFileSync(file, "utf8"), `skill-${name}.md`));
 
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, text);
@@ -171,10 +178,8 @@ function installSkills(): { files: string[]; backups: string[]; changed: boolean
     return file;
   });
 
-  for (const name of Object.keys(record)) {
-    const file = skillFile(name);
-
-    if (next[name] || !existsSync(file) || !oursOnDisk(file, name, record)) continue;
+  for (const file of Object.keys(record).filter(isHere)) {
+    if (next[file] || !existsSync(file) || !oursOnDisk(file, record)) continue;
 
     removeSkill(file);
     changed = true;
@@ -185,19 +190,23 @@ function installSkills(): { files: string[]; backups: string[]; changed: boolean
   return { files, backups, changed };
 }
 
-/** Removes lathe's skills; a copy the user changed, and any file the user added, is left where it is. */
+/**
+ * Removes lathe's skills from this agent config folder: those it recorded, and any copy of this
+ * lathe's own text should the record be lost. A copy the user changed, and any file the user added,
+ * is left where it is.
+ */
 function uninstallSkills(): { files: string[]; changed: boolean } {
   const record = installed();
+  const shipped = new Map(ourSkills().map(({ name, text }) => [skillFile(name), text]));
   const kept: string[] = [];
   let changed = false;
 
-  for (const name of Object.keys(record)) {
-    const file = skillFile(name);
-
+  for (const file of new Set([...Object.keys(record).filter(isHere), ...shipped.keys()])) {
     if (!existsSync(file)) continue;
 
-    if (!oursOnDisk(file, name, record)) {
-      kept.push(file);
+    if (!oursOnDisk(file, record, shipped.get(file))) {
+      if (record[file] !== undefined) kept.push(file);
+
       continue;
     }
 
@@ -205,7 +214,7 @@ function uninstallSkills(): { files: string[]; changed: boolean } {
     changed = true;
   }
 
-  setInstalled({});
+  setInstalled(Object.fromEntries(Object.entries(record).filter(([file]) => !isHere(file))));
 
   return { files: kept, changed };
 }
