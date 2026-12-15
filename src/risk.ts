@@ -1,6 +1,6 @@
 import { matchesGlob } from "node:path";
 import { getValue, readRepoConfig } from "./config.ts";
-import { git } from "./git.ts";
+import { git, gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
 
@@ -54,9 +54,14 @@ export function changedFiles(cwd: string, ...bases: string[]): string[] {
 
   if (!from) throw new LthError(`the base ${bases[0]} is not here`, "fetch it, then preview again");
 
-  const point = git(cwd, "merge-base", "HEAD", from).out;
+  const point = git(cwd, "merge-base", "HEAD", from);
 
-  return git(cwd, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", `${point}..HEAD`).out.split("\n").filter(Boolean);
+  // No common commit (a shallow clone, unrelated histories): the list would be empty and say nothing.
+  if (!point.ok || point.out === "")
+    throw new LthError(`the branch and ${from} share no commit here`, "fetch more history (git fetch --unshallow), then preview again");
+
+  // -z: names as they are, quotes and backslashes included, not C-quoted.
+  return gitRaw(cwd, "diff", "--name-only", "-z", "--no-renames", `${point.out}..HEAD`).out.split("\0").filter(Boolean);
 }
 
 /** Tier 0 when only documentation changes, 2 when a file matches the repo's `risk.tier2`, else 1. */
@@ -78,6 +83,7 @@ export function riskOf(files: string[], sensitive: string[]): Risk {
 /** At most this many files named per area, and areas listed: a forge caps a description's length. */
 const FILES_PER_AREA = 10;
 const AREAS = 40;
+const MAX_CHARS = 20_000;
 
 /** lth's part of the Risk section; a large change is summed up past the caps. */
 export function riskText(risk: Risk): string {
@@ -89,7 +95,13 @@ export function riskText(risk: Risk): string {
         .map((f) => `\`${f}\``)
         .join(", ")}${more(files.length - FILES_PER_AREA, "files")}`,
   );
-  const rest = risk.areas.slice(AREAS);
+  // Lines go in only while the text stays well under a forge's limit, long paths included.
+  let size = 0;
+  const fits = lines.findIndex((l) => (size += l.length + 1) > MAX_CHARS);
+  const shown = fits < 0 ? lines.length : fits;
+  const rest = risk.areas.slice(shown);
+
+  lines.length = shown;
 
   if (rest.length > 0) lines.push(`- ${rest.length} more areas, ${rest.reduce((n, a) => n + a.files.length, 0)} files`);
 

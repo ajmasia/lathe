@@ -98,6 +98,22 @@ test("a brace list in the sensitive paths stays whole, and moving a file out of 
   assert.equal(riskOf(files, ["src/auth/**"]).tier, 2);
 });
 
+test("odd file names come as they are, long paths stay under the cap, and a base with no common commit is said", (t) => {
+  const { env, repo } = branch(t, ['src/auth/a"b.ts']);
+
+  assert.deepEqual(changedFiles(repo, "main"), ['src/auth/a"b.ts']);
+  assert.equal(riskOf(changedFiles(repo, "main"), ["src/auth/**"]).tier, 2);
+
+  const long = Array.from({ length: 400 }, (_, i) => `src/m${i % 40}/${"x".repeat(150)}${i}.ts`);
+
+  assert.ok(riskText(riskOf(long, [])).length < 21_000);
+
+  git(repo, env, "checkout", "-q", "--orphan", "alone");
+  git(repo, env, "commit", "-q", "--allow-empty", "-m", "chore: alone");
+
+  assert.throws(() => changedFiles(repo, "main"), /share no commit here/);
+});
+
 test("the author no longer has to write the Risk section", () => {
   const body = "## Problem\nCloses #6\n\n## Solution\ns\n\n## Testing\nt\n\n## How to revert\nr\n";
 
