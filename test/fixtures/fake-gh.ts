@@ -30,6 +30,8 @@ interface State {
   /** Check runs and commit statuses by commit. */
   checkRuns?: Record<string, { name: string; status: string; conclusion: string | null }[]>;
   statuses?: Record<string, { context: string; state: string }[]>;
+  /** GitHub fails to set a milestone (a server error). */
+  failMilestone?: boolean;
   /** GitHub drops the labels of a new issue (a user without push access). */
   dropLabels?: boolean;
   /** GitHub refuses to create an issue (HTTP 410, issues turned off). */
@@ -278,6 +280,8 @@ if (
   const patch = JSON.parse(readFileSync(0, "utf8")) as { state?: string; title?: string; body?: string; milestone?: number | null };
 
   if (patch.title === "") die(1, "gh: Validation Failed (HTTP 422)");
+
+  if (patch.milestone !== undefined && state.failMilestone) die(1, "gh: Server Error (HTTP 502)");
 
   if (typeof patch.milestone === "number" && !(state.milestones?.[repo] ?? []).some((m) => m.number === patch.milestone))
     die(1, "gh: Validation Failed (HTTP 422)");

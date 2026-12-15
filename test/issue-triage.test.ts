@@ -54,7 +54,7 @@ function setup(t: T) {
   const issues = () => (JSON.parse(readFileSync(s.stateFile, "utf8")) as { issues: Record<string, Issue> }).issues;
   const run = (...args: string[]) => lth(repo, env, ...args);
 
-  return { home, issues, run };
+  return { home, issues, run, stateFile: s.stateFile };
 }
 
 test("lth issue list gives one line per issue, open by default, without pull requests, and marks titles by others", (t) => {
@@ -234,4 +234,31 @@ test("lth help says every issue action", (t) => {
   const issue = (run("help").json.data.commands as { name: string; summary: string }[]).find((c) => c.name === "issue")!;
 
   for (const word of ["list", "edit", "label", "milestone"]) assert.match(issue.summary, new RegExp(word));
+});
+
+test("an approved edit whose milestone then fails says the text changed, and records it", (t) => {
+  const { home, issues, run, stateFile } = setup(t);
+  const body = join(home, "body.md");
+
+  writeFileSync(body, "New body.\n");
+
+  const { hash } = run("issue", "edit", "7", "--body-file", body, "--milestone", "v0.1").json.data;
+  const s = JSON.parse(readFileSync(stateFile, "utf8"));
+
+  s.failMilestone = true;
+  writeFileSync(stateFile, JSON.stringify(s));
+
+  const r = run("issue", "edit", "7", "--body-file", body, "--milestone", "v0.1", "--approve", hash);
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.match(r.json.data.warning ?? "", /milestone was not set/);
+  assert.equal(issues()["owner/repo#7"]!.body, "New body.\n");
+});
+
+test("an action name that is an object's own key is an issue id, never a crash", (t) => {
+  const { run } = setup(t);
+  const r = run("issue", "constructor", "--state", "open");
+
+  assert.equal(r.code, 1);
+  assert.match(r.json.error ?? "", /--state/);
 });

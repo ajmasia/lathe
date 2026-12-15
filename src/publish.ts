@@ -434,18 +434,35 @@ export function editIssue(
 
   const { url } = tracker.editIssue(id, { ...(title === undefined ? {} : { title }), ...(text === undefined ? {} : { body: text }) });
 
-  if (milestone !== undefined) tracker.setMilestone(id, target!);
+  // The text is already changed: a milestone that fails now is said, never a plain failure.
+  let unset: string | undefined;
+
+  if (milestone !== undefined) {
+    try {
+      tracker.setMilestone(id, target!);
+    } catch (e) {
+      unset = `the title or body changed, but the milestone was not set (${e instanceof Error ? e.message : String(e)}): set it with lth issue edit ${quoted(id)} --milestone ${quoted(milestone)}`;
+    }
+  }
 
   const note = (() => {
     try {
-      recordEvent(cwd, { event: "published", kind: "edit", tracker: tracker.name, issue: id, hash, url });
+      recordEvent(cwd, {
+        event: "published",
+        kind: "edit",
+        tracker: tracker.name,
+        issue: id,
+        hash,
+        url,
+        ...(unset ? { milestone: "not set" } : {}),
+      });
 
       return undefined;
     } catch (e) {
       return `changed, but not recorded in the event log (${e instanceof Error ? e.message : String(e)})`;
     }
   })();
-  const notes = [warning, note].filter(Boolean).join(" ");
+  const notes = [warning, unset, note].filter(Boolean).join(" ");
 
   return done({
     tracker: tracker.name,

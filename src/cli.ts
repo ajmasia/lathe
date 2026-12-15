@@ -109,11 +109,12 @@ const commands: Command[] = [
         label: ["add", "remove"],
       };
       const given = [...Object.keys(options.values), ...Object.keys(options.lists)];
-      const stray = given.filter((o) => !(allowed[id ?? ""] ?? []).includes(o));
+      const action = id !== undefined && Object.hasOwn(allowed, id) ? id : undefined;
+      const stray = given.filter((o) => !(action ? allowed[action]! : []).includes(o));
 
       if (stray.length > 0)
         return fail(
-          `lth issue ${allowed[id ?? ""] ? id : "<number>"} takes no ${stray.map((o) => `--${o}`).join(", ")}`,
+          `lth issue ${action ?? "<number>"} takes no ${stray.map((o) => `--${o}`).join(", ")}`,
           "lth help shows each action and its options",
         );
 
