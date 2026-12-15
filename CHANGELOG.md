@@ -10,8 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Commit message checks in the hook: an agent's `git commit` is denied when its subject is over 72
   characters, its body does not follow a blank line, or its body is over 10 lines, saying how to fix it.
-  The message is read as git builds it (several `-m`, `-F` files, a heredoc on stdin); a commit that
-  opens an editor or reuses a message passes. The limits are the repo's `git.subject_max` and
+  The message is read as git builds it (several `-m`, `-F` files, a heredoc on stdin or in a
+  substitution); a commit that opens an editor, reuses a message or builds it at run time passes. The limits are the repo's `git.subject_max` and
   `git.body_max_lines`.
 - Parallel tasks (ADR 0007). `lth work start <issue> --worktree` gives a task its own worktree under
   `~/.local/share/lth/worktrees/<repo>/<branch>`, outside the repo, runs the repo's `worktree.setup` there with
