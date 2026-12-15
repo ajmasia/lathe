@@ -80,50 +80,45 @@ test("a task is moved only through lth work move, each move checked", (t) => {
   );
 });
 
-test("the grill skill's move to aligned gets the answers the skill expects", (t) => {
+test("the grill skill reads the task before moving it, and the answers are the ones it expects", (t) => {
   const { env, repo } = setup(t);
   const grill = readFileSync(join(import.meta.dirname, "..", "skills", "grill", "SKILL.md"), "utf8");
 
+  assert.match(grill, /`lth resume <id>`, and move it only from `new`/);
   assert.match(grill, /`lth work move <id> aligned`/);
-  assert.match(grill, /`lth work start <id>`/);
 
   // Not started yet: the skill tells the user to start it.
-  const missing = lth(repo, env, "work", "move", "6", "aligned");
+  const missing = lth(repo, env, "resume", "6");
 
-  assert.notEqual(missing.code, 0);
-  assert.match(missing.json.error ?? "", /no such task/);
-  assert.match(grill, /`no such task`/);
+  assert.equal(missing.code, 3);
+  assert.match(missing.json.error ?? "", /no task for 6/);
+  assert.match(grill, /`no task for <id>`[^]*`lth work start <id>`/);
 
+  // Started: new, so the skill moves it.
   lth(repo, env, "work", "start", "6");
 
+  assert.equal(lth(repo, env, "resume", "6").json.data.task.state, "new");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
 
-  // Moved on: the move back is refused with exit 3, which the skill shows and does not retry.
+  // Gone further: the skill leaves it; a move back would be refused anyway.
   lth(repo, env, "work", "move", "6", "building");
 
-  const refused = lth(repo, env, "work", "move", "6", "aligned");
-
-  assert.equal(refused.code, 3);
-  assert.match(grill, /Exit 3 refuses the move/);
-  assert.equal(lth(repo, env, "resume", "6").json.data.task.state, "building");
+  assert.equal(lth(repo, env, "work", "move", "6", "aligned").code, 3);
+  assert.match(grill, /Any other state \(already aligned or further on\): say so and leave the task where it is/);
 });
 
-test("a blocked task refuses the grill's move to aligned, and the skill moves it once it is unblocked", (t) => {
+test("a task blocked after it was aligned would be unblocked by a move to aligned, so the skill never moves a blocked task", (t) => {
   const { env, repo } = setup(t);
   const grill = readFileSync(join(import.meta.dirname, "..", "skills", "grill", "SKILL.md"), "utf8");
 
   lth(repo, env, "work", "start", "6");
+  lth(repo, env, "work", "move", "6", "aligned");
   lth(repo, env, "work", "move", "6", "blocked");
 
-  const refused = lth(repo, env, "work", "move", "6", "aligned");
-
-  assert.equal(refused.code, 3);
-  assert.match(refused.json.error ?? "", /from blocked/);
-  assert.match(grill, /`blocked`[^]*once the user unblocks it, run the move again/);
-
-  lth(repo, env, "work", "move", "6", "new");
-
+  // What the skill reads: blocked. The move it must not run would succeed and drop the block.
+  assert.equal(lth(repo, env, "resume", "6").json.data.task.state, "blocked");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
+  assert.match(grill, /`blocked`: what blocks it is the user's to solve; never move it yourself/);
 });
 
 test("a task started, the session gone, and resumed: state, criteria, evidence and next step come back", (t) => {

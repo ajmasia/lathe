@@ -72,7 +72,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
-- The grill skill moves the task to `aligned` once the agreement is published. A task not started yet
-  gets the user told to start it first; a task already aligned or further on is left where it is, with
-  the refusal shown and not retried.
+- The grill skill moves the task to `aligned` once the agreement is published, and only from `new`: it
+  reads the task first. A task not started yet gets the user told to start it first; a blocked task is
+  left to the user to unblock; a task already aligned or further on is left where it is.
 - TypeScript is pinned to 6.0 for the type check, until `typescript-eslint` supports TypeScript 7.

@@ -52,12 +52,14 @@ is out) to a file outside the repo (a new temporary file, `mktemp`), and publish
    OK, run the command the hint gives, with `--approve <hash>`.
 2. Without a `hash`, the scanner stopped the text: say what it found, reword the agreement without
    it, and preview again. Never add anything to the scanner's allow list yourself.
-3. Once it is published, mark the task as aligned: `lth work move <id> aligned`.
-   - `no such task` means the task was not started yet: tell the user to start it with
-     `lth work start <id>`, then run the move again.
-   - Exit 3 refuses the move. Show the user the error and its hint, and never move the task another
-     way. A task `blocked` before it was aligned: once the user unblocks it, run the move again.
-     Any other refusal (already aligned or gone further): leave the task where it is, never retry.
+3. Once it is published, read the task's state with `lth resume <id>`, and move it only from `new`:
+   - `no task for <id>`: it was not started yet. Tell the user to start it with
+     `lth work start <id>`, then read it again.
+   - `new`: mark it as aligned with `lth work move <id> aligned`.
+   - `blocked`: what blocks it is the user's to solve; never move it yourself. Once they tell you
+     it is back at `new`, read it again.
+   - Any other state (already aligned or further on): say so and leave the task where it is.
+   A refused move (exit 3) is shown to the user with its hint, never retried or done another way.
 
 ## Rules
 
