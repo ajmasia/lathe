@@ -151,7 +151,11 @@ test("a 401 is about the token even when it says not found; a workspace the toke
   const state = { ...clickupState(0), workspace: "W2" };
   const { tracker } = adapter(t, state);
 
-  assert.throws(() => tracker.fetchIssue("PD-7"), /cannot see this workspace/);
+  assert.throws(
+    () => tracker.fetchIssue("PD-7"),
+    (e: unknown) =>
+      e instanceof LthError && e.code === 3 && /cannot see this task or workspace/.test(e.message) && /task's id/.test(e.hint),
+  );
 
   const revoked = adapter(t, { ...clickupState(0), authErr: "Oauth token not found" }, MAP, { LTH_CLICKUP_TEST_TOKEN: "revoked" });
 

@@ -142,12 +142,13 @@ export function clickupTracker({
     const err = (answer.body as { err?: unknown; ECODE?: unknown } | null)?.err;
     const said = typeof err === "string" ? err.slice(0, 200) : `HTTP ${status}`;
 
-    // A 401 is about the token, even when its text says "not found" (a revoked token); a workspace the
-    // token cannot see is its own case.
+    // A 401 is about the token, even when its text says "not found" (a revoked token). "Team not
+    // authorized" may also answer a custom id that does not exist: both causes are named, to act on.
     if (status === 401 && /team not authorized/i.test(String(err ?? ""))) {
       throw new LthError(
-        `ClickUp says the token cannot see this workspace: ${said}`,
-        "check clickup.workspace and that your user is in it",
+        `ClickUp says the token cannot see this task or workspace: ${said}`,
+        "check the task's id first, then clickup.workspace and that your user is in it",
+        3,
       );
     }
 
@@ -181,7 +182,7 @@ export function clickupTracker({
     try {
       return call("GET", withQuery(task(id), "include_markdown_description=true")) as Record<string, unknown>;
     } catch (e) {
-      if (e instanceof LthError && e.code === 3)
+      if (e instanceof LthError && e.code === 3 && e.message.startsWith("not found on ClickUp"))
         throw new LthError(`task ${id} not found on ClickUp`, "check the id and the repo's workspace", 3);
 
       throw e;
