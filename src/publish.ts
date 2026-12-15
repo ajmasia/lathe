@@ -323,6 +323,153 @@ export function publishIssue(
   return done({ ...answer, ...(notes.length > 0 ? { warning: notes.join(" ") } : {}) });
 }
 
+/** `lth issue list`: one line per issue, reading only; a title by someone else is marked, never summarised (it is one line). */
+export function listIssues(tracker: Tracker, state: string | undefined, labels: string[]): Result {
+  const wanted = state ?? "open";
+
+  if (wanted !== "open" && wanted !== "closed" && wanted !== "all")
+    throw new LthError(`not a state: ${wanted}`, "use --state open, closed or all");
+
+  const viewer = tracker.viewer();
+  const issues = tracker.listIssues({ state: wanted, labels }).map((i) => ({ ...i, byOthers: i.author !== viewer }));
+
+  return done({ tracker: tracker.name, state: wanted, labels, issues });
+}
+
+/** A milestone the repo has, or `none` to clear it; anything else is refused, naming it. */
+function milestoneOf(tracker: Tracker, milestone: string): string | null {
+  if (milestone === "none") return null;
+
+  if (!tracker.milestones().includes(milestone))
+    throw new LthError(`the repo has no milestone ${milestone}`, "use a milestone the repo has, or none", 3);
+
+  return milestone;
+}
+
+/**
+ * `lth issue edit`: a new title or body goes through the scanner and a preview, as a comment does, and
+ * is changed only with the approved hash; a milestone given with it is part of what is approved. A
+ * milestone alone publishes no text and is set directly.
+ */
+export function editIssue(
+  tracker: Tracker,
+  id: string,
+  change: { title?: string; file?: string; milestone?: string },
+  approve: string | undefined,
+  cwd: string,
+  home: string,
+  ask: Ask,
+): Result {
+  const { title, file, milestone } = change;
+
+  if (title === undefined && file === undefined && milestone === undefined)
+    throw new LthError("nothing to change", "give --title, --body-file or --milestone");
+
+  const target = milestone === undefined ? undefined : milestoneOf(tracker, milestone);
+
+  if (title === undefined && file === undefined) {
+    if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "change it through a tracker that can write");
+
+    tracker.setMilestone(id, target!);
+
+    return done({ tracker: tracker.name, issue: id, milestone: target });
+  }
+
+  const text = file === undefined ? undefined : readBody(file);
+  const { findings, warning } = scanParts(
+    [...(title === undefined ? [] : [{ where: "the title", text: title }]), ...(text === undefined ? [] : [{ where: "the body", text }])],
+    cwd,
+    home,
+  );
+
+  if (findings.length > 0) return act(`This edit would publish ${findings.map((f) => `${f.kind} in ${f.where}`).join("; ")}`, RECOVER);
+
+  const repo = repoIdentity(cwd).id;
+  const hash = hashOf(tracker.name, repo, id, `edit\0${title ?? ""}\0${text ?? ""}\0${milestone ?? ""}`);
+  const again = `lth issue edit ${quoted(id)}${title === undefined ? "" : ` --title ${quoted(title)}`}${file === undefined ? "" : ` --body-file ${quoted(file)}`}${milestone === undefined ? "" : ` --milestone ${quoted(milestone)}`}`;
+  const preview = {
+    tracker: tracker.name,
+    repo,
+    issue: id,
+    ...(title === undefined ? {} : { title }),
+    ...(text === undefined ? {} : { text }),
+    ...(milestone === undefined ? {} : { milestone }),
+    hash,
+  };
+
+  if (approve === undefined) {
+    const review = secondReview(tracker, [title, text].filter((x) => x !== undefined).join("\n\n"), cwd, ask);
+    const warnings = [
+      ...(warning ? [warning] : []),
+      ...(review && !review.ran
+        ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
+        : []),
+    ];
+
+    return act(
+      review
+        ? "preview: show this exact change and the second review (its findings, or that it did not run) to the user, and make it only after their OK"
+        : "preview: show this exact change to the user and make it only after their OK",
+      `after the user's OK: ${again} --approve ${hash}`,
+      { ...preview, ...(review ? { review } : {}), ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}) },
+    );
+  }
+
+  if (approve !== hash)
+    return act(
+      "the change, issue, tracker or repo differs from its preview, so nothing was changed",
+      `preview it again: ${again}`,
+      preview,
+    );
+
+  if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "change it through a tracker that can write");
+
+  const { url } = tracker.editIssue(id, { ...(title === undefined ? {} : { title }), ...(text === undefined ? {} : { body: text }) });
+
+  if (milestone !== undefined) tracker.setMilestone(id, target!);
+
+  const note = (() => {
+    try {
+      recordEvent(cwd, { event: "published", kind: "edit", tracker: tracker.name, issue: id, hash, url });
+
+      return undefined;
+    } catch (e) {
+      return `changed, but not recorded in the event log (${e instanceof Error ? e.message : String(e)})`;
+    }
+  })();
+  const notes = [warning, note].filter(Boolean).join(" ");
+
+  return done({
+    tracker: tracker.name,
+    issue: id,
+    url,
+    hash,
+    ...(milestone === undefined ? {} : { milestone: target }),
+    ...(notes ? { warning: notes } : {}),
+  });
+}
+
+/** `lth issue label`: labels publish no text, so they change directly; one the repo does not have stops it before any change. */
+export function labelIssue(tracker: Tracker, id: string, add: string[], remove: string[]): Result {
+  if (add.length === 0 && remove.length === 0) throw new LthError("no label to add or remove", "give --add <label> or --remove <label>");
+
+  const known = tracker.labels();
+  // Without case, as GitHub names labels; the change uses the repo's own name.
+  const named = (l: string) => known.find((k) => k.toLowerCase() === l.toLowerCase());
+  const unknown = [...add, ...remove].filter((l) => named(l) === undefined);
+
+  if (unknown.length > 0)
+    return act(`the repo has no label ${unknown.join(", ")}`, "use labels the repo has, or create them in the tracker first");
+
+  if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "change it through a tracker that can write");
+
+  return done({
+    tracker: tracker.name,
+    issue: id,
+    labels: tracker.changeLabels(id, { add: add.map(named) as string[], remove: remove.map(named) as string[] }),
+  });
+}
+
 interface Check {
   name: string;
   ok: boolean;

@@ -10,7 +10,7 @@ import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
-import { publishComment, publishIssue, testAdapter } from "./publish.ts";
+import { editIssue, labelIssue, listIssues, publishComment, publishIssue, testAdapter } from "./publish.ts";
 import { screenIssue } from "./screen.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
@@ -92,16 +92,38 @@ const commands: Command[] = [
   },
   {
     name: "issue",
-    usage: "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--approve <hash>]",
+    usage:
+      "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--approve <hash>] | lth issue list [--state open|closed|all] [--label <l>]... | lth issue edit <number> [--title <t>] [--body-file <f>] [--milestone <m>|none] [--approve <hash>] | lth issue label <number> [--add <l>]... [--remove <l>]...",
     summary:
       "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; or a new issue: first the scanner and a preview of the exact title, text and labels, then, with the approved hash, the issue",
-    values: ["title", "body-file", "approve"],
-    lists: ["label"],
-    positional: 1,
-    run: ([id], options) => {
-      if (id === "create") {
-        const { title, "body-file": file, approve } = options.values;
+    values: ["title", "body-file", "approve", "state", "milestone"],
+    lists: ["label", "add", "remove"],
+    positional: 2,
+    run: ([id, number], options) => {
+      const { title, "body-file": file, approve, state, milestone } = options.values;
 
+      if (id === "list" && number === undefined) return listIssues(trackerFor(process.cwd()), state, options.lists.label ?? []);
+
+      if (id === "edit" && number !== undefined) {
+        return editIssue(
+          trackerFor(process.cwd()),
+          number,
+          { title, file, milestone },
+          approve,
+          process.cwd(),
+          process.env.HOME || homedir(),
+          subagent(adapterFor()),
+        );
+      }
+
+      if (id === "label" && number !== undefined)
+        return labelIssue(trackerFor(process.cwd()), number, options.lists.add ?? [], options.lists.remove ?? []);
+
+      if (id === "edit" || id === "label") return fail(`which issue to ${id}?`, `lth issue ${id} <number>`);
+
+      if (number !== undefined) return fail(`unexpected argument: ${number}`, "lth issue <number>");
+
+      if (id === "create") {
         if (title === undefined || file === undefined)
           return fail("which title, and which text?", "lth issue create --title <t> --body-file <f>");
 

@@ -287,6 +287,7 @@ if (
   issue.body = patch.body ?? issue.body;
 
   if (patch.milestone !== undefined) issue.milestone = patch.milestone;
+
   state.issues[key] = issue;
   save();
   out({ number: issue.number, state: issue.state, html_url: `https://${state.host}/${repo}/issues/${issue.number}` });
