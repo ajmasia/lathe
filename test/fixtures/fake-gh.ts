@@ -34,6 +34,8 @@ interface State {
   dropLabels?: boolean;
   /** GitHub refuses to create an issue (HTTP 410, issues turned off). */
   refuseCreate?: boolean;
+  /** Milestones by `owner/name`. */
+  milestones?: Record<string, { title: string; number: number }[]>;
   /** The labels a repo has, by `owner/name`; missing, every label its issues carry. */
   repoLabels?: Record<string, string[]>;
   /** Required checks by `owner/name@branch`; a branch missing here has no protection (404). */
@@ -48,6 +50,8 @@ interface State {
       body: string;
       labels: string[];
       comments: { id: number; user: string; body: string; created_at: string }[];
+      milestone?: number | null;
+      pull?: boolean;
     }
   >;
 }
@@ -270,14 +274,59 @@ if (
   /^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(rest[2]!) &&
   rest[3] === "--input"
 ) {
-  const { issue, key } = issueOf(rest[2]!);
-  const patch = JSON.parse(readFileSync(0, "utf8")) as { state?: string };
+  const { issue, key, repo } = issueOf(rest[2]!);
+  const patch = JSON.parse(readFileSync(0, "utf8")) as { state?: string; title?: string; body?: string; milestone?: number | null };
+
+  if (patch.title === "") die(1, "gh: Validation Failed (HTTP 422)");
+
+  if (typeof patch.milestone === "number" && !(state.milestones?.[repo] ?? []).some((m) => m.number === patch.milestone))
+    die(1, "gh: Validation Failed (HTTP 422)");
 
   issue.state = patch.state ?? issue.state;
+  issue.title = patch.title ?? issue.title;
+  issue.body = patch.body ?? issue.body;
+
+  if (patch.milestone !== undefined) issue.milestone = patch.milestone;
   state.issues[key] = issue;
   save();
-  out({ number: issue.number, state: issue.state });
+  out({ number: issue.number, state: issue.state, html_url: `https://${state.host}/${repo}/issues/${issue.number}` });
 }
+
+const listMatch =
+  rest.length === 3 && rest[0] === "--paginate" && rest[1] === "--slurp"
+    ? /^repos\/([^/]+\/[^/]+)\/issues\?state=(open|closed|all)(?:&labels=([^&]+))?&per_page=100$/.exec(rest[2]!)
+    : null;
+
+if (listMatch) {
+  const [, repo, wanted, labels] = listMatch;
+  const need = labels ? decodeURIComponent(labels).split(",") : [];
+  const all = Object.entries(state.issues)
+    .filter(([key, i]) => key.startsWith(`${repo}#`) && (wanted === "all" || i.state === wanted) && need.every((l) => i.labels.includes(l)))
+    .map(([, i]) => i)
+    .sort((a, b) => b.number - a.number);
+  const pages = [];
+
+  for (let i = 0; i < Math.max(1, all.length); i += 100)
+    pages.push(
+      all.slice(i, i + 100).map((i) => ({
+        number: i.number,
+        title: i.title,
+        state: i.state,
+        user: { login: i.user },
+        labels: i.labels.map((name) => ({ name })),
+        ...(i.pull ? { pull_request: { url: "x" } } : {}),
+      })),
+    );
+
+  out(pages);
+}
+
+const milestonesMatch =
+  rest.length === 3 && rest[0] === "--paginate" && rest[1] === "--slurp"
+    ? /^repos\/([^/]+\/[^/]+)\/milestones\?state=all&per_page=100$/.exec(rest[2]!)
+    : null;
+
+if (milestonesMatch) out([state.milestones?.[milestonesMatch[1]!] ?? []]);
 
 const labelsMatch =
   rest.length === 3 && rest[0] === "--paginate" && rest[1] === "--slurp"

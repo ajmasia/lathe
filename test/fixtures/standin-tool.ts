@@ -61,6 +61,21 @@ else if (request.op === "issue.fetch") {
   answer(
     readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: { id: "8", url: "https://tracker.example.org/8" } },
   );
+} else if (request.op === "issue.list") {
+  answer({ ok: true, data: [{ id, title: issue.title, state: "open", author: issue.author, labels: issue.labels }] });
+} else if (request.op === "repo.milestones") {
+  answer({ ok: true, data: ["v1"] });
+} else if (["issue.edit", "issue.labels", "issue.milestone"].includes(request.op) && readOnly) {
+  answer({ ok: false, error: "this adapter is read-only" });
+} else if (request.op === "issue.edit") {
+  answer({ ok: true, data: { url: issue.url } });
+} else if (request.op === "issue.labels") {
+  const add = JSON.parse(request.args.add ?? "[]") as string[];
+  const remove = JSON.parse(request.args.remove ?? "[]") as string[];
+
+  answer({ ok: true, data: [...new Set([...issue.labels, ...add])].filter((l) => !remove.includes(l)) });
+} else if (request.op === "issue.milestone") {
+  answer({ ok: true, data: null });
 } else if (request.op === "pr.view") {
   // STANDIN_PR=open|merged gives the branch a pull request; unset, it has none.
   const state = process.env.STANDIN_PR;

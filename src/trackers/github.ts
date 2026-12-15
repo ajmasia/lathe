@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import type { CheckRun, Forge, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
+import type { CheckRun, Forge, IssueLine, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
 import { LthError } from "../output.ts";
 
 interface Options {
@@ -46,6 +46,13 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
     return JSON.parse(r.stdout);
   };
+
+  const milestoneList = () =>
+    (gh(["--paginate", "--slurp", `repos/${repo}/milestones?state=all&per_page=100`]) as { title: unknown; number: unknown }[][])
+      .flat()
+      .map((m) => ({ title: String(m.title), number: Number(m.number) }));
+
+  const checkIssueLabels = (pages: unknown) => (pages as { name: unknown }[][]).flat().map((l) => String(l.name));
 
   const number = (id: string) => {
     if (!/^[1-9]\d*$/.test(id)) throw new LthError(`not an issue number: ${id}`, "give the issue's number, as in lth issue 6");
@@ -183,6 +190,60 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       const got = (posted.labels ?? []).map((l) => (typeof l === "string" ? l : String((l as { name: unknown }).name)));
 
       return { id: String(posted.number), url: String(posted.html_url), labels: got };
+    },
+
+    listIssues({ state, labels }) {
+      const query = `state=${state}${labels.length > 0 ? `&labels=${encodeURIComponent(labels.join(","))}` : ""}&per_page=100`;
+      const pages = gh(["--paginate", "--slurp", `repos/${repo}/issues?${query}`]) as Record<string, unknown>[][];
+      const login = (u: unknown) => String((u as { login?: unknown } | null)?.login ?? "ghost");
+
+      return pages
+        .flat()
+        .filter((i) => i.pull_request === undefined)
+        .map((i): IssueLine => ({
+          id: String(i.number),
+          title: String(i.title),
+          state: i.state === "closed" ? "closed" : "open",
+          author: login(i.user),
+          labels: (i.labels as unknown[]).map((l) => (typeof l === "string" ? l : String((l as { name: unknown }).name))),
+        }));
+    },
+
+    editIssue(id, change) {
+      const n = number(id);
+      const edited = gh(["-X", "PATCH", `repos/${repo}/issues/${n}`, "--input", "-"], JSON.stringify(change)) as { html_url: unknown };
+
+      return { url: String(edited.html_url) };
+    },
+
+    changeLabels(id, { add, remove }) {
+      const n = number(id);
+
+      for (const old of remove) {
+        try {
+          gh(["-X", "DELETE", `repos/${repo}/issues/${n}/labels/${encodeURIComponent(old)}`]);
+        } catch (e) {
+          // A label the issue does not carry is already removed.
+          if (!(e instanceof LthError && e.code === 3)) throw e;
+        }
+      }
+
+      if (add.length > 0) gh(["-X", "POST", `repos/${repo}/issues/${n}/labels`, "--input", "-"], JSON.stringify({ labels: add }));
+
+      return checkIssueLabels(gh(["--paginate", "--slurp", `repos/${repo}/issues/${n}/labels?per_page=100`]));
+    },
+
+    milestones() {
+      return milestoneList().map((m) => m.title);
+    },
+
+    setMilestone(id, milestone) {
+      const n = number(id);
+      const found = milestone === null ? null : milestoneList().find((m) => m.title === milestone)?.number;
+
+      if (found === undefined) throw new LthError(`the repo has no milestone ${milestone}`, "use a milestone the repo has", 3);
+
+      gh(["-X", "PATCH", `repos/${repo}/issues/${n}`, "--input", "-"], JSON.stringify({ milestone: found }));
     },
 
     pullRequest(head) {

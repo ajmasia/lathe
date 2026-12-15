@@ -108,6 +108,30 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
     }
   });
 
+  test(`${name}: lists issues one line each, in the contract's shape`, (t) => {
+    const { tracker, issue } = make(t);
+    const lines = tracker.listIssues({ state: "all", labels: [] });
+
+    assert.ok(lines.some((l) => l.id === issue));
+    assert.ok(lines.every((l) => typeof l.title === "string" && ["open", "closed"].includes(l.state) && Array.isArray(l.labels)));
+  });
+
+  test(`${name}: ${writable ? "edits, labels and sets the milestone of an issue" : "refuses to edit, label or set a milestone"}`, (t) => {
+    const { tracker, issue } = make(t);
+    const milestone = tracker.milestones()[0]!;
+
+    if (writable) {
+      assert.match(tracker.editIssue(issue, { title: "New title", body: "new body" }).url, /^https:\/\//);
+      assert.ok(tracker.changeLabels(issue, { add: [tracker.labels()[0]!], remove: [] }).includes(tracker.labels()[0]!));
+      tracker.setMilestone(issue, milestone);
+      tracker.setMilestone(issue, null);
+    } else {
+      assert.throws(() => tracker.editIssue(issue, { title: "New title" }), LthError);
+      assert.throws(() => tracker.changeLabels(issue, { add: ["bug"], remove: [] }), LthError);
+      assert.throws(() => tracker.setMilestone(issue, milestone), LthError);
+    }
+  });
+
   test(`${name}: ${writable ? "posts a comment exactly as given" : "refuses to write"}`, (t) => {
     const { tracker, issue, posted } = make(t);
     const body = "exact text\n\nwith `code` and a trailing space ";
@@ -125,7 +149,7 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
 conformance(
   "github",
   (t) => {
-    const s = standIns(t, ghState(150));
+    const s = standIns(t, { ...ghState(150), milestones: { "owner/repo": [{ title: "v0.1", number: 1 }] } });
     const env = withStandIns(isolatedEnv(tempDir(t)), s);
 
     const posted = () => {

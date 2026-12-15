@@ -5,6 +5,7 @@ import {
   checkRuns,
   type Capabilities,
   type Forge,
+  type IssueLine,
   type Operation,
   type Response,
   type Tracker,
@@ -197,6 +198,59 @@ export function toolTracker(
       }
 
       return { id, url };
+    },
+
+    listIssues({ state, labels }) {
+      const answer = call("issue.list", { state, labels: JSON.stringify(labels) });
+      const ok = (i: unknown): i is IssueLine => {
+        const l = i as Partial<IssueLine> | null;
+
+        return (
+          typeof l?.id === "string" &&
+          typeof l.title === "string" &&
+          (l.state === "open" || l.state === "closed") &&
+          typeof l.author === "string" &&
+          Array.isArray(l.labels) &&
+          l.labels.every((x) => typeof x === "string")
+        );
+      };
+
+      if (!Array.isArray(answer) || !answer.every(ok)) throw outside("issue.list");
+
+      return answer.map(({ id, title, state, author, labels }) => ({ id, title, state, author, labels }));
+    },
+
+    editIssue(id, change) {
+      const answer = call("issue.edit", {
+        id,
+        ...(change.title !== undefined ? { title: change.title } : {}),
+        ...(change.body !== undefined ? { body: change.body } : {}),
+      });
+      const url = (answer as { url?: unknown } | null)?.url;
+
+      if (typeof url !== "string") throw outside("issue.edit");
+
+      return { url };
+    },
+
+    changeLabels(id, { add, remove }) {
+      const answer = call("issue.labels", { id, add: JSON.stringify(add), remove: JSON.stringify(remove) });
+
+      if (!Array.isArray(answer) || !answer.every((l) => typeof l === "string")) throw outside("issue.labels");
+
+      return answer;
+    },
+
+    milestones() {
+      const answer = call("repo.milestones");
+
+      if (!Array.isArray(answer) || !answer.every((m) => typeof m === "string")) throw outside("repo.milestones");
+
+      return answer;
+    },
+
+    setMilestone(id, milestone) {
+      call("issue.milestone", { id, milestone: milestone ?? "" });
     },
 
     /** An adapter answers `null` when the branch has no pull request. */
