@@ -189,7 +189,12 @@ export function toolTracker(
 
       const { id, url } = (answer ?? {}) as { id?: unknown; url?: unknown };
 
-      if (typeof id !== "string" || id === "" || typeof url !== "string") throw outside("issue.create");
+      // The adapter answered after doing something: the issue may exist even if the answer is wrong.
+      if (typeof id !== "string" || id === "" || typeof url !== "string") {
+        const e = outside("issue.create");
+
+        throw new LthError(e.message, `${e.hint}; ${command} may have created it: look for the issue before running it again`);
+      }
 
       return { id, url };
     },

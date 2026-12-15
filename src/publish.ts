@@ -67,7 +67,7 @@ export function scanParts(parts: { where: string; text: string }[], cwd: string,
   return { findings };
 }
 
-export function readBody(file: string): string {
+export function readBody(file: string, what = "the comment"): string {
   let text: string;
 
   try {
@@ -75,11 +75,11 @@ export function readBody(file: string): string {
   } catch (e) {
     throw new LthError(
       `cannot read ${file}: ${e instanceof Error ? e.message : String(e)}`,
-      "write the comment to a file and pass it with --body-file",
+      `write ${what} to a file and pass it with --body-file`,
     );
   }
 
-  if (text.trim() === "") throw new LthError(`${file} is empty`, "write the comment to the file, then run lth again");
+  if (text.trim() === "") throw new LthError(`${file} is empty`, `write ${what} to the file, then run lth again`);
 
   return text;
 }
@@ -224,7 +224,7 @@ export function publishIssue(
   ask: Ask,
 ): Result {
   const { title, file, labels } = issue;
-  const text = readBody(file);
+  const text = readBody(file, "the issue's body");
   const repo = repoIdentity(cwd).id;
   const hash = hashOf(tracker.name, repo, "new", `${title}\0${labels.join("\n")}\0${text}`);
   const before = createdBefore(repo, hash);
@@ -350,6 +350,7 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
   run("viewer", () => `acts as ${tracker.viewer()}`);
 
   run("fetch an issue", () => `${checkIssue(tracker.fetchIssue(issue)).comments.length} comments, in the contract's shape`);
+  run("list labels", () => `${tracker.labels().length} labels`);
 
   if (checks[0]?.detail === "read-only") {
     try {
@@ -357,6 +358,13 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
       checks.push({ name: "writing fails", ok: false, detail: "the adapter says it is read-only but accepted a write" });
     } catch (e) {
       checks.push({ name: "writing fails", ok: true, detail: e instanceof Error ? e.message : String(e) });
+    }
+
+    try {
+      tracker.createIssue({ title: "lth tools test: write probe of a read-only adapter", body: "probe", labels: [] });
+      checks.push({ name: "creating fails", ok: false, detail: "the adapter says it is read-only but created an issue" });
+    } catch (e) {
+      checks.push({ name: "creating fails", ok: true, detail: e instanceof Error ? e.message : String(e) });
     }
   }
 

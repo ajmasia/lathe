@@ -256,3 +256,26 @@ test("a scanner that fails warns once and logs once, for title and body together
   assert.equal((r.json.data.warning ?? "").split("the scanner failed").length - 1, 1);
   assert.equal(failed.length, 1);
 });
+
+test("an empty body file is named as the issue's body, not a comment", (t) => {
+  const { body, create } = setup(t);
+
+  writeFileSync(body, "\n");
+
+  const r = create();
+
+  assert.equal(r.code, 1);
+  assert.match(r.json.hint ?? "", /the issue's body/);
+});
+
+test("an adapter that answers a create outside the contract is told the issue may exist", (t) => {
+  const { env, repo, body } = setup(t, privateRepo(), { STANDIN_VISIBILITY: "private", STANDIN_CREATE_BROKEN: "1" });
+
+  lth(repo, env, "config", "set", "tracker", "tool:standin");
+
+  const { hash } = lth(repo, env, "issue", "create", "--title", "A follow-up", "--body-file", body).json.data;
+  const r = lth(repo, env, "issue", "create", "--title", "A follow-up", "--body-file", body, "--approve", hash);
+
+  assert.equal(r.code, 1);
+  assert.match(r.json.hint ?? "", /may have created it/);
+});
