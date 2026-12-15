@@ -53,6 +53,12 @@ else if (request.op === "issue.fetch") {
   );
 } else if (request.op === "issue.close") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: "closed" });
+} else if (request.op === "repo.labels") {
+  answer({ ok: true, data: ["bug", "feature"] });
+} else if (request.op === "issue.create") {
+  answer(
+    readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: { id: "8", url: "https://tracker.example.org/8" } },
+  );
 } else if (request.op === "pr.view") {
   // STANDIN_PR=open|merged gives the branch a pull request; unset, it has none.
   const state = process.env.STANDIN_PR;

@@ -30,6 +30,8 @@ interface State {
   /** Check runs and commit statuses by commit. */
   checkRuns?: Record<string, { name: string; status: string; conclusion: string | null }[]>;
   statuses?: Record<string, { context: string; state: string }[]>;
+  /** The labels a repo has, by `owner/name`; missing, every label its issues carry. */
+  repoLabels?: Record<string, string[]>;
   /** Required checks by `owner/name@branch`; a branch missing here has no protection (404). */
   protection?: Record<string, string[]>;
   issues: Record<
@@ -271,6 +273,61 @@ if (
   state.issues[key] = issue;
   save();
   out({ number: issue.number, state: issue.state });
+}
+
+const labelsMatch =
+  rest.length === 3 && rest[0] === "--paginate" && rest[1] === "--slurp"
+    ? /^repos\/([^/]+\/[^/]+)\/labels\?per_page=100$/.exec(rest[2]!)
+    : null;
+
+/** A repo's labels: the ones set for it, else every label its issues carry. */
+const repoLabels = (repo: string) =>
+  state.repoLabels?.[repo] ?? [
+    ...new Set(Object.entries(state.issues).flatMap(([key, i]) => (key.startsWith(`${repo}#`) ? i.labels : []))),
+  ];
+
+if (labelsMatch) {
+  const all = repoLabels(labelsMatch[1]!);
+  const pages = [];
+
+  for (let i = 0; i < Math.max(1, all.length); i += 100) pages.push(all.slice(i, i + 100).map((name) => ({ name })));
+
+  out(pages);
+}
+
+if (
+  rest.length === 5 &&
+  rest[0] === "-X" &&
+  rest[1] === "POST" &&
+  /^repos\/[^/]+\/[^/]+\/issues$/.test(rest[2]!) &&
+  rest[3] === "--input"
+) {
+  const repo = rest[2]!.slice(6, -7);
+  const input = JSON.parse(readFileSync(0, "utf8")) as { title?: string; body?: string; labels?: string[] };
+
+  if (!input.title) die(1, "gh: Validation Failed (HTTP 422)");
+
+  // GitHub creates a label it does not know; lathe must refuse one before asking.
+  const unknown = (input.labels ?? []).filter((l) => !repoLabels(repo).includes(l));
+
+  if (unknown.length > 0) die(1, `fake gh: lathe asked for labels the repo does not have: ${unknown.join(", ")}`);
+
+  const numbers = Object.keys(state.issues)
+    .filter((k) => k.startsWith(`${repo}#`))
+    .map((k) => Number(k.split("#")[1]));
+  const number = Math.max(0, ...numbers) + 1;
+
+  state.issues[`${repo}#${number}`] = {
+    number,
+    title: input.title,
+    state: "open",
+    user: state.login,
+    body: input.body ?? "",
+    labels: input.labels ?? [],
+    comments: [],
+  };
+  save();
+  out({ number, html_url: `https://${state.host}/${repo}/issues/${number}` });
 }
 
 die(1, `unknown call ${JSON.stringify(argv)} for fake gh`);

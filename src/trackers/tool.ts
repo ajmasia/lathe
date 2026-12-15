@@ -165,6 +165,35 @@ export function toolTracker(
       return answer;
     },
 
+    labels() {
+      const answer = call("repo.labels");
+
+      if (!Array.isArray(answer) || !answer.every((l) => typeof l === "string")) throw outside("repo.labels");
+
+      return answer;
+    },
+
+    /** Sent even when the adapter says it is read-only, as comment is: the adapter itself must refuse. */
+    createIssue({ title, body, labels }) {
+      let answer: unknown;
+
+      try {
+        answer = call("issue.create", { title, body, labels: JSON.stringify(labels) });
+      } catch (e) {
+        if (e instanceof LthError && /did not answer/.test(e.message)) {
+          throw new LthError(e.message, `look for the issue before running it again: ${command} may have created it`, e.code);
+        }
+
+        throw e;
+      }
+
+      const { id, url } = (answer ?? {}) as { id?: unknown; url?: unknown };
+
+      if (typeof id !== "string" || id === "" || typeof url !== "string") throw outside("issue.create");
+
+      return { id, url };
+    },
+
     /** An adapter answers `null` when the branch has no pull request. */
     pullRequest(head) {
       const answer = call("pr.view", { head });

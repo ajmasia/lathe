@@ -38,6 +38,10 @@ export interface Tracker {
   setStatus(id: string, status: string): void;
   /** Closes the issue as done; says whether it was open or already closed. */
   closeIssue(id: string): "closed" | "already";
+  /** The labels the repo has (ClickUp: the space's tags), so an unknown one is refused before anything is published. */
+  labels(): string[];
+  /** Creates an issue exactly as given; lathe calls it only after the scanner and the preview. */
+  createIssue(issue: { title: string; body: string; labels: string[] }): { id: string; url: string };
 }
 
 export type Visibility = "public" | "private" | "unknown";
@@ -91,6 +95,8 @@ export type Operation =
   | "repo.visibility"
   | "issue.status"
   | "issue.close"
+  | "issue.create"
+  | "repo.labels"
   | "pr.view"
   | "pr.create"
   | "pr.checks"

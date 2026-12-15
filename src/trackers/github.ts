@@ -161,6 +161,29 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       return "closed";
     },
 
+    labels() {
+      const pages = gh(["--paginate", "--slurp", `repos/${repo}/labels?per_page=100`]) as { name: unknown }[][];
+
+      return pages.flat().map((l) => String(l.name));
+    },
+
+    createIssue({ title, body, labels }) {
+      let posted: { number: unknown; html_url: unknown };
+
+      try {
+        posted = gh(["-X", "POST", `repos/${repo}/issues`, "--input", "-"], JSON.stringify({ title, body, labels })) as {
+          number: unknown;
+          html_url: unknown;
+        };
+      } catch (e) {
+        if (!(e instanceof LthError) || !/^gh (did not answer|failed)/.test(e.message)) throw e;
+
+        throw new LthError(e.message, `look for the issue in ${repo} before running it again: GitHub may have created it`, e.code);
+      }
+
+      return { id: String(posted.number), url: String(posted.html_url) };
+    },
+
     pullRequest(head) {
       const owner = repo.split("/")[0]!;
       const pages = gh([

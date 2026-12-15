@@ -16,6 +16,8 @@ interface Subject {
   comments: number;
   /** Where the last posted comment can be read back, for writable adapters. */
   posted?: () => string | undefined;
+  /** An issue the adapter created, read back by its id. */
+  created?: (id: string) => { title: string; body: string; labels: string[] } | undefined;
 }
 
 /** The contract every tracker adapter must keep, built-in or external (ADR 0005). */
@@ -83,6 +85,29 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
     else assert.throws(() => tracker.setStatus(issue, "in-progress"), LthError);
   });
 
+  test(`${name}: lists the repo's labels`, (t) => {
+    const labels = make(t).tracker.labels();
+
+    assert.ok(labels.length > 0);
+    assert.ok(labels.every((l) => typeof l === "string" && l !== ""));
+  });
+
+  test(`${name}: ${writable ? "creates an issue exactly as given" : "refuses to create an issue"}`, (t) => {
+    const { tracker, created } = make(t);
+    const issue = { title: "A follow-up", body: "exact body\n\nwith `code` ", labels: [tracker.labels()[0]!] };
+
+    if (writable) {
+      const { id, url } = tracker.createIssue(issue);
+
+      assert.ok(id !== "");
+      assert.match(url, /^https:\/\//);
+
+      if (created) assert.deepEqual(created(id), issue);
+    } else {
+      assert.throws(() => tracker.createIssue(issue), LthError);
+    }
+  });
+
   test(`${name}: ${writable ? "posts a comment exactly as given" : "refuses to write"}`, (t) => {
     const { tracker, issue, posted } = make(t);
     const body = "exact text\n\nwith `code` and a trailing space ";
@@ -109,7 +134,16 @@ conformance(
       return state.issues["owner/repo#6"].comments.at(-1)?.body;
     };
 
-    return { tracker: githubTracker({ host: "github.com", repo: "owner/repo", env }), issue: "6", comments: 150, posted };
+    const created = (id: string) => {
+      const state = JSON.parse(readFileSync(s.stateFile, "utf8")) as {
+        issues: Record<string, { title: string; body: string; labels: string[] } | undefined>;
+      };
+      const issue = state.issues[`owner/repo#${id}`];
+
+      return issue && { title: issue.title, body: issue.body, labels: issue.labels };
+    };
+
+    return { tracker: githubTracker({ host: "github.com", repo: "owner/repo", env }), issue: "6", comments: 150, posted, created };
   },
   true,
 );
