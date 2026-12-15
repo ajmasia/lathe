@@ -19,6 +19,14 @@ Run `lth setup detect` from the repo. It answers JSON with a proposal per key an
 
 A key it could not propose comes as `null` with the reason.
 
+When the user says the repo's tasks live in ClickUp, propose `tracker: clickup` with `forge: github`,
+and ask in the same round for `clickup.workspace`, `clickup.list` and the list's status for each step
+(`clickup.statuses.in-progress`, `clickup.statuses.done`). Ask too whether the repo names branches and
+pull request titles its own way: `git.branch` (`{type}`, `{ticket}`, `{slug}`) and `git.pr_title`
+(`{summary}`, `{ticket}`). The token is the user's to place: tell them it goes in
+`~/.config/lathe/clickup-token`, mode 600; never ask for it, and never read that file. Once written,
+`lth tools test clickup --issue <id>` checks the adapter and the statuses, reading only.
+
 Exit 1 means lathe cannot run here: show the error and its hint, and stop.
 
 ## 2. One round

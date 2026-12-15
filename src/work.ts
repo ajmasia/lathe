@@ -1,5 +1,6 @@
 import { alignedGate } from "./judge.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { getValue, readRepoConfig } from "./config.ts";
 import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
@@ -116,13 +117,21 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
   if (inWorktree) checkLimit(id);
 
   const raw = tracker.fetchIssue(issue);
+
+  // One task, one folder: a task started by another of its ids (a ClickUp task's own id, when it has a
+  // custom one) would be a second task on the same branch.
+  if (raw.id !== issue) {
+    return act(`${issue} is ${raw.id} on ${tracker.name}`, `start it by that id: lth work start ${raw.id}`, { id: raw.id });
+  }
+
   const base = after === undefined ? gitFacts(cwd).base : parentBranch(id, after);
   const now = new Date().toISOString();
   const state = {
     issue,
     title: raw.title,
     url: raw.url,
-    branch: branchFor(issue, raw.title, raw.labels),
+    ticket: raw.id,
+    branch: branchName(cwd, id, raw.id, raw.title, raw.labels),
     base,
     state: "new" as const,
     updatedAt: now,
@@ -162,6 +171,18 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     next: nextStep(task),
     ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
   });
+}
+
+/** The task's branch by the repo's pattern (`git.branch`), refused when git would not take it as a name. */
+function branchName(cwd: string, repoId: string, ticket: string, title: string, labels: string[]): string {
+  const pattern = getValue(readRepoConfig(repoId), "git.branch");
+  const name = branchFor(ticket, title, labels, typeof pattern === "string" && pattern !== "" ? pattern : undefined);
+
+  if (!git(cwd, "check-ref-format", "--branch", name).ok) {
+    throw new LthError(`${JSON.stringify(name)} is not a branch name git takes`, 'fix the pattern: lth config set git.branch "<pattern>"');
+  }
+
+  return name;
 }
 
 /** The task's worktree, created and prepared the first time; answers "worktree" or the setup's warning. */

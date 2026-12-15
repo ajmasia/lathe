@@ -28,7 +28,7 @@ export const config = (cwd: string, key: string): unknown => getValue(readRepoCo
 export function specOf(issue: RawIssue, viewer: string): { criteria: string[]; agreement: string; byOthers: boolean } {
   const mine = (author: string) => author.toLowerCase() === viewer.toLowerCase();
   const agreements = issue.comments.filter(
-    (c) => mine(c.author) && /^#{1,3}\s*(agreement|changes to the agreement)\b/i.test(c.body.trim()),
+    (c) => mine(c.author) && /^#{1,3}\s*(agreement|changes to the agreement|acuerdo|cambios (en el|al|del) acuerdo)\b/i.test(c.body.trim()),
   );
   const agreement = agreements.map((c) => c.body.trim()).join("\n\n");
   const byOthers = !mine(issue.author);

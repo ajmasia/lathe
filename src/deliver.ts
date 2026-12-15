@@ -2,7 +2,8 @@ import { specHash, verdictGate } from "./judge.ts";
 import { reviewGate } from "./review.ts";
 import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CheckRun, Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
@@ -11,7 +12,7 @@ import { checkOutbound, ScanError } from "./outbound.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, publishComment, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
 import type { Ask } from "./subagent.ts";
-import { appendEvent, moveTask, readState, taskDir, taskFiles, taskOfBranch, writeState, type TaskState } from "./task.ts";
+import { appendEvent, checkPattern, moveTask, readState, taskDir, taskFiles, taskOfBranch, writeState, type TaskState } from "./task.ts";
 
 /** The task of the branch checked out, with its folder. */
 function currentTask(cwd: string, issue?: string): { dir: string; task: TaskState } {
@@ -153,6 +154,16 @@ const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\
 
 const TITLE_MAX = 100;
 
+/** The title pattern when the repo sets none: the title as given. */
+const PR_TITLE = "{summary}";
+
+/** The repo's pull request title pattern (`git.pr_title`), with `{summary}` (the title given) and `{ticket}`. */
+function titlePattern(cwd: string): string {
+  const set = getValue(readRepoConfig(repoIdentity(cwd).id), "git.pr_title");
+
+  return typeof set === "string" && set !== "" ? checkPattern("git.pr_title", set, ["summary", "ticket"], "summary") : PR_TITLE;
+}
+
 /** The sections the author writes; lth adds Risk itself. */
 const SECTIONS = ["Problem", "Solution", "Testing", "How to revert"];
 
@@ -160,7 +171,7 @@ const SECTIONS = ["Problem", "Solution", "Testing", "How to revert"];
 const CO_AUTHOR = /co-authored-by:/i;
 
 /** What a pull request's title and description miss from the shape, or nothing. */
-export function shapeProblems(title: string, body: string, closes: string, attribution?: RegExp): string[] {
+export function shapeProblems(title: string, body: string, closes: string, attribution?: RegExp, conventional = true): string[] {
   const problems: string[] = [];
   const headings = body.split(/\r?\n/).flatMap((l) =>
     /^##\s+/.test(l)
@@ -173,8 +184,13 @@ export function shapeProblems(title: string, body: string, closes: string, attri
       : [],
   );
 
-  if (!TITLE.test(title) || title.length > TITLE_MAX)
-    problems.push("the title is not `type(scope): summary` (Conventional Commits, at most 100 characters)");
+  // A repo's own title pattern (`git.pr_title`) replaces Conventional Commits; the length still holds.
+  if (conventional ? !TITLE.test(title) || title.length > TITLE_MAX : title.length > TITLE_MAX)
+    problems.push(
+      conventional
+        ? "the title is not `type(scope): summary` (Conventional Commits, at most 100 characters)"
+        : "the title, once the repo's pattern is applied, is over 100 characters",
+    );
 
   for (const s of SECTIONS) if (!headings.includes(s.toLowerCase())) problems.push(`no \`## ${s}\` section`);
 
@@ -273,7 +289,9 @@ export function createPr(
     (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file),
     riskText(riskOf(changedFiles(cwd, base, task.base), sensitiveOf(cwd))),
   );
-  const problems = shapeProblems(opts.title, body, closes, opts.attribution);
+  const pattern = titlePattern(cwd);
+  const title = pattern.replace(/\{(summary|ticket)\}/g, (_, f: string) => (f === "summary" ? opts.title : (task.ticket ?? task.issue)));
+  const problems = shapeProblems(title, body, closes, opts.attribution, pattern === PR_TITLE);
 
   if (problems.length > 0) {
     return act(
@@ -285,8 +303,8 @@ export function createPr(
     );
   }
 
-  const text = `${opts.title}\n\n${body}`;
-  const scans = [task.branch, opts.title, body].map((t, i) => scan(t, cwd, home, ["the branch name", "the title", "the description"][i]));
+  const text = `${title}\n\n${body}`;
+  const scans = [task.branch, title, body].map((t, i) => scan(t, cwd, home, ["the branch name", "the title", "the description"][i]));
   const findings = scans.flatMap((s) => s.findings);
   const scanWarning = scans.find((s) => s.warning)?.warning;
 
@@ -311,7 +329,7 @@ export function createPr(
       head: task.branch,
       base,
       draft: opts.draft,
-      title: opts.title,
+      title,
       body,
       hash,
       ...(review ? { review } : {}),
@@ -345,7 +363,7 @@ export function createPr(
   if (forge.readOnly) throw new LthError(`${forge.name} is read-only`, "open it through a forge that can write");
 
   const opened = forge.createPullRequest({
-    title: opts.title,
+    title,
     body,
     head: task.branch,
     base,
@@ -456,6 +474,17 @@ function logged(dir: string, match: Record<string, unknown>): boolean {
   }
 }
 
+/** The closing note with the pull request's link, written in the task's folder; the link is added only when missing. */
+function withPrLink(dir: string, file: string | undefined, url: string): string {
+  const text = file ? readBody(file, "the summary") : "";
+  const note = text.includes(url) ? text : `${text.trimEnd()}${text.trim() === "" ? "" : "\n\n"}Pull request: ${url}\n`;
+  const out = join(dir, "closing-note.md");
+
+  writeFileSync(out, note, { mode: 0o600 });
+
+  return out;
+}
+
 /**
  * `lth work close <issue> [--summary-file <f>] [--approve <hash>]`: after the user merged the pull
  * request, the summary posted through the preview, the issue closed if still open, its status cleared
@@ -481,18 +510,20 @@ export function closeTask(
   }
 
   let summary: "posted" | "already" | "none" = "none";
+  // A tracker apart from the forge knows nothing of the pull request: the closing note links it.
+  const file = tracker.name === forge.name || tracker.readOnly ? opts.file : withPrLink(dir, opts.file, pr.url);
 
-  if (opts.file) {
-    const preview = publishComment(tracker, issue, opts.file, undefined, cwd, home, ask);
+  if (file) {
+    const preview = publishComment(tracker, issue, file, undefined, cwd, home, ask);
     const hash = (preview.data as { hash?: string } | undefined)?.hash;
-    const again = `lth work close ${quoted(issue)} --summary-file ${quoted(opts.file)}`;
+    const again = `lth work close ${quoted(issue)}${opts.file ? ` --summary-file ${quoted(opts.file)}` : ""}`;
 
     if (!hash) return preview;
 
     if (logged(dir, { event: "summary-posted", hash })) summary = "already";
     else if (opts.approve === undefined) return { ...preview, hint: `after the user's OK: ${again} --approve ${hash}` };
     else {
-      const posted = publishComment(tracker, issue, opts.file, opts.approve, cwd, home, ask);
+      const posted = publishComment(tracker, issue, file, opts.approve, cwd, home, ask);
 
       if (posted.code !== 0) return { ...posted, hint: `preview it again: ${again}` };
 

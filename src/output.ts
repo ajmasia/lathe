@@ -24,6 +24,13 @@ export class LthError extends Error {
   }
 }
 
+/** An operation the adapter does not offer yet: a refusal, not a failure of the tracker. */
+export class NotSupported extends LthError {
+  constructor(tracker: string, what: string) {
+    super(`${tracker} cannot ${what} yet`, `do it in ${tracker} itself for now`, 3);
+  }
+}
+
 export function emit(result: Result): never {
   process.stdout.write(JSON.stringify(result) + "\n");
   process.exit(result.code);

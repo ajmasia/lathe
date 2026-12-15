@@ -637,3 +637,8 @@ test("a task in review whose pull request was closed is told the moves back to b
   assert.equal(r.code, 3);
   assert.match(r.json.hint ?? "", /lth work move 6 building, then lth work move 6 built/);
 });
+
+test("with the repo's own title pattern the title need not be Conventional Commits, but still fits in 100 characters", () => {
+  assert.deepEqual(shapeProblems("[CC] Paste images - PD-7", BODY("6"), "Closes #6", undefined, false), []);
+  assert.match(shapeProblems(`[CC] ${"a".repeat(100)} - PD-7`, BODY("6"), "Closes #6", undefined, false)[0]!, /over 100 characters/);
+});

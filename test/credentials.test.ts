@@ -22,6 +22,7 @@ test("credential files in the home are recognised", () => {
     "/home/u/.git-credentials",
     "/home/u/.config/gh/hosts.yml",
     "/home/u/.config/ai-rig/clickup-token",
+    "/home/u/.config/lathe/clickup-token",
     "/home/u/.config/lth/tools/jira/secret",
     "/home/u/.bash_history",
   ];

@@ -48,6 +48,8 @@ export interface TaskState {
   judgeRounds?: number;
   /** The review's rounds in a row with findings to fix, per lens, since it last came out clean (ADR 0013: at most three). */
   reviewRounds?: Partial<Record<"code" | "security", number>>;
+  /** The issue's id as its tracker shows it (a ClickUp task's custom id), for branch and title patterns. */
+  ticket?: string;
   /** The status the issue was moved to, once the tracker took it. */
   issueStatus?: string;
   /** The number of the task's pull request, once lth opened it. */
@@ -178,10 +180,10 @@ export function moveTask(dir: string, to: string): TaskState {
 
 export const nextStep = (s: TaskState) => NEXT[s.state].replaceAll("<issue>", s.issue);
 
-/** The criteria lines of an issue's `## Criteria` section, as `- [ ]` lines. */
+/** The criteria lines of an issue's `## Criteria` (or Spanish `## Criterios`) section, as `- [ ]` lines. */
 export function criteriaOf(body: string): string[] {
   const lines = body.split(/\r?\n/);
-  const at = lines.findIndex((l) => /^##\s+criteria\s*$/i.test(l.trim()));
+  const at = lines.findIndex((l) => /^##\s+criteri(a|os)\s*$/i.test(l.trim()));
 
   if (at < 0) return [];
 
@@ -257,8 +259,31 @@ export function section(work: string, name: string): string {
     .trim();
 }
 
-/** A branch name from the issue: its type from a `type/*` label, its number and its title as ASCII words. */
-export function branchFor(issue: string, title: string, labels: string[]): string {
+/** The branch pattern when the repo sets none (ADR 0011). */
+export const BRANCH_PATTERN = "{type}/{ticket}-{slug}";
+
+/** A repo's naming pattern checked: only the fields given, each at most once, and `{ticket}` when required. */
+export function checkPattern(key: string, pattern: string, fields: string[], needs?: string): string {
+  const used = [...pattern.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]!);
+  const unknown = used.filter((f) => !fields.includes(f));
+  const hint = `fix it: lth config set ${key} "<pattern>", with ${fields.map((f) => `{${f}}`).join(", ")}`;
+
+  if (unknown.length > 0) throw new LthError(`${key} has an unknown field: {${unknown[0]}}`, hint);
+
+  if (needs && !used.includes(needs)) throw new LthError(`${key} has no {${needs}}`, hint);
+
+  if (/[{}]/.test(pattern.replace(/\{[^{}]*\}/g, ""))) throw new LthError(`${key} has an unclosed brace`, hint);
+
+  return pattern;
+}
+
+/**
+ * A branch name from the issue: its type from a `type/*` label, its ticket and its title as ASCII words,
+ * put together by the repo's pattern (`git.branch`).
+ */
+export function branchFor(ticket: string, title: string, labels: string[], pattern = BRANCH_PATTERN): string {
+  checkPattern("git.branch", pattern, ["type", "ticket", "slug"], "ticket");
+
   const kind = labels.find((l) => l.startsWith("type/"))?.slice(5);
   const type = kind === "bug" ? "fix" : kind === "docs" ? "docs" : kind === "feature" ? "feat" : "chore";
   const words = title
@@ -275,7 +300,9 @@ export function branchFor(issue: string, title: string, labels: string[]): strin
     slug = slug ? `${slug}-${w}` : w;
   }
 
-  return `${type}/${issue}-${slug || "task"}`.replace(/-$/, "");
+  const fields: Record<string, string> = { type, ticket, slug: slug || "task" };
+
+  return pattern.replace(/\{(type|ticket|slug)\}/g, (_, f: string) => fields[f]!).replace(/-$/, "");
 }
 
 /** Whether a path is a task's state or an event log under lathe's state folder: only lth writes those. */

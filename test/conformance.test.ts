@@ -1,12 +1,17 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { checkIssue, checkPullRequest, checkRuns, type Forge, type Tracker } from "../src/contract.ts";
-import { LthError } from "../src/output.ts";
+import { LthError, NotSupported } from "../src/output.ts";
+import { clickupTracker } from "../src/trackers/clickup.ts";
 import { githubTracker } from "../src/trackers/github.ts";
 import { toolTracker } from "../src/trackers/tool.ts";
 import { isolatedEnv, tempDir } from "./helpers.ts";
-import { ghState, standIns, withStandIns } from "./trackers.ts";
+import { clickupEnv, fakeClickUp, ghState, standIns, withStandIns } from "./trackers.ts";
+
+const clickup = await fakeClickUp();
+
+after(() => clickup.stop());
 
 type T = Parameters<typeof tempDir>[0];
 
@@ -20,8 +25,16 @@ interface Subject {
   created?: (id: string) => { title: string; body: string; labels: string[] } | undefined;
 }
 
+/** What an adapter does not offer: the forge half (a tracker only), and creating, listing, editing and labelling (not yet). */
+interface Limits {
+  forge?: false;
+  later?: true;
+}
+
+const notYet = (e: unknown) => e instanceof NotSupported;
+
 /** The contract every tracker adapter must keep, built-in or external (ADR 0005). */
-function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
+function conformance(name: string, make: (t: T) => Subject, writable: boolean, limits: Limits = {}) {
   test(`${name}: says who it acts as and whether it can write`, (t) => {
     const { tracker } = make(t);
 
@@ -30,10 +43,11 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
     assert.ok(tracker.viewer().length > 0);
   });
 
-  test(`${name}: answers the forge contract too`, (t) => {
+  test(`${name}: ${limits.forge === false ? "is not a forge, and says so" : "answers the forge contract too"}`, (t) => {
     const forge: Forge = make(t).tracker;
 
-    assert.ok(forge.viewer().length > 0);
+    if (limits.forge === false) assert.throws(() => forge.pullRequest("feat/x"), /not a forge/);
+    else assert.ok(forge.viewer().length > 0);
   });
 
   test(`${name}: fetches an issue with every comment and its labels, in the contract's shape`, (t) => {
@@ -54,7 +68,7 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
     );
   });
 
-  test(`${name}: answers pull requests, checks and required checks in the contract's shape`, (t) => {
+  test(`${name}: answers pull requests, checks and required checks in the contract's shape`, { skip: limits.forge === false }, (t) => {
     const { tracker } = make(t);
     const pr = tracker.pullRequest("feat/x");
 
@@ -85,15 +99,20 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
     else assert.throws(() => tracker.setStatus(issue, "in-progress"), LthError);
   });
 
-  test(`${name}: lists the repo's labels`, (t) => {
+  test(`${name}: ${limits.later ? "says it cannot list labels yet" : "lists the repo's labels"}`, (t) => {
+    if (limits.later) return assert.throws(() => make(t).tracker.labels(), notYet);
+
     const labels = make(t).tracker.labels();
 
     assert.ok(labels.length > 0);
     assert.ok(labels.every((l) => typeof l === "string" && l !== ""));
   });
 
-  test(`${name}: ${writable ? "creates an issue exactly as given" : "refuses to create an issue"}`, (t) => {
+  test(`${name}: ${limits.later ? "says it cannot create issues yet" : writable ? "creates an issue exactly as given" : "refuses to create an issue"}`, (t) => {
     const { tracker, created } = make(t);
+
+    if (limits.later) return assert.throws(() => tracker.createIssue({ title: "A follow-up", body: "b", labels: [] }), notYet);
+
     const issue = { title: "A follow-up", body: "exact body\n\nwith `code` ", labels: [tracker.labels()[0]!] };
 
     if (writable) {
@@ -108,16 +127,34 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
     }
   });
 
-  test(`${name}: lists issues one line each, in the contract's shape`, (t) => {
+  test(`${name}: ${limits.later ? "says it cannot list issues yet" : "lists issues one line each, in the contract's shape"}`, (t) => {
     const { tracker, issue } = make(t);
+
+    if (limits.later) return assert.throws(() => tracker.listIssues({ state: "all", labels: [] }), notYet);
+
     const lines = tracker.listIssues({ state: "all", labels: [] });
 
     assert.ok(lines.some((l) => l.id === issue));
     assert.ok(lines.every((l) => typeof l.title === "string" && ["open", "closed"].includes(l.state) && Array.isArray(l.labels)));
   });
 
-  test(`${name}: ${writable ? "edits, labels and sets the milestone of an issue" : "refuses to edit, label or set a milestone"}`, (t) => {
+  const edits = limits.later
+    ? "says it cannot edit, label or set a milestone yet"
+    : writable
+      ? "edits, labels and sets the milestone of an issue"
+      : "refuses to edit, label or set a milestone";
+
+  test(`${name}: ${edits}`, (t) => {
     const { tracker, issue } = make(t);
+
+    if (limits.later) {
+      assert.throws(() => tracker.milestones(), notYet);
+      assert.throws(() => tracker.editIssue(issue, { title: "New title" }), notYet);
+      assert.throws(() => tracker.changeLabels(issue, { add: ["bug"], remove: [] }), notYet);
+
+      return assert.throws(() => tracker.setMilestone(issue, "v1"), notYet);
+    }
+
     const milestone = tracker.milestones()[0]!;
 
     if (writable) {
@@ -170,6 +207,19 @@ conformance(
     return { tracker: githubTracker({ host: "github.com", repo: "owner/repo", env }), issue: "6", comments: 150, posted, created };
   },
   true,
+);
+
+conformance(
+  "clickup",
+  (t) => {
+    const { env, read } = clickupEnv(t, clickup.port);
+    const tracker = clickupTracker({ workspace: "W1", list: "L1", statuses: { "in-progress": "in progress", done: "done" }, env });
+    const posted = () => read().tasks[0]!.comments.at(-1)?.comment_text;
+
+    return { tracker, issue: "PD-7", comments: 30, posted };
+  },
+  true,
+  { forge: false, later: true },
 );
 
 conformance(

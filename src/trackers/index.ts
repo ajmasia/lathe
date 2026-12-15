@@ -2,12 +2,35 @@ import type { Forge, Tracker } from "../contract.ts";
 import { getValue, readRepoConfig } from "../config.ts";
 import { repoIdentity } from "../identity.ts";
 import { LthError } from "../output.ts";
+import { clickupTracker } from "./clickup.ts";
 import { githubTracker } from "./github.ts";
 import { toolTracker } from "./tool.ts";
 
-/** An adapter by name: `github` for the repo's own GitHub remote, or `tool:<name>` for `lth-tool-<name>`. */
+/** The repo's `clickup.*` settings: its workspace, its list and the statuses lathe's steps map to. */
+function clickupOf(repoId: string) {
+  const doc = readRepoConfig(repoId);
+
+  const text = (key: string) => {
+    const v = getValue(doc, key);
+
+    return typeof v === "string" && v !== "" ? v : undefined;
+  };
+
+  const map = getValue(doc, "clickup.statuses");
+  const statuses = Object.fromEntries(
+    Object.entries(map !== null && typeof map === "object" && !Array.isArray(map) ? map : {}).filter(
+      (e): e is [string, string] => typeof e[1] === "string" && e[1] !== "",
+    ),
+  );
+
+  return { workspace: text("clickup.workspace"), list: text("clickup.list"), statuses };
+}
+
+/** An adapter by name: `github` for the repo's own GitHub remote, `clickup`, or `tool:<name>` for `lth-tool-<name>`. */
 export function trackerNamed(name: string, cwd: string): Tracker & Forge {
   if (name.startsWith("tool:") && /^tool:[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) return toolTracker(name.slice(5));
+
+  if (name === "clickup") return clickupTracker(clickupOf(repoIdentity(cwd).id));
 
   if (name === "github") {
     const { id, source } = repoIdentity(cwd);
@@ -20,7 +43,7 @@ export function trackerNamed(name: string, cwd: string): Tracker & Forge {
     return githubTracker({ host: host!, repo: path.join("/") });
   }
 
-  throw new LthError(`unknown tracker: ${name}`, "use github or tool:<name> (an executable lth-tool-<name> on PATH)");
+  throw new LthError(`unknown tracker: ${name}`, "use github, clickup or tool:<name> (an executable lth-tool-<name> on PATH)");
 }
 
 /** The repo's tracker: `tracker` in its config, else GitHub when its remote is on github.com. */
@@ -32,7 +55,7 @@ export function trackerFor(cwd: string): Tracker & Forge {
 
   if (id.startsWith("github.com/")) return trackerNamed("github", cwd);
 
-  throw new LthError("this repo has no tracker set", "set it with lth config set tracker github (or tool:<name>)");
+  throw new LthError("this repo has no tracker set", "set it with lth config set tracker github (or clickup, or tool:<name>)");
 }
 
 /**
@@ -47,7 +70,7 @@ export function forgeFor(cwd: string): Forge {
 
   const tracker: Tracker & Forge & { contracts?: string[] } = trackerFor(cwd);
 
-  if (!tracker.name.startsWith("tool:") || tracker.contracts?.includes("forge")) return tracker;
+  if (tracker.name === "github" || (tracker.name.startsWith("tool:") && tracker.contracts?.includes("forge"))) return tracker;
 
   if (id.startsWith("github.com/")) return trackerNamed("github", cwd);
 

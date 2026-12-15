@@ -22,6 +22,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- ClickUp as a repo's tracker, with GitHub as its forge (`lth config set tracker clickup`, `clickup.workspace`,
+  `clickup.list`, `clickup.statuses.<step>`). `lth issue` reads a task by its custom id (`PD-81175`) or its own,
+  with its tags and every comment; a task's criteria come from a `## Criteria` (or `## Criterios`) section of its
+  description, else from its checklists. Starting and closing move the task to the list's statuses the repo maps;
+  a step not mapped is reported and the task is not moved. The closing note links the pull request. The token
+  lives in `~/.config/lathe/clickup-token` (mode 600), which the read hook denies to the agent, and is sent only to
+  ClickUp. `lth tools test clickup --issue <id>` checks the adapter against the real API reading only, and the
+  list's statuses against the map. Creating, listing, editing and tagging tasks come with #59.
+- Per-repo branch and pull request title patterns: `git.branch` with `{type}`, `{ticket}` and `{slug}` (default
+  `{type}/{ticket}-{slug}`), and `git.pr_title` with `{summary}` and `{ticket}` (default `{summary}`, still
+  Conventional Commits). `{ticket}` is the task's id as its tracker shows it.
+- Agreements and criteria written in Spanish count: `## Acuerdo`, `## Cambios en el acuerdo`, `## Criterios`.
+
 - `lth issue list [--state open|closed|all] [--label <l>]...` lists issues one line each, reading only, without pull
   requests and with titles by others marked. `lth issue edit <n> [--title <t>] [--body-file <f>] [--milestone <m>|none]`
   changes a title or body through the scanner and the preview, with the milestone part of what is approved; a
