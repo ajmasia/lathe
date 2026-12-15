@@ -376,6 +376,12 @@ export function editIssue(
   const target = milestone === undefined ? undefined : milestoneOf(tracker, milestone);
 
   if (title === undefined && file === undefined) {
+    if (approve !== undefined)
+      throw new LthError(
+        "--approve goes with a new title or body: a milestone alone has no text to approve",
+        "drop --approve, or preview the text with --title or --body-file",
+      );
+
     if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "change it through a tracker that can write");
 
     tracker.setMilestone(id, target!);
@@ -383,7 +389,7 @@ export function editIssue(
     return done({ tracker: tracker.name, issue: id, milestone: target });
   }
 
-  const text = file === undefined ? undefined : readBody(file);
+  const text = file === undefined ? undefined : readBody(file, "the issue's body");
   const { findings, warning } = scanParts(
     [...(title === undefined ? [] : [{ where: "the title", text: title }]), ...(text === undefined ? [] : [{ where: "the body", text }])],
     cwd,
@@ -492,10 +498,21 @@ export function labelIssue(tracker: Tracker, id: string, add: string[], remove: 
 
   if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "change it through a tracker that can write");
 
+  const want = { add: add.map(named) as string[], remove: remove.map(named) as string[] };
+  const after = tracker.changeLabels(id, want);
+  // The tracker may refuse a change without failing (GitHub answers 404 to a token that may not triage).
+  const missing = want.add.filter((l) => !after.includes(l));
+  const kept = want.remove.filter((l) => after.includes(l));
+  const notes = [
+    ...(missing.length > 0 ? [`the issue does not have ${missing.join(", ")} after adding it`] : []),
+    ...(kept.length > 0 ? [`the issue still has ${kept.join(", ")} after removing it`] : []),
+  ];
+
   return done({
     tracker: tracker.name,
     issue: id,
-    labels: tracker.changeLabels(id, { add: add.map(named) as string[], remove: remove.map(named) as string[] }),
+    labels: after,
+    ...(notes.length > 0 ? { warning: `${notes.join("; ")}: the tracker did not make that change (no right to label?)` } : {}),
   });
 }
 

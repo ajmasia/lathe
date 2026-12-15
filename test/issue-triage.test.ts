@@ -262,3 +262,33 @@ test("an action name that is an object's own key is an issue id, never a crash",
   assert.equal(r.code, 1);
   assert.match(r.json.error ?? "", /--state/);
 });
+
+test("a label change the tracker did not make is said, never reported as done", (t) => {
+  const { run, stateFile } = setup(t);
+  const s = JSON.parse(readFileSync(stateFile, "utf8"));
+
+  s.ignoreLabelRemoval = true;
+  writeFileSync(stateFile, JSON.stringify(s));
+
+  const r = run("issue", "label", "7", "--remove", "type/bug");
+
+  assert.equal(r.code, 0);
+  assert.match(r.json.data.warning ?? "", /still has type\/bug/);
+});
+
+test("an approval given with a milestone alone is refused: there is no text to approve", (t) => {
+  const { issues, run } = setup(t);
+  const r = run("issue", "edit", "7", "--milestone", "v0.1", "--approve", "a".repeat(64));
+
+  assert.equal(r.code, 1);
+  assert.match(r.json.error ?? "", /--approve/);
+  assert.equal(issues()["owner/repo#7"]!.milestone, undefined);
+});
+
+test("an empty body file for an edit is named as the issue's body", (t) => {
+  const { home, run } = setup(t);
+  const body = join(home, "body.md");
+
+  writeFileSync(body, "\n");
+  assert.match(run("issue", "edit", "7", "--body-file", body).json.hint ?? "", /the issue's body/);
+});

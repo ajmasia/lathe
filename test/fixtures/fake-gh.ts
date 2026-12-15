@@ -30,6 +30,8 @@ interface State {
   /** Check runs and commit statuses by commit. */
   checkRuns?: Record<string, { name: string; status: string; conclusion: string | null }[]>;
   statuses?: Record<string, { context: string; state: string }[]>;
+  /** GitHub answers a label removal with 404 and keeps it (a token that may not triage). */
+  ignoreLabelRemoval?: boolean;
   /** GitHub fails to set a milestone (a server error). */
   failMilestone?: boolean;
   /** GitHub drops the labels of a new issue (a user without push access). */
@@ -150,7 +152,7 @@ if (rest.length === 3 && rest[0] === "-X" && rest[1] === "DELETE" && /\/issues\/
   const { issue, key } = issueOf(rest[2]!);
   const name = decodeURIComponent(rest[2]!.split("/").at(-1)!);
 
-  if (!issue.labels.includes(name)) die(1, "gh: Label does not exist (HTTP 404)");
+  if (!issue.labels.includes(name) || state.ignoreLabelRemoval) die(1, "gh: Label does not exist (HTTP 404)");
 
   issue.labels = issue.labels.filter((l) => l !== name);
   state.issues[key] = issue;
