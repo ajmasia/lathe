@@ -20,6 +20,7 @@ function setup(t: T, extra: Record<string, unknown> = {}) {
   const state = { ...ghState(1), visibility: { "owner/repo": "private" }, ...extra };
 
   state.issues["owner/repo#6"].labels = ["type/feature", "area/forge"];
+  state.issues["owner/repo#6"].user = "jroe";
   state.issues["owner/repo#6"].body = "## Criteria\n- [ ] It ships.";
 
   const s = standIns(t, state);
@@ -39,6 +40,7 @@ function setup(t: T, extra: Record<string, unknown> = {}) {
   git(repo, env, "push", "-q", "origin", "main");
   git(repo, env, "fetch", "-q", bare, "main:refs/remotes/origin/main");
   lth(repo, env, "config", "set", "git.base", "main");
+  lth(repo, env, "config", "set", "commands.test", "node --test");
 
   const gh = () => JSON.parse(readFileSync(s.stateFile, "utf8"));
   const taskLog = () =>
@@ -57,7 +59,11 @@ function built(t: T, extra: Record<string, unknown> = {}) {
   git(repo, env, "add", "a.txt");
   git(repo, env, "commit", "-q", "-m", "feat(forge): a");
 
+  lth(repo, env, "judge", "criteria", "6");
+
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "6", s);
+
+  lth(repo, env, "judge", "6");
 
   return ctx;
 }
@@ -355,7 +361,11 @@ test("a stacked task's pull request targets its parent's branch and starts with 
   git(repo, env, "add", "c.txt");
   git(repo, env, "commit", "-q", "-m", "feat(forge): c");
 
+  lth(repo, env, "judge", "criteria", "7");
+
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
+
+  lth(repo, env, "judge", "7");
 
   lth(repo, env, "work", "push");
 
@@ -439,7 +449,11 @@ test("a stacked task whose parent was merged targets the parent's base, with no 
   git(repo, env, "add", "c.txt");
   git(repo, env, "commit", "-q", "-m", "feat(forge): c");
 
+  lth(repo, env, "judge", "criteria", "7");
+
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
+
+  lth(repo, env, "judge", "7");
 
   lth(repo, env, "work", "push");
 
@@ -520,7 +534,11 @@ test("a stacked task whose parent merged targets where the forge says the parent
   git(repo, env, "add", "c.txt");
   git(repo, env, "commit", "-q", "-m", "feat(forge): c");
 
+  lth(repo, env, "judge", "criteria", "7");
+
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
+
+  lth(repo, env, "judge", "7");
 
   lth(repo, env, "work", "push");
 

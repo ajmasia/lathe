@@ -1,3 +1,4 @@
+import { alignedGate } from "./judge.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
@@ -211,8 +212,14 @@ function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | un
 }
 
 /** `lth work move <issue> <state>`: the only way a task changes state. */
-export function moveCommand(issue: string, to: string, cwd: string): Result {
-  const task = moveTask(taskDir(repoIdentity(cwd).id, issue), to);
+export function moveCommand(issue: string, to: string, cwd: string, tracker: () => Tracker): Result {
+  const dir = taskDir(repoIdentity(cwd).id, issue);
+  const current = readState(dir);
+
+  // ADR 0012: a task is aligned only once its criteria can be checked. A blocked task going back is not a new alignment.
+  if (to === "aligned" && current?.state === "new") alignedGate(dir, issue, tracker());
+
+  const task = moveTask(dir, to);
 
   return done({ task, next: nextStep(task) });
 }

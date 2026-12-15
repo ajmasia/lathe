@@ -55,7 +55,11 @@ is out) to a file outside the repo (a new temporary file, `mktemp`), and publish
 3. Once it is published, read the task's state with `lth resume <id>`, and move it only from `new`:
    - `no task for <id>`: it was not started yet. Tell the user to start it with
      `lth work start <id>`, then read it again.
-   - `new`: mark it as aligned with `lth work move <id> aligned`.
+   - `new`: run the light pass, `lth judge criteria <id>`. Exit 3 names the vague criteria: bring
+     each to the user with a proposal to make it checkable, publish what they decide as "Changes to
+     the agreement" (as above), and run the light pass again. Only the user may accept a criterion
+     as it is: then `lth judge criteria <id> --accept <n>`. Once it is clear, mark the task as
+     aligned with `lth work move <id> aligned`.
    - `blocked`: what blocks it is the user's to solve; never move it yourself. Once they tell you
      it is back at `new`, read it again.
    - Any other state (already aligned or further on): say so and leave the task where it is.

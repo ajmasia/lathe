@@ -16,6 +16,7 @@ import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
+import { checkCriteria, judgeTask } from "./judge.ts";
 import { board } from "./status.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
@@ -181,7 +182,7 @@ const commands: Command[] = [
 
       if (action === "done" && issue !== undefined && state === undefined) return done(removeWorktree(cwd, repoIdentity(cwd).id, issue));
 
-      if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, cwd);
+      if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, cwd, () => trackerFor(cwd));
 
       if (action === "push" && issue === undefined) return pushTask(cwd, home, options.flags.force === true);
 
@@ -205,6 +206,33 @@ const commands: Command[] = [
       const { id } = repoIdentity(cwd);
 
       return done(board(options.flags.local ? undefined : forgeFor(cwd), id));
+    },
+  },
+  {
+    name: "judge",
+    usage: "lth judge <issue> | lth judge criteria <issue> [--accept <n,n>]",
+    summary:
+      "the judge (ADR 0012): a verdict per criterion from a clean-context subagent that runs the tests again, sealed with HEAD; or the light pass that flags vague criteria before a task is aligned",
+    values: ["accept"],
+    positional: 2,
+    run: ([first, second], options) => {
+      const cwd = process.cwd();
+
+      if (first === "criteria" && second !== undefined) {
+        const accept = (options.values.accept ?? "")
+          .split(",")
+          .filter((n) => n.trim() !== "")
+          .map((n) => Number(n));
+
+        if (accept.some((n) => !Number.isInteger(n) || n < 1))
+          return fail("--accept takes criterion numbers", "lth judge criteria <issue> --accept 2,3");
+
+        return checkCriteria(trackerFor(cwd), second, cwd, subagent(adapterFor()), accept);
+      }
+
+      if (first !== undefined && first !== "criteria" && second === undefined) return judgeTask(trackerFor(cwd), adapterFor(), first, cwd);
+
+      return fail("wrong arguments for judge", "lth judge <issue> | lth judge criteria <issue> [--accept <n,n>]");
     },
   },
   {

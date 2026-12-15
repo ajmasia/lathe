@@ -4,7 +4,7 @@ import { homedir, userInfo } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { LthError } from "../output.ts";
 import { stateHome } from "../paths.ts";
-import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, Status } from "./adapter.ts";
+import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, JudgeRun, Status } from "./adapter.ts";
 import type { ReadRequest } from "../guard.ts";
 
 type Json = Record<string, unknown>;
@@ -325,6 +325,22 @@ const shellCommand = (value: unknown): ReadRequest => {
 /** The tools that write a file, by the argument that names it. */
 const WRITERS: Record<string, string> = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 
+/** The command that runs lathe's read hook, as the agent's settings name it. */
+const hookCommand = () => `${quote(process.execPath)} ${quote(bin)} ${MARK}`;
+
+/** Claude Code's own words when it did not run a command: a permission it lacked, or a hook that denied it. */
+const REFUSAL =
+  /^(This (Bash )?command (contains multiple operations\. The following part )?requires approval|This command requires approval|Permission to use \S+ .*has been denied|PreToolUse:\S+ hook error|Claude requested permissions to use \S+, but you haven't granted it yet)/;
+
+/** A tool result's text: a plain string, or the text parts of a list. */
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+
+  if (!Array.isArray(content)) return "";
+
+  return content.map((c) => (typeof (c as Json).text === "string" ? (c as Json).text : "")).join("\n");
+}
+
 export const claude: AgentAdapter = {
   name: "claude",
   capabilities: { hooks: true, subagent: true, otherModel: true, session: true },
@@ -345,7 +361,7 @@ export const claude: AgentAdapter = {
     const { text, json } = readSettings();
     const skills = installSkills();
     const saved = skills.backups.length > 0 ? { skillBackups: skills.backups } : {};
-    const command = `${quote(process.execPath)} ${quote(bin)} ${MARK}`;
+    const command = hookCommand();
     const entry: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command, timeout: 10, onFailure: "block" }] };
     const next = withoutOurs(json);
 
@@ -532,6 +548,78 @@ export const claude: AgentAdapter = {
       "--no-session-persistence",
       ...(model ? [`--model=${model}`] : []),
     ];
+  },
+
+  judgeCommand({ system, tests, model }) {
+    const allowed = ["Read", "Grep", "Glob", ...tests.map((t) => `Bash(${t}:*)`)];
+    // The sandbox keeps the judge's commands off the network and their writes inside the folder, and
+    // lets them run without asking: where an organisation allows only its own permission rules, the
+    // rules below are ignored and nothing else would run the tests. A command the sandbox cannot
+    // contain is refused, not run outside it. lth checks the checkout did not change (ADR 0012).
+    // No user, project or local settings (their hooks, plugins and rules stay out), but lathe's read
+    // hook, given here: safe mode would turn it off, and the judge has tools that read (ADR 0003).
+    const hook: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command: hookCommand(), timeout: 10, onFailure: "block" }] };
+    const settings = {
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
+      hooks: { PreToolUse: [hook] },
+    };
+
+    return [
+      "claude",
+      "-p",
+      "--setting-sources=",
+      `--system-prompt=${system}`,
+      `--tools=Read,Grep,Glob${tests.length > 0 ? ",Bash" : ""}`,
+      // One argument per rule: the CLI splits a single value at spaces, so `Bash(npm test:*)` would break.
+      "--allowedTools",
+      ...allowed,
+      `--settings=${JSON.stringify(settings)}`,
+      "--strict-mcp-config",
+      "--no-session-persistence",
+      "--output-format=stream-json",
+      "--verbose",
+      ...(model ? [`--model=${model}`] : []),
+    ];
+  },
+
+  judgeRun(stdout) {
+    const calls = new Map<string, string>();
+    const commands: JudgeRun["commands"] = [];
+    let answer = "";
+
+    for (const line of stdout.split("\n")) {
+      let event: Json;
+
+      try {
+        event = JSON.parse(line) as Json;
+      } catch {
+        continue;
+      }
+
+      const content = ((event.message as Json | undefined)?.content ?? []) as Json[];
+
+      if (event.type === "result" && typeof event.result === "string") answer = event.result;
+
+      if (!Array.isArray(content)) continue;
+
+      for (const part of content) {
+        const input = part.input as Json | undefined;
+
+        if (part.type === "tool_use" && part.name === "Bash" && typeof input?.command === "string") {
+          calls.set(String(part.id), input.command);
+        }
+
+        if (part.type === "tool_result" && calls.has(String(part.tool_use_id))) {
+          const output = resultText(part.content);
+          // A command the permission rules stopped never ran: its "output" is Claude Code's refusal.
+          const refused = part.is_error === true && REFUSAL.test(output.trim());
+
+          commands.push({ command: calls.get(String(part.tool_use_id))!, output, ...(refused ? { refused } : {}) });
+        }
+      }
+    }
+
+    return { answer, commands };
   },
 
   sessionCommand({ prompt }) {

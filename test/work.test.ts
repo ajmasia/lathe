@@ -12,6 +12,7 @@ function setup(t: T) {
   const state = ghState(1);
 
   state.issues["owner/repo#6"].labels = ["type/feature", "status/ready-for-agent", "area/core"];
+  state.issues["owner/repo#6"].user = "jroe";
   state.issues["owner/repo#6"].body = "## What\nx\n\n## Criteria\n- [ ] It starts.\n- [ ] It resumes.\n\n## Check\ny";
 
   const s = standIns(t, state);
@@ -62,6 +63,7 @@ test("a task is moved only through lth work move, each move checked", (t) => {
 
   lth(repo, env, "work", "start", "6");
 
+  lth(repo, env, "judge", "criteria", "6");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
 
   const refused = lth(repo, env, "work", "move", "6", "done");
@@ -76,7 +78,7 @@ test("a task is moved only through lth work move, each move checked", (t) => {
 
   assert.deepEqual(
     events.map((e) => e.event),
-    ["started", "status", "moved"],
+    ["started", "status", "criteria-checked", "moved"],
   );
 });
 
@@ -98,11 +100,13 @@ test("the grill skill reads the task before moving it, and the answers are the o
   lth(repo, env, "work", "start", "6");
 
   assert.equal(lth(repo, env, "resume", "6").json.data.task.state, "new");
+  lth(repo, env, "judge", "criteria", "6");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
 
   // Gone further: the skill leaves it; a move back would be refused anyway.
   lth(repo, env, "work", "move", "6", "building");
 
+  lth(repo, env, "judge", "criteria", "6");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").code, 3);
   assert.match(grill, /Any other state \(already aligned or further on\): say so and leave the task where it is/);
 });
@@ -112,11 +116,13 @@ test("a task blocked after it was aligned would be unblocked by a move to aligne
   const grill = readFileSync(join(import.meta.dirname, "..", "skills", "grill", "SKILL.md"), "utf8");
 
   lth(repo, env, "work", "start", "6");
+  lth(repo, env, "judge", "criteria", "6");
   lth(repo, env, "work", "move", "6", "aligned");
   lth(repo, env, "work", "move", "6", "blocked");
 
   // What the skill reads: blocked. The move it must not run would succeed and drop the block.
   assert.equal(lth(repo, env, "resume", "6").json.data.task.state, "blocked");
+  lth(repo, env, "judge", "criteria", "6");
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
   assert.match(grill, /`blocked`: what blocks it is the user's to solve; never move it yourself/);
 });
@@ -125,6 +131,7 @@ test("a task started, the session gone, and resumed: state, criteria, evidence a
   const { env, repo, taskDir } = setup(t);
 
   lth(repo, env, "work", "start", "6");
+  lth(repo, env, "judge", "criteria", "6");
   lth(repo, env, "work", "move", "6", "aligned");
   lth(repo, env, "work", "move", "6", "building");
 
@@ -170,7 +177,9 @@ test("a task does not start over uncommitted changes", (t) => {
 });
 
 test("a tracker that fails to move the issue leaves the task started, with a warning in the answer and the log", (t) => {
-  const { env, repo, home } = setup(t);
+  const { env: base, repo, home } = setup(t);
+  // The stand-in's issue is the user's own here, so its criteria can be checked.
+  const env = { ...base, STANDIN_AUTHOR: "standin-user" };
   const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, ro, "config", "set", "tracker", "tool:standin");
@@ -201,7 +210,9 @@ test("resume on a fresh task gives the state's next step, not the template's pla
 });
 
 test("starting again retries a move to in progress that failed", (t) => {
-  const { env, repo, home } = setup(t);
+  const { env: base, repo, home } = setup(t);
+  // The stand-in's issue is the user's own here, so its criteria can be checked.
+  const env = { ...base, STANDIN_AUTHOR: "standin-user" };
   const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, env, "config", "set", "tracker", "tool:standin");
@@ -233,12 +244,15 @@ test("resume finds the task of the branch even when its id holds a dash", (t) =>
 });
 
 test("starting again does not move back an issue whose task went past building", (t) => {
-  const { env, repo, home } = setup(t);
+  const { env: base, repo, home } = setup(t);
+  // The stand-in's issue is the user's own here, so its criteria can be checked.
+  const env = { ...base, STANDIN_AUTHOR: "standin-user" };
   const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, env, "config", "set", "tracker", "tool:standin");
   lth(repo, ro, "work", "start", "7");
 
+  lth(repo, env, "judge", "criteria", "7");
   for (const s of ["aligned", "building", "built", "delivering", "in_review"]) lth(repo, env, "work", "move", "7", s);
 
   const again = lth(repo, env, "work", "start", "7");
