@@ -38,5 +38,7 @@ jobs:
         run: npm run typecheck
       - if: steps.scope.outputs.docs != 'true'
         run: npm run lint
+      # The runner of a private repo has 2 CPUs, where node's default runs one test file at a time; the tests
+      # mostly wait on child processes, so 4 at once (measured: 908 s at 1, 270 s at 4 on 2 CPUs).
       - if: steps.scope.outputs.docs != 'true'
-        run: npm test
+        run: npm run test:ci

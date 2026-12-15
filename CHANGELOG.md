@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+
+- CI took 10 to 15 minutes per pull request: the runner of a private repo has 2 CPUs, where `node --test` runs one
+  file at a time. CI now runs `npm run test:ci`, four files at once (908 s to 270 s measured on 2 CPUs); the local
+  `npm test` keeps node's own level. A pull request that changes documentation only reports the `test` check green
+  without installing or running anything, by lathe's tier 0 rule; a push to `main` always runs everything.
+
 ### Changed
 
 - v0.1's goal is now lathe as the harness for daily work (ADR 0016): complete GitHub and ClickUp trackers, a

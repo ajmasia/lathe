@@ -29,3 +29,13 @@ test("CI skips the suite only for a pull request that changes docs only, and a p
   assert.match(ci, /github\.event_name == 'pull_request'/);
   assert.doesNotMatch(ci, /run:.*\$\{\{\s*github\.(base_ref|head_ref)/, "branch names reach the shell through env, never inline");
 });
+
+test("CI runs the test files in parallel at an explicit level, and the local npm test keeps node's own", () => {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
+  const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+
+  assert.match(pkg.scripts["test:ci"]!, /--test-concurrency=\d+/);
+  assert.equal(pkg.scripts["test:ci"]!.replace(/ --test-concurrency=\d+/, ""), pkg.scripts.test, "the same files as npm test");
+  assert.doesNotMatch(pkg.scripts.test!, /--test-concurrency/, "a machine with more CPUs keeps them");
+  assert.match(ci, /run: npm run test:ci/);
+});
