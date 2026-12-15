@@ -47,7 +47,12 @@ function switchTo(cwd: string, branch: string, base: string): "created" | "switc
     return "switched";
   }
 
-  const from = hasRef(cwd, `refs/remotes/origin/${base}`) ? `origin/${base}` : base;
+  // The remote's copy when it holds commits the local one lacks; a local parent branch may be ahead.
+  const remote = `refs/remotes/origin/${base}`;
+  const from =
+    hasRef(cwd, remote) && (!hasRef(cwd, `refs/heads/${base}`) || git(cwd, "merge-base", "--is-ancestor", base, remote).ok)
+      ? `origin/${base}`
+      : base;
   const r = git(cwd, "switch", "--quiet", "--no-track", "-c", branch, from);
 
   if (!r.ok)
@@ -61,7 +66,7 @@ function switchTo(cwd: string, branch: string, base: string): "created" | "switc
  * branch from the base, and the issue moved to in progress. Starting a task again keeps what is there
  * and switches back to its branch.
  */
-export function startTask(tracker: Tracker, issue: string, cwd: string): Result {
+export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string): Result {
   const { id } = repoIdentity(cwd);
   const dir = taskDir(id, issue);
   const files = taskFiles(dir);
@@ -82,7 +87,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string): Result 
   }
 
   const raw = tracker.fetchIssue(issue);
-  const base = gitFacts(cwd).base;
+  const base = after === undefined ? gitFacts(cwd).base : parentBranch(id, after);
   const now = new Date().toISOString();
   const state = {
     issue,
@@ -105,6 +110,15 @@ export function startTask(tracker: Tracker, issue: string, cwd: string): Result 
   const task = readState(dir)!;
 
   return done({ task, files, branch, created: true, next: nextStep(task), ...(warning ? { warning } : {}) });
+}
+
+/** A stacked task's base: the branch of the task it goes on, which must exist. */
+function parentBranch(repoId: string, after: string): string {
+  const parent = readState(taskDir(repoId, after));
+
+  if (!parent) throw new LthError(`no task for ${after} to stack on`, `start it first: lth work start ${after}`, 3);
+
+  return parent.branch;
 }
 
 /** Moves the issue to in progress and records it; a failure is a warning, and starting again retries it. */

@@ -1,4 +1,4 @@
-import type { Tracker } from "../contract.ts";
+import type { Forge, Tracker } from "../contract.ts";
 import { getValue, readRepoConfig } from "../config.ts";
 import { repoIdentity } from "../identity.ts";
 import { LthError } from "../output.ts";
@@ -6,7 +6,7 @@ import { githubTracker } from "./github.ts";
 import { toolTracker } from "./tool.ts";
 
 /** An adapter by name: `github` for the repo's own GitHub remote, or `tool:<name>` for `lth-tool-<name>`. */
-export function trackerNamed(name: string, cwd: string): Tracker {
+export function trackerNamed(name: string, cwd: string): Tracker & Forge {
   if (name.startsWith("tool:") && /^tool:[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) return toolTracker(name.slice(5));
 
   if (name === "github") {
@@ -24,7 +24,7 @@ export function trackerNamed(name: string, cwd: string): Tracker {
 }
 
 /** The repo's tracker: `tracker` in its config, else GitHub when its remote is on github.com. */
-export function trackerFor(cwd: string): Tracker {
+export function trackerFor(cwd: string): Tracker & Forge {
   const { id } = repoIdentity(cwd);
   const configured = getValue(readRepoConfig(id), "tracker");
 
@@ -33,4 +33,14 @@ export function trackerFor(cwd: string): Tracker {
   if (id.startsWith("github.com/")) return trackerNamed("github", cwd);
 
   throw new LthError("this repo has no tracker set", "set it with lth config set tracker github (or tool:<name>)");
+}
+
+/** The repo's forge: `forge` in its config, else the tracker's own adapter (GitHub is both). */
+export function forgeFor(cwd: string): Forge {
+  const { id } = repoIdentity(cwd);
+  const configured = getValue(readRepoConfig(id), "forge");
+
+  if (typeof configured === "string" && configured !== "") return trackerNamed(configured, cwd);
+
+  return trackerFor(cwd);
 }

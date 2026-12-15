@@ -46,6 +46,8 @@ export interface TaskState {
   before?: State;
   /** The status the issue was moved to, once the tracker took it. */
   issueStatus?: string;
+  /** The number of the task's pull request, once lth opened it. */
+  pr?: string;
   updatedAt: string;
 }
 

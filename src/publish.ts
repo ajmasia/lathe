@@ -15,18 +15,18 @@ export const hashOf = (tracker: string, repo: string, issue: string, text: strin
   createHash("sha256").update(`${tracker}\0${repo}\0${issue}\0${text}`, "utf8").digest("hex");
 
 /** A value as one shell word. */
-const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+export const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
-const RECOVER =
+export const RECOVER =
   "Recover: take it out of the text and preview again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.";
 
 /** The scanner on text that would be published (ADR 0003); gitleaks failing with nothing else found is a warning, not a stop. */
-function scan(text: string, cwd: string, home: string): { findings: Finding[]; warning?: string } {
+export function scan(text: string, cwd: string, home: string, where = "the comment"): { findings: Finding[]; warning?: string } {
   const priv = privateOf(cwd, home, ownNames(cwd));
-  const findings = scanChunk({ where: "the comment", line: 1, text }, priv);
+  const findings = scanChunk({ where, line: 1, text }, priv);
 
   try {
-    if (gitleaks(text)) findings.push({ kind: "a secret (gitleaks)", where: "the comment" });
+    if (gitleaks(text)) findings.push({ kind: "a secret (gitleaks)", where });
   } catch (e) {
     if (findings.length > 0) return { findings };
 
@@ -40,7 +40,7 @@ function scan(text: string, cwd: string, home: string): { findings: Finding[]; w
   return { findings };
 }
 
-function readBody(file: string): string {
+export function readBody(file: string): string {
   let text: string;
 
   try {
@@ -61,7 +61,7 @@ function readBody(file: string): string {
  * The second review (ADR 0003, piece 3) for a destination other people read: a public repo, or one
  * whose audience lathe cannot tell. A private repo of the user's own tracker needs none.
  */
-function secondReview(tracker: Tracker, text: string, cwd: string, ask: Ask): Review | undefined {
+export function secondReview(tracker: Pick<Tracker, "name" | "visibility">, text: string, cwd: string, ask: Ask): Review | undefined {
   const audience = tracker.visibility();
 
   if (audience === "private") return undefined;

@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Delivery. `lth work push [--force]` pushes the task's branch after the outbound scanner, a rewrite only as
+  a lease that must include the remote tip, and reports how far it is behind its base. `lth pr create
+  --title <t> --body-file <f>` checks ai-rig's pull request shape (a Conventional Commits title; Problem
+  with `Closes #<issue>`, Solution, Testing, How to revert and Risk; no AI attribution), runs the scanner
+  and, for a destination others read, the second review, and returns the exact text and its hash; with
+  `--approve <hash>` it opens that pull request against the task's base, assigned to the user, and moves
+  the task to in review. A stacked task (`lth work start <issue> --after <issue>`) targets its parent's
+  branch and its description starts with the parent's pull request. `lth pr checks [--wait]` types CI as
+  green, failing, pending, missing (a required check not reported yet, from branch protection or
+  `forge.required_checks`) or none. `lth work close <issue> [--summary-file <f>]` closes a merged task's
+  issue, posts the summary through the preview, clears its status and marks the task done, idempotently.
 - The setup and grill skills. `lth setup detect` proposes the repo's tracker, forge, base branch and
   commands from the repo alone, each with where it came from; the setup skill confirms them with the user in
   one round and saves them with `lth config set`, outside the repo. The grill skill reads the issue through
