@@ -88,9 +88,23 @@ export function readToken(env: NodeJS.ProcessEnv): string {
   return token;
 }
 
+const UNKNOWN = "unknown";
+
+/**
+ * A ClickUp user as lathe tells people apart: the display name, which any member may copy, with the
+ * numeric id, which is theirs alone; without an id, nobody (never the user).
+ */
+const who = (u: unknown): string => {
+  const { id, username } = (u ?? {}) as { id?: unknown; username?: unknown };
+
+  if ((typeof id !== "number" && typeof id !== "string") || String(id) === "") return UNKNOWN;
+
+  return `${String(username ?? "").trim() || "user"} [${String(id)}]`;
+};
+
 const asComment = (c: Record<string, unknown>): RawComment => ({
   id: String(c.id),
-  author: String((c.user as { username?: unknown } | null)?.username ?? "unknown"),
+  author: who(c.user),
   body: String(c.comment_text ?? ""),
   createdAt: new Date(Number(c.date)).toISOString(),
 });
@@ -257,7 +271,9 @@ export function clickupTracker({
     readOnly: false,
 
     viewer() {
-      viewer ??= String((call("GET", "user") as { user?: { username?: unknown } }).user?.username ?? "");
+      viewer ??= who((call("GET", "user") as { user?: unknown }).user);
+
+      if (viewer === UNKNOWN) viewer = "";
 
       if (viewer === "") throw new LthError("ClickUp did not say who the token belongs to", `check the token in ${tokenFile(env)}`);
 
@@ -272,7 +288,7 @@ export function clickupTracker({
         title: String(t.name ?? ""),
         url: String(t.url ?? ""),
         state: closedStatus(t) ? "closed" : "open",
-        author: String((t.creator as { username?: unknown } | null)?.username ?? "unknown"),
+        author: who(t.creator),
         body: withChecklists(description, t.checklists),
         labels: ((t.tags as { name?: unknown }[] | undefined) ?? []).map((tag) => String(tag.name)),
         comments: comments(id),
@@ -362,7 +378,13 @@ function withChecklists(description: string, checklists: unknown): string {
 
   if (items.length === 0) return description;
 
-  const lines = items.map((i) => `- [${i.resolved === true ? "x" : " "}] ${String(i.name ?? "").trim()}`);
+  // One line each: a name with line breaks would add criteria or headings of its own.
+  const lines = items.map(
+    (i) =>
+      `- [${i.resolved === true ? "x" : " "}] ${String(i.name ?? "")
+        .replace(/\s+/g, " ")
+        .trim()}`,
+  );
   const section = `From the task's checklists.\n\n${lines.join("\n")}\n`;
   const all = description.split(/\r?\n/);
   const at = all.findIndex((l) => /^##\s+criteri(a|os)\s*$/i.test(l.trim()));

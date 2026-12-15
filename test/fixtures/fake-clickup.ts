@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 interface Comment {
   id: string;
   comment_text: string;
-  user: { username: string };
+  user: { id: number; username: string };
   date: string;
   reply_count?: number;
   replies?: Comment[];
@@ -23,7 +23,7 @@ interface Task {
   url: string;
   list: string;
   status: { status: string; type: string };
-  creator: { username: string };
+  creator: { id: number; username: string };
   tags: { name: string }[];
   markdown_description?: string;
   checklists?: { name: string; items: { name: string; resolved: boolean }[] }[];
@@ -33,6 +33,7 @@ interface Task {
 export interface ClickUpState {
   token: string;
   user: string;
+  userId: number;
   workspace: string;
   lists: Record<string, { statuses: string[]; closed: string[] }>;
   tasks: Task[];
@@ -76,7 +77,7 @@ const server = createServer((req, res) => {
 
     if (req.method !== "GET" && state.failWrites) return send(state.failWrites, { err: "Internal error", ECODE: "APP_500" });
 
-    if (kind === "user" && req.method === "GET") return send(200, { user: { id: 1, username: state.user } });
+    if (kind === "user" && req.method === "GET") return send(200, { user: { id: state.userId, username: state.user } });
 
     if (kind === "list" && req.method === "GET") {
       const list = state.lists[id!];
@@ -147,7 +148,7 @@ const server = createServer((req, res) => {
       const comment = {
         id: String(9_000_000 + task.comments.length),
         comment_text: String(body?.comment_text ?? ""),
-        user: { username: state.user },
+        user: { id: state.userId, username: state.user },
         date: String(Date.UTC(2026, 11, 15) + task.comments.length * 1000),
       };
 

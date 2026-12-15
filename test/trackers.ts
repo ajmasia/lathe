@@ -72,6 +72,7 @@ export function clickupState(comments = 30): ClickUpState {
   return {
     token: "pk_test_token",
     user: "jroe",
+    userId: 1,
     workspace: "W1",
     lists: { L1: { statuses: ["to do", "in progress", "done"], closed: ["done"] } },
     tasks: [
@@ -82,13 +83,13 @@ export function clickupState(comments = 30): ClickUpState {
         url: "https://app.clickup.com/t/86c7",
         list: "L1",
         status: { status: "to do", type: "open" },
-        creator: { username: "someone-else" },
+        creator: { id: 2, username: "someone-else" },
         tags: [{ name: "frontend" }],
         markdown_description: "What to do\n\n## Criteria\n\n- [ ] A pasted image lands on the page",
         comments: Array.from({ length: comments }, (_, i) => ({
           id: String(1000 + i),
           comment_text: `comment ${i + 1}`,
-          user: { username: i === 0 ? "someone-else" : "jroe" },
+          user: i === 0 ? { id: 2, username: "someone-else" } : { id: 1, username: "jroe" },
           // Two comments share each second, so paging must not lose one at a page's edge.
           date: String(Date.UTC(2026, 11, 1) + Math.floor(i / 2) * 1000),
         })),
