@@ -95,6 +95,8 @@ test("a value attached to another short option is not read as a message, and -F 
   assert.equal(messageOf(dir, ["-aF", "msg.txt"]), "feat: from a file\n");
   assert.equal(messageOf(dir, ["-aFmsg.txt"]), "feat: from a file\n");
   assert.equal(messageOf(dir, ["-m", "feat: a", "--", "-m"]), "feat: a");
+  assert.equal(messageOf(dir, ["--fixup", "HEAD", "-m", "a\nb"]), undefined, "the subject is another commit's");
+  assert.equal(messageOf(dir, ["--squash=HEAD", "-m", long]), undefined);
 });
 
 test("git's whitespace cleanup is applied before counting", () => {
@@ -126,6 +128,18 @@ test("the hook checks -F files, several -m and heredocs, and lets through what i
   assert.match(bash(env, repo, `git commit -F - <<'EOF'\n${long}\nEOF`).reason, /82 characters/);
   assert.notEqual(bash(env, repo, `git commit -F - <<-'EOF'\n\t${"x".repeat(72)}\n\tEOF`).decision, "deny", "<<- strips the tabs");
   assert.notEqual(bash(env, repo, "git commit").decision, "deny", "an editor");
+  assert.match(bash(env, repo, `git commit -aF - <<'EOF'\n${long}\nEOF`).reason, /82 characters/, "-F - in a cluster");
+  assert.match(bash(env, repo, `git commit -aF- <<'EOF'\n${long}\nEOF`).reason, /82 characters/);
+});
+
+test("a -F file the same command writes first is not read: what is on disk is the old message", (t) => {
+  const { env, repo, home } = setup(t);
+  const file = join(home, "msg.txt");
+
+  writeFileSync(file, `${long}\n`);
+
+  assert.notEqual(bash(env, repo, `printf 'feat: short\\n' > ${file} && git commit -F ${file}`).decision, "deny");
+  assert.match(bash(env, repo, `git commit -F ${file}`).reason, /82 characters/, "a file written before is checked");
   assert.notEqual(bash(env, repo, "git commit --amend --no-edit").decision, "deny");
 });
 

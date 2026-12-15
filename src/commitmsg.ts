@@ -36,9 +36,14 @@ const LONG_VALUES = new Set([
 /**
  * The message a `git commit` with these words would get, built as git builds it: each `-m` a
  * paragraph, `-F` the file (or stdin), in order. Undefined when git would open an editor or reuse a
- * message, or when the file cannot be read: nothing to check.
+ * message, or when the file cannot be read or is written by the same command: nothing to check.
  */
-export function messageOf(cwd: string, words: string[], stdin?: string): string | undefined {
+export function messageOf(
+  cwd: string,
+  words: string[],
+  stdin?: string,
+  writtenFirst: (file: string) => boolean = () => false,
+): string | undefined {
   const paragraphs: string[] = [];
   let file: string | undefined;
 
@@ -47,6 +52,9 @@ export function messageOf(cwd: string, words: string[], stdin?: string): string 
     const next = words[i + 1];
 
     if (w === "--") break;
+
+    // git takes the subject from another commit; the -m text becomes the body.
+    if (/^--(fixup|squash)(=|$)/.test(w)) return undefined;
 
     if (w.startsWith("--")) {
       const [name, value] = w.includes("=") ? [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)] : [w, undefined];
@@ -89,6 +97,9 @@ export function messageOf(cwd: string, words: string[], stdin?: string): string 
   if (file === undefined) return undefined;
 
   if (file === "-") return stdin;
+
+  // The command writes the file before the commit runs: what is on disk now is not the message.
+  if (writtenFirst(file)) return undefined;
 
   try {
     return readFileSync(resolve(cwd, file), "utf8");
@@ -158,7 +169,7 @@ export function commitMessageProblem(command: string, cwd: string): string | und
     if (call.action !== "commit") continue;
 
     const dir = call.dir ? resolve(cwd, call.dir) : cwd;
-    const message = messageOf(dir, call.words, call.message);
+    const message = messageOf(dir, call.words, call.message, (file) => command.split(file).length > 2);
     const problem = message === undefined ? undefined : messageProblem(message, limitsOf(dir));
 
     if (problem) return problem;
