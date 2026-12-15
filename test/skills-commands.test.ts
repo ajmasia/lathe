@@ -18,9 +18,11 @@ const forms = (t: Parameters<typeof tempDir>[0]) =>
 /** The usage form a skill's command belongs to: its command and first word (a subcommand, unless an argument or a flag). */
 function formOf(all: string[], command: string) {
   const [, verb, first] = command.split(" ");
-  const sub = all.find((f) => first && !first.startsWith("<") && !first.startsWith("-") && f.startsWith(`lth ${verb} ${first}`));
 
-  return sub ?? all.find((f) => f.startsWith(`lth ${verb} `) || f === `lth ${verb}`);
+  // A bare first word is a subcommand: it must be one, never matched to the verb's other forms.
+  if (first && !first.startsWith("<") && !first.startsWith("-")) return all.find((f) => f.startsWith(`lth ${verb} ${first}`));
+
+  return all.find((f) => f.startsWith(`lth ${verb} `) || f === `lth ${verb}`);
 }
 
 test("every lth command a skill names is one lth has, with its flags on that same command", (t) => {
@@ -32,13 +34,27 @@ test("every lth command a skill names is one lth has, with its flags on that sam
 
       assert.ok(form, `${name}: ${command}`);
 
-      for (const flag of command.match(/--[a-z-]+/g) ?? []) assert.ok(form.includes(flag), `${name}: ${flag} is not a flag of ${form}`);
+      for (const flag of command.match(/--[a-z-]+/g) ?? [])
+        assert.match(form, new RegExp(`${flag}(?![a-z-])`), `${name}: ${flag} is not a flag of ${form}`);
     }
   }
 });
 
-test("a flag of another command is caught", (t) => {
+test("a flag a skill names on its own is a flag of some lth command", (t) => {
+  const all = forms(t).join(" ");
+
+  for (const name of readdirSync(skills)) {
+    for (const m of readFileSync(join(skills, name, "SKILL.md"), "utf8").matchAll(/`(--[a-z-]+)[^`]*`/g)) {
+      assert.match(all, new RegExp(`${m[1]!}(?![a-z-])`), `${name}: ${m[1]}`);
+    }
+  }
+});
+
+test("a flag of another command, or a subcommand lth does not have, is caught", (t) => {
   const all = forms(t);
+
+  assert.equal(formOf(all, "lth pr merge <id>"), undefined);
+  assert.equal(formOf(all, "lth work finish <id>"), undefined);
 
   assert.ok(!formOf(all, "lth work push --approve <hash>")!.includes("--approve"));
   assert.ok(formOf(all, "lth work close <id> --approve <hash>")!.includes("--approve"));

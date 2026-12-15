@@ -107,7 +107,12 @@ test("the build and deliver skills, followed in order, take an aligned task to a
   const summary = join(home, "summary.md");
 
   writeFileSync(summary, "Shipped: both criteria met, the review clean.\n");
-  assert.equal(run("work", "close", "6", "--summary-file", summary).code, 3);
+
+  const early = run("work", "close", "6", "--summary-file", summary);
+
+  assert.equal(early.code, 3);
+  assert.match(early.json.error ?? "", /not merged/);
+  assert.equal(early.json.data?.hash, undefined, "no summary preview before the merge");
   assert.equal(gh().issues["owner/repo#6"].state, "open", "never closed before the merge");
 
   const merged = gh();
