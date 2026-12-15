@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The review (ADR 0013). `lth review <issue> --lens code|security` starts a clean-context reviewer through the
+  same mechanics as the judge (the agent's sandbox, lathe's read hook, the checkout checked before and
+  after), with tools that only read. Each finding quotes the code with its line and says how to confirm it;
+  lth drops a finding whose quote is not in the code, that says nothing about how to confirm it, or that
+  raises an earlier one again with no new scenario. The reviewer hears which earlier findings were fixed
+  (their quote is gone) and which the author declined, and why (`--declined "<id>=<why>"`). Technical
+  findings are to fix; decisions go to the user in the pull request's preview, whose OK answers them. The
+  review is sealed with `HEAD` and the criteria; `lth pr create` needs both lenses on the current commit with
+  nothing left to fix, and shows the reviews with the preview. After three rounds of a lens with findings
+  still to fix, the task is blocked and goes to the user. `review.timeout` and `review.model` as for the judge.
 - The judge (ADR 0012). `lth judge <issue>` starts a clean-context subagent in the task's checkout that may
   read the repo and run commands only inside the agent's sandbox, with no network, told to run the repo's
   test commands (`commands.test`, `commands.test_changed`). A verdict is thrown away when the judge moved

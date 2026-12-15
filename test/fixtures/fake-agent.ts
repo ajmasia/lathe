@@ -43,6 +43,19 @@ if (task.kind === "criteria") {
   });
 
   writeSync(1, JSON.stringify({ criteria }) + "\n");
+} else if (task.kind === "review") {
+  // The reviewer, as the agent's stream of events: no findings, unless FAKE_REVIEW_FINDINGS (a JSON
+  // list) gives them for the lens in FAKE_REVIEW_LENS (both lenses when unset).
+  const lens = (task as { lens?: string }).lens;
+  const mine = !process.env.FAKE_REVIEW_LENS || process.env.FAKE_REVIEW_LENS === lens;
+  const findings = mine && process.env.FAKE_REVIEW_FINDINGS ? JSON.parse(process.env.FAKE_REVIEW_FINDINGS) : [];
+
+  if (process.env.FAKE_JUDGE_WRITES === "file") appendFileSync("a.txt", "changed by the reviewer\n");
+
+  // FAKE_REVIEW_RESOLVED: its answer for earlier findings (a JSON list).
+  const resolved = process.env.FAKE_REVIEW_RESOLVED ? JSON.parse(process.env.FAKE_REVIEW_RESOLVED) : [];
+
+  writeSync(1, JSON.stringify({ type: "result", subtype: "success", result: JSON.stringify({ findings, resolved }) }) + "\n");
 } else if (task.kind === "judge") {
   // The judge, as the agent's stream of events: it runs the first test command, then answers. Each
   // criterion is met with a quote of that output, unless FAKE_JUDGE_VERDICT and FAKE_JUDGE_QUOTE set

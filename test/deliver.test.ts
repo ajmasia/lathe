@@ -65,6 +65,8 @@ function built(t: T, extra: Record<string, unknown> = {}) {
 
   lth(repo, env, "judge", "6");
 
+  for (const lens of ["code", "security"]) lth(repo, env, "review", "6", "--lens", lens);
+
   return ctx;
 }
 
@@ -367,6 +369,8 @@ test("a stacked task's pull request targets its parent's branch and starts with 
 
   lth(repo, env, "judge", "7");
 
+  for (const lens of ["code", "security"]) lth(repo, env, "review", "7", "--lens", lens);
+
   lth(repo, env, "work", "push");
 
   const file = join(home, "pr7.md");
@@ -455,6 +459,8 @@ test("a stacked task whose parent was merged targets the parent's base, with no 
 
   lth(repo, env, "judge", "7");
 
+  for (const lens of ["code", "security"]) lth(repo, env, "review", "7", "--lens", lens);
+
   lth(repo, env, "work", "push");
 
   const file = join(home, "pr7.md");
@@ -539,6 +545,8 @@ test("a stacked task whose parent merged targets where the forge says the parent
   for (const s of ["aligned", "building", "built"]) lth(repo, env, "work", "move", "7", s);
 
   lth(repo, env, "judge", "7");
+
+  for (const lens of ["code", "security"]) lth(repo, env, "review", "7", "--lens", lens);
 
   lth(repo, env, "work", "push");
 

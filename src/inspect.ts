@@ -70,6 +70,13 @@ export function taskOf(cwd: string, issue: string): { dir: string; task: TaskSta
   return { dir, task };
 }
 
+/** A path as the repo names it: one the agent's tools gave as absolute, inside this checkout, is the same file. */
+export function repoPath(cwd: string, path: string): string | undefined {
+  const inside = isAbsolute(path) ? relative(cwd, path) : path;
+
+  return inside.startsWith("..") || isAbsolute(inside) ? undefined : inside;
+}
+
 export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** Why a quote does not hold, or undefined when it does: the text at that line of HEAD, or in a command's real output. */
@@ -81,10 +88,9 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
   if (typeof q.path === "string" && typeof q.text === "string" && Number.isInteger(q.line)) {
     if ((q.line as number) < 1) return `line ${q.line} is not a line`;
 
-    // A path the agent's tools gave as absolute, inside this checkout, is the same file.
-    const path = isAbsolute(q.path) ? relative(cwd, q.path) : q.path;
+    const path = repoPath(cwd, q.path);
 
-    if (path.startsWith("..") || isAbsolute(path)) return `${q.path} is outside the repo`;
+    if (path === undefined) return `${q.path} is outside the repo`;
 
     const shown = git(cwd, "show", `HEAD:${path}`);
 
@@ -94,7 +100,8 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
     const at = (q.line as number) - 1;
     const wanted = squash(q.text);
     // The quote may run over a few lines from the one it names.
-    const near = squash(lines.slice(Math.max(0, at), at + Math.max(3, q.text.split("\n").length + 1)).join("\n"));
+    // An agent counting lines may be a few off: a few lines either side still hold the quote.
+    const near = squash(lines.slice(Math.max(0, at - 3), at + q.text.split("\n").length + 3).join("\n"));
 
     return wanted !== "" && near.includes(wanted) ? undefined : `${q.path}:${q.line} does not hold that text`;
   }
