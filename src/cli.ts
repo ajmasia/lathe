@@ -199,7 +199,13 @@ const commands: Command[] = [
         if (title === undefined || file === undefined)
           return fail("which title, and which description?", "lth pr create --title <t> --body-file <f>");
 
-        const opts = { title, file, draft: options.flags.draft === true, approve: options.values.approve };
+        const opts = {
+          title,
+          file,
+          draft: options.flags.draft === true,
+          approve: options.values.approve,
+          attribution: adapterFor().attribution,
+        };
 
         return createPr(forgeFor(cwd), trackerFor(cwd), opts, cwd, process.env.HOME || homedir(), subagent(adapterFor()));
       }

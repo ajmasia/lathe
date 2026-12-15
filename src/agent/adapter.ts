@@ -36,6 +36,8 @@ export interface HookAnswer {
 export interface AgentAdapter {
   name: string;
   capabilities: { hooks: boolean; subagent: boolean; otherModel: boolean; session: boolean };
+  /** The lines the agent adds to say it wrote something: lathe's pull requests carry none. */
+  attribution: RegExp;
   /** The agent's own credential files, absolute or home-relative: the read hook denies them too. */
   credentialFiles: string[];
   install(): InstallReport;

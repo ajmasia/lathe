@@ -328,6 +328,7 @@ const WRITERS: Record<string, string> = { Edit: "file_path", MultiEdit: "file_pa
 export const claude: AgentAdapter = {
   name: "claude",
   capabilities: { hooks: true, subagent: true, otherModel: true, session: true },
+  attribution: /generated with \[?claude|🤖 generated/i,
   /** In `HOME` and in the account's home from the user database, and under `CLAUDE_CONFIG_DIR`. */
   get credentialFiles() {
     const homes = [...new Set([home(), accountHome()].filter(Boolean))];

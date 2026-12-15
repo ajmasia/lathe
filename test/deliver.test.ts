@@ -575,3 +575,27 @@ test("a task whose pull request was opened and merged outside lth still closes t
   assert.equal(r.code, 0, JSON.stringify(r.json));
   assert.equal(r.json.data.task, "done");
 });
+
+test("lth pr checks --wait keeps waiting while no check has started, up to the timeout", (t) => {
+  const { env, repo } = inReview(t);
+  const started = Date.now();
+  const r = lth(repo, { ...env, LTH_POLL_MS: "200" }, "pr", "checks", "--wait", "--timeout", "1");
+
+  assert.equal(r.json.data.state, "none");
+  assert.ok(Date.now() - started >= 800, "it waited");
+});
+
+test("a task in review whose pull request was closed is told the moves back to built", (t) => {
+  const { env, repo, home } = inReview(t);
+  const state = JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
+  const file = join(home, "pr.md");
+
+  state.pulls["owner/repo"][0].state = "closed";
+  writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(state));
+  writeFileSync(file, BODY("6"));
+
+  const r = lth(repo, env, "pr", "create", "--title", "feat(forge): delivery", "--body-file", file);
+
+  assert.equal(r.code, 3);
+  assert.match(r.json.hint ?? "", /lth work move 6 building, then lth work move 6 built/);
+});

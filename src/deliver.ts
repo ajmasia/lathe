@@ -35,6 +35,21 @@ function advance(dir: string, task: TaskState, path: TaskState["state"][]): Task
   return current;
 }
 
+/** The moves that bring a task back to built, in order, as the state machine allows them. */
+function toBuilt(task: TaskState): string {
+  const path: Record<string, string[]> = {
+    new: ["aligned", "building", "built"],
+    aligned: ["building", "built"],
+    building: ["built"],
+    in_review: ["building", "built"],
+  };
+  const moves = path[task.state];
+
+  if (!moves) return `a task that is ${task.state} cannot go back to built`;
+
+  return `finish it, then ${moves.map((m) => `lth work move ${task.issue} ${m}`).join(", then ")}`;
+}
+
 /**
  * How far the branch is behind its base on the remote, from a fresh fetch when it can be made, else from
  * the last one; null when the base has no remote copy at all.
@@ -56,7 +71,7 @@ export function pushTask(cwd: string, home: string, force: boolean): Result {
   const { dir, task } = currentTask(cwd);
 
   if (!["built", "delivering", "in_review"].includes(task.state)) {
-    return act(`the task is ${task.state}: only a built task is pushed`, `finish it, then lth work move ${task.issue} built`);
+    return act(`the task is ${task.state}: only a built task is pushed`, toBuilt(task));
   }
 
   let warning: string | undefined;
@@ -137,10 +152,11 @@ const TITLE_MAX = 100;
 
 const SECTIONS = ["Problem", "Solution", "Testing", "How to revert", "Risk"];
 
-const ATTRIBUTION = /co-authored-by:|generated with \[?claude|🤖 generated/i;
+/** A co-author trailer, whatever the agent; each agent's own attribution wording comes from its adapter. */
+const CO_AUTHOR = /co-authored-by:/i;
 
 /** What a pull request's title and description miss from the shape, or nothing. */
-export function shapeProblems(title: string, body: string, closes: string): string[] {
+export function shapeProblems(title: string, body: string, closes: string, attribution?: RegExp): string[] {
   const problems: string[] = [];
   const headings = body.split(/\r?\n/).flatMap((l) =>
     /^##\s+/.test(l)
@@ -163,7 +179,7 @@ export function shapeProblems(title: string, body: string, closes: string): stri
 
   if (!new RegExp(`(^|\\s)${escaped}(?![\\w/-])`, "m").test(body)) problems.push(`no \`${closes}\` in the description`);
 
-  if (ATTRIBUTION.test(body)) problems.push("an AI attribution line: lathe's pull requests carry none");
+  if (CO_AUTHOR.test(body) || attribution?.test(body)) problems.push("an AI attribution line: lathe's pull requests carry none");
 
   return problems;
 }
@@ -202,7 +218,7 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
 export function createPr(
   forge: Forge,
   tracker: Tracker,
-  opts: { title: string; file: string; draft: boolean; approve?: string },
+  opts: { title: string; file: string; draft: boolean; approve?: string; attribution?: RegExp },
   cwd: string,
   home: string,
   ask: Ask,
@@ -222,7 +238,7 @@ export function createPr(
   }
 
   if (!["built", "delivering"].includes(task.state)) {
-    return act(`the task is ${task.state}: a pull request opens for a built task`, `finish it, then lth work move ${task.issue} built`);
+    return act(`the task is ${task.state}: a pull request opens for a built task`, toBuilt(task));
   }
 
   const head = git(cwd, "rev-parse", "HEAD").out;
@@ -234,7 +250,7 @@ export function createPr(
   const stacked = stackedOn(forge, cwd, task.base);
   const base = stacked.base;
   const body = (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file);
-  const problems = shapeProblems(opts.title, body, closes);
+  const problems = shapeProblems(opts.title, body, closes, opts.attribution);
 
   if (problems.length > 0) {
     return act(
@@ -368,7 +384,8 @@ export function prChecks(forge: Forge, cwd: string, opts: { issue?: string; wait
     const checks = forge.checks(pr.headSha);
     const { state, missing } = ciState(checks, req.names);
     const data = { pr, state, checks, required: req.names, requiredFrom: req.from, missing };
-    const settled = state === "green" || state === "failing" || state === "none";
+    // `none` right after a push may be CI not started yet: a wait keeps waiting for it, up to the timeout.
+    const settled = state === "green" || state === "failing" || (state === "none" && !opts.wait);
 
     if (settled || !opts.wait || Date.now() + interval > deadline) {
       if (state === "green") return done(data);
