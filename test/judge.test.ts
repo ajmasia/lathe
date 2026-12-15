@@ -325,10 +325,7 @@ test("a judge that changes a tracked file or commits has its verdict thrown away
     const r = lth(repo, { ...env, FAKE_JUDGE_WRITES: what }, "judge", "6");
 
     assert.equal(r.code, 3, what);
-    assert.match(
-      r.json.error ?? "",
-      what === "file" ? /changed the checkout \(tracked files: a\.txt\)/ : /changed the checkout \(HEAD moved/,
-    );
+    assert.match(r.json.error ?? "", what === "file" ? /changed the checkout \(files: a\.txt\)/ : /changed the checkout \(HEAD moved/);
     assert.ok(!existsSync(join(taskDir, "verdict.json")), what);
 
     git(repo, env, "reset", "-q", "--hard", "HEAD@{1}");
@@ -340,6 +337,63 @@ test("Claude's judge runs its commands in the sandbox without asking, since perm
   const settings = JSON.parse(args.find((a) => a.startsWith("--settings="))!.slice(11));
 
   assert.deepEqual(settings.sandbox, { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false });
+});
+
+test("a judge that writes and then fails, or leaves a new file, is caught too", (t) => {
+  const { env, repo, taskDir } = built(t);
+  const failed = lth(repo, { ...env, FAKE_JUDGE_WRITES: "then-fail" }, "judge", "6");
+
+  assert.match(failed.json.error ?? "", /changed the checkout \(files: a\.txt\)/);
+
+  git(repo, env, "checkout", "-q", "a.txt");
+
+  const planted = lth(repo, { ...env, FAKE_JUDGE_WRITES: "untracked" }, "judge", "6");
+
+  assert.match(planted.json.error ?? "", /changed the checkout \(files: planted\.txt\)/);
+  assert.ok(!existsSync(join(taskDir, "verdict.json")));
+});
+
+test("a quote at a line below 1 is dropped", (t) => {
+  const { env, repo } = built(t);
+  const r = lth(repo, { ...env, FAKE_JUDGE_QUOTE: JSON.stringify({ path: "a.txt", line: -5, text: "hello world" }) }, "judge", "6");
+
+  assert.equal(r.json.data.criteria[0].dropped, "line -5 is not a line");
+});
+
+test("criteria changed in the issue after the light pass or the verdict stop the judge and the pull request", (t) => {
+  const { env, repo, preview, home } = built(t);
+
+  lth(repo, env, "judge", "6");
+
+  const stateFile = join(env.FAKE_GH_STATE!);
+  const state = JSON.parse(readFileSync(stateFile, "utf8"));
+
+  state.issues["owner/repo#6"].body = state.issues["owner/repo#6"].body.replace("It says so.", "It says so, loudly.");
+  writeFileSync(stateFile, JSON.stringify(state));
+
+  assert.match(preview().json.error ?? "", /criteria changed since the verdict/);
+  assert.match(lth(repo, env, "judge", "6").json.error ?? "", /changed since the light pass/);
+
+  lth(repo, env, "judge", "criteria", "6");
+
+  assert.equal(lth(repo, env, "judge", "6").code, 0);
+  assert.ok(preview().json.data.hash);
+  assert.ok(home);
+});
+
+test("an issue someone else wrote is judged only on the criteria the user restated", (t) => {
+  const { env, repo } = setup(t);
+  const stateFile = env.FAKE_GH_STATE!;
+  const state = JSON.parse(readFileSync(stateFile, "utf8"));
+
+  state.issues["owner/repo#6"].user = "someone-else";
+  writeFileSync(stateFile, JSON.stringify(state));
+  lth(repo, env, "work", "start", "6");
+
+  const r = lth(repo, env, "judge", "criteria", "6");
+
+  assert.equal(r.code, 3);
+  assert.match(r.json.error ?? "", /written by someone else/);
 });
 
 test("the judge refuses uncommitted changes and a branch that is not checked out", (t) => {
@@ -384,13 +438,37 @@ test("the agreement is only the user's own comments headed so", () => {
   assert.deepEqual(specOf(issue, "jroe"), {
     criteria: ["A.", "B."],
     agreement: "## Agreement\nMine.\n\n## Changes to the agreement\nMore.",
+    byOthers: false,
   });
+
+  // Someone else's issue: its criteria only as the user restated them in their own agreement.
+  const theirs = { ...issue, author: "other" };
+
+  assert.deepEqual(specOf(theirs, "jroe").criteria, []);
+
+  const restated = {
+    ...theirs,
+    comments: [
+      ...theirs.comments,
+      { id: "5", author: "jroe", body: "## Agreement\nOk.\n\n## Criteria\n- [ ] A, as I see it.", createdAt: "" },
+    ],
+  };
+
+  assert.deepEqual(specOf(restated, "jroe").criteria, ["A, as I see it."]);
 });
 
 test("Claude's judge may read and run only the test commands, in its sandbox, and its run is read back", () => {
   const args = claude.judgeCommand({ system: "S", tests: ["npm test", "node --test"], model: "other" });
 
   assert.ok(args.includes("--tools=Read,Grep,Glob,Bash"));
+  assert.ok(!args.includes("--safe-mode"), "safe mode would turn lathe's read hook off");
+  assert.ok(args.includes("--setting-sources="), "no user, project or local settings");
+
+  const given = JSON.parse(args.find((a) => a.startsWith("--settings="))!.slice(11));
+
+  assert.match(given.hooks.PreToolUse[0].hooks[0].command, /bin\/lth\.js['"]? hook pre-tool$/);
+  assert.equal(given.hooks.PreToolUse[0].hooks[0].onFailure, "block");
+  assert.match(given.hooks.PreToolUse[0].matcher, /Read/);
 
   const rules = args.indexOf("--allowedTools");
 
@@ -402,7 +480,7 @@ test("Claude's judge may read and run only the test commands, in its sandbox, an
   assert.match(args[rules + 6]!, /^--/);
   assert.ok(args.some((a) => a.startsWith("--settings=") && JSON.parse(a.slice(11)).sandbox.allowUnsandboxedCommands === false));
   assert.ok(args.includes("--model=other"));
-  assert.ok(!args.some((a) => /Write|Edit/.test(a)));
+  assert.ok(!args.some((a) => a.startsWith("--tools=") && /Write|Edit/.test(a)), "no tool that writes");
   assert.ok(claude.judgeCommand({ system: "S", tests: [] }).includes("--tools=Read,Grep,Glob"));
 
   const stream = [
@@ -415,6 +493,12 @@ test("Claude's judge may read and run only the test commands, in its sandbox, an
       type: "user",
       message: { content: [{ type: "tool_result", tool_use_id: "c", is_error: true, content: "This command requires approval" }] },
     },
+    // A failing run whose own output says "denied" ran: only Claude Code's refusal means it did not.
+    { type: "assistant", message: { content: [{ type: "tool_use", id: "d", name: "Bash", input: { command: "npm test" } }] } },
+    {
+      type: "user",
+      message: { content: [{ type: "tool_result", tool_use_id: "d", is_error: true, content: "✖ a read of .env is denied\nℹ fail 1" }] },
+    },
     { type: "result", result: '{"criteria":[]}' },
   ]
     .map((e) => JSON.stringify(e))
@@ -425,6 +509,7 @@ test("Claude's judge may read and run only the test commands, in its sandbox, an
     commands: [
       { command: "npm test", output: "ok 1" },
       { command: "npm test", output: "This command requires approval", refused: true },
+      { command: "npm test", output: "✖ a read of .env is denied\nℹ fail 1" },
     ],
   });
 });

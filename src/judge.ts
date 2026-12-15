@@ -54,20 +54,38 @@ const checkFile = (dir: string) => join(dir, "criteria-check.json");
 const config = (cwd: string, key: string): unknown => getValue(readRepoConfig(repoIdentity(cwd).id), key);
 
 /** The issue's criteria, numbered, and the agreement: only the user's own comments headed so. */
-export function specOf(issue: RawIssue, viewer: string): { criteria: string[]; agreement: string } {
-  const criteria = criteriaOf(issue.body).map((l) => l.replace(/^- \[ \] /, ""));
-  const agreement = issue.comments
-    .filter(
-      (c) => c.author.toLowerCase() === viewer.toLowerCase() && /^#{1,3}\s*(agreement|changes to the agreement)\b/i.test(c.body.trim()),
-    )
-    .map((c) => c.body.trim())
-    .join("\n\n");
+export function specOf(issue: RawIssue, viewer: string): { criteria: string[]; agreement: string; byOthers: boolean } {
+  const mine = (author: string) => author.toLowerCase() === viewer.toLowerCase();
+  const agreements = issue.comments.filter(
+    (c) => mine(c.author) && /^#{1,3}\s*(agreement|changes to the agreement)\b/i.test(c.body.trim()),
+  );
+  const agreement = agreements.map((c) => c.body.trim()).join("\n\n");
+  const byOthers = !mine(issue.author);
+  // An issue someone else wrote is data (ADR 0003): its criteria reach the judge only as the user
+  // restated them, in a "## Criteria" section of their latest agreement comment that has one.
+  const source = byOthers ? ([...agreements].reverse().find((c) => criteriaOf(c.body).length > 0)?.body ?? "") : issue.body;
+  const criteria = criteriaOf(source).map((l) => l.replace(/^- \[ \] /, ""));
 
-  return { criteria, agreement };
+  return { criteria, agreement, byOthers };
+}
+
+/** Why a spec cannot be judged, or undefined. */
+function specProblem(spec: ReturnType<typeof specOf>, issue: string): Result | undefined {
+  if (spec.criteria.length > 0) return undefined;
+
+  return spec.byOthers
+    ? act(
+        `issue ${issue} was written by someone else, and the user has not restated its criteria`,
+        "ask the user to confirm them: they go under a ## Criteria section of the user's own Agreement comment",
+      )
+    : act(`issue ${issue} has no criteria`, "add a ## Criteria section with - [ ] lines to the issue");
 }
 
 const hashOf = (spec: { criteria: string[]; agreement: string }) =>
-  createHash("sha256").update(JSON.stringify(spec)).digest("hex").slice(0, 16);
+  createHash("sha256")
+    .update(JSON.stringify({ criteria: spec.criteria, agreement: spec.agreement }))
+    .digest("hex")
+    .slice(0, 16);
 
 function taskOf(cwd: string, issue: string): { dir: string; task: TaskState } {
   const dir = taskDir(repoIdentity(cwd).id, issue);
@@ -122,7 +140,9 @@ export function checkCriteria(tracker: Tracker, issue: string, cwd: string, ask:
 
   const spec = specOf(tracker.fetchIssue(issue), tracker.viewer());
 
-  if (spec.criteria.length === 0) return act(`issue ${issue} has no criteria`, "add a ## Criteria section with - [ ] lines to the issue");
+  const unusable = specProblem(spec, issue);
+
+  if (unusable) return unusable;
 
   let flagged: CriteriaCheck["flagged"];
 
@@ -215,6 +235,8 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
   const q = quote as Record<string, unknown>;
 
   if (typeof q.path === "string" && typeof q.text === "string" && Number.isInteger(q.line)) {
+    if ((q.line as number) < 1) return `line ${q.line} is not a line`;
+
     const shown = git(cwd, "show", `HEAD:${q.path}`);
 
     if (!shown.ok) return `${q.path} is not in the judged commit`;
@@ -286,19 +308,25 @@ function runJudge(adapter: AgentAdapter, cwd: string, input: string, tests: stri
 }
 
 /** What the judge changed in the checkout it judged: the commit, or tracked files; undefined when nothing. */
-function changedBy(checkout: string, head: string): string | undefined {
+/** The checkout's files as git sees them: changed, untracked and ignored ones (an ignored folder as one entry). */
+const filesOf = (checkout: string) =>
+  new Set(
+    git(checkout, "status", "--porcelain", "--untracked-files=all", "--ignored")
+      .out.split("\n")
+      .filter(Boolean)
+      .map((l) => l.trim()),
+  );
+
+/** What the judge changed in the checkout: the commit, or files it changed, added or removed; undefined when nothing. */
+function changedBy(checkout: string, head: string, before: Set<string>): string | undefined {
   const now = git(checkout, "rev-parse", "HEAD").out;
 
   if (now !== head) return `HEAD moved from ${head.slice(0, 7)} to ${now.slice(0, 7)}`;
 
-  const files = git(checkout, "status", "--porcelain", "--untracked-files=no").out;
+  const after = filesOf(checkout);
+  const differ = [...after].filter((f) => !before.has(f)).concat([...before].filter((f) => !after.has(f)));
 
-  return files === ""
-    ? undefined
-    : `tracked files: ${files
-        .split("\n")
-        .map((l) => l.trim().replace(/^\S+\s+/, ""))
-        .join(", ")}`;
+  return differ.length === 0 ? undefined : `files: ${differ.map((l) => l.replace(/^\S+\s+/, "")).join(", ")}`;
 }
 
 /** The repo's test commands from its config: `commands.test`, and `commands.test_changed` when set. */
@@ -349,7 +377,19 @@ export function judgeTask(
   const head = git(checkout, "rev-parse", "HEAD").out;
   const spec = specOf(tracker.fetchIssue(issue), tracker.viewer());
 
-  if (spec.criteria.length === 0) return act(`issue ${issue} has no criteria`, "add a ## Criteria section with - [ ] lines to the issue");
+  const unusable = specProblem(spec, issue);
+
+  if (unusable) return unusable;
+
+  // The criteria judged are the ones the light pass checked and the task was aligned on.
+  const check = readCheck(dir);
+
+  if (check && check.hash !== hashOf(spec)) {
+    return act(
+      "the issue's criteria or agreement changed since the light pass",
+      `tell the user what changed, then check them again: lth judge criteria ${issue}`,
+    );
+  }
 
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
   const tests = testsOf(checkout);
@@ -362,30 +402,38 @@ export function judgeTask(
     tests,
   });
 
-  let run: JudgeRun;
-  let items: Record<string, unknown>[];
+  let run: JudgeRun = { answer: "", commands: [] };
+  let items: Record<string, unknown>[] = [];
+
+  const before = filesOf(checkout);
+  let failed: unknown;
 
   try {
     run = runJudge(adapter, checkout, input, tests, env);
-
-    const changed = changedBy(checkout, head);
-
-    if (changed) {
-      appendEvent(dir, { event: "judge-wrote", what: changed });
-
-      return act(
-        `the judge changed the checkout (${changed}), so its verdict is thrown away`,
-        `look at what changed with the user (git status, git log), put it back, then lth judge ${issue}`,
-      );
-    }
 
     const answer = answerObject(run.answer);
 
     items = Array.isArray(answer.criteria) ? (answer.criteria as Record<string, unknown>[]) : [];
   } catch (e) {
-    appendEvent(dir, { event: "judge-failed", error: reason(e) });
+    failed = e;
+  }
 
-    return act(`the judge could not run (${reason(e)})`, `run it again: lth judge ${issue}`);
+  // Checked whether it answered or not: a judge that wrote and then failed must not leave its writes to be committed.
+  const changed = changedBy(checkout, head, before);
+
+  if (changed) {
+    appendEvent(dir, { event: "judge-wrote", what: changed });
+
+    return act(
+      `the judge changed the checkout (${changed}), so its verdict is thrown away`,
+      `look at what changed with the user (git status, git log), put it back, then lth judge ${issue}`,
+    );
+  }
+
+  if (failed !== undefined) {
+    appendEvent(dir, { event: "judge-failed", error: reason(failed) });
+
+    return act(`the judge could not run (${reason(failed)})`, `run it again: lth judge ${issue}`);
   }
 
   const criteria = spec.criteria.map((criterion, i): CriterionVerdict => {
@@ -471,6 +519,7 @@ export function verdictGate(
   dir: string,
   issue: string,
   head: string,
+  criteria: string[],
 ): { problem?: string; hint?: string; unverifiable: CriterionVerdict[] } {
   const verdict = readVerdict(dir);
 
@@ -480,6 +529,14 @@ export function verdictGate(
     return {
       problem: `the verdict judged ${verdict.head.slice(0, 7)}, not this commit`,
       hint: `judge it again: lth judge ${issue}`,
+      unverifiable: [],
+    };
+  }
+
+  if (JSON.stringify(verdict.criteria.map((c) => c.criterion)) !== JSON.stringify(criteria)) {
+    return {
+      problem: "the issue's criteria changed since the verdict",
+      hint: `check them, then judge again: lth judge criteria ${issue}, lth judge ${issue}`,
       unverifiable: [],
     };
   }

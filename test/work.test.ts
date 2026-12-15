@@ -12,6 +12,7 @@ function setup(t: T) {
   const state = ghState(1);
 
   state.issues["owner/repo#6"].labels = ["type/feature", "status/ready-for-agent", "area/core"];
+  state.issues["owner/repo#6"].user = "jroe";
   state.issues["owner/repo#6"].body = "## What\nx\n\n## Criteria\n- [ ] It starts.\n- [ ] It resumes.\n\n## Check\ny";
 
   const s = standIns(t, state);
@@ -176,7 +177,9 @@ test("a task does not start over uncommitted changes", (t) => {
 });
 
 test("a tracker that fails to move the issue leaves the task started, with a warning in the answer and the log", (t) => {
-  const { env, repo, home } = setup(t);
+  const { env: base, repo, home } = setup(t);
+  // The stand-in's issue is the user's own here, so its criteria can be checked.
+  const env = { ...base, STANDIN_AUTHOR: "standin-user" };
   const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, ro, "config", "set", "tracker", "tool:standin");
@@ -207,7 +210,9 @@ test("resume on a fresh task gives the state's next step, not the template's pla
 });
 
 test("starting again retries a move to in progress that failed", (t) => {
-  const { env, repo, home } = setup(t);
+  const { env: base, repo, home } = setup(t);
+  // The stand-in's issue is the user's own here, so its criteria can be checked.
+  const env = { ...base, STANDIN_AUTHOR: "standin-user" };
   const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, env, "config", "set", "tracker", "tool:standin");
@@ -239,7 +244,9 @@ test("resume finds the task of the branch even when its id holds a dash", (t) =>
 });
 
 test("starting again does not move back an issue whose task went past building", (t) => {
-  const { env, repo, home } = setup(t);
+  const { env: base, repo, home } = setup(t);
+  // The stand-in's issue is the user's own here, so its criteria can be checked.
+  const env = { ...base, STANDIN_AUTHOR: "standin-user" };
   const ro = { ...env, STANDIN_STATUS_FAILS: "1" };
 
   lth(repo, env, "config", "set", "tracker", "tool:standin");

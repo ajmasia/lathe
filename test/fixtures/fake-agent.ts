@@ -65,6 +65,14 @@ if (task.kind === "criteria") {
     execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: by the judge"]);
   }
 
+  // `untracked`: a new file git does not track yet; `then-fail`: a tracked file, then an error.
+  if (process.env.FAKE_JUDGE_WRITES === "untracked") appendFileSync("planted.txt", "x\n");
+
+  if (process.env.FAKE_JUDGE_WRITES === "then-fail") {
+    appendFileSync("a.txt", "changed by the judge\n");
+    process.exit(1);
+  }
+
   // FAKE_JUDGE_SKIP_TESTS: a judge that answers from the code alone, without running the tests;
   // FAKE_JUDGE_REFUSED: one whose test command the permissions stopped, as Claude Code reports it.
   if (!process.env.FAKE_JUDGE_SKIP_TESTS) {

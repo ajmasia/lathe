@@ -20,6 +20,7 @@ function setup(t: T, extra: Record<string, unknown> = {}) {
   const state = { ...ghState(1), visibility: { "owner/repo": "private" }, ...extra };
 
   state.issues["owner/repo#6"].labels = ["type/feature", "area/forge"];
+  state.issues["owner/repo#6"].user = "jroe";
   state.issues["owner/repo#6"].body = "## Criteria\n- [ ] It ships.";
 
   const s = standIns(t, state);
