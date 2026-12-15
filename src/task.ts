@@ -1,0 +1,294 @@
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { LthError } from "./output.ts";
+import { repoStateDir, stateHome } from "./paths.ts";
+
+/**
+ * A task's state (ADR 0006): a work file the agent edits, a state file and an append-only event log
+ * that only `lth` commands write, in the repo's state directory, never in the repo.
+ */
+
+export const STATES = ["new", "aligned", "building", "built", "delivering", "in_review", "done", "blocked"] as const;
+
+export type State = (typeof STATES)[number];
+
+/** The moves forward and the moves back to building; `blocked` is reached from any state but done and left only to where it came from. */
+const MOVES: Record<Exclude<State, "blocked">, State[]> = {
+  new: ["aligned"],
+  aligned: ["building"],
+  building: ["built"],
+  built: ["delivering", "building"],
+  delivering: ["in_review"],
+  in_review: ["done", "building"],
+  done: [],
+};
+
+/** The next step for each state, as `lth resume` says it. */
+const NEXT: Record<State, string> = {
+  new: "align the task with the user, then lth work move <issue> aligned",
+  aligned: "start building: lth work move <issue> building",
+  building: "build to the criteria with evidence for each, then lth work move <issue> built",
+  built: "deliver: lth work move <issue> delivering",
+  delivering: "push and open the pull request, then lth work move <issue> in_review",
+  in_review: "wait for the review and the merge; after the merge, lth work move <issue> done",
+  done: "nothing: the task is done",
+  blocked: "solve what blocks it, then lth work move <issue> <the state it came from>",
+};
+
+export interface TaskState {
+  issue: string;
+  title: string;
+  url: string;
+  branch: string;
+  base: string;
+  state: State;
+  /** Where a blocked task returns to. */
+  before?: State;
+  /** The status the issue was moved to, once the tracker took it. */
+  issueStatus?: string;
+  updatedAt: string;
+}
+
+export const isState = (s: string): s is State => (STATES as readonly string[]).includes(s);
+
+/** The states a task in `from` may move to. */
+export function allowedMoves(from: State, before?: State): State[] {
+  if (from === "blocked") return before ? [before] : [];
+
+  return from === "done" ? [] : [...MOVES[from], "blocked"];
+}
+
+/** An issue id as a folder name: refused when it could climb out of the tasks folder. */
+export function taskId(issue: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(issue) || issue.includes("..")) {
+    throw new LthError(`not a task id: ${issue}`, "give the issue's id, as in lth work start 8");
+  }
+
+  return issue;
+}
+
+export function taskDir(repoId: string, issue: string): string {
+  return join(repoStateDir(repoId), "tasks", taskId(issue));
+}
+
+/** The task whose branch is `branch`, read from the tasks' own state files. */
+export function taskOfBranch(repoId: string, branch: string): string | undefined {
+  const tasks = join(repoStateDir(repoId), "tasks");
+
+  if (!existsSync(tasks)) return undefined;
+
+  for (const name of readdirSync(tasks)) {
+    try {
+      if (readState(join(tasks, name))?.branch === branch) return name;
+    } catch {
+      // A broken state names no branch; lth resume <issue> reports it.
+    }
+  }
+
+  return undefined;
+}
+
+export const taskFiles = (dir: string) => ({
+  work: join(dir, "work.md"),
+  state: join(dir, "state.json"),
+  events: join(dir, "events.jsonl"),
+});
+
+/** Writes through a temporary file and a rename, so a crash never leaves half a state. */
+function writeAtomic(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+
+  writeFileSync(tmp, text, { mode: 0o600 });
+  renameSync(tmp, file);
+}
+
+export function readState(dir: string): TaskState | undefined {
+  const file = taskFiles(dir).state;
+
+  if (!existsSync(file)) return undefined;
+
+  let value: TaskState;
+
+  try {
+    value = JSON.parse(readFileSync(file, "utf8")) as TaskState;
+  } catch {
+    throw new LthError(`${file} is not valid JSON`, "only lth writes it: restore it from the event log, or start the task again");
+  }
+
+  if (!isState(String(value?.state)))
+    throw new LthError(`${file} holds an unknown state`, "only lth writes it: restore it from the event log");
+
+  return value;
+}
+
+export function appendEvent(dir: string, event: Record<string, unknown>): void {
+  appendFileSync(taskFiles(dir).events, JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n", { mode: 0o600 });
+}
+
+export function writeState(dir: string, state: TaskState): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeAtomic(taskFiles(dir).state, JSON.stringify(state, null, 2) + "\n");
+}
+
+/** Moves a task, validating the move; refused moves name the ones allowed. */
+export function moveTask(dir: string, to: string): TaskState {
+  const current = readState(dir);
+
+  if (!current) throw new LthError("no such task", "start it with lth work start <issue>");
+
+  if (!isState(to)) throw new LthError(`unknown state: ${to}`, `use one of: ${STATES.join(", ")}`);
+
+  const allowed = allowedMoves(current.state, current.before);
+
+  if (!allowed.includes(to)) {
+    throw new LthError(
+      `a task cannot move from ${current.state} to ${to}`,
+      allowed.length > 0 ? `from ${current.state} it can move to: ${allowed.join(", ")}` : `${current.state} is final`,
+      3,
+    );
+  }
+
+  const next: TaskState = { ...current, state: to, updatedAt: new Date().toISOString() };
+
+  if (to === "blocked") next.before = current.state;
+  else delete next.before;
+
+  writeState(dir, next);
+  appendEvent(dir, { event: "moved", from: current.state, to });
+
+  return next;
+}
+
+export const nextStep = (s: TaskState) => NEXT[s.state].replaceAll("<issue>", s.issue);
+
+/** The criteria lines of an issue's `## Criteria` section, as `- [ ]` lines. */
+export function criteriaOf(body: string): string[] {
+  const lines = body.split(/\r?\n/);
+  const at = lines.findIndex((l) => /^##\s+criteria\s*$/i.test(l.trim()));
+
+  if (at < 0) return [];
+
+  const out: string[] = [];
+
+  for (const line of lines.slice(at + 1)) {
+    if (/^#{1,2}\s/.test(line)) break;
+
+    const m = /^\s*[-*]\s+\[[ xX]\]\s+(.*)$/.exec(line);
+
+    if (m) out.push(`- [ ] ${m[1]!.trim()}`);
+  }
+
+  return out;
+}
+
+/** The template's own lines, which stand for nothing written yet. */
+const PLACEHOLDERS = {
+  intent: "<what changes and why, in two lines>",
+  criteria: "<- [ ] each acceptance criterion, copied from the issue>",
+  evidence: "<per criterion: the command and what it showed, or `not run` and why>",
+  next: "<the single next step>",
+};
+
+const isPlaceholder = (line: string) => Object.values(PLACEHOLDERS).includes(line.trim());
+
+/** A new task's work file: Markdown with a front matter; the agent edits it from here on. */
+export function workTemplate(s: TaskState, criteria: string[]): string {
+  return [
+    "---",
+    `issue: ${JSON.stringify(s.issue)}`,
+    `title: ${JSON.stringify(s.title)}`,
+    `url: ${JSON.stringify(s.url)}`,
+    `branch: ${JSON.stringify(s.branch)}`,
+    `base: ${JSON.stringify(s.base)}`,
+    "---",
+    "",
+    `# ${s.issue} ${s.title}`,
+    "",
+    "## Intent",
+    "",
+    PLACEHOLDERS.intent,
+    "",
+    "## Criteria",
+    "",
+    ...(criteria.length > 0 ? criteria : [PLACEHOLDERS.criteria]),
+    "",
+    "## Evidence",
+    "",
+    PLACEHOLDERS.evidence,
+    "",
+    "## Next",
+    "",
+    PLACEHOLDERS.next,
+    "",
+  ].join("\n");
+}
+
+/** One section of the work file, without its heading. */
+export function section(work: string, name: string): string {
+  const lines = work.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.trim().toLowerCase() === `## ${name}`.toLowerCase());
+
+  if (at < 0) return "";
+
+  const end = lines.findIndex((l, i) => i > at && /^##\s/.test(l));
+
+  // The template's placeholder lines say nothing yet; any other line is the agent's.
+  return lines
+    .slice(at + 1, end < 0 ? undefined : end)
+    .filter((l) => !isPlaceholder(l))
+    .join("\n")
+    .trim();
+}
+
+/** A branch name from the issue: its type from a `type/*` label, its number and its title as ASCII words. */
+export function branchFor(issue: string, title: string, labels: string[]): string {
+  const kind = labels.find((l) => l.startsWith("type/"))?.slice(5);
+  const type = kind === "bug" ? "fix" : kind === "docs" ? "docs" : kind === "feature" ? "feat" : "chore";
+  const words = title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  let slug = "";
+
+  for (const w of words.split("-")) {
+    if ((slug ? slug.length + 1 : 0) + w.length > 40) break;
+
+    slug = slug ? `${slug}-${w}` : w;
+  }
+
+  return `${type}/${issue}-${slug || "task"}`.replace(/-$/, "");
+}
+
+/** Whether a path is a task's state or an event log under lathe's state folder: only lth writes those. */
+export function isLthOwned(path: string, cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  // Through links and in any letter case: a file system may not tell `State.json` from `state.json`.
+  const full = real(resolve(cwd, path)).toLowerCase();
+  const roots = [join(stateHome(env), "lth"), real(join(stateHome(env), "lth"))].map((r) => r.toLowerCase() + sep);
+
+  if (!roots.some((root) => full.startsWith(root))) return false;
+
+  return /(^|\/)(state\.json|events\.jsonl)$/.test(full);
+}
+
+/** A path with its deepest existing folder resolved through links; the rest as written. */
+function real(path: string): string {
+  let dir = path;
+  const rest: string[] = [];
+
+  while (!existsSync(dir)) {
+    const up = dirname(dir);
+
+    if (up === dir) return path;
+
+    rest.unshift(basename(dir));
+    dir = up;
+  }
+
+  try {
+    return join(realpathSync(dir), ...rest);
+  } catch {
+    return path;
+  }
+}

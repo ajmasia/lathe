@@ -3,15 +3,19 @@
  * keeps one issue in memory; STANDIN_READONLY=1 makes it refuse writes, STANDIN_BROKEN=1 makes it
  * answer something that is not the contract.
  */
-import { readFileSync, writeSync } from "node:fs";
+import { appendFileSync, readFileSync, writeSync } from "node:fs";
 
 const request = JSON.parse(readFileSync(0, "utf8")) as { op: string; args: Record<string, string> };
+
+if (process.env.FAKE_TOOL_LOG) appendFileSync(process.env.FAKE_TOOL_LOG, request.op + "\n");
+
 const readOnly = process.env.STANDIN_READONLY === "1";
 // Written synchronously, so a large answer is never cut by the process ending.
 const answer = (value: unknown) => writeSync(1, JSON.stringify(value) + "\n");
 
+const id = process.env.STANDIN_ID ?? "7";
 const issue = {
-  id: "7",
+  id,
   title: "A stand-in issue",
   url: "https://tracker.example.org/7",
   state: "open",
@@ -33,11 +37,17 @@ if (process.env.STANDIN_BROKEN === "1") answer({ ok: true, data: { id: 7 } });
 else if (request.op === "capabilities") answer({ ok: true, data: { name: "standin", readOnly, contracts: ["tracker", "forge"] } });
 else if (request.op === "viewer") answer({ ok: true, data: "standin-user" });
 else if (request.op === "issue.fetch") {
-  answer(request.args.id === "7" ? { ok: true, data: issue } : { ok: false, error: `issue ${request.args.id} not found`, notFound: true });
+  answer(request.args.id === id ? { ok: true, data: issue } : { ok: false, error: `issue ${request.args.id} not found`, notFound: true });
 } else if (request.op === "issue.comment" && process.env.STANDIN_SLOW_POST === "1") {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 } else if (request.op === "issue.comment") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: { url: "https://tracker.example.org/7#c2" } });
 } else if (request.op === "repo.visibility" && process.env.STANDIN_VISIBILITY) {
   answer({ ok: true, data: process.env.STANDIN_VISIBILITY });
+} else if (request.op === "issue.status") {
+  answer(
+    readOnly || process.env.STANDIN_STATUS_FAILS === "1"
+      ? { ok: false, error: readOnly ? "this adapter is read-only" : "the tracker is down" }
+      : { ok: true, data: null },
+  );
 } else answer({ ok: false, error: `unknown operation ${request.op}` });

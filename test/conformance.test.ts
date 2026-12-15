@@ -56,6 +56,13 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
     assert.ok(["public", "private", "unknown"].includes(make(t).tracker.visibility()));
   });
 
+  test(`${name}: ${writable ? "moves an issue to a status" : "refuses to move an issue"}`, (t) => {
+    const { tracker, issue } = make(t);
+
+    if (writable) tracker.setStatus(issue, "in-progress");
+    else assert.throws(() => tracker.setStatus(issue, "in-progress"), LthError);
+  });
+
   test(`${name}: ${writable ? "posts a comment exactly as given" : "refuses to write"}`, (t) => {
     const { tracker, issue, posted } = make(t);
     const body = "exact text\n\nwith `code` and a trailing space ";
@@ -186,5 +193,41 @@ test("external: an adapter that answers repo.visibility is believed; one that do
   assert.equal(
     toolTracker("standin", withStandIns(isolatedEnv(tempDir(t)), s, { STANDIN_VISIBILITY: "sideways" })).visibility(),
     "unknown",
+  );
+});
+
+test("github: a status is one status/* label, replacing the one before, and setting it twice changes nothing", (t) => {
+  const state = ghState(1);
+
+  state.issues["owner/repo#6"].labels = ["type/feature", "status/ready-for-agent"];
+
+  const s = standIns(t, state);
+  const tracker = githubTracker({ host: "github.com", repo: "owner/repo", env: withStandIns(isolatedEnv(tempDir(t)), s) });
+  const labels = () => (JSON.parse(readFileSync(s.stateFile, "utf8")) as ReturnType<typeof ghState>).issues["owner/repo#6"].labels;
+
+  tracker.setStatus("6", "in-progress");
+  assert.deepEqual(labels(), ["type/feature", "status/in-progress"]);
+
+  tracker.setStatus("6", "in-progress");
+  assert.deepEqual(labels(), ["type/feature", "status/in-progress"]);
+
+  assert.throws(() => tracker.setStatus("6", "../x"), /not a status/);
+});
+
+test("github: a status label past the first page of labels is replaced too", (t) => {
+  const state = ghState(1);
+
+  state.issues["owner/repo#6"].labels = [...Array.from({ length: 120 }, (_, i) => `l${i}`), "status/ready-for-agent"];
+
+  const s = standIns(t, state);
+  const tracker = githubTracker({ host: "github.com", repo: "owner/repo", env: withStandIns(isolatedEnv(tempDir(t)), s) });
+
+  tracker.setStatus("6", "in-progress");
+
+  const labels = (JSON.parse(readFileSync(s.stateFile, "utf8")) as ReturnType<typeof ghState>).issues["owner/repo#6"].labels;
+
+  assert.deepEqual(
+    labels.filter((l) => l.startsWith("status/")),
+    ["status/in-progress"],
   );
 });

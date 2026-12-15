@@ -5,6 +5,7 @@ import { adapterFor } from "./agent/index.ts";
 import { recordEvent } from "./events.ts";
 import { judge, RECOVER } from "./guard.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
+import { isLthOwned } from "./task.ts";
 
 const FAILED = "Recover: run lth doctor to see what is wrong; until it is fixed, ask the user to do this step.";
 
@@ -99,6 +100,14 @@ export function runHook(kind: string | undefined, agent?: string): never {
     for (const home of homes) reason ??= judge(event.request, { home, cwd: event.cwd, agent: adapter.credentialFiles, env: process.env });
 
     if (reason) return answer(adapter.deny(`This would read ${reason}. ${RECOVER}`));
+
+    if (event.writes?.some((path) => isLthOwned(path, event.cwd))) {
+      return answer(
+        adapter.deny(
+          "Only lth writes a task's state and event logs. Recover: edit the task's work.md; move the task with lth work move <issue> <state>.",
+        ),
+      );
+    }
 
     if (event.request.kind !== "command") return answer(adapter.allow());
 

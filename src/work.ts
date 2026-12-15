@@ -1,0 +1,175 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { Tracker } from "./contract.ts";
+import { git } from "./git.ts";
+import { gitFacts } from "./gitfacts.ts";
+import { repoIdentity } from "./identity.ts";
+import { done, LthError, type Result } from "./output.ts";
+import {
+  type State,
+  type TaskState,
+  appendEvent,
+  branchFor,
+  criteriaOf,
+  moveTask,
+  nextStep,
+  readState,
+  section,
+  taskDir,
+  taskFiles,
+  taskOfBranch,
+  workTemplate,
+  writeState,
+} from "./task.ts";
+
+/** The states in which the issue may still be moved to in progress. */
+const EARLY: State[] = ["new", "aligned", "building"];
+
+/** The status a started task's issue moves to. */
+const IN_PROGRESS = "in-progress";
+
+const hasRef = (cwd: string, ref: string) => git(cwd, "rev-parse", "--verify", "--quiet", ref).ok;
+
+/** Switches to the task's branch, creating it from the base (its remote copy when there is one) the first time. */
+function switchTo(cwd: string, branch: string, base: string): "created" | "switched" | "already" {
+  if (git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out === branch) return "already";
+
+  const dirty = git(cwd, "status", "--porcelain", "--untracked-files=no");
+
+  if (dirty.out !== "")
+    throw new LthError("the working tree has uncommitted changes", "commit or stash them, then run lth work start again");
+
+  if (hasRef(cwd, `refs/heads/${branch}`)) {
+    const r = git(cwd, "switch", "--quiet", branch);
+
+    if (!r.ok)
+      throw new LthError(`cannot switch to ${branch}: ${r.err.split("\n")[0]}`, "fix what git says, then run lth work start again");
+
+    return "switched";
+  }
+
+  const from = hasRef(cwd, `refs/remotes/origin/${base}`) ? `origin/${base}` : base;
+  const r = git(cwd, "switch", "--quiet", "--no-track", "-c", branch, from);
+
+  if (!r.ok)
+    throw new LthError(`cannot create ${branch} from ${from}: ${r.err.split("\n")[0]}`, "fix what git says, then run lth work start again");
+
+  return "created";
+}
+
+/**
+ * `lth work start <issue>`: the task's folder (work file, state, event log) outside the repo, its
+ * branch from the base, and the issue moved to in progress. Starting a task again keeps what is there
+ * and switches back to its branch.
+ */
+export function startTask(tracker: Tracker, issue: string, cwd: string): Result {
+  const { id } = repoIdentity(cwd);
+  const dir = taskDir(id, issue);
+  const files = taskFiles(dir);
+  const existing = readState(dir);
+
+  if (existing) {
+    const branch = switchTo(cwd, existing.branch, existing.base);
+
+    appendEvent(dir, { event: "resumed-start", branch });
+
+    // A move to in progress that failed the first time is tried again, only while the task has not
+    // gone further: a later status (in review, closed) must not be moved back.
+    const retry = existing.issueStatus !== IN_PROGRESS && EARLY.includes(existing.state);
+    const warning = retry ? moveIssue(tracker, dir, existing) : undefined;
+    const task = readState(dir)!;
+
+    return done({ task, files, branch, created: false, next: nextStep(task), ...(warning ? { warning } : {}) });
+  }
+
+  const raw = tracker.fetchIssue(issue);
+  const base = gitFacts(cwd).base;
+  const now = new Date().toISOString();
+  const state = {
+    issue,
+    title: raw.title,
+    url: raw.url,
+    branch: branchFor(issue, raw.title, raw.labels),
+    base,
+    state: "new" as const,
+    updatedAt: now,
+  };
+  const branch = switchTo(cwd, state.branch, base);
+
+  writeState(dir, state);
+
+  if (!existsSync(files.work)) writeFileSync(files.work, workTemplate(state, criteriaOf(raw.body)), { mode: 0o600 });
+
+  appendEvent(dir, { event: "started", branch: state.branch, base });
+
+  const warning = moveIssue(tracker, dir, state);
+  const task = readState(dir)!;
+
+  return done({ task, files, branch, created: true, next: nextStep(task), ...(warning ? { warning } : {}) });
+}
+
+/** Moves the issue to in progress and records it; a failure is a warning, and starting again retries it. */
+function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | undefined {
+  // A tracker that says it is read-only is never written to, and there is nothing to retry.
+  if (tracker.readOnly) {
+    appendEvent(dir, { event: "status-skipped", status: IN_PROGRESS, reason: "read-only tracker" });
+
+    return `the task started; ${tracker.name} is read-only, so move the issue to ${IN_PROGRESS} by hand`;
+  }
+
+  try {
+    tracker.setStatus(state.issue, IN_PROGRESS);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+
+    appendEvent(dir, { event: "status-failed", status: IN_PROGRESS, error: why });
+
+    return `the task started, but the issue was not moved to ${IN_PROGRESS} (${why}); run lth work start ${state.issue} again to retry`;
+  }
+
+  writeState(dir, { ...state, issueStatus: IN_PROGRESS });
+  appendEvent(dir, { event: "status", status: IN_PROGRESS });
+
+  return undefined;
+}
+
+/** `lth work move <issue> <state>`: the only way a task changes state. */
+export function moveCommand(issue: string, to: string, cwd: string): Result {
+  const task = moveTask(taskDir(repoIdentity(cwd).id, issue), to);
+
+  return done({ task, next: nextStep(task) });
+}
+
+/** The task of the branch checked out, when no issue is given: the one whose state names that branch. */
+function currentTask(cwd: string, repoId: string): string {
+  const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out;
+  const found = branch ? taskOfBranch(repoId, branch) : undefined;
+
+  if (!found) throw new LthError(`no task has the branch ${branch || "(detached)"}`, "pass the issue: lth resume <issue>", 3);
+
+  return found;
+}
+
+/** `lth resume [<issue>]`: the task's state, criteria, evidence and next step, from its files. */
+export function resumeTask(issue: string | undefined, cwd: string): Result {
+  const repoId = repoIdentity(cwd).id;
+  const id = issue ?? currentTask(cwd, repoId);
+  const dir = taskDir(repoId, id);
+  const state = readState(dir);
+
+  if (!state) throw new LthError(`no task for ${id}`, `start it with lth work start ${id}`, 3);
+
+  const files = taskFiles(dir);
+  const work = existsSync(files.work) ? readFileSync(files.work, "utf8") : "";
+  const criteria = section(work, "Criteria")
+    .split("\n")
+    .filter((l) => /^\s*[-*]\s+\[[ xX]\]/.test(l));
+
+  return done({
+    task: state,
+    files,
+    criteria: criteria.map((l) => ({ text: l.replace(/^\s*[-*]\s+\[[ xX]\]\s+/, ""), met: /\[[xX]\]/.test(l) })),
+    evidence: section(work, "Evidence"),
+    next: section(work, "Next") || nextStep(state),
+    step: nextStep(state),
+  });
+}

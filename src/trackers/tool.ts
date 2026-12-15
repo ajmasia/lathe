@@ -135,5 +135,9 @@ export function toolTracker(name: string, env: NodeJS.ProcessEnv = process.env):
         return "unknown";
       }
     },
+
+    setStatus(id, status) {
+      call("issue.status", { id, status });
+    },
   };
 }

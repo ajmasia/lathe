@@ -34,6 +34,8 @@ export interface Tracker {
   comment(id: string, body: string): { url: string };
   /** Who can read what it publishes; `unknown` when it cannot tell, which lathe treats as public. */
   visibility(): Visibility;
+  /** Moves the issue to a workflow status (`in-progress`), replacing the status it had. */
+  setStatus(id: string, status: string): void;
 }
 
 export type Visibility = "public" | "private" | "unknown";
@@ -45,7 +47,7 @@ export interface Forge {
 }
 
 /** The operations an external adapter answers, one JSON request per run. */
-export type Operation = "capabilities" | "viewer" | "issue.fetch" | "issue.comment" | "repo.visibility";
+export type Operation = "capabilities" | "viewer" | "issue.fetch" | "issue.comment" | "repo.visibility" | "issue.status";
 
 export interface Request {
   op: Operation;
