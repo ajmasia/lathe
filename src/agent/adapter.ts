@@ -44,8 +44,11 @@ export interface AgentAdapter {
   deny(reason: string): HookAnswer;
   /** Lets the call through with a warning the user sees. */
   warn(message: string): HookAnswer;
-  /** The command that starts a clean-context subagent with only these tools. */
-  subagentCommand(spec: { prompt: string; tools: string[]; model?: string }): string[];
+  /**
+   * The command that starts a clean-context subagent with only these tools: `system` replaces the
+   * agent's own instructions, the task comes on stdin, the answer on stdout, and nothing is kept.
+   */
+  subagentCommand(spec: { system: string; tools: string[]; model?: string }): string[];
   /** The command that starts an interactive session with a first message. */
   sessionCommand(spec: { prompt: string }): string[];
 }

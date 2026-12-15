@@ -11,6 +11,8 @@ import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
 import { publishComment, testAdapter } from "./publish.ts";
+import { screenIssue } from "./screen.ts";
+import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { trackerFor, trackerNamed } from "./trackers/index.ts";
 
@@ -82,14 +84,25 @@ const commands: Command[] = [
   {
     name: "issue",
     usage: "lth issue <number>",
-    summary: "an issue from the repo's tracker, with its labels and every comment; what others wrote is marked",
+    summary:
+      "an issue from the repo's tracker, with its labels and every comment; what others wrote comes only as a summary, its instructions flagged",
     positional: 1,
     run: ([id]) => {
       if (id === undefined) return fail("which issue?", "lth issue <number>");
 
       const tracker = trackerFor(process.cwd());
+      const { issue, failed } = screenIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), subagent(adapterFor()));
 
-      return done(markIssue(tracker.fetchIssue(id), tracker.viewer()));
+      if (failed) {
+        try {
+          recordEvent(repoIdentity(process.cwd()).id, { command: "issue", event: "screen-failed", error: failed });
+        } catch (e) {
+          // The warning about the subagent matters more than the log: it still reaches the agent.
+          issue.warning += `; it could not be recorded either (${e instanceof Error ? e.message : String(e)})`;
+        }
+      }
+
+      return done(issue);
     },
   },
   {
@@ -103,7 +116,15 @@ const commands: Command[] = [
 
       if (id === undefined || file === undefined) return fail("which issue, and which text?", "lth comment <number> --body-file <file>");
 
-      return publishComment(trackerFor(process.cwd()), id, file, options.values.approve, process.cwd(), process.env.HOME || homedir());
+      return publishComment(
+        trackerFor(process.cwd()),
+        id,
+        file,
+        options.values.approve,
+        process.cwd(),
+        process.env.HOME || homedir(),
+        subagent(adapterFor()),
+      );
     },
   },
   {

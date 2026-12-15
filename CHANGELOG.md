@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The security subagent at both borders (ADR 0003): `lth issue` replaces what others wrote with a summary
+  from a clean-context subagent with no tools, every part that reads like an instruction to an agent
+  flagged; the original never reaches the agent and the user's own text passes unchanged. If the subagent
+  fails, text by others comes only as its safe line, with a warning, logged. `lth comment` gets a second
+  review when the destination is public or its readers are unknown: its findings come with the preview
+  and do not block; when it cannot run, the preview says so. Trackers answer `repo.visibility` in the
+  contract.
 - GitHub on lathe's tracker and forge contract, through `gh` and its login: `lth issue <n>` gives an
   issue with its labels and every comment (all pages), with what others wrote marked and flattened to a
   safe line whose mentions notify nobody. `lth comment <n> --body-file <f>` runs the scanner and returns

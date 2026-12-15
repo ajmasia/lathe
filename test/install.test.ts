@@ -208,17 +208,28 @@ test("managed settings are looked for where each system keeps them", () => {
 });
 
 test("a subagent gets only the tools it is given", () => {
-  const command = claude.subagentCommand({ prompt: "p", tools: ["Read", "Grep"] });
-  const at = command.indexOf("--tools");
+  const command = claude.subagentCommand({ system: "s", tools: ["Read", "Grep"] });
 
-  assert.ok(at > 0);
-  assert.equal(command[at + 1], "Read,Grep");
+  assert.ok(command.includes("--tools=Read,Grep"));
+  assert.ok(command.includes("--allowedTools=Read,Grep"));
+});
+
+test("a subagent with no tools gets none, no MCP server and no session kept", () => {
+  const command = claude.subagentCommand({ system: "s", tools: [] });
+
+  assert.ok(command.includes("--tools="));
+  assert.ok(!command.some((a) => a.startsWith("--allowedTools")));
+  assert.ok(command.includes("--strict-mcp-config"));
+  assert.ok(command.includes("--no-session-persistence"));
+});
+
+test("a subagent starts without the user's own instructions, memory or hooks", () => {
+  assert.ok(claude.subagentCommand({ system: "s", tools: [] }).includes("--safe-mode"));
 });
 
 test("a prompt that starts with a dash is never read as an option", () => {
-  for (const command of [claude.subagentCommand({ prompt: "---\nx", tools: ["Read"] }), claude.sessionCommand({ prompt: "-x" })]) {
-    assert.equal(command.at(-2), "--");
-  }
+  assert.ok(claude.subagentCommand({ system: "---\nx", tools: [] }).includes("--system-prompt=---\nx"));
+  assert.equal(claude.sessionCommand({ prompt: "-x" }).at(-2), "--");
 });
 
 test("doctor reads the repo's own settings: hooks turned off there fail, a sandbox turned off there is reported", (t) => {

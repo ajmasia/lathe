@@ -32,7 +32,11 @@ export interface Tracker {
   fetchIssue(id: string): RawIssue;
   /** Posts a comment exactly as given; lathe calls it only after the scanner and the preview. */
   comment(id: string, body: string): { url: string };
+  /** Who can read what it publishes; `unknown` when it cannot tell, which lathe treats as public. */
+  visibility(): Visibility;
 }
+
+export type Visibility = "public" | "private" | "unknown";
 
 export interface Forge {
   name: string;
@@ -41,7 +45,7 @@ export interface Forge {
 }
 
 /** The operations an external adapter answers, one JSON request per run. */
-export type Operation = "capabilities" | "viewer" | "issue.fetch" | "issue.comment";
+export type Operation = "capabilities" | "viewer" | "issue.fetch" | "issue.comment" | "repo.visibility";
 
 export interface Request {
   op: Operation;
@@ -61,7 +65,10 @@ export interface Capabilities {
 
 const isString = (v: unknown): v is string => typeof v === "string";
 
-/** Checks an adapter's issue against the contract; throws naming the first field that is wrong. */
+/**
+ * Checks an adapter's issue against the contract; throws naming the first field that is wrong. Only
+ * the contract's fields come back: anything else an adapter adds never reaches the agent.
+ */
 export function checkIssue(value: unknown): RawIssue {
   const o = value as Record<string, unknown>;
 
@@ -83,5 +90,19 @@ export function checkIssue(value: unknown): RawIssue {
     }
   }
 
-  return o as unknown as RawIssue;
+  return {
+    id: o.id as string,
+    title: o.title as string,
+    url: o.url as string,
+    state: o.state,
+    author: o.author as string,
+    body: o.body as string,
+    labels: [...(o.labels as string[])],
+    comments: (o.comments as Record<string, string>[]).map((c) => ({
+      id: c.id!,
+      author: c.author!,
+      body: c.body!,
+      createdAt: c.createdAt!,
+    })),
+  };
 }
