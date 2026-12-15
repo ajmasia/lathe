@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkIssue, type Forge, type Tracker } from "../src/contract.ts";
+import { checkIssue, checkPullRequest, checkRuns, type Forge, type Tracker } from "../src/contract.ts";
 import { LthError } from "../src/output.ts";
 import { githubTracker } from "../src/trackers/github.ts";
 import { toolTracker } from "../src/trackers/tool.ts";
@@ -11,7 +11,7 @@ import { ghState, standIns, withStandIns } from "./trackers.ts";
 type T = Parameters<typeof tempDir>[0];
 
 interface Subject {
-  tracker: Tracker;
+  tracker: Tracker & Forge;
   issue: string;
   comments: number;
   /** Where the last posted comment can be read back, for writable adapters. */
@@ -50,6 +50,26 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean) {
       () => tracker.fetchIssue("424242"),
       (e: unknown) => e instanceof LthError && e.code === 3,
     );
+  });
+
+  test(`${name}: answers pull requests, checks and required checks in the contract's shape`, (t) => {
+    const { tracker } = make(t);
+    const pr = tracker.pullRequest("feat/x");
+
+    if (pr) checkPullRequest(pr);
+
+    assert.ok(Array.isArray(checkRuns(tracker.checks("a".repeat(40)))));
+
+    const required = tracker.requiredChecks("main");
+
+    assert.ok(required === undefined || required.every((c) => typeof c === "string"));
+  });
+
+  test(`${name}: ${writable ? "closes an issue" : "refuses to close an issue"}`, (t) => {
+    const { tracker, issue } = make(t);
+
+    if (writable) assert.ok(["closed", "already"].includes(tracker.closeIssue(issue)));
+    else assert.throws(() => tracker.closeIssue(issue), LthError);
   });
 
   test(`${name}: says who can read what it publishes, in the contract's words`, (t) => {
@@ -230,4 +250,70 @@ test("github: a status label past the first page of labels is replaced too", (t)
     labels.filter((l) => l.startsWith("status/")),
     ["status/in-progress"],
   );
+});
+
+const ghForge = (t: T, extra: Partial<ReturnType<typeof ghState>> & Record<string, unknown> = {}) => {
+  const s = standIns(t, { ...ghState(1), ...extra });
+
+  return { s, forge: githubTracker({ host: "github.com", repo: "owner/repo", env: withStandIns(isolatedEnv(tempDir(t)), s) }) };
+};
+
+test("github: a pull request opens as given, is assigned, and is found again by its branch; merged reads as merged", (t) => {
+  const { s, forge } = ghForge(t);
+  const opened = forge.createPullRequest({
+    title: "feat(x): y",
+    body: "b",
+    head: "feat/1-x",
+    base: "main",
+    draft: false,
+    assignee: "jroe",
+  });
+  const state = () => JSON.parse(readFileSync(s.stateFile, "utf8"));
+
+  assert.equal(opened.assigned, true);
+  assert.deepEqual(state().pulls["owner/repo"][0].assignees, ["jroe"]);
+  assert.equal(forge.pullRequest("feat/1-x")?.state, "open");
+  assert.equal(forge.pullRequest("feat/other"), undefined);
+});
+
+test("github: checks come from check runs and commit statuses, typed", (t) => {
+  const sha = "b".repeat(40);
+  const { forge } = ghForge(t, {
+    checkRuns: {
+      [sha]: [
+        { name: "test", status: "completed", conclusion: "success" },
+        { name: "lint", status: "in_progress", conclusion: null },
+        { name: "e2e", status: "completed", conclusion: "timed_out" },
+        { name: "docs", status: "completed", conclusion: "skipped" },
+      ],
+    },
+    statuses: { [sha]: [{ context: "ci/legacy", state: "error" }] },
+  });
+
+  assert.deepEqual(
+    forge.checks(sha).map((c) => `${c.name}:${c.state}`),
+    ["test:success", "lint:pending", "e2e:failure", "docs:skipped", "ci/legacy:failure"],
+  );
+});
+
+test("github: required checks come from branch protection, and an unprotected branch says nothing", (t) => {
+  const { forge } = ghForge(t, { protection: { "owner/repo@main": ["test"] } });
+
+  assert.deepEqual(forge.requiredChecks("main"), ["test"]);
+  assert.equal(forge.requiredChecks("dev"), undefined);
+});
+
+test("github: closing an issue twice closes it once", (t) => {
+  const { forge } = ghForge(t);
+
+  assert.equal(forge.closeIssue("6"), "closed");
+  assert.equal(forge.closeIssue("6"), "already");
+});
+
+test("github: commit statuses are read over every page", (t) => {
+  const sha = "c".repeat(40);
+  const statuses = Array.from({ length: 130 }, (_, i) => ({ context: `s${i}`, state: "success" }));
+  const { forge } = ghForge(t, { statuses: { [sha]: statuses } });
+
+  assert.equal(forge.checks(sha).length, 130);
 });

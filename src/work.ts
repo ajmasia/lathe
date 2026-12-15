@@ -3,7 +3,7 @@ import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
-import { done, LthError, type Result } from "./output.ts";
+import { act, done, LthError, type Result } from "./output.ts";
 import {
   type State,
   type TaskState,
@@ -20,6 +20,7 @@ import {
   workTemplate,
   writeState,
 } from "./task.ts";
+import { addWorktree, checkLimit, overlaps, pickPort, prepare } from "./worktree.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -47,7 +48,7 @@ function switchTo(cwd: string, branch: string, base: string): "created" | "switc
     return "switched";
   }
 
-  const from = hasRef(cwd, `refs/remotes/origin/${base}`) ? `origin/${base}` : base;
+  const from = fromRef(cwd, base);
   const r = git(cwd, "switch", "--quiet", "--no-track", "-c", branch, from);
 
   if (!r.ok)
@@ -56,33 +57,65 @@ function switchTo(cwd: string, branch: string, base: string): "created" | "switc
   return "created";
 }
 
+/** Where a new branch starts: the remote's copy of the base when it holds commits the local one lacks; a local parent branch may be ahead. */
+function fromRef(cwd: string, base: string): string {
+  const remote = `refs/remotes/origin/${base}`;
+  const useRemote = hasRef(cwd, remote) && (!hasRef(cwd, `refs/heads/${base}`) || git(cwd, "merge-base", "--is-ancestor", base, remote).ok);
+
+  return useRemote ? `origin/${base}` : base;
+}
+
 /**
  * `lth work start <issue>`: the task's folder (work file, state, event log) outside the repo, its
  * branch from the base, and the issue moved to in progress. Starting a task again keeps what is there
  * and switches back to its branch.
  */
-export function startTask(tracker: Tracker, issue: string, cwd: string): Result {
+export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string, inWorktree = false, apart = false): Result {
   const { id } = repoIdentity(cwd);
   const dir = taskDir(id, issue);
   const files = taskFiles(dir);
   const existing = readState(dir);
 
   if (existing) {
-    const branch = switchTo(cwd, existing.branch, existing.base);
+    // A done task is not reopened: no branch to switch to, no worktree to build again.
+    if (existing.state === "done") return act(`task ${issue} is done`, "start another issue, or look at it with lth resume " + issue);
+
+    const wantsWorktree = inWorktree || existing.worktree !== undefined;
+    const needsNew = wantsWorktree && !(existing.worktree && existsSync(existing.worktree));
+
+    if (needsNew) checkLimit(id);
+
+    const setup = wantsWorktree ? worktreeFor(cwd, id, dir, existing) : undefined;
+    const branch = wantsWorktree ? "worktree" : switchTo(cwd, existing.branch, existing.base);
 
     appendEvent(dir, { event: "resumed-start", branch });
+
+    // A work file lost to a start that failed half way is written again, from the issue.
+    if (!existsSync(files.work))
+      writeFileSync(files.work, workTemplate(existing, criteriaOf(tracker.fetchIssue(issue).body)), { mode: 0o600 });
 
     // A move to in progress that failed the first time is tried again, only while the task has not
     // gone further: a later status (in review, closed) must not be moved back.
     const retry = existing.issueStatus !== IN_PROGRESS && EARLY.includes(existing.state);
-    const warning = retry ? moveIssue(tracker, dir, existing) : undefined;
+    const warnings = [retry ? moveIssue(tracker, dir, readState(dir)!) : undefined, setup === "worktree" ? undefined : setup].filter(
+      Boolean,
+    );
     const task = readState(dir)!;
 
-    return done({ task, files, branch, created: false, next: nextStep(task), ...(warning ? { warning } : {}) });
+    return done({
+      task,
+      files,
+      branch,
+      created: false,
+      next: nextStep(task),
+      ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
+    });
   }
 
+  if (inWorktree) checkLimit(id);
+
   const raw = tracker.fetchIssue(issue);
-  const base = gitFacts(cwd).base;
+  const base = after === undefined ? gitFacts(cwd).base : parentBranch(id, after);
   const now = new Date().toISOString();
   const state = {
     issue,
@@ -92,8 +125,20 @@ export function startTask(tracker: Tracker, issue: string, cwd: string): Result 
     base,
     state: "new" as const,
     updatedAt: now,
+    areas: raw.labels.filter((l) => l.startsWith("area/")),
   };
-  const branch = switchTo(cwd, state.branch, base);
+  // Asked before anything is made: once the task exists, stacking it is no longer a start option.
+  const near = after === undefined && !apart ? overlaps(id, issue, state.areas) : [];
+
+  if (near.length > 0) {
+    return act(
+      `open tasks share an area with this one (${near.join(", ")}): they may touch the same code`,
+      `stack it on one: lth work start ${issue} --after <issue>; or start it apart: lth work start ${issue} --apart${inWorktree ? " --worktree" : ""}`,
+      { near },
+    );
+  }
+
+  const branch = inWorktree ? "worktree" : switchTo(cwd, state.branch, base);
 
   writeState(dir, state);
 
@@ -101,10 +146,43 @@ export function startTask(tracker: Tracker, issue: string, cwd: string): Result 
 
   appendEvent(dir, { event: "started", branch: state.branch, base });
 
-  const warning = moveIssue(tracker, dir, state);
+  const setup = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
+
+  const warnings = [moveIssue(tracker, dir, readState(dir)!), setup === "worktree" || setup === undefined ? undefined : setup].filter(
+    Boolean,
+  );
   const task = readState(dir)!;
 
-  return done({ task, files, branch, created: true, next: nextStep(task), ...(warning ? { warning } : {}) });
+  return done({
+    task,
+    files,
+    branch,
+    created: true,
+    next: nextStep(task),
+    ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
+  });
+}
+
+/** The task's worktree, created and prepared the first time; answers "worktree" or the setup's warning. */
+function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState): string {
+  if (task.worktree && existsSync(task.worktree)) return "worktree";
+
+  const port = pickPort(repoId);
+  const path = addWorktree(cwd, repoId, task.branch, fromRef(cwd, task.base));
+
+  writeState(dir, { ...readState(dir)!, worktree: path, ...(port ? { port } : {}) });
+  appendEvent(dir, { event: "worktree", path, ...(port ? { port } : {}) });
+
+  return prepare(repoId, dir, path, port) ?? "worktree";
+}
+
+/** A stacked task's base: the branch of the task it goes on, which must exist. */
+function parentBranch(repoId: string, after: string): string {
+  const parent = readState(taskDir(repoId, after));
+
+  if (!parent) throw new LthError(`no task for ${after} to stack on`, `start it first: lth work start ${after}`, 3);
+
+  return parent.branch;
 }
 
 /** Moves the issue to in progress and records it; a failure is a warning, and starting again retries it. */

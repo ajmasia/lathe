@@ -11,6 +11,27 @@ interface State {
   host: string;
   /** By `owner/name`; a repo missing here answers 404. */
   visibility?: Record<string, string>;
+  /** Pull requests by `owner/name`, as GitHub lists them. */
+  pulls?: Record<
+    string,
+    {
+      number: number;
+      title: string;
+      body: string;
+      head: string;
+      base: string;
+      sha: string;
+      state: string;
+      merged: boolean;
+      draft: boolean;
+      assignees: string[];
+    }[]
+  >;
+  /** Check runs and commit statuses by commit. */
+  checkRuns?: Record<string, { name: string; status: string; conclusion: string | null }[]>;
+  statuses?: Record<string, { context: string; state: string }[]>;
+  /** Required checks by `owner/name@branch`; a branch missing here has no protection (404). */
+  protection?: Record<string, string[]>;
   issues: Record<
     string,
     {
@@ -154,6 +175,102 @@ if (
   state.issues[key] = issue;
   writeFileSync(file, JSON.stringify(state));
   out({ id, html_url: `https://${state.host}/${repo}/issues/${issue.number}#issuecomment-${id}`, body });
+}
+
+const save = () => writeFileSync(file, JSON.stringify(state));
+
+const pullsMatch =
+  rest.length === 3 && rest[0] === "--paginate" && rest[1] === "--slurp"
+    ? /^repos\/([^/]+\/[^/]+)\/pulls\?state=all&head=([^&]+)&per_page=100$/.exec(rest[2]!)
+    : null;
+
+if (pullsMatch) {
+  const head = decodeURIComponent(pullsMatch[2]!).split(":")[1];
+  const list = (state.pulls?.[pullsMatch[1]!] ?? []).filter((p) => p.head === head);
+
+  out([
+    list.map((p) => ({
+      number: p.number,
+      html_url: `https://${state.host}/${pullsMatch[1]}/pull/${p.number}`,
+      state: p.state,
+      merged_at: p.merged ? "2026-12-14T00:00:00Z" : null,
+      head: { ref: p.head, sha: p.sha },
+      base: { ref: p.base },
+    })),
+  ]);
+}
+
+if (rest.length === 5 && rest[0] === "-X" && rest[1] === "POST" && /^repos\/[^/]+\/[^/]+\/pulls$/.test(rest[2]!) && rest[3] === "--input") {
+  const repo = rest[2]!.slice(6, -6);
+  const pr = JSON.parse(readFileSync(0, "utf8")) as { title: string; body: string; head: string; base: string; draft: boolean };
+  const list = ((state.pulls ??= {})[repo] ??= []);
+
+  if (!pr.title || !pr.head || !pr.base) die(1, "gh: Validation Failed (HTTP 422)");
+
+  if (list.some((p) => p.head === pr.head && p.state === "open")) die(1, "gh: A pull request already exists (HTTP 422)");
+
+  const number = 100 + list.length;
+
+  list.push({ number, ...pr, sha: "f".repeat(40), state: "open", merged: false, assignees: [] });
+  save();
+  out({ number, html_url: `https://${state.host}/${repo}/pull/${number}` });
+}
+
+if (rest.length === 5 && rest[0] === "-X" && rest[1] === "POST" && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/assignees$/.test(rest[2]!)) {
+  const [, owner, name, , number] = rest[2]!.split("/");
+  const pr = state.pulls?.[`${owner}/${name}`]?.find((p) => p.number === Number(number));
+
+  if (!pr) die(1, "gh: Not Found (HTTP 404)");
+
+  pr.assignees.push(...(JSON.parse(readFileSync(0, "utf8")) as { assignees: string[] }).assignees);
+  save();
+  out({ number: pr.number });
+}
+
+const runsMatch =
+  rest.length === 3 && rest[0] === "--paginate"
+    ? /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]+)\/check-runs\?per_page=100$/.exec(rest[2]!)
+    : null;
+
+if (runsMatch) out([{ check_runs: state.checkRuns?.[runsMatch[1]!] ?? [] }]);
+
+const statusMatch =
+  rest.length === 3 && rest[0] === "--paginate" ? /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]+)\/status\?per_page=100$/.exec(rest[2]!) : null;
+
+if (statusMatch) {
+  const all = state.statuses?.[statusMatch[1]!] ?? [];
+  const pages = [];
+
+  for (let i = 0; i < Math.max(1, all.length); i += 100) pages.push({ statuses: all.slice(i, i + 100) });
+
+  out(pages);
+}
+
+const protMatch =
+  rest.length === 1 ? /^repos\/([^/]+\/[^/]+)\/branches\/([^/]+)\/protection\/required_status_checks$/.exec(rest[0]!) : null;
+
+if (protMatch) {
+  const contexts = state.protection?.[`${protMatch[1]}@${decodeURIComponent(protMatch[2]!)}`];
+
+  if (!contexts) die(1, "gh: Branch not protected (HTTP 404)");
+
+  out({ contexts, checks: contexts.map((context) => ({ context })) });
+}
+
+if (
+  rest.length === 5 &&
+  rest[0] === "-X" &&
+  rest[1] === "PATCH" &&
+  /^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(rest[2]!) &&
+  rest[3] === "--input"
+) {
+  const { issue, key } = issueOf(rest[2]!);
+  const patch = JSON.parse(readFileSync(0, "utf8")) as { state?: string };
+
+  issue.state = patch.state ?? issue.state;
+  state.issues[key] = issue;
+  save();
+  out({ number: issue.number, state: issue.state });
 }
 
 die(1, `unknown call ${JSON.stringify(argv)} for fake gh`);

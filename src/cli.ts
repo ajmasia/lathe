@@ -15,7 +15,10 @@ import { screenIssue } from "./screen.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
-import { trackerFor, trackerNamed } from "./trackers/index.ts";
+import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
+import { board } from "./status.ts";
+import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
+import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { moveCommand, resumeTask, startTask } from "./work.ts";
 
 interface Command {
@@ -151,16 +154,97 @@ const commands: Command[] = [
   },
   {
     name: "work",
-    usage: "lth work start <issue> | lth work move <issue> <state>",
-    summary: "start a task (its branch, work file, state and event log, outside the repo) or move it to another state",
+    usage:
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> | lth work push [--force] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+    summary:
+      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, push its branch through the scanner, close it after the merge, or remove its worktree",
+    values: ["after", "summary-file", "approve", "launcher"],
+    flags: ["force", "worktree", "apart"],
     positional: 3,
-    run: ([action, issue, state]) => {
+    run: ([action, issue, state], options) => {
+      const cwd = process.cwd();
+      const home = process.env.HOME || homedir();
+      const usage =
+        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push | lth work close <issue> | lth work done <issue>";
+
       if (action === "start" && issue !== undefined && state === undefined)
-        return startTask(trackerFor(process.cwd()), issue, process.cwd());
+        return startTask(trackerFor(cwd), issue, cwd, options.values.after, options.flags.worktree === true, options.flags.apart === true);
 
-      if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, process.cwd());
+      if (action === "open" && issue !== undefined && state === undefined) {
+        const launcher = options.values.launcher;
 
-      return fail("wrong arguments for work", "lth work start <issue> | lth work move <issue> <state>");
+        if (launcher !== undefined && !["tmux", "print", "background"].includes(launcher))
+          return fail(`unknown launcher: ${launcher}`, "use tmux, print or background");
+
+        return done(openTask(adapterFor(), repoIdentity(cwd).id, issue, launcher as Launcher | undefined));
+      }
+
+      if (action === "done" && issue !== undefined && state === undefined) return done(removeWorktree(cwd, repoIdentity(cwd).id, issue));
+
+      if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, cwd);
+
+      if (action === "push" && issue === undefined) return pushTask(cwd, home, options.flags.force === true);
+
+      if (action === "close" && issue !== undefined && state === undefined) {
+        const tracker = trackerFor(cwd);
+        const opts = { file: options.values["summary-file"], approve: options.values.approve };
+
+        return closeTask(forgeFor(cwd), tracker, issue, opts, cwd, home, subagent(adapterFor()));
+      }
+
+      return fail("wrong arguments for work", usage);
+    },
+  },
+  {
+    name: "status",
+    usage: "lth status [--local]",
+    summary: "every task at a glance: its state, worktree, pull request, CI and whether it waits for the user; --local skips the forge",
+    flags: ["local"],
+    run: (_args, options) => {
+      const cwd = process.cwd();
+      const { id } = repoIdentity(cwd);
+
+      return done(board(options.flags.local ? undefined : forgeFor(cwd), id));
+    },
+  },
+  {
+    name: "pr",
+    usage: "lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>]",
+    summary:
+      "open the task's pull request in ai-rig's shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none)",
+    values: ["title", "body-file", "approve", "timeout"],
+    flags: ["draft", "wait"],
+    positional: 2,
+    run: ([action, issue], options) => {
+      const cwd = process.cwd();
+
+      if (action === "create" && issue === undefined) {
+        const title = options.values.title;
+        const file = options.values["body-file"];
+
+        if (title === undefined || file === undefined)
+          return fail("which title, and which description?", "lth pr create --title <t> --body-file <f>");
+
+        const opts = {
+          title,
+          file,
+          draft: options.flags.draft === true,
+          approve: options.values.approve,
+          attribution: adapterFor().attribution,
+        };
+
+        return createPr(forgeFor(cwd), trackerFor(cwd), opts, cwd, process.env.HOME || homedir(), subagent(adapterFor()));
+      }
+
+      if (action === "checks") {
+        const timeout = Number(options.values.timeout ?? 1800);
+
+        if (!Number.isFinite(timeout) || timeout <= 0) return fail("--timeout takes seconds", "lth pr checks --wait --timeout 1800");
+
+        return prChecks(forgeFor(cwd), cwd, { issue, wait: options.flags.wait === true, timeout });
+      }
+
+      return fail("wrong arguments for pr", "lth pr create --title <t> --body-file <f> | lth pr checks [<issue>] [--wait]");
     },
   },
   {

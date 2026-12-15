@@ -30,6 +30,15 @@ export function stateHome(env: NodeJS.ProcessEnv = process.env): string {
   return xdg(env.XDG_STATE_HOME) ?? join(home(env), ".local", "state");
 }
 
+export function dataHome(env: NodeJS.ProcessEnv = process.env): string {
+  return xdg(env.XDG_DATA_HOME) ?? join(home(env), ".local", "share");
+}
+
+/** Where a task's worktree lives: outside the repo, keyed by the repo and the branch (ADR 0007). */
+export function worktreeDir(id: string, branch: string, env?: NodeJS.ProcessEnv): string {
+  return join(dataHome(env), "lth", "worktrees", ...id.split("/"), ...branch.split("/"));
+}
+
 /** Where a repo's config and state live: outside the repo, keyed by its id (ADR 0002). */
 export function repoConfigFile(id: string, env?: NodeJS.ProcessEnv): string {
   return join(configHome(env), "lth", "repos", ...id.split("/")) + ".yaml";
