@@ -53,11 +53,13 @@ export function messageOf(
 
     if (w === "--") break;
 
-    // git takes the subject from another commit; the -m text becomes the body.
-    if (/^--(fixup|squash)(=|$)/.test(w)) return undefined;
-
     if (w.startsWith("--")) {
-      const [name, value] = w.includes("=") ? [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)] : [w, undefined];
+      const [given, value] = w.includes("=") ? [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)] : [w, undefined];
+      const name = longName(given);
+
+      // git takes the subject from another commit; the -m text becomes the body.
+      if (name === "--fixup" || name === "--squash") return undefined;
+
       const taken = value ?? (LONG_VALUES.has(name) ? next : undefined);
 
       if (value === undefined && LONG_VALUES.has(name)) i++;
@@ -92,7 +94,11 @@ export function messageOf(
     }
   }
 
-  if (paragraphs.length > 0) return paragraphs.join("\n\n");
+  if (paragraphs.length > 0) {
+    const texts = paragraphs.map(expanded);
+
+    return texts.every((t) => t !== undefined) ? texts.join("\n\n") : undefined;
+  }
 
   if (file === undefined) return undefined;
 
@@ -106,6 +112,71 @@ export function messageOf(
   } catch {
     return undefined;
   }
+}
+
+/** A heredoc inside a command substitution, the usual way agents write a message: `"$(cat <<'EOF' … EOF)"`. */
+const HEREDOC = /^\$\(\s*cat\s+<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[ \t]*\n([^]*?)\n[ \t]*\2[ \t]*\n?\s*\)$/;
+
+/** Anything the shell would expand before git sees the text. */
+const EXPANSION = /\$\(|`|\$[A-Za-z_{0-9@*#?!$-]/;
+
+/**
+ * The text git gets for a word: a quoted heredoc in a substitution gives its body as it is; any other
+ * expansion is built at run time, so there is nothing to check (undefined).
+ */
+function expanded(text: string): string | undefined {
+  const heredoc = HEREDOC.exec(text);
+
+  if (heredoc) {
+    const body = heredoc[3]!;
+
+    return heredoc[1] !== "" || !EXPANSION.test(body) ? body : undefined;
+  }
+
+  return EXPANSION.test(text) ? undefined : text;
+}
+
+/** `git commit`'s long options, to resolve a unique prefix (`--mess`) as git does. */
+const LONG_OPTIONS = [
+  ...LONG_VALUES,
+  "--all",
+  "--patch",
+  "--reset-author",
+  "--short",
+  "--branch",
+  "--porcelain",
+  "--long",
+  "--null",
+  "--signoff",
+  "--no-signoff",
+  "--no-verify",
+  "--verify",
+  "--allow-empty",
+  "--allow-empty-message",
+  "--edit",
+  "--no-edit",
+  "--amend",
+  "--no-post-rewrite",
+  "--include",
+  "--only",
+  "--pathspec-file-nul",
+  "--untracked-files",
+  "--verbose",
+  "--quiet",
+  "--dry-run",
+  "--status",
+  "--no-status",
+  "--gpg-sign",
+  "--no-gpg-sign",
+];
+
+/** A long option's full name: itself, or the one option it is a unique prefix of. */
+function longName(given: string): string {
+  if (LONG_OPTIONS.includes(given)) return given;
+
+  const found = LONG_OPTIONS.filter((o) => o.startsWith(given));
+
+  return found.length === 1 ? found[0]! : given;
 }
 
 /** git's whitespace cleanup: trailing spaces off, runs of blank lines as one, none at either end. */

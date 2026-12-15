@@ -132,6 +132,31 @@ test("the hook checks -F files, several -m and heredocs, and lets through what i
   assert.match(bash(env, repo, `git commit -aF- <<'EOF'\n${long}\nEOF`).reason, /82 characters/);
 });
 
+test("a message in a heredoc substitution is checked as its body; other expansions are not checked", (t) => {
+  const { env, repo } = setup(t);
+  const sub = (body: string, delim = "'EOF'") => `git commit -m "$(cat <<${delim}\n${body}\nEOF\n)"`;
+
+  assert.notEqual(bash(env, repo, sub("feat(gate): short\n\nWhy, briefly.")).decision, "deny");
+  assert.notEqual(bash(env, repo, sub("feat(gate): short")).decision, "deny");
+  assert.match(bash(env, repo, sub(long)).reason, /82 characters/);
+  assert.match(bash(env, repo, sub("feat: a\nno blank line")).reason, /blank line/);
+  assert.match(bash(env, repo, sub(long, "EOF")).reason, /82 characters/, "an unquoted delimiter with nothing to expand");
+  assert.notEqual(bash(env, repo, sub(`${long} $HOME`, "EOF")).decision, "deny", "expanded at run time");
+  assert.notEqual(bash(env, repo, `git commit -m "$SUBJECT"`).decision, "deny");
+});
+
+test("a unique prefix of a long option is read as git reads it", (t) => {
+  const dir = tempDir(t);
+
+  writeFileSync(join(dir, "msg.txt"), "feat: from a file\n");
+
+  assert.equal(messageOf(dir, ["--mess", long]), long);
+  assert.equal(messageOf(dir, ["--mes=feat: a"]), "feat: a");
+  assert.equal(messageOf(dir, ["--fil", "msg.txt"]), "feat: from a file\n");
+  assert.equal(messageOf(dir, ["--fix", "HEAD", "-m", long]), undefined, "--fixup");
+  assert.equal(messageOf(dir, ["--f", "msg.txt", "-m", "feat: a"]), "feat: a", "ambiguous: not an option git takes");
+});
+
 test("a -F file the same command writes first is not read: what is on disk is the old message", (t) => {
   const { env, repo, home } = setup(t);
   const file = join(home, "msg.txt");
