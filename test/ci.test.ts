@@ -15,6 +15,16 @@ test("a change of documentation only is docs-only, by the same rule as lathe's t
   assert.equal(docsOnly(["README.md", "docs/decisions/0016-v0.1-for-daily-work.md", "notes.MDX", "guide.rst"]).status, 0);
 });
 
+test("the skills and the agent's instructions are not documentation here: the suite reads them, and lathe installs them", () => {
+  for (const file of ["skills/deliver/SKILL.md", "AGENTS.md", "CLAUDE.md"]) assert.equal(docsOnly(["README.md", file]).status, 1, file);
+});
+
+test("CI sees a rename by both its names, so code moved under docs/ still runs everything", () => {
+  const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+
+  assert.match(ci, /git diff --name-only --no-renames /);
+});
+
 test("any other file, or no file at all, runs everything", () => {
   assert.equal(docsOnly(["README.md", "src/cli.ts"]).status, 1);
   assert.equal(docsOnly(["notes.txt"]).status, 1);
@@ -30,12 +40,27 @@ test("CI skips the suite only for a pull request that changes docs only, and a p
   assert.doesNotMatch(ci, /run:.*\$\{\{\s*github\.(base_ref|head_ref)/, "branch names reach the shell through env, never inline");
 });
 
-test("CI runs the test files in parallel at an explicit level, and the local npm test keeps node's own", () => {
+test("CI runs the suite in parts at once, each at an explicit level, and the local npm test keeps node's own", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
   const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
 
-  assert.match(pkg.scripts["test:ci"]!, /--test-concurrency=\d+/);
-  assert.equal(pkg.scripts["test:ci"]!.replace(/ --test-concurrency=\d+/, ""), pkg.scripts.test, "the same files as npm test");
-  assert.doesNotMatch(pkg.scripts.test!, /--test-concurrency/, "a machine with more CPUs keeps them");
+  assert.match(pkg.scripts["test:ci"]!, /--test-concurrency=\d+ --test-shard=\$\{SHARD:-1\/1\}/);
+  assert.equal(
+    pkg.scripts["test:ci"]!.replace(/ --test-concurrency=\d+ --test-shard=\S+/, ""),
+    pkg.scripts.test,
+    "the same files as npm test",
+  );
+  assert.doesNotMatch(pkg.scripts.test!, /--test-concurrency|--test-shard/, "a machine with more CPUs keeps them");
   assert.match(ci, /run: npm run test:ci/);
+  assert.match(ci, /shard: \[1, 2, 3, 4\]/);
+  assert.match(ci, /SHARD: \$\{\{ matrix\.shard \}\}\/4/);
+});
+
+test("the check branch protection requires is one job that waits for every part, and fails if any did not pass", () => {
+  const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+  const job = ci.slice(ci.indexOf("\n  test:\n"));
+
+  assert.match(job, /needs: \[scope, checks, tests\]/);
+  assert.match(job, /if: always\(\)/);
+  assert.match(job, /\[ "\$CHECKS" = success \] && \[ "\$TESTS" = success \]/);
 });
