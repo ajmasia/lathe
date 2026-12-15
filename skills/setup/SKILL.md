@@ -1,0 +1,46 @@
+---
+name: lth-setup
+description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch and commands from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
+---
+
+# Setup
+
+One round with the user, then the repo's config is written outside the repo. Every step goes through
+`lth`; nothing is written in the repo.
+
+## 1. Detect
+
+Run `lth setup detect` from the repo. It answers JSON with a proposal per key and where it came from:
+
+- `tracker` and `forge`: from the repo's remote (`github` on github.com).
+- `git.base`: the base branch.
+- `commands.test`, `commands.typecheck`, `commands.lint`, `commands.format`: from the repo's
+  package scripts, when it has them.
+
+A key it could not propose comes as `null` with the reason.
+
+Exit 1 means lathe cannot run here: show the error and its hint, and stop.
+
+## 2. One round
+
+In one message, in the user's language:
+
+1. The repo's id and where its config will live: `id` and `config` from `lth repo`.
+2. Each key with the proposed value and where it came from.
+3. For each `null`, what you would propose and why, or that it stays unset.
+
+Ask the user to confirm all of it or to correct any key. Ask nothing else.
+
+## 3. Write
+
+For each confirmed key, `lth config set <key> <value>`, one call per key, with the value in single
+quotes. A key the user left unset is not written.
+
+Then `lth doctor`. Report its readiness checks; when the read hook is missing, tell the user that
+`lth install` adds it at user level, and let them run it.
+
+## Rules
+
+- Never write anything in the repo: no file, no ignore rule, no agent setting.
+- Never guess a value the user did not confirm.
+- A correction from the user wins over the proposal; repeat it back in the final report.

@@ -9,9 +9,10 @@ import { runHook } from "./hook.ts";
 import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
-import { repoStateDir } from "./paths.ts";
+import { repoConfigFile, repoStateDir } from "./paths.ts";
 import { publishComment, testAdapter } from "./publish.ts";
 import { screenIssue } from "./screen.ts";
+import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { trackerFor, trackerNamed } from "./trackers/index.ts";
@@ -44,7 +45,7 @@ const commands: Command[] = [
     run: () => {
       const identity = repoIdentity(process.cwd());
 
-      return done({ ...identity, state: repoStateDir(identity.id) });
+      return done({ ...identity, config: repoConfigFile(identity.id), state: repoStateDir(identity.id) });
     },
   },
   {
@@ -141,9 +142,16 @@ const commands: Command[] = [
     },
   },
   {
+    name: "setup",
+    usage: "lth setup detect",
+    summary: "propose the repo's config (tracker, forge, base branch, commands) from the repo itself, reading only",
+    positional: 1,
+    run: ([action]) => (action === "detect" ? done(detect(process.cwd())) : fail("wrong arguments for setup", "lth setup detect")),
+  },
+  {
     name: "install",
     usage: "lth install [--agent <name>]",
-    summary: "install lathe's agent integration at user level (the read hook), backing up the agent's settings first",
+    summary: "install lathe's agent integration at user level (the read hook and the skills), backing up the agent's settings first",
     values: ["agent"],
     run: (_args, options) => done(adapterFor(options.values.agent).install()),
   },

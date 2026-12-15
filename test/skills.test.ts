@@ -1,0 +1,247 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
+
+const skills = join(import.meta.dirname, "..", "skills");
+
+type T = Parameters<typeof tempDir>[0];
+
+function setup(t: T) {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
+
+  return { home, env, repo };
+}
+
+test("each skill stays under 120 lines and names itself as lathe's", () => {
+  const names = readdirSync(skills);
+
+  assert.deepEqual(names.sort(), ["grill", "setup"]);
+
+  for (const name of names) {
+    const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
+
+    assert.ok(text.split("\n").length < 120, `${name}: ${text.split("\n").length} lines`);
+    assert.match(text, new RegExp(`^---\\nname: lth-${name}\\ndescription: `));
+  }
+});
+
+test("install puts the skills in the agent's user folder, in a throwaway home, and uninstall takes them away", (t) => {
+  const { home, env, repo } = setup(t);
+  const installed = (name: string) => join(home, ".claude", "skills", `lth-${name}`, "SKILL.md");
+
+  const r = lth(repo, env, "install");
+
+  assert.equal(r.code, 0);
+
+  for (const name of ["setup", "grill"]) {
+    assert.equal(readFileSync(installed(name), "utf8"), readFileSync(join(skills, name, "SKILL.md"), "utf8"));
+    assert.ok(r.json.data.skills.includes(installed(name)));
+  }
+
+  assert.equal(git(repo, env, "status", "--porcelain", "--ignored"), "", "nothing in the repo");
+  assert.equal(lth(repo, env, "install").json.data.changed, false, "installing again changes nothing");
+
+  const u = lth(repo, env, "uninstall");
+
+  assert.equal(u.code, 0);
+  assert.ok(!existsSync(installed("setup")));
+  assert.ok(!existsSync(installed("grill")));
+});
+
+test("a skill the user changed is left in place on uninstall, and named", (t) => {
+  const { home, env, repo } = setup(t);
+  const file = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+
+  lth(repo, env, "install");
+  writeFileSync(file, "mine\n");
+
+  const u = lth(repo, env, "uninstall");
+
+  assert.equal(readFileSync(file, "utf8"), "mine\n");
+  assert.deepEqual(u.json.data.skills, [file]);
+});
+
+test("lth setup detect proposes tracker, forge, base and commands from the repo, and writes nothing", (t) => {
+  const { env, repo } = setup(t);
+
+  writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { test: "node --test", lint: "eslint .", typecheck: "tsc" } }));
+  git(repo, env, "add", "package.json");
+  git(repo, env, "commit", "-q", "-m", "pkg");
+  lth(repo, env, "config", "set", "git.base", "main");
+
+  const r = lth(repo, env, "setup", "detect");
+  const by = Object.fromEntries((r.json.data.proposals as { key: string; value: string | null }[]).map((p) => [p.key, p.value]));
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.json.data.repo, "github.com/owner/repo");
+  assert.deepEqual(by, {
+    tracker: "github",
+    forge: "github",
+    "git.base": "main",
+    "commands.test": "npm test",
+    "commands.typecheck": "npm run typecheck",
+    "commands.lint": "npm run lint",
+    "commands.format": null,
+  });
+  assert.equal(git(repo, env, "status", "--porcelain", "--ignored"), "", "nothing in the repo");
+});
+
+test("lth setup detect says why it proposes nothing for a repo without a remote or a package", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env);
+  const r = lth(repo, env, "setup", "detect");
+  const tracker = r.json.data.proposals.find((p: { key: string }) => p.key === "tracker");
+  const test = r.json.data.proposals.find((p: { key: string }) => p.key === "commands.test");
+
+  assert.equal(tracker.value, null);
+  assert.match(tracker.from, /no remote/);
+  assert.equal(test.value, null);
+  assert.match(test.from, /no package\.json/);
+});
+
+test("uninstall after lathe changed a skill removes lathe's older copy, and a skill no longer shipped goes on install", (t) => {
+  const { home, env, repo } = setup(t);
+  const grill = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+  const old = join(home, ".claude", "skills", "lth-old", "SKILL.md");
+  const record = join(home, ".local", "state", "lth", "claude-installed-skills.json");
+
+  lth(repo, env, "install");
+
+  // As if an earlier lathe had installed another grill text and a skill it no longer ships.
+  const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+  writeFileSync(grill, "grill of an earlier lathe\n");
+  mkdirSync(dirname(old), { recursive: true });
+  writeFileSync(old, "old skill\n");
+  writeFileSync(
+    record,
+    JSON.stringify({
+      ...JSON.parse(readFileSync(record, "utf8")),
+      [grill]: sha("grill of an earlier lathe\n"),
+      [old]: sha("old skill\n"),
+    }),
+  );
+
+  const again = lth(repo, env, "install");
+
+  assert.equal(again.json.data.skillBackups, undefined, "lathe's own older copy needs no backup");
+  assert.ok(!existsSync(old));
+
+  writeFileSync(grill, "grill of an earlier lathe\n");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), [grill]: sha("grill of an earlier lathe\n") }));
+
+  const u = lth(repo, env, "uninstall");
+
+  assert.equal(u.json.data.skills, undefined);
+  assert.ok(!existsSync(grill));
+});
+
+test("install backs up a skill the user changed before replacing it", (t) => {
+  const { home, env, repo } = setup(t);
+  const file = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+
+  lth(repo, env, "install");
+  writeFileSync(file, "mine\n");
+
+  const r = lth(repo, env, "install");
+
+  assert.equal(r.json.data.skillBackups.length, 1);
+  assert.equal(readFileSync(r.json.data.skillBackups[0], "utf8"), "mine\n");
+  assert.equal(readFileSync(file, "utf8"), readFileSync(join(skills, "grill", "SKILL.md"), "utf8"));
+});
+
+test("uninstall leaves files the user added next to a skill", (t) => {
+  const { home, env, repo } = setup(t);
+  const notes = join(home, ".claude", "skills", "lth-grill", "notes.md");
+
+  lth(repo, env, "install");
+  writeFileSync(notes, "my notes\n");
+  lth(repo, env, "uninstall");
+
+  assert.equal(readFileSync(notes, "utf8"), "my notes\n");
+  assert.ok(!existsSync(join(home, ".claude", "skills", "lth-grill", "SKILL.md")));
+});
+
+test("a settings file lathe cannot read stops install and uninstall before any skill changes", (t) => {
+  const { home, env, repo } = setup(t);
+
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  writeFileSync(join(home, ".claude", "settings.json"), "[1,2");
+
+  assert.equal(lth(repo, env, "install").code, 1);
+  assert.ok(!existsSync(join(home, ".claude", "skills")));
+
+  // Installed while the settings were readable, then the settings break: uninstall keeps the skills.
+  writeFileSync(join(home, ".claude", "settings.json"), "{}");
+  lth(repo, env, "install");
+  writeFileSync(join(home, ".claude", "settings.json"), "[1,2");
+
+  assert.equal(lth(repo, env, "uninstall").code, 1);
+  assert.ok(existsSync(join(home, ".claude", "skills", "lth-grill", "SKILL.md")));
+});
+
+test("each agent config folder keeps its own record of what lathe installed there", (t) => {
+  const { home, env, repo } = setup(t);
+  const work = join(home, ".claude-work");
+  const plain = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+  const record = join(home, ".local", "state", "lth", "claude-installed-skills.json");
+  const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+  lth(repo, env, "install");
+
+  // The default folder holds an older lathe's grill, as recorded: not the shipped text.
+  writeFileSync(plain, "grill of an earlier lathe\n");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), [plain]: sha("grill of an earlier lathe\n") }));
+
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: work }, "install");
+  lth(repo, { ...env, CLAUDE_CONFIG_DIR: work }, "uninstall");
+
+  assert.ok(!existsSync(join(work, "skills", "lth-grill", "SKILL.md")));
+  assert.ok(existsSync(plain));
+
+  lth(repo, env, "uninstall");
+
+  assert.ok(!existsSync(plain), "the default folder's record survived the other folder's uninstall");
+});
+
+test("a lost record still lets uninstall remove this lathe's own skills", (t) => {
+  const { home, env, repo } = setup(t);
+  const plain = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+
+  lth(repo, env, "install");
+  rmSync(join(home, ".local", "state", "lth", "claude-installed-skills.json"), { force: true });
+  lth(repo, env, "uninstall");
+
+  assert.ok(!existsSync(plain));
+});
+
+test("lth setup detect reads the package at the repo's top from a subfolder, even without a base branch, and says when it does not parse", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env);
+
+  git(repo, env, "branch", "-m", "trunk");
+  writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
+  mkdirSync(join(repo, "packages", "app"), { recursive: true });
+
+  const by = (r: ReturnType<typeof lth>) =>
+    Object.fromEntries((r.json.data.proposals as { key: string; value: string | null; from: string }[]).map((p) => [p.key, p]));
+
+  assert.equal(by(lth(join(repo, "packages", "app"), env, "setup", "detect"))["commands.test"]?.value, "npm test");
+
+  writeFileSync(join(repo, "package.json"), "{ broken,");
+
+  assert.match(by(lth(repo, env, "setup", "detect"))["commands.test"]?.from ?? "", /not valid JSON/);
+});
+
+test("lth repo says where the repo's config lives, for the setup skill to tell the user", (t) => {
+  const { home, env, repo } = setup(t);
+
+  assert.equal(lth(repo, env, "repo").json.data.config, join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"));
+});
