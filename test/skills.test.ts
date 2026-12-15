@@ -186,18 +186,35 @@ test("a settings file lathe cannot read stops install and uninstall before any s
   assert.ok(existsSync(join(home, ".claude", "skills", "lth-grill", "SKILL.md")));
 });
 
-test("each agent config folder keeps its own record, and a lost record still lets uninstall remove this lathe's skills", (t) => {
+test("each agent config folder keeps its own record of what lathe installed there", (t) => {
   const { home, env, repo } = setup(t);
   const work = join(home, ".claude-work");
   const plain = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+  const record = join(home, ".local", "state", "lth", "claude-installed-skills.json");
+  const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
   lth(repo, env, "install");
+
+  // The default folder holds an older lathe's grill, as recorded: not the shipped text.
+  writeFileSync(plain, "grill of an earlier lathe\n");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), [plain]: sha("grill of an earlier lathe\n") }));
+
   lth(repo, { ...env, CLAUDE_CONFIG_DIR: work }, "install");
   lth(repo, { ...env, CLAUDE_CONFIG_DIR: work }, "uninstall");
 
   assert.ok(!existsSync(join(work, "skills", "lth-grill", "SKILL.md")));
   assert.ok(existsSync(plain));
 
+  lth(repo, env, "uninstall");
+
+  assert.ok(!existsSync(plain), "the default folder's record survived the other folder's uninstall");
+});
+
+test("a lost record still lets uninstall remove this lathe's own skills", (t) => {
+  const { home, env, repo } = setup(t);
+  const plain = join(home, ".claude", "skills", "lth-grill", "SKILL.md");
+
+  lth(repo, env, "install");
   rmSync(join(home, ".local", "state", "lth", "claude-installed-skills.json"), { force: true });
   lth(repo, env, "uninstall");
 
@@ -221,4 +238,10 @@ test("lth setup detect reads the package at the repo's top from a subfolder, eve
   writeFileSync(join(repo, "package.json"), "{ broken,");
 
   assert.match(by(lth(repo, env, "setup", "detect"))["commands.test"]?.from ?? "", /not valid JSON/);
+});
+
+test("lth repo says where the repo's config lives, for the setup skill to tell the user", (t) => {
+  const { home, env, repo } = setup(t);
+
+  assert.equal(lth(repo, env, "repo").json.data.config, join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"));
 });
