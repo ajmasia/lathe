@@ -9,9 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Fixed
 
 - CI took 10 to 15 minutes per pull request: the runner of a private repo has 2 CPUs, where `node --test` runs one
-  file at a time. CI now runs `npm run test:ci`, four files at once (908 s to 270 s measured on 2 CPUs); the local
-  `npm test` keeps node's own level. A pull request that changes documentation only reports the `test` check green
-  without installing or running anything, by lathe's tier 0 rule; a push to `main` always runs everything.
+  file at a time. CI now runs the suite in four jobs at once (`npm run test:ci` with `SHARD`, four files at once in
+  each), with one final `test` job, the check branch protection requires, that waits for all of them; four files at
+  once in a single job still took ten minutes on the runner. The local `npm test` keeps node's own level. A pull
+  request that changes documentation only reports `test` green without installing or running anything: lathe's tier
+  0 rule, less the skills and the agent's instructions, which the suite reads. A push to `main` always runs everything.
 
 ### Changed
 
