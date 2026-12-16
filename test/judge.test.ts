@@ -822,3 +822,33 @@ test("a folder above the agent's own one that became a link is not followed: not
   assert.deepEqual(removed, []);
   assert.ok(existsSync(join(outside, ".claude", "keep")));
 });
+
+test("a planted file is a write even when git lists the agent's folder whole, and a new file or link of its name is one too", (t) => {
+  const checkout = tempDir(t);
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(join(checkout, ".claude", ".cc-writes"), { recursive: true });
+  writeFileSync(join(checkout, ".claude", ".cc-writes", "x"), "x\n");
+  writeFileSync(join(checkout, ".claude", "settings.json"), "{}\n");
+
+  // Ignored as a whole: git gives one entry for the folder, none for what is in it.
+  const whole = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude/", { kind: "!!" }]]), [".cc-writes"]);
+
+  assert.deepEqual(whole, { removed: [".claude"], wrote: [".claude/settings.json"] });
+  assert.ok(!existsSync(join(checkout, ".claude")));
+
+  writeFileSync(join(checkout, ".claude"), "not a folder\n");
+
+  const file = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude", { kind: "??" }]]), [".cc-writes"]);
+
+  assert.deepEqual(file, { removed: [".claude"], wrote: [".claude"] });
+
+  mkdirSync(join(checkout, ".claude", ".cc-writes"), { recursive: true });
+  writeFileSync(join(checkout, ".claude", ".cc-writes", "x"), "x\n");
+
+  const scratch = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude/.cc-writes/x", { kind: "??" }]]), [
+    ".cc-writes",
+  ]);
+
+  assert.deepEqual(scratch, { removed: [".claude"], wrote: [] }, "the scratch alone is no write");
+});

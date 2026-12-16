@@ -336,6 +336,7 @@ export function removeLeftovers(
   scratch: string[] = [],
 ): { removed: string[]; wrote: string[] } {
   const removed: string[] = [];
+  const wrote: string[] = [];
   const listed = [...before.keys()];
   const existed = (folder: string) =>
     topBefore.has(folder) ||
@@ -363,7 +364,12 @@ export function removeLeftovers(
       // A folder above it that became a link since the listing would take the removal outside the checkout.
       if (realpathSync(join(checkout, parent)) !== join(root, parent)) continue;
 
-      if (lstatSync(full).isSymbolicLink()) unlinkSync(full);
+      const stat = lstatSync(full);
+
+      // Read on disk before it goes: git may list the folder whole (ignored, or a repository of its own).
+      wrote.push(...(stat.isDirectory() ? plantedIn(full, scratch).map((p) => `${folder}/${p}`) : [folder]));
+
+      if (stat.isSymbolicLink()) unlinkSync(full);
       else rmSync(full, { recursive: true, force: true });
 
       removed.push(folder);
@@ -372,20 +378,30 @@ export function removeLeftovers(
     }
   }
 
-  // Inside a folder it created, only the sandbox's scratch is the sandbox's: the rest is the run's writing.
-  const wrote = [...after.keys()].filter((path) => {
-    if (before.has(path)) return false;
-
-    const folder = removed.find((f) => path.startsWith(`${f}/`));
-
-    if (!folder) return false;
-
-    const inside = path.slice(folder.length + 1);
-
-    return inside !== "" && !scratch.some((name) => inside === name || inside === `${name}/` || inside.startsWith(`${name}/`));
-  });
-
   return { removed, wrote };
+}
+
+/**
+ * Every file or link in an agent's folder outside its sandbox's `scratch`, as paths inside it: the
+ * sandbox only ever writes its scratch there, so the rest is the run's own writing (#95).
+ */
+function plantedIn(folder: string, scratch: string[]): string[] {
+  const found: string[] = [];
+
+  const walk = (rel: string) => {
+    for (const entry of readdirSync(join(folder, rel), { withFileTypes: true })) {
+      const path = rel === "" ? entry.name : `${rel}/${entry.name}`;
+
+      if (rel === "" && scratch.includes(entry.name)) continue;
+
+      if (entry.isDirectory()) walk(path);
+      else found.push(path);
+    }
+  };
+
+  walk("");
+
+  return found;
 }
 
 /**
