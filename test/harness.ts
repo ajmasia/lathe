@@ -168,6 +168,26 @@ export function call(run: () => Result): Answer {
   }
 }
 
+/** Sets process.env to exactly `to`. */
+function replaceEnv(to: NodeJS.ProcessEnv): void {
+  for (const key of Object.keys(process.env)) delete process.env[key];
+
+  Object.assign(process.env, to);
+}
+
+/** Runs `fn` with process.env exactly `env`, as a process started with it would see it, and puts it back after. */
+export function withEnv<R>(env: NodeJS.ProcessEnv, fn: () => R): R {
+  const saved = { ...process.env };
+
+  replaceEnv(env);
+
+  try {
+    return fn();
+  } finally {
+    replaceEnv(saved);
+  }
+}
+
 /** Points process.env at a fresh home for this test only: lth's state, config and git all read from it. */
 export function useHome(t: T, extra: NodeJS.ProcessEnv = {}): { home: string; env: NodeJS.ProcessEnv } {
   const home = tempDir(t);
@@ -182,14 +202,8 @@ export function useHome(t: T, extra: NodeJS.ProcessEnv = {}): { home: string; en
     ...extra,
   };
 
-  const replace = (to: NodeJS.ProcessEnv) => {
-    for (const key of Object.keys(process.env)) delete process.env[key];
-
-    Object.assign(process.env, to);
-  };
-
-  replace(env);
-  t.after(() => replace(saved));
+  replaceEnv(env);
+  t.after(() => replaceEnv(saved));
 
   return { home, env };
 }
