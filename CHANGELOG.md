@@ -67,6 +67,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `compare` and `rerunFailed` (`pr.compare`, `pr.rerun` for an external adapter). The deliver skill classifies a
   failure in that order before fixing anything.
 
+- ADR 0017: the orchestrating session starts tasks, waits for their events and does everything that publishes; task
+  sessions build, judge and review in their own worktree and end at built with a report sealed with their HEAD.
+  Approvals and decisions are answered in the orchestrating session, the grill in the task's window. The prior art
+  says what the orchestrator takes from moisesrj97/skills and what it leaves out.
+
 - ClickUp as a repo's tracker, with GitHub as its forge (`lth config set tracker clickup`, `clickup.workspace`,
   `clickup.list`, `clickup.statuses.<step>`). `lth issue` reads a task by its custom id (`PD-81175`) or its own,
   with its tags and every comment; a task's criteria come from a `## Criteria` (or `## Criterios`) section of its
