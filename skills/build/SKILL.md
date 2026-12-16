@@ -18,7 +18,9 @@ through `lth`; the task's state moves only with `lth work move`.
    - `built` or `delivering` (after a break, or sent back by the deliver skill): go on with the
      judge, section 3.
    - Any other state: say so to the user and stop.
-2. Read what the criteria touch: the repo's docs, its decision records, the code of the area.
+2. When `lth resume` gives a `wiki`, read that index of the project's wiki first, then open only the
+   pages the criteria touch.
+3. Read what the criteria touch: the repo's docs, its decision records, the code of the area.
 
 ## 2. Build, tests first
 
