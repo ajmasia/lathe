@@ -218,3 +218,17 @@ test("a task without a worktree, named from a checkout on another branch, is ref
   assert.equal(r.code, 3);
   assert.match(r.error!, /this checkout is on main/);
 });
+
+test("a task pushed once, its branch rebased in its session, reports again from delivering", (t) => {
+  const c = inWorktree(t);
+
+  c.report();
+  assert.equal(c.push().code, 0);
+  assert.equal(c.state().state, "delivering");
+  c.commit("b.txt");
+  c.judge({}, "6", c.wt);
+  c.review("code", [], {}, {}, "6", c.wt);
+  c.review("security", [], {}, {}, "6", c.wt);
+
+  assert.equal(c.report().code, 0);
+});

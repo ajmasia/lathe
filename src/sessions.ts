@@ -155,7 +155,9 @@ export function reportTask(cwd: string, issue?: string): Result {
   if (branch !== task.branch)
     return act(`this checkout is on ${branch || "(detached)"}, not ${task.branch}`, "report from the task's own checkout");
 
-  if (task.state !== "built") return act(`the task is ${task.state}: a task session reports at built`, `lth work move ${name} built first`);
+  // Delivering: pushed once, then changed in its session (a rebase, a fix), as the judge and the review allow.
+  if (!["built", "delivering"].includes(task.state))
+    return act(`the task is ${task.state}: a task session reports at built`, `lth resume ${name} says how to get it built`);
 
   const head = git(cwd, "rev-parse", "HEAD").out;
   const verdict = readVerdict(dir);
