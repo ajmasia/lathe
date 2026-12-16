@@ -8,6 +8,11 @@ description: Takes a built lathe task to a pull request with green CI - pushes t
 A built task, judged and reviewed, taken to a pull request with green CI. The user merges; you never
 do.
 
+A task in its own worktree is delivered from the orchestrating session, the repo's main checkout,
+naming it: `lth work push <id>`, `lth pr create <id> …`, `lth pr checks <id>`, `lth work close <id>`.
+They refuse inside the task's worktree, and need the task session's fresh report
+(`lth work report <id>` there); a stale one goes back to that session.
+
 ## 1. Push
 
 `lth work push`. The scanner checks what would leave first.

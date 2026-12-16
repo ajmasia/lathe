@@ -64,7 +64,9 @@ When every criterion has its evidence: run the repo's whole test command, then
 - Blocked after three rounds: show the user what is open and stop. The unblock works as for the judge:
   it keeps the count until the user approves its hash.
 
-Done when the judge and both lenses pass on the same commit. Next: the deliver skill.
+Done when the judge and both lenses pass on the same commit. In a task's own worktree (a task
+session, ADR 0017), end with `lth work report <id>`: the report the orchestrating session needs to
+deliver it; nothing that publishes runs from here. Next: the deliver skill.
 
 ## Rules
 
