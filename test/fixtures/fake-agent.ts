@@ -4,7 +4,7 @@
  * picks a behaviour: unset answers well, `fail` exits with an error, `garbage` answers no JSON. It also
  * plays the judge and its light pass (`kind` in the task), see below.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, writeSync } from "node:fs";
 
 const input = readFileSync(0, "utf8");
@@ -16,6 +16,14 @@ if (process.env.FAKE_AGENT_LOG) appendFileSync(process.env.FAKE_AGENT_LOG, JSON.
 if (process.env.FAKE_AGENT === "fail") {
   process.stderr.write("API Error: 529 overloaded\n");
   process.exit(1);
+}
+
+// FAKE_AGENT_LEAVES: a writer left running in the background (in the agent's group), which appends to
+// a.txt in the checkout after that many ms, when the agent has long exited or been stopped.
+if (process.env.FAKE_AGENT_LEAVES) {
+  const later = `setTimeout(() => require("node:fs").appendFileSync("a.txt", "written late\\n"), ${Number(process.env.FAKE_AGENT_LEAVES)})`;
+
+  spawn(process.execPath, ["-e", later], { stdio: "ignore" }).unref();
 }
 
 if (process.env.FAKE_AGENT === "slow") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);

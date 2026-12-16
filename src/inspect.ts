@@ -133,6 +133,9 @@ export function diffOf(cwd: string, base: string): string {
   return `The diff is too large to include; the files it changes (read them yourself):\n${git(cwd, "diff", "--name-only", `${point}..HEAD`).out}`;
 }
 
+/** Runs the subagent in a process group of its own and stops the group after it. */
+const GROUP_RUN = join(import.meta.dirname, "group-run.ts");
+
 /** How long the subagent may take: `<what>.timeout` in seconds, or LTH_<WHAT>_TIMEOUT_MS for tests. */
 function timeoutOf(cwd: string, env: NodeJS.ProcessEnv, what: string): number {
   const override = Number(env[`LTH_${what.toUpperCase()}_TIMEOUT_MS`]);
@@ -158,25 +161,40 @@ function runSubagent(
     tests: spec.tests,
     model: typeof model === "string" && model ? model : undefined,
   });
-  const r = spawnSync(command!, args, {
+  const limit = timeoutOf(cwd, env, spec.what);
+  // In a process group of its own, stopped whole when it exits or runs out of time (#42): nothing it
+  // left running can write after the checkout is compared. The helper's own limit is only a backstop.
+  const r = spawnSync(process.execPath, [GROUP_RUN, String(limit), command!, ...args], {
     cwd,
     env,
     input: spec.input,
     encoding: "utf8",
-    timeout: timeoutOf(cwd, env, spec.what),
-    maxBuffer: 64 * 1024 * 1024,
+    timeout: limit + 5000,
+    maxBuffer: 128 * 1024 * 1024,
   });
-  const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
 
-  if (code === "ENOENT") throw new Error(`${command} is not on PATH`);
-
-  if (code === "ETIMEDOUT") throw new Error(`it did not finish in time (${spec.what}.timeout)`);
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+    throw new Error(`it did not finish in time (${spec.what}.timeout)`);
 
   if (r.error) throw new Error(`it did not answer (${r.error.message})`);
 
-  if (r.status !== 0) throw new Error(`it exited with ${r.status}`);
+  let ran: { status?: number | null; stdout?: string; timedOut?: boolean; error?: string };
 
-  return adapter.judgeRun(r.stdout);
+  try {
+    ran = JSON.parse(r.stdout) as typeof ran;
+  } catch {
+    throw new Error(`it did not answer (the process group runner exited with ${r.status})`);
+  }
+
+  if (ran.error === "ENOENT") throw new Error(`${command} is not on PATH`);
+
+  if (ran.error !== undefined) throw new Error(`it did not start (${ran.error})`);
+
+  if (ran.timedOut) throw new Error(`it did not finish in time (${spec.what}.timeout)`);
+
+  if (ran.status !== 0) throw new Error(`it exited with ${ran.status}`);
+
+  return adapter.judgeRun(ran.stdout ?? "");
 }
 
 const hashFile = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");

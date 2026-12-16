@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- A process the judge or the reviewer left running in the background, or one still running when it ran out of time,
+  could write in the checkout after lth compared it. The agent now runs in a process group of its own, stopped whole
+  when it exits or times out, before the checkout is compared, and within the same time limit.
 - The Risk section of a pull request repeated a file's path as its area (`` `src/cli.ts`: `src/cli.ts` ``). Files at
   the top of the repo now share one `(root)` line, and a file directly in a folder goes under that folder; deeper
   files keep their area.

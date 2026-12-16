@@ -613,3 +613,34 @@ test("an agreement in Spanish counts, and its criteria restate a task someone el
     byOthers: true,
   });
 });
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+test("what the judge leaves running is stopped when it exits: nothing it writes later reaches the checkout", async (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const before = readFileSync(join(c.repo, "a.txt"), "utf8");
+  const r = c.judge({ FAKE_AGENT_LEAVES: "800" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  await pause(1500);
+  assert.equal(readFileSync(join(c.repo, "a.txt"), "utf8"), before);
+});
+
+test("a judge out of time is stopped with what it started, and lth answers within its time limit", async (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const before = readFileSync(join(c.repo, "a.txt"), "utf8");
+  const started = Date.now();
+  const r = c.judge({ FAKE_AGENT: "slow", FAKE_AGENT_LEAVES: "1500", LTH_JUDGE_TIMEOUT_MS: "1000" });
+
+  assert.notEqual(r.code, 0);
+  assert.match(r.error ?? JSON.stringify(r), /did not finish in time/);
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  await pause(2000);
+  assert.equal(readFileSync(join(c.repo, "a.txt"), "utf8"), before);
+});
