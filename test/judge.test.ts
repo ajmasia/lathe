@@ -204,17 +204,18 @@ test("an invented quote, one outside the repo or at no line, is dropped and the 
 
   const first = (q: unknown) => c.judge({ FAKE_JUDGE_QUOTE: JSON.stringify(q) }).data.criteria[0];
 
-  for (const q of [
-    { path: "a.txt", line: 1, text: "goodbye" },
-    { path: "/etc/hostname", line: 1, text: "x" },
-    { path: "a.txt", line: -5, text: "hello world" },
-    { command: "npm run lint", output: "pass 3" },
-    { command: "node --test", output: "pass 99" },
-  ]) {
+  // Each is dropped by its own guard: the reason tells the guards apart, so removing one fails here.
+  for (const [q, why] of [
+    [{ path: "a.txt", line: 1, text: "goodbye" }, /does not hold/],
+    [{ path: "/etc/hostname", line: 1, text: "x" }, /outside the repo/],
+    [{ path: "a.txt", line: -5, text: "hello world" }, /is not a line/],
+    [{ command: "npm run lint", output: "pass 3" }, /did not run npm run lint/],
+    [{ command: "node --test", output: "pass 99" }, /did not print that/],
+  ] as const) {
     const dropped = first(q);
 
     assert.equal(dropped.verdict, "unverifiable", JSON.stringify(q));
-    assert.ok(dropped.dropped, JSON.stringify(q));
+    assert.match(String(dropped.dropped), why, JSON.stringify(q));
     assert.equal(dropped.quote, undefined);
   }
 
