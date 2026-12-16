@@ -36,14 +36,26 @@ do.
 `lth pr checks <id> --wait`.
 
 - `green`: tell the user the pull request is ready for them.
-- `failing`: read the failing job. Not this change's (red on the base too, or a flaky job): tell the
-  user. Caused by this change: `lth work move <id> building`, fix it with a test, commit,
+- `failing`: classify it before fixing anything, in this order; the answer's `base` and `cause` say
+  where it stands:
+  1. `stale-base` (the branch is behind its base): update it onto the base (a rebase, with the
+     user's yes as in Push), push, and wait again. Fix nothing.
+  2. `red-on-base` (every failing check is red on the base's last commit too): not this change's.
+     Tell the user and change nothing.
+  3. `unknown`: read the failing job. Flaky (a timeout, the network, the runner, nothing this change
+     touches): `lth pr checks <id> --rerun` once, then wait again. `red-after-rerun` (red again after
+     that): hand it to the user. Never run it again a second time.
+  4. Caused by this change: the fix loop below.
+
+  The fix loop: `lth work move <id> building`, fix it with a test, commit,
   `lth work move <id> built`, run the judge and both lenses again (the build skill), `lth work push`,
   then the same `lth pr create` command: with the pull request open it checks the same gates and
   moves the task back to in review. Anything new the judge or the review gave since it opened (a
   criterion it could not verify, a decision, a declined finding) comes as a preview with a hash:
   show it to the user and run it again with `--approve <hash>` only after their OK.
-- `missing` or `pending` at the timeout: tell the user what it waits for.
+- `missing`: a required check has not reported 10 minutes after the others settled
+  (`--missing-after <s>` changes the wait); it may never run. Tell the user which one.
+- `pending` at the timeout: tell the user what it waits for.
 - `none`: no check ran on the pull request; tell the user (the repo may have no CI).
 - Stop after three fixes that do not turn it green: hand it to the user.
 

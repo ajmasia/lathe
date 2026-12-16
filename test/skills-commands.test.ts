@@ -85,3 +85,20 @@ test("AGENTS.md names lathe's workflow, its commands and skills, and not ai-rig'
 
   assert.doesNotMatch(text, /ai-rig|\brig\b|\.rig\//);
 });
+
+test("the deliver skill classifies a CI failure before fixing it: stale base, red on the base, flaky, then this change", () => {
+  const deliver = readFileSync(join(skills, "deliver", "SKILL.md"), "utf8");
+  const order = ["`stale-base`", "`red-on-base`", "--rerun", "`red-after-rerun`", "Caused by this change: the fix loop"].map((s) =>
+    deliver.indexOf(s),
+  );
+
+  assert.ok(
+    order.every((at) => at >= 0),
+    "every step is named",
+  );
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+    "in this order",
+  );
+});
