@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- The README's status says lathe is in daily use (an issue from GitHub or ClickUp through grill, build and deliver
+  with Claude Code; v0.1 still open) instead of "design"; AGENTS.md points at it instead of keeping its own copy.
 - The tests of `judge`, `review` and `deliver` call the commands' functions in-process, on a task state prepared
   with an in-memory tracker and forge (`test/harness.ts`), instead of running `lth` for every step; each file keeps
   one whole cycle through `lth`. Duplicated tests and assertions on a message's wording alone are gone, and the

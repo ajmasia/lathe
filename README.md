@@ -2,7 +2,8 @@
 
 A personal harness for coding agents, run as `lth`. Claude Code first; built to be portable to other agents.
 
-Status: design. Nothing here works yet.
+Status: in daily use. lathe takes an issue from GitHub or ClickUp through grill, build and deliver with Claude
+Code; v0.1 is still open ([#1](https://github.com/ajmasia/lathe/issues/1)).
 
 What it aims for:
 
