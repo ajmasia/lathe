@@ -12,7 +12,8 @@ import { allowScanTime } from "../src/outbound.ts";
 type T = Parameters<typeof cycle>[0];
 
 /** lth's part of the Risk section, added under the author's own (#38), for a change to these top-level files. */
-const RISK = (...files: string[]) => `\n**Tier 1**: code changes.\n\n${files.map((f) => `- \`${f}\`: \`${f}\``).join("\n")}\n`;
+/** lth's Risk part for files at the top of the repo, which share the `(root)` line. */
+const RISK = (...files: string[]) => `\n**Tier 1**: code changes.\n\n- \`(root)\`: ${files.map((f) => `\`${f}\``).join(", ")}\n`;
 
 const BRANCH = "feat/6-github-on-the-contract";
 

@@ -43,10 +43,10 @@ test("the tier comes from the files: documentation only is 0, code is 1, the rep
 
   assert.equal(risk.tier, 1);
   assert.deepEqual(risk.areas, [
-    { area: "README.md", files: ["README.md"] },
+    { area: "(root)", files: ["README.md"] },
     { area: "src/agent", files: ["src/agent/claude.ts"] },
-    { area: "src/risk.ts", files: ["src/risk.ts"] },
-    { area: "test/risk.test.ts", files: ["test/risk.test.ts"] },
+    { area: "src", files: ["src/risk.ts"] },
+    { area: "test", files: ["test/risk.test.ts"] },
   ]);
 
   const sensitive = riskOf(changedFiles(code.repo, "main"), ["src/agent/**", "src/guard.ts"]);
@@ -55,10 +55,22 @@ test("the tier comes from the files: documentation only is 0, code is 1, the rep
   assert.match(sensitive.why, /src\/agent\/claude\.ts/);
 });
 
-test("lth's part goes under the author's Risk section, or as a new section at the end", () => {
-  const part = riskText({ tier: 1, why: "code changes", areas: [{ area: "src/risk.ts", files: ["src/risk.ts"] }] });
+test("a file's area never repeats it: the root's files share one line, a file in a folder goes under the folder", () => {
+  const { areas } = riskOf(["AGENTS.md", "README.md", "src/cli.ts", "src/risk.ts", "src/agent/claude.ts", "docs/decisions/0016.md"], []);
 
-  assert.equal(part, "**Tier 1**: code changes.\n\n- `src/risk.ts`: `src/risk.ts`");
+  assert.deepEqual(areas, [
+    { area: "(root)", files: ["AGENTS.md", "README.md"] },
+    { area: "src", files: ["src/cli.ts", "src/risk.ts"] },
+    { area: "src/agent", files: ["src/agent/claude.ts"] },
+    { area: "docs/decisions", files: ["docs/decisions/0016.md"] },
+  ]);
+  assert.match(riskText({ tier: 1, why: "code changes", areas }), /^- `\(root\)`: `AGENTS.md`, `README.md`$/m);
+});
+
+test("lth's part goes under the author's Risk section, or as a new section at the end", () => {
+  const part = riskText({ tier: 1, why: "code changes", areas: [{ area: "src", files: ["src/risk.ts"] }] });
+
+  assert.equal(part, "**Tier 1**: code changes.\n\n- `src`: `src/risk.ts`");
 
   const theirs = "## Problem\nx\n\n## Risk\nLow: one function.\n\n## Notes\nmore\n";
 

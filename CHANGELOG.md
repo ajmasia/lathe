@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- The Risk section of a pull request repeated a file's path as its area (`` `src/cli.ts`: `src/cli.ts` ``). Files at
+  the top of the repo now share one `(root)` line, and a file directly in a folder goes under that folder; deeper
+  files keep their area.
 - GitHub's adapter put a label or branch name in a request's path as is: a name `.` or `..` would be resolved by the
   URL, so removing a label named `..` would become a request on the issue itself (as fixed for ClickUp). Such names
   are refused before any request, and so is a repo whose owner or name is one.

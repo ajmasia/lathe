@@ -12,8 +12,20 @@ export interface Risk {
   areas: { area: string; files: string[] }[];
 }
 
-/** A file's area: the first two levels of its path (src/agent), or the file itself at the top. */
-const areaOf = (file: string) => file.split("/").slice(0, 2).join("/");
+/** The area of the files at the top of the repo, listed together. */
+export const ROOT_AREA = "(root)";
+
+/**
+ * A file's area, never the file itself: `(root)` for one at the top, its folder for one directly in a
+ * folder (src/cli.ts under src), else the first two levels of its path (src/agent).
+ */
+const areaOf = (file: string) => {
+  const parts = file.split("/");
+
+  if (parts.length === 1) return ROOT_AREA;
+
+  return parts.slice(0, Math.min(2, parts.length - 1)).join("/");
+};
 
 /** Globs given as one text: split at commas and lines, but not inside a brace list like {a,b}. */
 export function splitGlobs(text: string): string[] {
