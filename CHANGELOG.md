@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- GitHub's adapter put a label or branch name in a request's path as is: a name `.` or `..` would be resolved by the
+  URL, so removing a label named `..` would become a request on the issue itself (as fixed for ClickUp). Such names
+  are refused before any request, and so is a repo whose owner or name is one.
 - The test of a push with more commits than the scanner reads failed on a slow runner: its 200 commits took more than
   the scan's 6 s, so it logged a failed scan instead of a partial one. Tests in-process may now give the scan more
   time (never less, and nothing in the environment can); real pushes keep the 6 s.

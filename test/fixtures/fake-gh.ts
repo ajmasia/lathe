@@ -3,7 +3,7 @@
  * gh does, comments come in pages of 100, a missing login and a missing issue fail with gh's exit
  * codes and messages. Its state is a JSON file named by FAKE_GH_STATE; posted comments are added to it.
  */
-import { readFileSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 
 interface State {
   loggedIn: boolean;
@@ -68,6 +68,9 @@ interface State {
 const file = process.env.FAKE_GH_STATE!;
 const state = JSON.parse(readFileSync(file, "utf8")) as State;
 const argv = process.argv.slice(2);
+
+// Every call, one per line, when a test asks which requests were made.
+if (process.env.FAKE_GH_LOG) appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(argv) + "\n");
 
 function die(code: number, message: string): never {
   process.stderr.write(message + "\n");
