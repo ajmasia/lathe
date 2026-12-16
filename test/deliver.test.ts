@@ -520,6 +520,46 @@ test("a task in review with a new commit is not taken back without the judge and
   assert.match(r.hint ?? "", /lth work move 6 building/);
 });
 
+test("a task moved to in review by hand still shows a decision raised after its pull request opened", (t) => {
+  const c = ciFix(t);
+
+  c.judge();
+  c.review("code");
+  c.review("security", [
+    {
+      title: "who may read it",
+      severity: "P2",
+      kind: "decision",
+      quote: { path: "a.txt", line: 1, text: "hello world" },
+      confirm: "read a.txt",
+      scenario: "a reader expects a greeting to the user",
+    },
+  ]);
+  c.move("6", "in_review");
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.decisions.map((d: { title: string }) => d.title),
+    ["who may read it"],
+  );
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
+});
+
+test("a task in review is gated on what the pull request carries, not on a commit undone locally", (t) => {
+  const c = inReview(t);
+
+  c.commit("b.txt", "b\n", "fix(forge): pushed while in review");
+  c.push();
+  git(c.repo, c.env, "reset", "-q", "--hard", "HEAD~1");
+
+  const r = c.pr();
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.error ?? "", /on the remote is not this commit/);
+});
+
 test("a task in review whose pull request was closed is told the moves back to built", (t) => {
   const c = inReview(t);
 

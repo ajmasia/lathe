@@ -305,8 +305,10 @@ function adoptPr(
     );
   }
 
-  writeState(dir, { ...advance(dir, task, ["built", "delivering", "in_review"]), pr: pr.number });
-  appendEvent(dir, { event: "pr-adopted", number: pr.number, url: pr.url, answered: answeredNow(newUnverifiable, newDecisions) });
+  if (task.state !== "in_review" || asked) {
+    writeState(dir, { ...advance(dir, task, ["built", "delivering", "in_review"]), pr: pr.number });
+    appendEvent(dir, { event: "pr-adopted", number: pr.number, url: pr.url, answered: answeredNow(newUnverifiable, newDecisions) });
+  }
 
   return done({ task: readState(dir), pr, created: false });
 }
@@ -331,48 +333,39 @@ export function createPr(
 
   // A pull request already open (opened by hand, by a call that timed out after the forge took it, or
   // before a CI fix) is the task's: adopted on a built task once it passes the same gates (#48).
-  if (existing && existing.state === "open" && task.state === "in_review") {
-    // A commit pushed while in review is on the pull request already: it needs the judge and both lenses too.
-    const now = git(cwd, "rev-parse", "HEAD").out;
-    const spec = specHash(tracker, task.issue);
-    const judged = verdictGate(dir, task.issue, now, spec).problem;
-    const reviewed = judged ? undefined : reviewGate(dir, task.issue, now, spec).problem;
+  // In review with its pull request open, it goes through the same checks: a commit pushed meanwhile,
+  // or a decision raised before a move to in review by hand, is the user's to see first.
+  const adopting = existing?.state === "open";
+  const inReview = task.state === "in_review" && adopting;
 
-    if (judged || reviewed) {
-      return act(
-        `${judged ? "the judge" : "the review"} does not allow it yet: ${judged ?? reviewed}`,
-        `${toBuilt(task)}, then run the judge and both lenses on it`,
-      );
-    }
-
-    return done({ task: readState(dir), pr: existing, created: false });
-  }
-
-  if (!["built", "delivering"].includes(task.state)) {
+  if (!["built", "delivering"].includes(task.state) && !inReview) {
     return act(`the task is ${task.state}: a pull request opens for a built task`, toBuilt(task));
   }
+
+  // The judge and the review run on a built task: one in review goes back there first.
+  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run the judge and both lenses on it` : hint);
 
   const head = git(cwd, "rev-parse", "HEAD").out;
   const remote = git(cwd, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.branch}`).out;
 
-  if (head !== remote) return act(`${task.branch} on the remote is not this commit`, "push it first: lth work push");
+  if (head !== remote) return act(`${task.branch} on the remote is not this commit`, back("push it first: lth work push"));
 
   const spec = specHash(tracker, task.issue);
   const gate = verdictGate(dir, task.issue, head, spec);
 
-  if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, gate.hint!);
+  if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, back(gate.hint!));
 
   const unverifiable = gate.unverifiable.map((c) => ({ n: c.n, criterion: c.criterion, ...(c.why ? { why: c.why } : {}) }));
   const reviewed = reviewGate(dir, task.issue, head, spec);
 
-  if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, reviewed.hint!);
+  if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
     ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
   ];
 
-  if (existing && existing.state === "open") {
+  if (existing && adopting) {
     return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, opts.approve, cwd);
   }
 
