@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specHash, specOf, verdictGate } from "../src/judge.ts";
@@ -757,4 +757,35 @@ test("the agent's own folder that was there before the judge is never touched", 
   assert.ok(existsSync(join(c.repo, ".claude", ".cc-writes", "x")), "what it left inside stays");
   assert.equal(r.data?.removed, undefined);
   assert.doesNotMatch(c.events(), /judge-removed/);
+});
+
+test("the agent's own folder made by a command run in a folder of the repo is removed too", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  mkdirSync(join(c.repo, "pkg"));
+  writeFileSync(join(c.repo, "pkg", "index.js"), "\n");
+  git(c.repo, c.env, "add", "pkg");
+  git(c.repo, c.env, "commit", "-qm", "test: a package");
+
+  const before = statusIgnored(c.repo, c.env);
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox-sub" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(statusIgnored(c.repo, c.env), before);
+  assert.deepEqual(r.data.removed, ["pkg/.claude"]);
+});
+
+test("a sandbox folder lth cannot remove is a change the judge made, not a crash", (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox-locked" });
+
+  // Writable again at once, so the test's folder can be removed after it.
+  chmodSync(join(c.repo, ".claude", ".cc-writes"), 0o700);
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(c.events(), /"event":"judge-wrote","what":"files: \.claude\/\.cc-writes\/x"/);
 });

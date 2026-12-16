@@ -345,7 +345,7 @@ export const claude: AgentAdapter = {
   name: "claude",
   capabilities: { hooks: true, subagent: true, otherModel: true, session: true },
   attribution: /generated with \[?claude|🤖 generated/i,
-  // Claude Code's sandbox writes .claude/.cc-writes/ in the folder a command runs in.
+  // Claude Code's sandbox writes .claude/.cc-writes/ in the folder a command runs in (any depth).
   runLeftovers: [".claude"],
   /** In `HOME` and in the account's home from the user database, and under `CLAUDE_CONFIG_DIR`. */
   get credentialFiles() {

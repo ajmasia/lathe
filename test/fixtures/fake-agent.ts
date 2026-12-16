@@ -5,7 +5,7 @@
  * plays the judge and its light pass (`kind` in the task), see below.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeSync } from "node:fs";
 
 const input = readFileSync(0, "utf8");
 
@@ -113,6 +113,19 @@ if (task.kind === "criteria") {
   if (process.env.FAKE_JUDGE_WRITES === "sandbox") {
     mkdirSync(".claude/.cc-writes", { recursive: true });
     appendFileSync(".claude/.cc-writes/x", "x\n");
+  }
+
+  // `sandbox-sub`: the same, from a command run in a folder of the repo.
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox-sub") {
+    mkdirSync("pkg/.claude/.cc-writes", { recursive: true });
+    appendFileSync("pkg/.claude/.cc-writes/x", "x\n");
+  }
+
+  // `sandbox-locked`: a sandbox folder lth cannot remove (no write permission on it).
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox-locked") {
+    mkdirSync(".claude/.cc-writes", { recursive: true });
+    appendFileSync(".claude/.cc-writes/x", "x\n");
+    chmodSync(".claude/.cc-writes", 0o500);
   }
 
   // `nested`: a change inside an untracked folder that is a repository of its own.

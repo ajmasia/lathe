@@ -320,19 +320,42 @@ function present(path: string): boolean {
   }
 }
 
-/** Removes what the agent's run left that was not there before: a link itself, never what it points to. */
-function removeLeftovers(checkout: string, leftovers: string[], before: Set<string>): string[] {
+/**
+ * Removes the agent's own folders (`leftovers`, at any depth: its sandbox writes one where a command
+ * runs) that the run created: a path git lists now and did not before, under a folder of that name
+ * that held nothing git listed or tracked before. A link is removed itself, never what it points to.
+ * One that cannot be removed stays, and the comparison after reports it.
+ */
+function removeLeftovers(checkout: string, leftovers: string[], before: ReturnType<typeof filesOf>, topBefore: Set<string>): string[] {
   const removed: string[] = [];
+  const listed = [...before.keys()];
+  const existed = (folder: string) =>
+    topBefore.has(folder) ||
+    listed.some((p) => p === `${folder}/` || p.startsWith(`${folder}/`)) ||
+    git(checkout, "ls-files", "--", folder).out !== "";
 
-  for (const name of leftovers) {
-    const path = join(checkout, name);
+  for (const path of filesOf(checkout).keys()) {
+    if (before.has(path)) continue;
 
-    if (before.has(name) || !present(path)) continue;
+    const parts = path.replace(/\/$/, "").split("/");
+    const at = parts.findIndex((part) => leftovers.includes(part));
 
-    if (lstatSync(path).isSymbolicLink()) unlinkSync(path);
-    else rmSync(path, { recursive: true, force: true });
+    if (at < 0) continue;
 
-    removed.push(name);
+    const folder = parts.slice(0, at + 1).join("/");
+
+    if (removed.includes(folder) || existed(folder)) continue;
+
+    try {
+      const full = join(checkout, folder);
+
+      if (lstatSync(full).isSymbolicLink()) unlinkSync(full);
+      else rmSync(full, { recursive: true, force: true });
+
+      removed.push(folder);
+    } catch {
+      // Left in place: the comparison that follows names it as a change.
+    }
   }
 
   return removed;
@@ -361,7 +384,7 @@ export function watchedRun(
   }
 
   // Its own scratch goes first (#49): what is left after it is what the checkout compares.
-  const removed = removeLeftovers(checkout, adapter.runLeftovers, there);
+  const removed = removeLeftovers(checkout, adapter.runLeftovers, before, there);
   const { changed, newIgnored } = changedBy(checkout, head, before);
 
   return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored, removed };
