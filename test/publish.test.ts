@@ -328,10 +328,12 @@ test("lth tools test proves an adapter reads, and that a read-only one refuses e
     "list labels",
     "list issues",
     "list milestones",
+    "list members",
     "writing fails",
     "creating fails",
     "editing fails",
     "labelling fails",
+    "assigning fails",
   ])
     assert.ok(
       checks.some((c) => c.name === name && c.ok),

@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import type { Tracker } from "../src/contract.ts";
-import { assignIssue, mentionsInText, publishComment, publishIssue, resolvePeople } from "../src/publish.ts";
+import { assignIssue, editIssue, hashOf, mentionsInText, publishComment, publishIssue, resolvePeople } from "../src/publish.ts";
 import { subagent } from "../src/subagent.ts";
 import { call, memHub, useHome } from "./harness.ts";
 import { makeRepo, tempDir } from "./helpers.ts";
@@ -90,10 +90,12 @@ test("someone unknown stops the comment before its preview, and nothing is poste
 });
 
 test("where an @login in the text notifies (GitHub), the preview lists every one; where it is only text, none", (t) => {
-  const text = "Thanks @someone-else and @org/team; mail me at a@b.example, `@code` stays.\n";
+  const text = "Thanks @someone-else and @org/team; mail me at a@b.example.\n";
 
   assert.deepEqual(mentionsInText(text), ["@someone-else", "@org/team"]);
   assert.deepEqual(setup(t).comment(text, []).data.mentionedInText, ["@someone-else", "@org/team"]);
+  // Listing too many is the safe side: emphasis, a stray backtick or @@ may still notify, and code is listed too.
+  assert.deepEqual(mentionsInText("_@alice_ **@bob** `@carol and @@dave, `@code`"), ["@alice", "@bob", "@carol", "@dave", "@code"]);
   assert.equal(setup(t, { textMentions: false }).comment(text, []).data.mentionedInText, undefined);
 });
 
@@ -174,4 +176,24 @@ test("someone the tracker does not assign on creation, without failing, is said 
   assert.equal(made.code, 0, JSON.stringify(made));
   assert.deepEqual(made.data.assignees, []);
   assert.match(made.data.warning, /created without the assignees jroe/);
+});
+
+test("an issue's body on GitHub lists its @logins in the create and edit previews too", (t) => {
+  const { hub, repo, home, file } = setup(t);
+  const created = call(() =>
+    publishIssue(hub, { title: "Crop", file: file("cc @someone-else\n"), labels: [] }, undefined, repo, home, subagent(claude)),
+  );
+  const edited = call(() => editIssue(hub, "6", { file: file("cc @jroe\n") }, undefined, repo, home, subagent(claude)));
+
+  assert.deepEqual(created.data.mentionedInText, ["@someone-else"]);
+  assert.deepEqual(edited.data.mentionedInText, ["@jroe"]);
+});
+
+test("an issue created with nobody assigned keeps the hash it had, so one created before is still found", (t) => {
+  const { hub, repo, home, file } = setup(t);
+  const r = call(() =>
+    publishIssue(hub, { title: "Crop", file: file("Body\n"), labels: [] }, undefined, repo, home, subagent(claude)),
+  );
+
+  assert.equal(r.data.hash, hashOf("github", "github.com/owner/repo", "new", "Crop\0\0Body\n"));
 });

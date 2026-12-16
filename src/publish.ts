@@ -172,9 +172,12 @@ export function resolvePeople(tracker: Tracker, asked: string[], members?: Perso
   return found;
 }
 
-/** Every `@login` in the text, which a tracker that reads mentions in text would notify. */
+/**
+ * Every `@login` in the text, which a tracker that reads mentions in text would notify. It lists too many
+ * rather than too few: only an email's `@` (after a letter or digit) is left out, code and emphasis are not.
+ */
 export function mentionsInText(text: string): string[] {
-  const all = [...text.matchAll(/(?:^|[^\w`@])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\/[A-Za-z0-9_.-]+)?)/g)].map((m) => `@${m[1]}`);
+  const all = [...text.matchAll(/(?<![A-Za-z0-9])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\/[A-Za-z0-9_.-]+)?)/g)].map((m) => `@${m[1]}`);
 
   return [...new Set(all)];
 }
@@ -312,7 +315,13 @@ export function publishIssue(
   // The people, as ids, are part of what is approved: a name that later meant someone else would not match.
   const assignees = resolvePeople(tracker, asked);
   const ids = assignees.map((p) => p.id);
-  const hash = hashOf(tracker.name, repo, "new", JSON.stringify({ title, labels, text, assignees: ids }));
+  // With nobody assigned, the form it had (NUL-separated, which a JSON text never holds), so one created before is found.
+  const hash = hashOf(
+    tracker.name,
+    repo,
+    "new",
+    ids.length > 0 ? JSON.stringify({ title, labels, text, assignees: ids }) : `${title}\0${labels.join("\n")}\0${text}`,
+  );
   const before = createdBefore(repo, hash);
 
   // Approved and created already: the same answer again, whatever changed in the repo since.
@@ -345,6 +354,7 @@ export function publishIssue(
 
   const again = `lth issue create --title ${quoted(title)} --body-file ${quoted(file)}${labels.map((l) => ` --label ${quoted(l)}`).join("")}${asked.map((a) => ` --assignee ${quoted(a)}`).join("")}`;
   const who = assignees.length > 0 ? { assignees: assignees.map((p) => p.label) } : {};
+  const inText = tracker.textMentions ? mentionsInText(`${title}\n${text}`) : [];
 
   if (approve === undefined) {
     const review = secondReview(tracker, `${title}\n\n${text}`, cwd, ask);
@@ -369,6 +379,7 @@ export function publishIssue(
         text,
         labels,
         ...who,
+        ...(inText.length > 0 ? { mentionedInText: inText } : {}),
         hash,
         ...(before ? { exists: before } : {}),
         ...(review ? { review } : {}),
@@ -510,6 +521,11 @@ export function editIssue(
     ...(title === undefined ? {} : { title }),
     ...(text === undefined ? {} : { text }),
     ...(milestone === undefined ? {} : { milestone }),
+    ...(() => {
+      const inText = tracker.textMentions ? mentionsInText([title, text].filter((x) => x !== undefined).join("\n")) : [];
+
+      return inText.length > 0 ? { mentionedInText: inText } : {};
+    })(),
     hash,
   };
 
@@ -685,6 +701,7 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
   run("list labels", () => `${tracker.labels().length} labels`);
   run("list issues", () => `${tracker.listIssues({ state: "open", labels: [] }).length} open issues, in the contract's shape`);
   run("list milestones", () => `${tracker.milestones().length} milestones`);
+  run("list members", () => `${tracker.members().length} people who can be mentioned or assigned`);
 
   if (checks[0]?.detail === "read-only") {
     try {
@@ -714,6 +731,7 @@ export function testAdapter(tracker: Tracker, issue: string | undefined): Result
     // A milestone has no such probe (the issue's own is not in the contract), so it is not probed.
     refuses("editing fails", "an edit", () => tracker.editIssue(issue, { title: tracker.fetchIssue(issue).title }));
     refuses("labelling fails", "a label change", () => tracker.changeLabels(issue, { add: [], remove: [] }));
+    refuses("assigning fails", "an assignment", () => tracker.assign(issue, { add: [], remove: [] }));
   }
 
   // An adapter's own checks, such as ClickUp's statuses against the repo's map.
