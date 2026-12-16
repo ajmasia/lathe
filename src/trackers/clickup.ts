@@ -278,18 +278,25 @@ export function clickupTracker({
     return list;
   };
 
+  let space: string | undefined;
   let tags: string[] | undefined;
 
-  /** The tags of the list's space: ClickUp keeps tags per space, and the list says which space it is in. */
-  const spaceTags = () => {
-    if (tags) return tags;
+  /** The space the repo's list is in: ClickUp keeps tags per space. */
+  const theSpace = () => {
+    if (space !== undefined) return space;
 
-    const space = (call("GET", `list/${segment(theList())}`) as { space?: { id?: unknown } }).space?.id;
+    const id = (call("GET", `list/${segment(theList())}`) as { space?: { id?: unknown } }).space?.id;
 
-    if (space === undefined || space === null || String(space) === "")
+    if (id === undefined || id === null || String(id) === "")
       throw new LthError("ClickUp did not say which space the repo's list is in", "check clickup.list");
 
-    tags = ((call("GET", `space/${segment(String(space))}/tag`) as { tags?: { name?: unknown }[] }).tags ?? []).map((g) => String(g.name));
+    space = String(id);
+
+    return space;
+  };
+
+  const spaceTags = () => {
+    tags ??= ((call("GET", `space/${segment(theSpace())}/tag`) as { tags?: { name?: unknown }[] }).tags ?? []).map((g) => String(g.name));
 
     return tags;
   };
@@ -435,8 +442,14 @@ export function clickupTracker({
       return { url: String(t?.url ?? rawTask(id).url ?? "") };
     },
 
-    /** One call per tag (Update Task takes none), then the task's tags as they are after. */
+    /** One call per tag (Update Task takes none), only on a task of the repo's space, then its tags as they are after. */
     changeLabels(id, { add, remove }) {
+      // Tags are checked against the repo's space; on a task elsewhere ClickUp would create one that space lacks.
+      const its = String((rawTask(id).space as { id?: unknown } | undefined)?.id ?? "");
+
+      if (its !== theSpace())
+        throw new LthError(`${id} is not in the repo's ClickUp space`, "tag it in ClickUp, or in the repo whose list holds it", 3);
+
       for (const tag of add) call("POST", task(id, `/tag/${segment(tag)}`), undefined, true);
 
       for (const tag of remove) call("DELETE", task(id, `/tag/${segment(tag)}`), undefined, true);

@@ -627,3 +627,17 @@ test("a tag the space does not have is refused, naming it, before any change", (
   assert.match(r.error ?? "", /no label urgent/);
   assert.deepEqual(writes(read), []);
 });
+
+test("tags change only on a task in the repo's space: in another, ClickUp would create a tag that space lacks", (t) => {
+  const state = clickupState(0);
+
+  state.lists.L2 = { statuses: ["to do", "done"], closed: ["done"], space: "S2" };
+  state.spaces!.S2 = { tags: ["frontend"] };
+  state.tasks.push({ ...state.tasks[0]!, id: "86o1", custom_id: "OT-1", list: "L2" });
+
+  const { tracker, read } = adapter(t, state);
+
+  assert.throws(() => tracker.changeLabels("OT-1", { add: ["backend"], remove: [] }), /not in the repo's ClickUp space/);
+  assert.deepEqual(writes(read), []);
+  assert.deepEqual(tracker.changeLabels("PD-7", { add: ["backend"], remove: [] }), ["frontend", "backend"]);
+});

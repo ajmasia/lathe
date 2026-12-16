@@ -191,9 +191,12 @@ const server = createServer((req, res) => {
       delete shown.comments;
       delete shown.list;
 
+      const space = state.lists[list]?.space;
+
       return send(200, {
         ...shown,
         list: { id: list },
+        ...(space ? { space: { id: space } } : {}),
         ...(url.searchParams.get("include_markdown_description") ? {} : { markdown_description: undefined }),
       });
     }
