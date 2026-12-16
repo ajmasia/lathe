@@ -220,6 +220,9 @@ export function removeWorktree(
   const session = stopSession(dir, task.worktree);
   const window = closeWindow(issue, task.worktree);
 
+  // Recorded now: a removal that fails next still leaves what was stopped in the task's log.
+  appendEvent(dir, { event: "session-closed", session, window });
+
   // From the repo's own checkout: run from inside the worktree, removing it would leave no folder to run in.
   const main = mainWorktree(cwd) ?? cwd;
   const r = git(main, "worktree", "remove", task.worktree);
@@ -269,33 +272,76 @@ const alive = (pid: number) => {
   }
 };
 
+/** The process's parent and group, where the system says them (Linux), or nothing. */
+function procStat(pid: number): { ppid: number; pgrp: number } | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The name in parentheses may hold spaces: the fields after it are what counts.
+    const [, ppid, pgrp] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+
+    return { ppid: Number(ppid), pgrp: Number(pgrp) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether lth itself runs inside the session `pid` started: in its group, or below it. */
+function runsInside(pid: number): boolean {
+  if (procStat(process.pid)?.pgrp === pid) return true;
+
+  for (let p: number | undefined = process.pid, hops = 0; p && p > 1 && hops < 64; hops++) {
+    if (p === pid) return true;
+
+    p = procStat(p)?.ppid;
+  }
+
+  return false;
+}
+
 /**
  * Stops the background session `lth work open` recorded for the task, its whole group, when it still
  * runs. Where the system says a process's folder (Linux), one that runs elsewhere is not the task's:
- * its pid was reused, and it is left alone.
+ * its pid was reused, and it is left alone; so is the session lth itself runs in.
  */
-function stopSession(dir: string, worktree: string): "stopped" | "not running" | "none" | "not the task's" {
+function stopSession(dir: string, worktree: string): "stopped" | "not running" | "none" | "not the task's" | "left: lth runs in it" {
   let pid: number | undefined;
+  let log: string;
 
   try {
-    for (const line of readFileSync(taskFiles(dir).events, "utf8").split("\n").filter(Boolean)) {
+    log = readFileSync(taskFiles(dir).events, "utf8");
+  } catch {
+    return "none";
+  }
+
+  // A line that cannot be read is skipped, never the whole log.
+  for (const line of log.split("\n").filter(Boolean)) {
+    try {
       const e = JSON.parse(line) as { event?: string; launcher?: string; pid?: unknown };
 
       if (e.event === "opened" && e.launcher === "background" && Number.isInteger(e.pid)) pid = e.pid as number;
+    } catch {
+      continue;
     }
-  } catch {
-    return "none";
   }
 
   if (pid === undefined) return "none";
 
   if (!alive(pid)) return "not running";
 
-  const proc = `/proc/${pid}/cwd`;
+  if (existsSync("/proc/self")) {
+    let folder: string | undefined;
 
-  if (existsSync("/proc/self") && !(existsSync(proc) && inFolder(readlinkSync(proc), worktree))) return "not the task's";
+    try {
+      folder = readlinkSync(`/proc/${pid}/cwd`);
+    } catch {
+      return alive(pid) ? "not the task's" : "not running";
+    }
 
-  // The launcher started it detached: its pid is its group's, which holds what it started too.
+    if (!inFolder(folder, worktree)) return "not the task's";
+  }
+
+  if (runsInside(pid)) return "left: lth runs in it";
+
   const signal = (sig: NodeJS.Signals) => {
     try {
       process.kill(-pid!, sig);
@@ -314,26 +360,33 @@ function stopSession(dir: string, worktree: string): "stopped" | "not running" |
 
   while (alive(pid) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 
-  if (alive(pid)) signal("SIGKILL");
+  // The launcher started it detached, so its pid is its group's: what it started and survived SIGTERM goes too.
+  signal("SIGKILL");
 
   return "stopped";
 }
 
 /**
  * Closes the tmux window `lth-<issue>` of the tmux server lth talks to, when its folder is still the
- * task's worktree. A window renamed, moved to another folder or on another server is left alone.
+ * task's worktree. A window renamed, moved to another folder or on another server is left alone, and
+ * so is the window lth itself runs in.
  */
-function closeWindow(issue: string, worktree: string): "closed" | "none" {
+function closeWindow(issue: string, worktree: string): "closed" | "none" | "left: lth runs in it" {
   const list = spawnSync("tmux", ["list-windows", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
     encoding: "utf8",
   });
 
   if (list.status !== 0 || typeof list.stdout !== "string") return "none";
 
+  const own = process.env.TMUX_PANE
+    ? spawnSync("tmux", ["display-message", "-p", "-t", process.env.TMUX_PANE, "#{window_id}"], { encoding: "utf8" }).stdout?.trim()
+    : undefined;
   const mine = list.stdout
     .split("\n")
     .map((l) => l.split("\t"))
     .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree));
+
+  if (mine.some(([id]) => id === own)) return "left: lth runs in it";
 
   for (const [id] of mine) spawnSync("tmux", ["kill-window", "-t", id!]);
 

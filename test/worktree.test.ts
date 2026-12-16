@@ -41,7 +41,7 @@ function fakeBin(t: T) {
   // `list-windows` answers the windows in FAKE_TMUX_WINDOWS, as tmux prints them, when the file is there.
   writeFileSync(
     join(bin, "tmux"),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\nif [ "$1" = list-windows ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\n[ -n "$FAKE_TMUX_DOWN" ] && exit 1\nif [ "$1" = list-windows ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\nif [ "$1" = display-message ]; then echo "$FAKE_TMUX_SELF"; fi\n`,
     { mode: 0o755 },
   );
   writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGENT}" "$@"\n`, { mode: 0o755 });
@@ -295,6 +295,7 @@ test("lth work done closes the task's tmux window when it is in the worktree, an
   start("6", { worktree: true });
   toDone("6");
   process.env.FAKE_TMUX_WINDOWS = windows;
+  t.after(() => delete process.env.FAKE_TMUX_WINDOWS);
   writeFileSync(windows, [`@1\tlth-6\t${path}`, `@2\tmy-notes\t${path}`, `@3\tlth-6\t${home}`, `@4\tlth-66\t${path}`].join("\n") + "\n");
 
   const r = remove("6");
@@ -310,16 +311,53 @@ test("lth work done closes the task's tmux window when it is in the worktree, an
 });
 
 test("lth work done with no window of the task, or no tmux server, closes nothing and says so", (t) => {
-  const { tmuxLog, start, remove, toDone } = setup(t);
+  for (const down of [false, true]) {
+    const { tmuxLog, start, remove, toDone } = setup(t);
+
+    if (down) process.env.FAKE_TMUX_DOWN = "1";
+
+    t.after(() => delete process.env.FAKE_TMUX_DOWN);
+    start("6", { worktree: true });
+    toDone("6");
+
+    const r = remove("6");
+
+    assert.equal(r.code, 0);
+    assert.equal(r.data.window, "none");
+    assert.equal(r.data.session, "none");
+    assert.doesNotMatch(existsSync(tmuxLog) ? readFileSync(tmuxLog, "utf8") : "", /kill-window/);
+  }
+});
+
+test("lth work done leaves the window and the session lth itself runs in, and says so", (t) => {
+  const { home, worktrees, tmuxLog, start, remove, toDone } = setup(t);
+  const path = join(worktrees, "feat", "6-task-6");
+  const windows = join(home, "windows.txt");
+  const here = process.cwd();
 
   start("6", { worktree: true });
   toDone("6");
+  writeFileSync(windows, `@1\tlth-6\t${path}\n`);
+  Object.assign(process.env, { FAKE_TMUX_WINDOWS: windows, FAKE_TMUX_SELF: "@1", TMUX_PANE: "%1" });
+  t.after(() => {
+    process.chdir(here);
+
+    for (const k of ["FAKE_TMUX_WINDOWS", "FAKE_TMUX_SELF", "TMUX_PANE"]) delete process.env[k];
+  });
+
+  // This very process as the task's background session, running in its worktree.
+  appendFileSync(
+    join(taskDir(REPO_ID, "6"), "events.jsonl"),
+    JSON.stringify({ event: "opened", launcher: "background", pid: process.pid }) + "\n",
+  );
+  process.chdir(path);
 
   const r = remove("6");
 
-  assert.equal(r.data.window, "none");
-  assert.equal(r.data.session, "none");
-  assert.doesNotMatch(existsSync(tmuxLog) ? readFileSync(tmuxLog, "utf8") : "", /kill-window/);
+  process.chdir(here);
+  assert.equal(r.data.window, "left: lth runs in it");
+  assert.equal(r.data.session, "left: lth runs in it");
+  assert.doesNotMatch(readFileSync(tmuxLog, "utf8"), /kill-window/);
 });
 
 test("lth work done stops the task's background session, its whole group, before removing the worktree", (t) => {
@@ -328,14 +366,19 @@ test("lth work done stops the task's background session, its whole group, before
   const child = join(home, "child.pid");
 
   // An agent that keeps running, with a process of its own in its group.
-  writeFileSync(join(process.env.PATH!.split(":")[0]!, "claude"), `#!/bin/sh\nsleep 60 &\necho $! > '${child}'\nexec sleep 60\n`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    join(process.env.PATH!.split(":")[0]!, "claude"),
+    `#!/bin/sh\n'${process.execPath}' -e 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)' &\necho $! > '${child}'\nexec sleep 60\n`,
+    {
+      mode: 0o755,
+    },
+  );
   start("6", { worktree: true });
 
   const pid = open("6", "background").data;
 
   toDone("6");
+  appendFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "not json\n");
 
   const until = Date.now() + 5000;
 
@@ -343,7 +386,7 @@ test("lth work done stops the task's background session, its whole group, before
 
   const opened = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
     .split("\n")
-    .filter(Boolean)
+    .filter((l) => l.startsWith("{"))
     .map((l) => JSON.parse(l))
     .find((e) => e.event === "opened");
   const r = remove("6");
@@ -367,7 +410,7 @@ test("lth work done stops the task's background session, its whole group, before
   assert.equal(r.code, 0);
   assert.equal(r.data.session, "stopped");
   assert.ok(gone(opened.pid), "the session");
-  assert.ok(gone(Number(readFileSync(child, "utf8"))), "what it started");
+  assert.ok(gone(Number(readFileSync(child, "utf8"))), "what it started, even ignoring SIGTERM");
   assert.ok(!existsSync(path));
   assert.equal(remove("6").code, 3, "nothing left to remove");
 });
