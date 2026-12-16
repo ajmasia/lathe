@@ -10,6 +10,20 @@ export const MAX_COMMITS = 200;
 /** The scan gives up after this long, well inside the hook's timeout, and the command goes ahead loudly. */
 const BUDGET_MS = 6000;
 
+let budget = BUDGET_MS;
+
+/**
+ * For tests in-process only: more time for the scan on a slow machine, never less than a real push
+ * gets (ms below it, or 0, give it back). Not read from the environment, so nothing an agent sets can
+ * change it.
+ */
+export function allowScanTime(ms: number): void {
+  budget = Math.max(BUDGET_MS, ms);
+}
+
+/** How long a scan may take now. */
+export const scanBudget = () => budget;
+
 /** Untracked files larger than this are not read when a `git add` comes first. */
 const MAX_FILE = 1024 * 1024;
 
@@ -365,7 +379,7 @@ function untrackedChunks(cwd: string, paths: string[], deadline: number): Chunk[
   const listed = run(cwd, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ...paths);
 
   for (const file of listed.split("\0").filter(Boolean)) {
-    if (Date.now() > deadline) throw new Error(`the scan took longer than ${BUDGET_MS / 1000} s`);
+    if (Date.now() > deadline) throw new Error(`the scan took longer than ${budget / 1000} s`);
 
     const path = join(top, file);
 
@@ -510,7 +524,7 @@ function gitleaksFindings(chunks: Chunk[], action: GitAction, priv: Private, dea
   const found: Finding[] = [];
 
   for (const chunk of chunks) {
-    if (Date.now() > deadline) throw new Error(`the scan took longer than ${BUDGET_MS / 1000} s`);
+    if (Date.now() > deadline) throw new Error(`the scan took longer than ${budget / 1000} s`);
 
     const hit = gitleaks(text(chunk));
 
@@ -533,7 +547,7 @@ function checkCall(call: GitCall, dir: string, home: string, deadline: number): 
     if (Date.now() > deadline) {
       if (findings.length > 0) break;
 
-      throw new Error(`the scan took longer than ${BUDGET_MS / 1000} s`);
+      throw new Error(`the scan took longer than ${budget / 1000} s`);
     }
 
     findings.push(...scanChunk(chunk, priv));
@@ -579,7 +593,7 @@ export function checkOutbound(command: string, cwd: string, home: string): Outbo
 
   if (calls.length === 0) return [];
 
-  const deadline = Date.now() + BUDGET_MS;
+  const deadline = Date.now() + budget;
   const out: Outbound[] = [];
 
   for (const call of calls) {

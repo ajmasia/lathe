@@ -7,6 +7,7 @@ import { git, lth } from "./helpers.ts";
 import { BODY as CYCLE_BODY, built } from "./cycle.ts";
 import { cycle, issueOf, prBody } from "./harness.ts";
 import { ciState, shapeProblems } from "../src/deliver.ts";
+import { allowScanTime } from "../src/outbound.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -206,6 +207,10 @@ test("a branch behind its base is pushed and reported as behind", (t) => {
 });
 
 test("a push with more unpushed commits than the scanner reads goes ahead with a warning and an event", (t) => {
+  // 200 commits take more than a real push's 6 s on a loaded runner: this test is about the cap, not the clock.
+  allowScanTime(120_000);
+  t.after(() => allowScanTime(0));
+
   const c = cycle(t);
 
   c.built();

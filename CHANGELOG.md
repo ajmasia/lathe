@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- The test of a push with more commits than the scanner reads failed on a slow runner: its 200 commits took more than
+  the scan's 6 s, so it logged a failed scan instead of a partial one. Tests in-process may now give the scan more
+  time (never less, and nothing in the environment can); real pushes keep the 6 s.
 - CI took 10 to 15 minutes per pull request: the runner of a private repo has 2 CPUs, where `node --test` runs one
   file at a time, and most tests ran `lth` as a process. With the suite in-process (below), CI is one job, `test`,
   the check branch protection requires: install, type check, lint and the suite (`npm run test:ci`, four files at
