@@ -210,3 +210,22 @@ test("lth issue names the project wiki's index before any task is started", (t) 
   assert.equal(r.code, 0);
   assert.equal(r.json.data.wiki, join(vault, "lathe", "wiki", "index.md"));
 });
+
+test("a vault written with ~ is the user's home, as ai-rig takes it", (t) => {
+  const c = merged(t, true);
+  const vault = join(c.home, "vault");
+
+  mkdirSync(vault);
+  updateUserConfig((doc) => setValue(doc, "vault", "~/vault"));
+
+  assert.equal(c.close().data.note.note, join(vault, "lathe", "raw", "Features", "6 - GitHub on the contract.md"));
+});
+
+test("a task folder ai-rig keeps for the task, with no note yet, gets the note inside it", (t) => {
+  const c = merged(t, true);
+  const folder = join(c.root, "lathe", "raw", "Features", "6 - Big task");
+
+  mkdirSync(folder, { recursive: true });
+
+  assert.equal(c.close().data.note.note, join(folder, "6 - notes.md"));
+});

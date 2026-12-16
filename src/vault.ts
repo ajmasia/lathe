@@ -6,6 +6,7 @@
  * task notes and `<vault>/<project>/wiki/index.md` for the wiki.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
 import { repoIdentity } from "./identity.ts";
@@ -16,7 +17,9 @@ import { section, taskFiles, type TaskState } from "./task.ts";
 
 /** The vault's project folder for the repo at `cwd`, or nothing when either setting is missing or unusable. */
 export function vaultProject(cwd: string): string | undefined {
-  const root = getValue(readUserConfig(), "vault");
+  const set = getValue(readUserConfig(), "vault");
+  // `~/…` as ai-rig takes it: the user's home, never a folder named `~`.
+  const root = typeof set === "string" && /^~(\/|$)/.test(set) ? join(homedir(), set.slice(1)) : set;
   const project = getValue(readRepoConfig(repoIdentity(cwd).id), "vault.project");
 
   if (typeof root !== "string" || root.trim() === "" || typeof project !== "string" || project.trim() === "") return undefined;
@@ -99,6 +102,24 @@ export function findNote(project: string, issue: string): string | undefined {
   return undefined;
 }
 
+/** A `<issue> - …/` task folder ai-rig keeps for a big task, with no note in it yet. */
+function taskFolder(project: string, issue: string): string | undefined {
+  const raw = join(project, "raw");
+  const prefix = nfc(`${issue} - `).toLowerCase();
+
+  if (!isDir(raw)) return undefined;
+
+  for (const category of readdirSync(raw).filter((c) => isDir(join(raw, c)))) {
+    const folder = readdirSync(join(raw, category))
+      .filter((f) => nfc(f).toLowerCase().startsWith(prefix) && isDir(join(raw, category, f)))
+      .sort()[0];
+
+    if (folder) return join(raw, category, folder);
+  }
+
+  return undefined;
+}
+
 /** Where the task's note goes: bugs apart from the rest, by the branch's type. */
 export function notePath(project: string, task: TaskState): string {
   const category = /^fix\//.test(task.branch) ? "Bugs" : "Features";
@@ -153,7 +174,9 @@ export function writeNote(
 
     if (found) return { note: found, written: false };
 
-    const file = notePath(project, task);
+    // A big task's folder holds its note, as ai-rig keeps it.
+    const folder = taskFolder(project, task.issue);
+    const file = folder ? join(folder, `${nfc(task.issue)} - notes.md`) : notePath(project, task);
     const text = noteText(dir, task, prUrl);
     const { findings, warning } = scan(text, cwd, home, "the task note");
 
