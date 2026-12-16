@@ -156,6 +156,12 @@ test("an approved text that spells a mention in it does not post with that menti
   assert.deepEqual(mem.assignees, {});
 });
 
+test("an empty name, or only an @, names nobody and is refused, never matched to anyone", (t) => {
+  const { hub } = setup(t);
+
+  for (const empty of ["@", "  ", ""]) assert.throws(() => resolvePeople(hub, [empty]), /names nobody/);
+});
+
 test("someone the tracker does not assign on creation, without failing, is said in a warning and left out of the answer", (t) => {
   const { hub: base, repo, home, file } = setup(t);
   const hub: Tracker = { ...base, createIssue: (i) => ({ ...base.createIssue(i), assignees: [] }) };

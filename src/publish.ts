@@ -144,7 +144,10 @@ export function resolvePeople(tracker: Tracker, asked: string[], members?: Perso
   const found: Person[] = [];
 
   for (const raw of asked) {
-    const q = raw.trim().replace(/^@/, "").toLowerCase();
+    const q = raw.trim().replace(/^@/, "").trim().toLowerCase();
+
+    // An empty name would match everyone without an email.
+    if (q === "") throw new LthError(`${JSON.stringify(raw)} names nobody`, "name someone by name, email or id", 3);
 
     const viewer = q === "me" ? tracker.viewer().toLowerCase() : undefined;
     const hits = members.filter((m) =>
