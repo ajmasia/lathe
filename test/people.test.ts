@@ -191,9 +191,7 @@ test("an issue's body on GitHub lists its @logins in the create and edit preview
 
 test("an issue created with nobody assigned keeps the hash it had, so one created before is still found", (t) => {
   const { hub, repo, home, file } = setup(t);
-  const r = call(() =>
-    publishIssue(hub, { title: "Crop", file: file("Body\n"), labels: [] }, undefined, repo, home, subagent(claude)),
-  );
+  const r = call(() => publishIssue(hub, { title: "Crop", file: file("Body\n"), labels: [] }, undefined, repo, home, subagent(claude)));
 
   assert.equal(r.data.hash, hashOf("github", "github.com/owner/repo", "new", "Crop\0\0Body\n"));
 });
