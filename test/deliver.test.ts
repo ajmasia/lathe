@@ -761,6 +761,40 @@ test("lth pr checks --rerun runs a failure again once per commit; red again goes
   assert.deepEqual(c.mem.reruns, [head], "never twice on the same commit");
 });
 
+test("lth pr checks --wait right after a rerun waits for it instead of reading the old failure, and a rerun can turn green", (t) => {
+  const c = inReview(t);
+  const head = c.mem.pulls[0]!.headSha;
+
+  process.env.LTH_POLL_MS = "50";
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+  assert.equal(c.checks({ rerun: true }).code, 0);
+
+  // The forge still shows the old failure: the rerun has not started yet.
+  const started = Date.now();
+  const waiting = c.checks({ wait: true, timeout: 0.4 });
+
+  assert.ok(Date.now() - started >= 300, "it waited for the rerun");
+  assert.equal(waiting.data.state, "failing");
+
+  c.mem.checks[head] = [{ name: "test", state: "success" }];
+
+  assert.equal(c.checks({ wait: true, timeout: 5 }).code, 0, "the rerun turned it green");
+});
+
+test("lth pr checks --wait with required checks and none started yet waits up to the timeout, never calls them missing", (t) => {
+  const c = inReview(t);
+
+  process.env.LTH_POLL_MS = "50";
+  c.mem.checks[c.mem.pulls[0]!.headSha] = [];
+  c.mem.required.main = ["test"];
+
+  const started = Date.now();
+  const r = c.checks({ wait: true, timeout: 0.5, missingAfter: 0.1 });
+
+  assert.ok(Date.now() - started >= 400, "it waited up to the timeout");
+  assert.doesNotMatch(r.hint!, /may never report/);
+});
+
 test("lth pr checks --rerun says so when the forge had no failed run to start again", (t) => {
   const c = inReview(t);
   const head = c.mem.pulls[0]!.headSha;

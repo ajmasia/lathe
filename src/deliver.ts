@@ -589,12 +589,15 @@ export function prChecks(
 
     const data: Record<string, unknown> = { pr, state, checks, required: req.names, requiredFrom: req.from, missing };
 
-    missingSince = state === "missing" ? (missingSince ?? Date.now()) : undefined;
+    // "After the others settled" needs others: with no check started yet, CI may not have begun.
+    missingSince = state === "missing" && checks.length > 0 ? (missingSince ?? Date.now()) : undefined;
 
     // Required checks still missing a while after every other check settled may never report.
-    const given = state === "missing" && opts.wait && Date.now() - missingSince! >= opts.missingAfter * 1000;
+    const given = missingSince !== undefined && opts.wait && Date.now() - missingSince >= opts.missingAfter * 1000;
+    // The forge starts a rerun on its own time: right after it, the old failure is still the latest.
+    const rerunStarting = state === "failing" && opts.wait && Date.now() - rerunAt(dir, pr.headSha) < RERUN_GRACE_MS;
     // `none` right after a push may be CI not started yet: a wait keeps waiting for it, up to the timeout.
-    const settled = state === "green" || state === "failing" || given || (state === "none" && !opts.wait);
+    const settled = state === "green" || (state === "failing" && !rerunStarting) || given || (state === "none" && !opts.wait);
 
     if (settled || !opts.wait || Date.now() + interval > deadline) {
       if (state === "green") return done(data);
@@ -620,6 +623,23 @@ export function prChecks(
     }
 
     sleep(interval);
+  }
+}
+
+/** How long a wait after a rerun reads a failure as the old one, not yet replaced by the rerun. */
+const RERUN_GRACE_MS = 120_000;
+
+/** When the commit's failure was last run again, in ms since the epoch; 0 when it never was. */
+function rerunAt(dir: string, sha: string): number {
+  try {
+    return readFileSync(taskFiles(dir).events, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { event?: string; sha?: string; at?: string })
+      .filter((e) => e.event === "ci-rerun" && e.sha === sha)
+      .reduce((latest, e) => Math.max(latest, Date.parse(e.at ?? "") || 0), 0);
+  } catch {
+    return 0;
   }
 }
 
