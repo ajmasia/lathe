@@ -784,6 +784,11 @@ test("lth pr checks --wait right after a rerun waits for it instead of reading t
   assert.match(waiting.hint!, /--wait/);
   assert.equal(c.checks().data.cause, "rerun-starting", "nor without a wait");
 
+  const twice = c.checks({ rerun: true });
+
+  assert.equal(twice.code, 3);
+  assert.match(twice.hint!, /--wait/, "a second rerun inside the grace points to a wait, not to the user");
+
   c.mem.checks[head] = [{ name: "test", state: "success" }];
 
   assert.equal(c.checks({ wait: true, timeout: 5 }).code, 0, "the rerun turned it green");

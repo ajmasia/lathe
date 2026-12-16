@@ -653,7 +653,13 @@ function rerunAt(dir: string, sha: string): number {
 function rerun(forge: Forge, dir: string, issue: string, sha: string, state: CiState, already: boolean): Result {
   if (state !== "failing") return act(`CI is ${state}: nothing failed to run again`, `lth pr checks ${issue} --wait`);
 
-  if (already) return act(`${sha.slice(0, 12)} already ran again once`, "red again after running it again: hand it to the user");
+  if (already)
+    return act(
+      `${sha.slice(0, 12)} already ran again once`,
+      Date.now() - rerunAt(dir, sha) < RERUN_GRACE_MS
+        ? `it ran again moments ago: wait for it with lth pr checks ${issue} --wait`
+        : "red again after running it again: hand it to the user",
+    );
 
   const runs = forge.rerunFailed(sha);
 
