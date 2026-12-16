@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specHash, specOf, verdictGate } from "../src/judge.ts";
 import { git, lth } from "./helpers.ts";
-import { built } from "./cycle.ts";
+import { built, setup } from "./cycle.ts";
 import { cycle, issueOf } from "./harness.ts";
 
 /** The verdict a pull request would open with now, for task 6 at HEAD. */
@@ -28,6 +28,24 @@ test("the whole cycle through lth: a verdict is sealed with the judged HEAD, and
 
   assert.equal(opened.code, 3, JSON.stringify(opened.json));
   assert.ok(opened.json.data.hash, "the preview");
+});
+
+test("lth judge criteria --accept takes several criteria at once, by number", (t) => {
+  const { env, repo } = setup(t, ["It ships.", "It looks nice.", "It is fast."]);
+
+  lth(repo, env, "work", "start", "6");
+
+  const flagged = lth(repo, env, "judge", "criteria", "6");
+
+  assert.deepEqual(
+    flagged.json.data.flagged.map((f: { n: number }) => f.n),
+    [2, 3],
+  );
+
+  const accepted = lth(repo, env, "judge", "criteria", "6", "--accept", "2,3");
+
+  assert.equal(accepted.code, 0, JSON.stringify(accepted.json));
+  assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
 });
 
 test("the light pass flags a vague criterion, and the task is not aligned until it is clarified or the user accepts it", (t) => {
