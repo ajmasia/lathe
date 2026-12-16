@@ -45,8 +45,10 @@ async function main() {
   const timer = setTimeout(() => {
     if (exited) return finish();
 
+    // Out of time: the group is stopped and lth gets its answer now, whoever else holds the output.
     timedOut = true;
     stopGroup();
+    finish();
   }, Number(limit));
 
   // Stopped itself (Ctrl-C reaches lth's group, not the command's): the group goes first.

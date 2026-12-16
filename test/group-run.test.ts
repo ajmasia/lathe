@@ -40,3 +40,17 @@ test("once the command exited, a process outside its group holding the output do
   assert.ok(Date.now() - started < 2500, `took ${Date.now() - started} ms`);
   assert.deepEqual(answer, { status: 0, stdout: "done\n", timedOut: false });
 });
+
+test("a command out of time answers at the limit, even with its output held outside its group", (t) => {
+  const started = Date.now();
+  const r = spawnSync(process.execPath, [RUNNER, "1000", "sh", "-c", "setsid sleep 5 & sleep 10"], {
+    cwd: tempDir(t),
+    input: "",
+    encoding: "utf8",
+    timeout: 8000,
+  });
+  const answer = JSON.parse(r.stdout) as { timedOut: boolean };
+
+  assert.ok(Date.now() - started < 2500, `took ${Date.now() - started} ms`);
+  assert.equal(answer.timedOut, true);
+});
