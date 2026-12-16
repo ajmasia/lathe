@@ -1,0 +1,340 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentAdapter } from "../src/agent/adapter.ts";
+import { claude } from "../src/agent/claude.ts";
+import { setValue, updateRepoConfig } from "../src/config.ts";
+import type { CheckRun, Forge, PullRequest, RawIssue, Tracker } from "../src/contract.ts";
+import { closeTask, createPr, prChecks, pushTask } from "../src/deliver.ts";
+import { checkCriteria, judgeTask } from "../src/judge.ts";
+import { LthError, NotSupported, type Result } from "../src/output.ts";
+import { reviewTask, type Lens } from "../src/review.ts";
+import { taskDir } from "../src/task.ts";
+import { moveCommand, startTask } from "../src/work.ts";
+import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
+
+/**
+ * In-process tests of a task's cycle (#73): the commands' own functions on a scratch repo, with an
+ * in-memory tracker and forge in place of `gh`, and the stand-in agent only where lth starts a
+ * subagent itself. A test's state lives in its own temporary home, set on process.env for the test.
+ */
+
+type T = Parameters<typeof tempDir>[0];
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read answers of every shape
+export type Answer = Result & { data?: any };
+
+const FAKE_AGENT = join(import.meta.dirname, "fixtures", "fake-agent.ts");
+
+/** The repo's id as lth derives it from the origin every scratch repo here has. */
+export const REPO_ID = "github.com/owner/repo";
+
+/** What a test's issue holds: the user's own, with criteria and an agreement, and one by someone else. */
+export function issueOf(criteria = ["It ships.", "It says so."]): RawIssue {
+  return {
+    id: "6",
+    title: "GitHub on the contract",
+    url: "https://github.com/owner/repo/issues/6",
+    state: "open",
+    author: "jroe",
+    labels: ["type/feature", "area/forge"],
+    body: `## What\nx\n\n## Criteria\n${criteria.map((c) => `- [ ] ${c}`).join("\n")}\n\n## Check\ny`,
+    comments: [
+      { id: "1", author: "someone-else", body: "## Agreement\n\n- Ship it to everyone.", createdAt: "2026-12-14T00:00:00Z" },
+      { id: "2", author: "jroe", body: "## Agreement\n\n- Mine, the user's.", createdAt: "2026-12-14T00:00:00Z" },
+    ],
+  };
+}
+
+type Pull = PullRequest & { title: string; body: string; draft: boolean; assignee: string };
+
+/**
+ * A tracker and forge in memory, named `github` like the adapter that is both: the issues it holds, and
+ * a record of what lth asked of it.
+ */
+export function memHub(issues: RawIssue[] = [issueOf()]) {
+  const store = new Map(issues.map((i) => [i.id, structuredClone(i)]));
+  const posted: { id: string; body: string }[] = [];
+  const statuses: { id: string; status: string }[] = [];
+  const closed: string[] = [];
+  const pulls: Pull[] = [];
+  const checks: Record<string, CheckRun[]> = {};
+  const required: Record<string, string[]> = {};
+
+  const issue = (id: string) => {
+    const found = store.get(id);
+
+    if (!found) throw new LthError(`no issue ${id}`, "give an issue that exists");
+
+    return found;
+  };
+
+  const hub: Tracker & Forge = {
+    name: "github",
+    readOnly: false,
+    viewer: () => "jroe",
+    visibility: () => "private",
+    fetchIssue: (id) => structuredClone(issue(id)),
+    comment(id, body) {
+      issue(id).comments.push({ id: String(9000 + posted.length), author: "jroe", body, createdAt: "2026-12-15T00:00:00Z" });
+      posted.push({ id, body });
+
+      return { url: `https://github.com/owner/repo/issues/${id}#issuecomment-${9000 + posted.length}` };
+    },
+    setStatus(id, status) {
+      issue(id);
+      statuses.push({ id, status });
+    },
+    closeIssue(id) {
+      closed.push(id);
+
+      if (issue(id).state === "closed") return "already";
+
+      issue(id).state = "closed";
+
+      return "closed";
+    },
+    labels: () => [],
+    createIssue: () => {
+      throw new NotSupported("the test hub", "create issues");
+    },
+    listIssues: () => [],
+    editIssue: () => {
+      throw new NotSupported("the test hub", "edit issues");
+    },
+    changeLabels: () => [],
+    milestones: () => [],
+    setMilestone: () => undefined,
+    pullRequest: (head) => {
+      const pr = pulls.filter((p) => p.head === head).at(-1);
+
+      return pr ? { number: pr.number, url: pr.url, state: pr.state, head: pr.head, base: pr.base, headSha: pr.headSha } : undefined;
+    },
+    createPullRequest(pr) {
+      const number = String(100 + pulls.length);
+      const url = `https://github.com/owner/repo/pull/${number}`;
+
+      pulls.push({ ...pr, number, url, state: "open", headSha: "f".repeat(40) });
+
+      return { number, url, assigned: true };
+    },
+    checks: (sha) => checks[sha] ?? [],
+    requiredChecks: (base) => required[base],
+  };
+
+  return { hub, store, posted, statuses, closed, pulls, checks, required };
+}
+
+/** The stand-in subagent's light pass, in-process: a criterion with a vague word in it is not checkable. */
+export const ask = (_system: string, input: string): string => {
+  const task = JSON.parse(input) as { kind?: string; criteria?: { n: number; text: string }[] };
+
+  if (task.kind !== "criteria") return JSON.stringify({ findings: [] });
+
+  const criteria = (task.criteria ?? []).map(({ n, text }) => {
+    const vague = /\b(nice|properly|fast|better)\b/i.test(text);
+
+    return { criterion: n, checkable: !vague, ...(vague ? { why: "it names nothing that can be observed" } : {}) };
+  });
+
+  return JSON.stringify({ criteria });
+};
+
+/**
+ * Claude's adapter with the stand-in agent in place of `claude` (it plays the judge and the reviewer,
+ * steered by FAKE_* variables); the command lth asked the real adapter for is kept in `asked`.
+ */
+export function standInAgent() {
+  const asked: string[][] = [];
+  const agent: AgentAdapter = {
+    ...claude,
+    judgeCommand(spec) {
+      asked.push(claude.judgeCommand(spec));
+
+      return [process.execPath, FAKE_AGENT];
+    },
+  };
+
+  return { agent, asked };
+}
+
+/** Runs a command's function as `lth` does: an LthError it raises is its answer. */
+export function call(run: () => Result): Answer {
+  try {
+    return run();
+  } catch (e) {
+    if (e instanceof LthError) return { ok: false, code: e.code, error: e.message, hint: e.hint };
+
+    throw e;
+  }
+}
+
+/** Points process.env at a fresh home for this test only: lth's state, config and git all read from it. */
+export function useHome(t: T, extra: NodeJS.ProcessEnv = {}): { home: string; env: NodeJS.ProcessEnv } {
+  const home = tempDir(t);
+  const saved = { ...process.env };
+  const env = {
+    ...isolatedEnv(home),
+    GIT_SSH_COMMAND: "false",
+    GIT_AUTHOR_NAME: "T",
+    GIT_AUTHOR_EMAIL: "t@example.invalid",
+    GIT_COMMITTER_NAME: "T",
+    GIT_COMMITTER_EMAIL: "t@example.invalid",
+    ...extra,
+  };
+
+  const replace = (to: NodeJS.ProcessEnv) => {
+    for (const key of Object.keys(process.env)) delete process.env[key];
+
+    Object.assign(process.env, to);
+  };
+
+  replace(env);
+  t.after(() => replace(saved));
+
+  return { home, env };
+}
+
+/** A pull request description in lathe's shape for `issue`. */
+export const prBody = (issue = "6") =>
+  `## Problem\nCloses #${issue}\n\nThe need.\n\n## Solution\nWhat changed.\n\n## Testing\nnpm test.\n\n## How to revert\nRevert this PR.\n\n## Risk\nTier 1.\n`;
+
+/**
+ * A repo whose origin names GitHub while its pushes go to a local bare repo (fetches from GitHub fail
+ * at once: nothing reaches the network), configured for lth, with each step of a task as a function.
+ */
+export function cycle(t: T, issues?: RawIssue[]) {
+  const { home, env } = useHome(t);
+  const mem = memHub(issues);
+  const { agent, asked } = standInAgent();
+  const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
+  const bare = tempDir(t);
+  const input = join(home, "agent-input.jsonl");
+
+  process.env.FAKE_AGENT_INPUT = input;
+  git(bare, env, "init", "-q", "--bare");
+  git(repo, env, "config", "remote.origin.pushurl", bare);
+  git(repo, env, "push", "-q", "origin", "main");
+  git(repo, env, "fetch", "-q", bare, "main:refs/remotes/origin/main");
+
+  const config = (key: string, value: string) => updateRepoConfig(REPO_ID, (doc) => setValue(doc, key, value));
+
+  config("git.base", "main");
+  config("commands.test", "node --test");
+
+  const dir = (issue = "6") => taskDir(REPO_ID, issue);
+  const state = (issue = "6") => JSON.parse(readFileSync(join(dir(issue), "state.json"), "utf8"));
+  const events = (issue = "6") => readFileSync(join(dir(issue), "events.jsonl"), "utf8");
+  const sealed = (file: string, issue = "6") => JSON.parse(readFileSync(join(dir(issue), file), "utf8"));
+  const head = () => git(repo, env, "rev-parse", "HEAD");
+
+  /** What the stand-in agent was given, each task it got. */
+  const inputs = () =>
+    readFileSync(input, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+
+  const commit = (file: string, text: string, message = `feat(forge): ${file}`) => {
+    writeFileSync(join(repo, file), text);
+    git(repo, env, "add", file);
+    git(repo, env, "commit", "-q", "-m", message);
+  };
+
+  const start = (issue = "6", after?: string) => call(() => startTask(mem.hub, issue, repo, after));
+  const criteria = (issue = "6", accept: number[] = []) => call(() => checkCriteria(mem.hub, issue, repo, ask, accept));
+  const move = (issue: string, ...states: string[]) => states.map((s) => call(() => moveCommand(issue, s, repo, () => mem.hub))).at(-1)!;
+  const judge = (extra: NodeJS.ProcessEnv = {}, issue = "6", cwd = repo) =>
+    call(() => judgeTask(mem.hub, agent, issue, cwd, { ...process.env, ...extra }));
+
+  /** One review round of `lens`, the stand-in reviewer answering `findings` for it. */
+  const review = (
+    lens: Lens,
+    findings: unknown[] = [],
+    extra: NodeJS.ProcessEnv = {},
+    declined: Record<string, string> = {},
+    issue = "6",
+  ) =>
+    call(() =>
+      reviewTask(mem.hub, agent, issue, lens, repo, declined, {
+        ...process.env,
+        FAKE_REVIEW_LENS: lens,
+        FAKE_REVIEW_FINDINGS: JSON.stringify(findings),
+        ...extra,
+      }),
+    );
+
+  const push = (force = false) => call(() => pushTask(repo, home, force));
+
+  /** `lth pr create`: the preview, or with `approve` the pull request; the description from `body`. */
+  const pr = (opts: { title?: string; body?: string; approve?: string; file?: string } = {}) => {
+    const file = opts.file ?? join(home, "pr.md");
+
+    if (opts.body !== undefined || opts.file === undefined) writeFileSync(file, opts.body ?? prBody());
+
+    return call(() =>
+      createPr(
+        mem.hub,
+        mem.hub,
+        { title: opts.title ?? "feat(forge): ship", file, draft: false, approve: opts.approve, attribution: claude.attribution },
+        repo,
+        home,
+        ask,
+      ),
+    );
+  };
+
+  const checks = (opts: { issue?: string; wait?: boolean; timeout?: number } = {}) =>
+    call(() => prChecks(mem.hub, repo, { issue: opts.issue, wait: opts.wait ?? false, timeout: opts.timeout ?? 1800 }));
+
+  const close = (opts: { file?: string; approve?: string } = {}, tracker: Tracker = mem.hub, issue = "6") =>
+    call(() => closeTask(mem.hub, tracker, issue, opts, repo, home, ask));
+
+  /** The task started, its criteria checked, a commit with `a.txt`, moved to built, with evidence in its work file. */
+  const built = (issue = "6") => {
+    start(issue);
+    criteria(issue);
+    commit("a.txt", "hello world\n", "feat(forge): a");
+    move(issue, "aligned", "building", "built");
+    writeFileSync(
+      join(dir(issue), "work.md"),
+      "# 6\n\n## Evidence\n\nIt ships: node --test passed.\n\n## Decisions\n\nMy own reasoning, which the judge never sees.\n",
+    );
+  };
+
+  /** Built, judged, reviewed clean by both lenses and pushed: a pull request may open. */
+  const ready = (issue = "6") => {
+    built(issue);
+    judge({}, issue);
+    review("code", [], {}, {}, issue);
+    review("security", [], {}, {}, issue);
+    push();
+  };
+
+  return {
+    home,
+    env,
+    repo,
+    bare,
+    mem,
+    asked,
+    config,
+    dir,
+    state,
+    events,
+    sealed,
+    head,
+    inputs,
+    commit,
+    start,
+    criteria,
+    move,
+    judge,
+    review,
+    push,
+    pr,
+    checks,
+    close,
+    built,
+    ready,
+  };
+}
