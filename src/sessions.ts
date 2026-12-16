@@ -87,6 +87,16 @@ export function checkoutFor(cwd: string, dir: string, task: TaskState): string {
 
   if (inside(cwd, task.worktree)) return cwd;
 
+  // Every git step reads the worktree's HEAD: it has to be the branch that is pushed.
+  const on = git(task.worktree, "symbolic-ref", "--quiet", "--short", "HEAD").out;
+
+  if (on !== task.branch)
+    throw new LthError(
+      `the worktree of task ${task.issue} is on ${on || "a detached HEAD"}, not ${task.branch}`,
+      `check out ${task.branch} in ${task.worktree}, from the task's session`,
+      3,
+    );
+
   // What is pushed is the branch, whatever the worktree has checked out.
   const problem = reportProblem(dir, task, git(task.worktree, "rev-parse", `refs/heads/${task.branch}`).out);
 

@@ -98,7 +98,7 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
 
       return act(
         `This push would publish ${list}`,
-        "Recover: take it out (amend or rewrite the commit), then lth work push again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.",
+        `Recover: take it out (amend or rewrite the commit), then lth work push ${quoted(task.issue)} again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.`,
       );
     }
   } catch (e) {
@@ -586,7 +586,7 @@ export function prChecks(
   for (;;) {
     const pr = forge.pullRequest(task.branch);
 
-    if (!pr) return act(`${task.branch} has no pull request`, "open it with lth pr create");
+    if (!pr) return act(`${task.branch} has no pull request`, `open it with lth pr create ${quoted(task.issue)}`);
 
     // The pull request's own base: a stacked one may have been retargeted since the task recorded it.
     const req = required(forge, cwd, pr.base);

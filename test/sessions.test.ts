@@ -157,6 +157,11 @@ test("from the main checkout, the hints name the task, so the next command runs 
 
   const preview = c.pr();
 
+  assert.match(
+    call(() => prChecks(c.mem.hub, c.repo, { issue: "6", wait: false, timeout: 10 })).hint!,
+    /lth pr create '?6'?/,
+    "no pull request yet",
+  );
   assert.match(preview.hint!, /lth pr create '?6'? --title/);
 });
 
@@ -170,7 +175,21 @@ test("the report is checked against the branch that is pushed, not what the work
   const r = c.push();
 
   assert.equal(r.code, 3);
-  assert.match(r.error!, /report of task 6 is for/);
+  assert.match(r.error!, /detached HEAD/);
+
+  // A fresh report, then the worktree off its branch: the pull request would read the wrong HEAD.
+  git(c.wt, c.env, "checkout", "-q", c.state().branch);
+  c.judge({}, "6", c.wt);
+  c.review("code", [], {}, {}, "6", c.wt);
+  c.review("security", [], {}, {}, "6", c.wt);
+  assert.equal(c.report().code, 0);
+  assert.equal(c.push().code, 0);
+  git(c.wt, c.env, "checkout", "-q", "--detach");
+
+  const pr = c.pr();
+
+  assert.equal(pr.code, 3);
+  assert.match(pr.error!, /worktree of task 6 is on a detached HEAD/);
 });
 
 test("a task whose worktree is gone is refused from the main checkout, saying so", (t) => {
