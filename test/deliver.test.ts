@@ -336,11 +336,8 @@ test("a pull request preview says so loudly when the scanner itself failed", (t)
   assert.match(r.data.warning, /the scanner failed/);
 });
 
-test("an open pull request lth did not open becomes the task's, and the task moves to in review", (t) => {
-  const c = cycle(t);
-
-  c.built();
-  c.push();
+/** A pull request opened by hand for task 6's branch. */
+const byHand = (c: ReturnType<typeof cycle>) =>
   c.mem.pulls.push({
     number: "55",
     url: "u",
@@ -354,6 +351,23 @@ test("an open pull request lth did not open becomes the task's, and the task mov
     assignee: "",
   });
 
+test("an open pull request lth did not open becomes the task's under the same gates, and the task moves to in review", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.push();
+  byHand(c);
+
+  const refused = c.pr();
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.error ?? "", /the judge does not allow it yet/);
+  assert.notEqual(c.state().state, "in_review");
+
+  c.judge();
+  c.review("code");
+  c.review("security");
+
   const r = c.pr();
 
   assert.equal(r.code, 0, JSON.stringify(r));
@@ -362,6 +376,100 @@ test("an open pull request lth did not open becomes the task's, and the task mov
   assert.equal(r.data.task.pr, "55");
   assert.equal(c.mem.pulls.length, 1);
   assert.match(c.events(), /pr-adopted/);
+});
+
+test("a pull request opened by hand with a criterion the judge could not verify is adopted only with the approved hash", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.judge({ FAKE_JUDGE_VERDICT: "unverifiable" });
+  c.review("code");
+  c.review("security");
+  c.push();
+  byHand(c);
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.unverifiable.map((x: { n: number }) => x.n),
+    [1],
+  );
+  assert.notEqual(c.state().state, "in_review");
+  assert.equal(c.pr({ approve: "0".repeat(64) }).code, 3);
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
+  assert.equal(c.state().state, "in_review");
+});
+
+/** Task 6 in review, back to building for a CI fix: a new commit, built and pushed. */
+function ciFix(t: T) {
+  const c = inReview(t);
+
+  c.move("6", "building");
+  c.commit("b.txt", "b\n", "fix(forge): the failing check");
+  c.move("6", "built");
+  c.push();
+
+  return c;
+}
+
+test("after a CI fix, the open pull request goes back to review only once the judge and both lenses ran on the new commit", (t) => {
+  const c = ciFix(t);
+
+  assert.match(c.pr().error ?? "", /the judge does not allow it yet/);
+  c.judge();
+  assert.match(c.pr().error ?? "", /the review does not allow it yet/);
+  c.review("code");
+  c.review("security");
+
+  // Nothing new for the user since the pull request opened: taken as it is.
+  const r = c.pr();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.created, false);
+  assert.equal(c.state().state, "in_review");
+});
+
+test("a decision the review raised after the pull request opened is shown in a preview and needs the approved hash", (t) => {
+  const c = ciFix(t);
+  const decision = {
+    title: "who may read it",
+    severity: "P2",
+    kind: "decision",
+    quote: { path: "a.txt", line: 1, text: "hello world" },
+    confirm: "read a.txt",
+    scenario: "a reader expects a greeting to the user",
+  };
+
+  c.judge();
+  c.review("code");
+  c.review("security", [decision]);
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.decisions.map((d: { title: string }) => d.title),
+    ["who may read it"],
+  );
+  assert.equal(preview.data.pr, "100");
+  assert.notEqual(c.state().state, "in_review", "not in review before the user's OK");
+  assert.equal(c.mem.pulls.length, 1, "nothing opened");
+
+  const adopted = c.pr({ approve: preview.data.hash });
+
+  assert.equal(adopted.code, 0, JSON.stringify(adopted));
+  assert.equal(c.state().state, "in_review");
+
+  // Answered once: the same decision after another fix is not asked again.
+  c.move("6", "building");
+  c.commit("c.txt", "c\n", "fix(forge): another check");
+  c.move("6", "built");
+  c.push();
+  c.judge();
+  c.review("code");
+  c.review("security");
+  assert.equal(c.pr().code, 0);
 });
 
 test("a task in review whose pull request was closed is told the moves back to built", (t) => {

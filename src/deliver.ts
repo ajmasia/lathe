@@ -2,7 +2,7 @@ import { specHash, verdictGate } from "./judge.ts";
 import { reviewGate } from "./review.ts";
 import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckRun, Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -228,6 +228,89 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
   return { base: pr.base };
 }
 
+type Asked = { unverifiable: { n: number; criterion: string; why?: string }[]; decisions: { id: string; title: string }[] };
+
+/** What a preview's OK answered: the criteria the judge could not verify and the review's decisions, by number and id. */
+const answeredNow = (unverifiable: Asked["unverifiable"], decisions: Asked["decisions"]) => ({
+  unverifiable: unverifiable.map((c) => c.criterion),
+  decisions: decisions.map((d) => d.id),
+});
+
+/** Everything the user already answered for this task's pull requests: in the preview that opened one, or in an adoption. */
+function answeredBefore(dir: string): { unverifiable: Set<string>; decisions: Set<string> } {
+  const file = taskFiles(dir).events;
+  const out = { unverifiable: new Set<string>(), decisions: new Set<string>() };
+
+  if (!existsSync(file)) return out;
+
+  for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+    const e = JSON.parse(line) as { event: string; answered?: { unverifiable: string[]; decisions: string[] } };
+
+    if ((e.event === "pr-opened" || e.event === "pr-adopted") && e.answered) {
+      e.answered.unverifiable.forEach((c) => out.unverifiable.add(c));
+      e.answered.decisions.forEach((d) => out.decisions.add(d));
+    }
+  }
+
+  return out;
+}
+
+/**
+ * The task's open pull request, taken back after it passed the gates (#48): what the judge and the
+ * review gave since it was opened (criteria not verified, decisions, declined findings) goes through a
+ * preview and its approved hash first; with nothing new, it is adopted as it is.
+ */
+function adoptPr(
+  forge: Forge,
+  dir: string,
+  task: TaskState,
+  pr: { number: string; url: string },
+  head: string,
+  unverifiable: Asked["unverifiable"],
+  decisions: Asked["decisions"],
+  approve: string | undefined,
+  cwd: string,
+): Result {
+  const before = answeredBefore(dir);
+  const newUnverifiable = unverifiable.filter((c) => !before.unverifiable.has(c.criterion));
+  const newDecisions = decisions.filter((d) => !before.decisions.has(d.id));
+  const asked = newUnverifiable.length > 0 || newDecisions.length > 0;
+  const repo = repoIdentity(cwd).id;
+  const hash = hashOf(
+    forge.name,
+    repo,
+    `adopt #${pr.number} ${task.branch}`,
+    JSON.stringify({ head, unverifiable: newUnverifiable.map((c) => c.criterion), decisions: newDecisions.map((d) => d.id) }),
+  );
+
+  if (asked && approve === undefined) {
+    return act(
+      `the pull request #${pr.number} is open: show the user what the judge and the review gave since it opened` +
+        " (criteria the judge could not verify, decisions, declined findings with the author's reason), and take it back to review only after their OK",
+      `after the user's OK: the same lth pr create with --approve ${hash}`,
+      {
+        pr: pr.number,
+        url: pr.url,
+        hash,
+        ...(newUnverifiable.length > 0 ? { unverifiable: newUnverifiable } : {}),
+        ...(newDecisions.length > 0 ? { decisions: newDecisions } : {}),
+      },
+    );
+  }
+
+  if (asked && approve !== hash) {
+    return act(
+      "the approved hash is not this one: the commit, the verdict or the review changed since its preview",
+      "preview it again: lth pr create",
+    );
+  }
+
+  writeState(dir, { ...advance(dir, task, ["built", "delivering", "in_review"]), pr: pr.number });
+  appendEvent(dir, { event: "pr-adopted", number: pr.number, url: pr.url, answered: answeredNow(newUnverifiable, newDecisions) });
+
+  return done({ task: readState(dir), pr, created: false });
+}
+
 /**
  * `lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>]`: the task's pull request in
  * lathe's pull request shape, against the task's base (a stacked task's parent branch). Without `approve`: the shape,
@@ -246,14 +329,9 @@ export function createPr(
   const { dir, task } = currentTask(cwd);
   const existing = forge.pullRequest(task.branch);
 
-  // A pull request already open (opened by hand, or by a call that timed out after the forge took it)
-  // is the task's: the task moves to in review and records it, as if lth had opened it.
-  if (existing && existing.state === "open") {
-    if (["built", "delivering"].includes(task.state)) {
-      writeState(dir, { ...advance(dir, task, ["built", "delivering", "in_review"]), pr: existing.number });
-      appendEvent(dir, { event: "pr-adopted", number: existing.number, url: existing.url });
-    }
-
+  // A pull request already open (opened by hand, by a call that timed out after the forge took it, or
+  // before a CI fix) is the task's: adopted on a built task once it passes the same gates (#48).
+  if (existing && existing.state === "open" && task.state === "in_review") {
     return done({ task: readState(dir), pr: existing, created: false });
   }
 
@@ -280,6 +358,10 @@ export function createPr(
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
     ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
   ];
+
+  if (existing && existing.state === "open") {
+    return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, opts.approve, cwd);
+  }
 
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
   const stacked = stackedOn(forge, cwd, task.base);
@@ -373,7 +455,7 @@ export function createPr(
   const moved = advance(dir, task, ["built", "delivering", "in_review"]);
 
   writeState(dir, { ...moved, base, pr: opened.number });
-  appendEvent(dir, { event: "pr-opened", hash, number: opened.number, url: opened.url });
+  appendEvent(dir, { event: "pr-opened", hash, number: opened.number, url: opened.url, answered: answeredNow(unverifiable, decisions) });
 
   return done({
     task: readState(dir),

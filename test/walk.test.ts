@@ -190,5 +190,8 @@ test("the skills go on from every state they send a task back to, and fix a scan
   assert.match(start, /`built` or `delivering`[^\n]*\n[^\n]*judge/);
   assert.match(text, /A finding stops it: take the text out of the commit that added it \(amend it/);
   assert.match(text, /`none`: /);
-  assert.match(text, /no new preview\. So show the user anything new the judge or the review gave/);
+  assert.match(
+    text,
+    /comes as a preview with a hash:\n {2}show it to the user and run it again with `--approve <hash>` only after their OK/,
+  );
 });
