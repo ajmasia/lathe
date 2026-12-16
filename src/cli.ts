@@ -211,7 +211,7 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> | lth work push [--force] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [--force] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
     summary:
       "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, push its branch through the scanner, close it after the merge, or remove its worktree",
     values: ["after", "summary-file", "approve", "launcher"],
@@ -237,7 +237,8 @@ const commands: Command[] = [
 
       if (action === "done" && issue !== undefined && state === undefined) return done(removeWorktree(cwd, repoIdentity(cwd).id, issue));
 
-      if (action === "move" && issue !== undefined && state !== undefined) return moveCommand(issue, state, cwd, () => trackerFor(cwd));
+      if (action === "move" && issue !== undefined && state !== undefined)
+        return moveCommand(issue, state, cwd, () => trackerFor(cwd), options.values.approve);
 
       if (action === "push" && issue === undefined) return pushTask(cwd, home, options.flags.force === true);
 

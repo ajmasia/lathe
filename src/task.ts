@@ -166,12 +166,7 @@ export function moveTask(dir: string, to: string): TaskState {
   if (to === "blocked") next.before = current.state;
   else delete next.before;
 
-  // The user unblocking a task gives the judge its three rounds again.
-  if (current.state === "blocked") {
-    delete next.judgeRounds;
-    delete next.reviewRounds;
-  }
-
+  // Moving out of blocked keeps the round counts: only an unblock the user approved starts them again (#43).
   writeState(dir, next);
   appendEvent(dir, { event: "moved", from: current.state, to });
 

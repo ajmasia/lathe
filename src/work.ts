@@ -1,4 +1,5 @@
-import { alignedGate } from "./judge.ts";
+import { createHash } from "node:crypto";
+import { alignedGate, readVerdict } from "./judge.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { Tracker } from "./contract.ts";
@@ -233,16 +234,97 @@ function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | un
 }
 
 /** `lth work move <issue> <state>`: the only way a task changes state. */
-export function moveCommand(issue: string, to: string, cwd: string, tracker: () => Tracker): Result {
-  const dir = taskDir(repoIdentity(cwd).id, issue);
+export function moveCommand(issue: string, to: string, cwd: string, tracker: () => Tracker, approve?: string): Result {
+  const repo = repoIdentity(cwd).id;
+  const dir = taskDir(repo, issue);
   const current = readState(dir);
+
+  if (approve !== undefined) return approveUnblock(dir, repo, issue, to, approve);
 
   // ADR 0012: a task is aligned only once its criteria can be checked. A blocked task going back is not a new alignment.
   if (to === "aligned" && current?.state === "new") alignedGate(dir, issue, tracker());
 
   const task = moveTask(dir, to);
 
-  return done({ task, next: nextStep(task) });
+  if (current?.state !== "blocked" || !hasRounds(task)) return done({ task, next: nextStep(task) });
+
+  // Out of blocked with rounds counted: moved, but the count starts again only with the user's approval (#43).
+  const preview = unblockPreview(dir, repo, issue, task);
+
+  return act(
+    "moved, but the judge's and the review's round counts were kept: show the user what they found and this move; the counts start again only with their approval",
+    `after the user's OK: lth work move ${issue} ${to} --approve ${preview.hash}`,
+    preview,
+  );
+}
+
+const hasRounds = (task: TaskState) => task.judgeRounds !== undefined || task.reviewRounds !== undefined;
+
+/** The last move in the task's event log, if any. */
+function lastMove(dir: string): { at: string; from: string; to: string } | undefined {
+  const file = taskFiles(dir).events;
+
+  if (!existsSync(file)) return undefined;
+
+  const moves = readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { at: string; event: string; from: string; to: string })
+    .filter((e) => e.event === "moved");
+
+  return moves.at(-1);
+}
+
+/** What the user approves when they unblock a task: this unblock (its time), its move and the counts it would start again. */
+function unblockPreview(dir: string, repo: string, issue: string, task: TaskState) {
+  const unblock = lastMove(dir);
+  const verdict = readVerdict(dir);
+  const judge = {
+    rounds: task.judgeRounds ?? 0,
+    notMet: (verdict?.criteria ?? []).filter((c) => c.verdict === "not met").map((c) => c.n),
+  };
+  const review = { rounds: task.reviewRounds ?? {} };
+  const move = { from: "blocked", to: task.state };
+  const hash = createHash("sha256")
+    .update(JSON.stringify({ repo, issue, at: unblock?.at, move, judge: judge.rounds, review: review.rounds }), "utf8")
+    .digest("hex");
+
+  return { task, move, judge, review, hash };
+}
+
+/** `lth work move <issue> <state> --approve <hash>`: the user's approval of the unblock just made, which starts the counts again. */
+function approveUnblock(dir: string, repo: string, issue: string, to: string, approve: string): Result {
+  const task = readState(dir);
+
+  if (!task) throw new LthError("no such task", "start it with lth work start <issue>");
+
+  const unblock = lastMove(dir);
+
+  if (task.state !== to || unblock?.from !== "blocked" || unblock.to !== to || !hasRounds(task)) {
+    return act(
+      `nothing to approve: the task's last move is not an unblock to ${to} with rounds counted`,
+      `unblock it first, without --approve: lth work move ${issue} <state>`,
+    );
+  }
+
+  const preview = unblockPreview(dir, repo, issue, task);
+
+  if (approve !== preview.hash) {
+    return act(
+      "the approved hash is not this unblock's: the task moved or was judged or reviewed since its preview",
+      `preview it again: block and unblock it with the user, then approve the new hash`,
+      preview,
+    );
+  }
+
+  const next: TaskState = { ...task, updatedAt: new Date().toISOString() };
+
+  delete next.judgeRounds;
+  delete next.reviewRounds;
+  writeState(dir, next);
+  appendEvent(dir, { event: "rounds-reset", to, hash: approve });
+
+  return done({ task: next, next: nextStep(next) });
 }
 
 /** The task of the branch checked out, when no issue is given: the one whose state names that branch. */

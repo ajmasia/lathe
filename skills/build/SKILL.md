@@ -47,7 +47,9 @@ When every criterion has its evidence: run the repo's whole test command, then
 - Exit 0: every criterion is met. Go on with the review.
 - `not met`: fix it with a test, commit, and run the judge again.
 - `unverifiable`: tell the user which and why; they answer in the pull request's preview.
-- Blocked after three rounds: show the user what the judge found and stop.
+- Blocked after three rounds: show the user what the judge found and stop. Once they decide, the
+  unblock (`lth work move`) keeps the round count and gives a hash: show them its preview, and only
+  after their OK run it again with `--approve <hash>` to give the judge and review their rounds again.
 - Any other refusal: show the error and its hint to the user. Never edit lathe's files to get past it.
 
 ## 4. The review

@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- Unblocking a task after the judge or the review gave up no longer gives them three rounds again by itself. The move
+  keeps the round counts and shows what they found with a hash; only `lth work move <issue> <state> --approve <hash>`,
+  after the user's OK, starts the counts again. Without it, the next round that does not converge blocks the task at
+  once and says why. A passing verdict still starts the judge's count again.
 - A process the judge or the reviewer left running in the background, or one still running when it ran out of time,
   could write in the checkout after lth compared it. The agent now runs in a process group of its own, stopped whole
   when it exits or times out, before the checkout is compared, and within the same time limit.

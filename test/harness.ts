@@ -305,7 +305,16 @@ export function cycle(t: T, issues?: RawIssue[]) {
 
   const start = (issue = "6", after?: string) => call(() => startTask(mem.hub, issue, repo, after));
   const criteria = (issue = "6", accept: number[] = []) => call(() => checkCriteria(mem.hub, issue, repo, ask, accept));
-  const move = (issue: string, ...states: string[]) => states.map((s) => call(() => moveCommand(issue, s, repo, () => mem.hub))).at(-1)!;
+
+  /** Moves the task through `states`; a last argument `{ approve }` approves an unblock's reset. */
+  const move = (issue: string, ...rest: (string | { approve: string })[]) => {
+    const last = rest.at(-1);
+    const approve = typeof last === "object" ? last.approve : undefined;
+    const states = rest.filter((s): s is string => typeof s === "string");
+
+    return states.map((s) => call(() => moveCommand(issue, s, repo, () => mem.hub, approve))).at(-1)!;
+  };
+
   const judge = (extra: NodeJS.ProcessEnv = {}, issue = "6", cwd = repo) =>
     call(() => judgeTask(mem.hub, agent, issue, cwd, { ...process.env, ...extra }));
 

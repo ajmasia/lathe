@@ -307,8 +307,60 @@ test("after three rounds with a criterion not met, the task is blocked and hande
   assert.equal(c.state().state, "blocked");
   assert.match(third.hint ?? "", /lth work move 6 delivering/, "back to where it was: pushed, so delivering");
   assert.equal(c.judge().code, 3, "a blocked task is not judged");
-  assert.equal(c.move("6", "delivering").code, 0);
-  assert.equal(c.judge().code, 0, "three rounds again");
+
+  // Unblocked without the user's approval: moved, but the count stays, so one more round not met blocks it at once.
+  const unblocked = c.move("6", "delivering");
+
+  assert.equal(unblocked.code, 3);
+  assert.equal(c.state().state, "delivering");
+  assert.equal(c.state().judgeRounds, 3);
+  assert.deepEqual(unblocked.data.judge.notMet, [1]);
+  assert.match(unblocked.hint ?? "", /lth work move 6 delivering --approve [0-9a-f]{64}/);
+
+  const again = c.judge(notMet);
+
+  assert.equal(again.code, 3);
+  assert.equal(c.state().state, "blocked");
+  assert.match(again.error ?? "", /the unblock was not approved/);
+
+  // Approved: the count starts again, so the judge has its three rounds.
+  const preview = c.move("6", "delivering");
+  const approved = c.move("6", "delivering", { approve: preview.data.hash });
+
+  assert.equal(approved.code, 0, JSON.stringify(approved));
+  assert.equal(c.state().judgeRounds, undefined);
+
+  for (const round of [1, 2]) assert.equal(c.judge(notMet).code, 3, `round ${round}`);
+
+  assert.equal(c.state().state, "delivering");
+  assert.equal(c.judge().code, 0, "a passing verdict starts the count again");
+});
+
+test("an approval is for that unblock only: a stale hash, or one on a task that was not unblocked, resets nothing", (t) => {
+  const c = cycle(t);
+  const notMet = { FAKE_JUDGE_VERDICT: "not met" };
+
+  c.built();
+
+  for (let i = 0; i < 3; i++) c.judge(notMet);
+
+  const preview = c.move("6", "built");
+
+  assert.equal(c.move("6", "built", { approve: "0".repeat(64) }).code, 3, "a hash nobody was shown");
+  assert.equal(c.state().judgeRounds, 3);
+
+  c.judge(notMet);
+  c.move("6", "built");
+
+  assert.equal(c.move("6", "built", { approve: preview.data.hash }).code, 3, "the hash of an earlier unblock");
+  assert.equal(c.state().judgeRounds, 4);
+
+  const fresh = cycle(t);
+
+  fresh.built();
+  fresh.judge(notMet);
+  assert.equal(fresh.move("6", "built", { approve: preview.data.hash }).code, 3, "never blocked");
+  assert.equal(fresh.state().judgeRounds, 1);
 });
 
 test("a round counts only while a criterion is not met: a passing verdict starts the count again", (t) => {
@@ -358,8 +410,8 @@ test("a judge that changes a tracked file, commits, writes and fails, or leaves 
     git(c.repo, c.env, "reset", "-q", "--hard", what === "commit" ? "HEAD~1" : "HEAD");
     rmSync(join(c.repo, "planted.txt"), { force: true });
 
-    // Each write is a round; the user's unblock after the third starts the count again.
-    if (c.state().state === "blocked") c.move("6", "built");
+    // Each write is a round; the user's approved unblock after the third starts the count again.
+    if (c.state().state === "blocked") c.move("6", "built", { approve: c.move("6", "built").data.hash });
   }
 });
 

@@ -201,6 +201,24 @@ test("after three rounds with findings to fix, the task is blocked and goes to t
   assert.equal(c.sealed("code").round, 3);
 });
 
+test("an unblock the user did not approve keeps the review's count: the next round with findings blocks it again", (t) => {
+  const c = judged(t);
+
+  for (let i = 0; i < 3; i++) c.review("code", [finding({ scenario: `s${i}` })]);
+
+  assert.equal(c.state().state, "blocked");
+
+  const preview = c.move("6", "built");
+
+  assert.equal(preview.code, 3);
+  assert.equal(c.state().reviewRounds.code, 3);
+  assert.match(c.review("code", [finding({ scenario: "s9" })]).error ?? "", /the unblock was not approved/);
+  assert.equal(c.state().state, "blocked");
+
+  c.move("6", "built", { approve: c.move("6", "built").data.hash });
+  assert.equal(c.state().reviewRounds, undefined);
+});
+
 test("ids never repeat, even after a clean round", (t) => {
   const c = judged(t);
 
