@@ -210,10 +210,10 @@ export function withEnv<R>(env: NodeJS.ProcessEnv, fn: () => R): R {
   }
 }
 
-/** Points process.env at a fresh home for this test only: lth's state, config and git all read from it. */
 /** The environment each test found before its first `useHome`. */
 const found = new WeakMap<T, NodeJS.ProcessEnv>();
 
+/** Points process.env at a fresh home for this test only: lth's state, config and git all read from it. */
 export function useHome(t: T, extra: NodeJS.ProcessEnv = {}): { home: string; env: NodeJS.ProcessEnv } {
   const home = tempDir(t);
   const env = {
