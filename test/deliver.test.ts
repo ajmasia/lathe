@@ -51,11 +51,29 @@ function stackedPreview(c: ReturnType<typeof inReview>, before: () => void = () 
 }
 
 test("the whole cycle through lth: pushed, previewed, opened, CI green, closed after the merge", (t) => {
-  const { env, repo, home, preview } = built(t);
+  const { env, repo, home, preview, review } = built(t);
   const gh = () => JSON.parse(readFileSync(env.FAKE_GH_STATE!, "utf8"));
   const save = (state: unknown) => writeFileSync(env.FAKE_GH_STATE!, JSON.stringify(state));
 
+  // A rewritten branch goes up only with --force.
+  git(repo, env, "commit", "-q", "--amend", "-m", "feat(forge): a, reworded");
+  assert.equal(lth(repo, env, "work", "push").code, 3);
+  assert.equal(lth(repo, env, "work", "push", "--force").code, 0);
+
   lth(repo, env, "judge", "6");
+
+  // The agent's own attribution line is refused before any preview.
+  review();
+
+  const attributed = join(home, "attributed.md");
+
+  writeFileSync(attributed, CYCLE_BODY + "\nGenerated with [Claude Code](https://claude.com)\n");
+
+  const refused = lth(repo, env, "pr", "create", "--title", "feat(forge): ship", "--body-file", attributed);
+
+  assert.equal(refused.code, 3);
+  assert.equal(refused.json.data.hash, undefined, "no preview");
+  assert.match(refused.json.data.problems.join("\n"), /AI attribution/);
 
   const shown = preview();
 
