@@ -1,14 +1,17 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setValue, updateRepoConfig } from "../src/config.ts";
 import { specOf } from "../src/inspect.ts";
 import { markIssue } from "../src/others.ts";
 import { LthError } from "../src/output.ts";
 import { testAdapter } from "../src/publish.ts";
-import { branchFor, criteriaOf } from "../src/task.ts";
+import { branchFor, criteriaOf, taskDir } from "../src/task.ts";
 import { apiBase, clickupTracker, readToken } from "../src/trackers/clickup.ts";
+import { startTask } from "../src/work.ts";
+import { call, REPO_ID, useHome } from "./harness.ts";
 import { git, lth, makeRepo, tempDir } from "./helpers.ts";
 import { clickupEnv, clickupState, fakeClickUp, ghState, standIns, withStandIns } from "./trackers.ts";
 
@@ -394,24 +397,19 @@ test("a task started by its own id when it has a custom id is refused, naming th
 
   state.tasks[0]!.creator = { id: 1, username: "jroe" };
 
-  const cu = clickupEnv(t, server.port, state);
-  const gh = standIns(t);
-  const env = withStandIns(cu.env, gh);
+  const { tracker, read } = adapter(t, state);
+  const { env } = useHome(t);
   const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
 
-  for (const [key, value] of [
-    ["tracker", "clickup"],
-    ["clickup.workspace", "W1"],
-    ["git.base", "main"],
-  ]) {
-    lth(repo, env, "config", "set", key!, value!);
-  }
+  updateRepoConfig(REPO_ID, (doc) => setValue(doc, "git.base", "main"));
 
-  const r = lth(repo, env, "work", "start", "86c7");
+  const r = call(() => startTask(tracker, "86c7", repo));
 
-  assert.equal(r.code, 3, JSON.stringify(r.json));
-  assert.match(r.json.hint ?? "", /lth work start PD-7/);
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.hint ?? "", /lth work start PD-7/);
   assert.equal(git(repo, env, "symbolic-ref", "--short", "HEAD"), "main");
+  assert.ok(!existsSync(taskDir(REPO_ID, "86c7")), "no task made");
+  assert.deepEqual(writes(read), [], "the task is not moved");
 });
 
 test("people are told apart by their ClickUp id: a member who copies the user's name is someone else, with no say on criteria", (t) => {
