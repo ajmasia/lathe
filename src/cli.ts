@@ -94,7 +94,7 @@ const commands: Command[] = [
     usage:
       "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--assignee <person>]... [--approve <hash>] | lth issue list [--state open|closed|all] [--label <l>]... | lth issue edit <number> [--title <t>] [--body-file <f>] [--milestone <m>|none] [--approve <hash>] | lth issue label <number> [--add <l>]... [--remove <l>]... | lth issue assign <number> [--add <person>]... [--remove <person>]...",
     summary:
-      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; create a new one or edit a title or body (the scanner and a preview of the exact text first, then the approved hash), with the milestone in what is approved; list issues one line each; label one, assign people to it (by name, email, id or me) or set its milestone, directly",
+      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; create a new one or edit a title or body (the scanner and a preview of the exact text first, then the approved hash), with the milestone in what is approved; list issues one line each; label one, assign people to it (by name, email, id or me; GitHub: by login) or set its milestone, directly",
     values: ["title", "body-file", "approve", "state", "milestone"],
     lists: ["label", "add", "remove", "assignee"],
     positional: 2,
@@ -167,7 +167,7 @@ const commands: Command[] = [
     name: "comment",
     usage: "lth comment <number> --body-file <file> [--mention <person>]... [--approve <hash>]",
     summary:
-      "publish a comment: first the scanner and a preview of the exact text and who it notifies, then, with the approved hash, the post; --mention notifies a member by name, email, id or me",
+      "publish a comment: first the scanner and a preview of the exact text and who it notifies, then, with the approved hash, the post; --mention notifies a member by name, email, id or me (GitHub: by login)",
     values: ["body-file", "approve"],
     lists: ["mention"],
     positional: 1,

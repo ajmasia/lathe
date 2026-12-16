@@ -252,7 +252,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       return checkIssueLabels(gh(["--paginate", "--slurp", `repos/${repo}/issues/${n}/labels?per_page=100`]));
     },
 
-    /** The users GitHub lets be assigned in the repo: the ones a mention is offered for too. */
+    /** The users GitHub lets be assigned in the repo, the ones a mention is offered for too: by login only, GitHub gives no name or email. */
     members() {
       const pages = gh(["--paginate", "--slurp", `repos/${repo}/assignees?per_page=100`]) as { login: unknown }[][];
 
