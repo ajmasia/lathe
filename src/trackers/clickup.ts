@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import type { Forge, RawComment, RawIssue, Tracker } from "../contract.ts";
+import type { Forge, IssueLine, RawComment, RawIssue, Tracker } from "../contract.ts";
 import { LthError, NotSupported } from "../output.ts";
 import { criteriaOf } from "../task.ts";
 
@@ -25,6 +25,8 @@ export interface SelfCheck {
 const API = "https://api.clickup.com/api/v2";
 const HELPER = join(import.meta.dirname, "clickup-http.ts");
 const PAGE = 25;
+/** Get Tasks answers at most 100 tasks a page. */
+const TASKS_PAGE = 100;
 
 /** Where the token lives: in the user's config folder, never in a repo; the read hook denies it to the agent. */
 export const tokenFile = (env: NodeJS.ProcessEnv) => {
@@ -118,7 +120,8 @@ const CUSTOM = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 
 /**
  * ClickUp on the tracker contract, through its API with the user's personal token. It is a tracker
- * only: code lives in a forge (GitHub). Creating, listing, editing and tagging tasks come later.
+ * only: code lives in a forge (GitHub), and it has no milestones. Tasks are created and listed in the
+ * repo's list; labels are the tags of that list's space.
  */
 export function clickupTracker({
   workspace,
@@ -191,6 +194,16 @@ export function clickupTracker({
     return `task/${id}${rest}?custom_task_ids=true&team_id=${encodeURIComponent(workspace)}`;
   };
 
+  /**
+   * A name as one segment of the API's path. `.` and `..` are refused: the request's URL would resolve
+   * them, so removing a tag named `..` would become a request on the task itself.
+   */
+  const segment = (name: string) => {
+    if (name === "." || name === "..") throw new LthError(`not a ClickUp name: ${name}`, "use a tag or list with another name");
+
+    return encodeURIComponent(name);
+  };
+
   const withQuery = (path: string, query: string) => `${path}${path.includes("?") ? "&" : "?"}${query}`;
 
   const rawTask = (id: string) => {
@@ -226,7 +239,7 @@ export function clickupTracker({
         // Replies live in the comment's thread, read apart: an agreement may be one of them.
         if (Number(c.reply_count) > 0) {
           const replies =
-            (call("GET", `comment/${encodeURIComponent(String(c.id))}/reply`) as { comments?: Record<string, unknown>[] }).comments ?? [];
+            (call("GET", `comment/${segment(String(c.id))}/reply`) as { comments?: Record<string, unknown>[] }).comments ?? [];
 
           for (const r of replies) seen.set(String(r.id), asComment(r));
         }
@@ -258,6 +271,30 @@ export function clickupTracker({
 
     return status;
   };
+
+  const theList = () => {
+    if (!list) throw new LthError("the repo names no ClickUp list", "lth config set clickup.list <id>");
+
+    return list;
+  };
+
+  let tags: string[] | undefined;
+
+  /** The tags of the list's space: ClickUp keeps tags per space, and the list says which space it is in. */
+  const spaceTags = () => {
+    if (tags) return tags;
+
+    const space = (call("GET", `list/${segment(theList())}`) as { space?: { id?: unknown } }).space?.id;
+
+    if (space === undefined || space === null || String(space) === "")
+      throw new LthError("ClickUp did not say which space the repo's list is in", "check clickup.list");
+
+    tags = ((call("GET", `space/${segment(String(space))}/tag`) as { tags?: { name?: unknown }[] }).tags ?? []).map((g) => String(g.name));
+
+    return tags;
+  };
+
+  const tagsOf = (t: Record<string, unknown>) => ((t.tags as { name?: unknown }[] | undefined) ?? []).map((g) => String(g.name));
 
   const notForge = () => {
     throw new LthError("ClickUp is a tracker, not a forge", "set the repo's forge: lth config set forge github");
@@ -291,7 +328,7 @@ export function clickupTracker({
         state: closedStatus(t) ? "closed" : "open",
         author: who(t.creator),
         body: withChecklists(description, t.checklists),
-        labels: ((t.tags as { name?: unknown }[] | undefined) ?? []).map((tag) => String(tag.name)),
+        labels: tagsOf(t),
         comments: comments(id),
       };
 
@@ -330,13 +367,84 @@ export function clickupTracker({
       return "closed";
     },
 
-    labels: later("list tags"),
-    createIssue: later("create tasks"),
-    listIssues: later("list tasks"),
-    editIssue: later("edit tasks"),
-    changeLabels: later("tag tasks"),
-    milestones: later("list milestones"),
-    setMilestone: later("set milestones"),
+    labels: () => [...spaceTags()],
+
+    /** In the repo's list, with the description as Markdown; the id is the custom one when the workspace has them. */
+    createIssue({ title, body, labels }) {
+      const t = call("POST", `list/${segment(theList())}/task`, { name: title, markdown_content: body, tags: labels }, true) as Record<
+        string,
+        unknown
+      >;
+      const id = String(t.custom_id ?? t.id ?? "");
+
+      if (id === "")
+        throw new LthError("ClickUp created the task but did not say its id", "look for it in the list before creating it again");
+
+      return { id, url: String(t.url ?? ""), labels: tagsOf(t) };
+    },
+
+    /**
+     * The list's tasks, newest first, every page. ClickUp answers a task with any of the tags asked and
+     * hides closed tasks unless asked: both are narrowed here to the contract's every tag and state.
+     */
+    listIssues({ state, labels }) {
+      const query = [
+        ...(state === "open" ? [] : ["include_closed=true"]),
+        ...labels.map((l) => `tags[]=${encodeURIComponent(l)}`),
+        "order_by=created",
+      ];
+      const lines: { line: IssueLine; created: number }[] = [];
+
+      for (let page = 0; page < 1000; page++) {
+        const answer = call("GET", `list/${segment(theList())}/task?${[`page=${page}`, ...query].join("&")}`) as {
+          tasks?: Record<string, unknown>[];
+          last_page?: unknown;
+        };
+        const got = answer.tasks ?? [];
+
+        for (const t of got) {
+          lines.push({
+            line: {
+              id: String(t.custom_id ?? t.id),
+              title: String(t.name ?? ""),
+              state: closedStatus(t) ? "closed" : "open",
+              author: who(t.creator),
+              labels: tagsOf(t),
+            },
+            created: Number(t.date_created ?? 0),
+          });
+        }
+
+        if (answer.last_page !== false || got.length < TASKS_PAGE) break;
+      }
+
+      const want = labels.map((l) => l.toLowerCase());
+
+      return lines
+        .filter(({ line }) => state === "all" || line.state === state)
+        .filter(({ line }) => want.every((w) => line.labels.some((g) => g.toLowerCase() === w)))
+        .sort((a, b) => b.created - a.created)
+        .map(({ line }) => line);
+    },
+
+    editIssue(id, { title, body }) {
+      const change = { ...(title === undefined ? {} : { name: title }), ...(body === undefined ? {} : { markdown_content: body }) };
+      const t = call("PUT", task(id), change, true) as Record<string, unknown> | null;
+
+      return { url: String(t?.url ?? rawTask(id).url ?? "") };
+    },
+
+    /** One call per tag (Update Task takes none), then the task's tags as they are after. */
+    changeLabels(id, { add, remove }) {
+      for (const tag of add) call("POST", task(id, `/tag/${segment(tag)}`), undefined, true);
+
+      for (const tag of remove) call("DELETE", task(id, `/tag/${segment(tag)}`), undefined, true);
+
+      return tagsOf(rawTask(id));
+    },
+
+    milestones: later("milestones"),
+    setMilestone: later("milestones"),
 
     pullRequest: notForge,
     createPullRequest: notForge,
@@ -347,7 +455,7 @@ export function clickupTracker({
     selfCheck() {
       if (!list) return [{ name: "the list's statuses", ok: false, detail: "the repo names no list: lth config set clickup.list <id>" }];
 
-      const have = ((call("GET", `list/${encodeURIComponent(list)}`) as { statuses?: { status?: unknown }[] }).statuses ?? []).map((s) =>
+      const have = ((call("GET", `list/${segment(list)}`) as { statuses?: { status?: unknown }[] }).statuses ?? []).map((s) =>
         String(s.status).toLowerCase(),
       );
       const missing = Object.entries(statuses).filter(([, s]) => !have.includes(s.toLowerCase()));

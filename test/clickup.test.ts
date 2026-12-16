@@ -7,7 +7,7 @@ import { setValue, updateRepoConfig } from "../src/config.ts";
 import { specOf } from "../src/inspect.ts";
 import { markIssue } from "../src/others.ts";
 import { LthError } from "../src/output.ts";
-import { testAdapter } from "../src/publish.ts";
+import { labelIssue, testAdapter } from "../src/publish.ts";
 import { branchFor, criteriaOf, taskDir } from "../src/task.ts";
 import { apiBase, clickupTracker, readToken } from "../src/trackers/clickup.ts";
 import { startTask } from "../src/work.ts";
@@ -29,7 +29,7 @@ function adapter(t: T, state = clickupState(), statuses: Record<string, string> 
   return { ...ctx, tracker: clickupTracker({ workspace: "W1", list: "L1", statuses, env: { ...ctx.env, ...extra } }) };
 }
 
-const writes = (read: () => { requests: { method: string }[] }) => read().requests.filter((r) => r.method !== "GET");
+const writes = <R extends { method: string }>(read: () => { requests: R[] }) => read().requests.filter((r) => r.method !== "GET");
 
 test("a task is read by its custom id or its own id, as the custom id, with its tags and every comment oldest first", (t) => {
   const { tracker } = adapter(t, clickupState(130));
@@ -280,6 +280,55 @@ test("a ClickUp task through the whole cycle: read, started on the repo's branch
     lth(repo, env, "config", "set", key!, value!);
   }
 
+  // Issues through lth: created after the scanner and a preview, edited, tagged and listed.
+  const spec = join(tempDir(t), "spec.md");
+
+  writeFileSync(spec, "## Criteria\n\n- [ ] Crops\n");
+
+  const draft = lth(repo, env, "issue", "create", "--title", "Crop images", "--body-file", spec, "--label", "Frontend");
+
+  assert.equal(draft.code, 3, JSON.stringify(draft.json));
+  assert.equal(cu.read().tasks.length, 1, "nothing created before the approval");
+
+  const made = lth(
+    repo,
+    env,
+    "issue",
+    "create",
+    "--title",
+    "Crop images",
+    "--body-file",
+    spec,
+    "--label",
+    "Frontend",
+    "--approve",
+    draft.json.data.hash,
+  );
+
+  assert.equal(made.code, 0, JSON.stringify(made.json));
+  assert.equal(made.json.data.id, "PD-1002");
+  assert.deepEqual(cu.read().tasks.at(-1)!.tags, [{ name: "frontend" }]);
+
+  const edit = lth(repo, env, "issue", "edit", "PD-1002", "--title", "Crop and rotate images");
+
+  assert.equal(edit.code, 3, JSON.stringify(edit.json));
+  assert.equal(lth(repo, env, "issue", "edit", "PD-1002", "--title", "Crop and rotate images", "--approve", edit.json.data.hash).code, 0);
+  assert.equal(cu.read().tasks.at(-1)!.name, "Crop and rotate images");
+
+  const tagged = lth(repo, env, "issue", "label", "PD-1002", "--add", "needs review", "--remove", "frontend");
+
+  assert.equal(tagged.code, 0, JSON.stringify(tagged.json));
+  assert.deepEqual(tagged.json.data.labels, ["needs review"]);
+  assert.equal(lth(repo, env, "issue", "label", "PD-1002", "--add", "urgent").code, 3);
+
+  const listed = lth(repo, env, "issue", "list", "--label", "needs review");
+
+  assert.equal(listed.code, 0, JSON.stringify(listed.json));
+  assert.deepEqual(
+    listed.json.data.issues.map((i: { id: string }) => i.id),
+    ["PD-1002"],
+  );
+
   const read = lth(repo, env, "issue", "PD-7");
 
   assert.equal(read.code, 0, JSON.stringify(read.json));
@@ -470,4 +519,102 @@ test("the request helper never repeats the token in an error", () => {
 
 test("ClickUp cannot tell who reads a task, so what lathe posts there gets the second review", (t) => {
   assert.equal(adapter(t, clickupState(0)).tracker.visibility(), "unknown");
+});
+
+test("labels are the tags of the list's space, and a list ClickUp does not place in a space says so", (t) => {
+  assert.deepEqual(adapter(t, clickupState(0)).tracker.labels(), ["frontend", "backend", "needs review"]);
+
+  const state = clickupState(0);
+
+  delete state.lists.L1!.space;
+
+  assert.throws(() => adapter(t, state).tracker.labels(), /did not say which space/);
+});
+
+test("a task is created in the repo's list with the description as Markdown and its tags, answered by its custom id", (t) => {
+  const { tracker, read } = adapter(t, clickupState(0));
+  const made = tracker.createIssue({ title: "Crop images", body: "## Criteria\n\n- [ ] Crops", labels: ["frontend", "needs review"] });
+  const post = writes(read).at(-1)!;
+
+  assert.equal(post.path, "list/L1/task");
+  assert.deepEqual(post.body, { name: "Crop images", markdown_content: "## Criteria\n\n- [ ] Crops", tags: ["frontend", "needs review"] });
+  assert.deepEqual(made, { id: "PD-1002", url: "https://app.clickup.com/t/86n2", labels: ["frontend", "needs review"] });
+  assert.throws(
+    () => clickupTracker({ workspace: "W1", statuses: MAP, env: adapter(t).env }).createIssue({ title: "x", body: "", labels: [] }),
+    /names no ClickUp list/,
+  );
+});
+
+test("the list is read over every page, newest first, with closed tasks only when asked and every tag given", (t) => {
+  const state = clickupState(0);
+  const base = state.tasks[0]!;
+
+  state.tasks = Array.from({ length: 230 }, (_, i) => ({
+    ...base,
+    id: `86x${i}`,
+    custom_id: `PD-${i}`,
+    name: `task ${i}`,
+    date_created: String(Date.UTC(2026, 0, 1) + i * 1000),
+    status: i % 2 === 0 ? { status: "to do", type: "open" } : { status: "done", type: "closed" },
+    tags: i % 3 === 0 ? [{ name: "frontend" }, { name: "backend" }] : [{ name: "frontend" }],
+  }));
+
+  const { tracker, read } = adapter(t, state);
+  const all = tracker.listIssues({ state: "all", labels: [] });
+
+  assert.equal(all.length, 230);
+  assert.equal(all[0]!.id, "PD-229");
+  assert.equal(all.at(-1)!.id, "PD-0");
+  assert.equal(read().requests.filter((r) => r.path.startsWith("list/L1/task")).length, 3);
+
+  const open = tracker.listIssues({ state: "open", labels: [] });
+
+  assert.equal(open.length, 115);
+  assert.ok(open.every((l) => l.state === "open"));
+  assert.ok(!read().requests.at(-1)!.path.includes("include_closed"), "open tasks only: ClickUp hides closed ones itself");
+  assert.equal(tracker.listIssues({ state: "closed", labels: [] }).length, 115);
+
+  // ClickUp answers a task with any tag asked; the contract asks for every one.
+  const both = tracker.listIssues({ state: "all", labels: ["frontend", "backend"] });
+
+  assert.equal(both.length, 77);
+  assert.ok(both.every((l) => l.labels.includes("backend")));
+  assert.deepEqual(Object.keys(both[0]!).sort(), ["author", "id", "labels", "state", "title"]);
+});
+
+test("an edit sends only the name and the Markdown description; tags change one call each, a name with spaces encoded", (t) => {
+  const { tracker, read } = adapter(t, clickupState(0));
+
+  assert.equal(tracker.editIssue("PD-7", { body: "new" }).url, "https://app.clickup.com/t/86c7");
+  assert.deepEqual(writes(read).at(-1)!.body, { markdown_content: "new" });
+  assert.deepEqual(tracker.changeLabels("PD-7", { add: ["needs review"], remove: ["frontend"] }), ["needs review"]);
+  assert.deepEqual(
+    writes(read)
+      .slice(-2)
+      .map((r) => `${r.method} ${r.path}`),
+    ["POST task/PD-7/tag/needs%20review?custom_task_ids=true&team_id=W1", "DELETE task/PD-7/tag/frontend?custom_task_ids=true&team_id=W1"],
+  );
+});
+
+test("a tag or list named . or .. is refused before any request: the URL would climb to the task and delete it", (t) => {
+  const { tracker, read } = adapter(t, clickupState(0));
+
+  for (const tag of ["..", "."]) {
+    assert.throws(() => tracker.changeLabels("PD-7", { add: [], remove: [tag] }), /not a ClickUp name/);
+  }
+
+  const env = adapter(t).env;
+
+  assert.throws(() => clickupTracker({ workspace: "W1", list: "..", statuses: MAP, env }).labels(), /not a ClickUp name/);
+  assert.deepEqual(writes(read), []);
+  assert.equal(read().tasks.length, 1);
+});
+
+test("a tag the space does not have is refused, naming it, before any change", (t) => {
+  const { tracker, read } = adapter(t, clickupState(0));
+  const r = labelIssue(tracker, "PD-7", ["frontend", "urgent"], []);
+
+  assert.equal(r.code, 3);
+  assert.match(r.error ?? "", /no label urgent/);
+  assert.deepEqual(writes(read), []);
 });

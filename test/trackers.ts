@@ -74,7 +74,8 @@ export function clickupState(comments = 30): ClickUpState {
     user: "jroe",
     userId: 1,
     workspace: "W1",
-    lists: { L1: { statuses: ["to do", "in progress", "done"], closed: ["done"] } },
+    lists: { L1: { statuses: ["to do", "in progress", "done"], closed: ["done"], space: "S1" } },
+    spaces: { S1: { tags: ["frontend", "backend", "needs review"] } },
     tasks: [
       {
         id: "86c7",
@@ -85,6 +86,7 @@ export function clickupState(comments = 30): ClickUpState {
         status: { status: "to do", type: "open" },
         creator: { id: 2, username: "someone-else" },
         tags: [{ name: "frontend" }],
+        date_created: String(Date.UTC(2026, 10, 1)),
         markdown_description: "What to do\n\n## Criteria\n\n- [ ] A pasted image lands on the page",
         comments: Array.from({ length: comments }, (_, i) => ({
           id: String(1000 + i),
