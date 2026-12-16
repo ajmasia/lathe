@@ -472,6 +472,54 @@ test("a decision the review raised after the pull request opened is shown in a p
   assert.equal(c.pr().code, 0);
 });
 
+test("answers given on an earlier pull request do not count for a new one opened by hand", (t) => {
+  const c = cycle(t);
+  const decision = {
+    title: "who may read it",
+    severity: "P2",
+    kind: "decision",
+    quote: { path: "a.txt", line: 1, text: "hello world" },
+    confirm: "read a.txt",
+    scenario: "a reader expects a greeting to the user",
+  };
+
+  c.built();
+  c.judge();
+  c.review("code");
+  c.review("security", [decision]);
+  c.push();
+
+  const opened = c.pr();
+
+  assert.equal(c.pr({ approve: opened.data.hash }).code, 0, "the decision answered on #100");
+
+  // #100 closed, back to built, and a new pull request opened by hand on the same branch.
+  c.mem.pulls[0]!.state = "closed";
+  c.move("6", "building", "built");
+  byHand(c);
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.decisions.map((d: { title: string }) => d.title),
+    ["who may read it"],
+  );
+});
+
+test("a task in review with a new commit is not taken back without the judge and both lenses", (t) => {
+  const c = inReview(t);
+
+  c.commit("b.txt", "b\n", "fix(forge): pushed while in review");
+  c.push();
+
+  const r = c.pr();
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.error ?? "", /the judge does not allow it yet/);
+  assert.match(r.hint ?? "", /lth work move 6 building/);
+});
+
 test("a task in review whose pull request was closed is told the moves back to built", (t) => {
   const c = inReview(t);
 

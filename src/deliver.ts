@@ -236,17 +236,17 @@ const answeredNow = (unverifiable: Asked["unverifiable"], decisions: Asked["deci
   decisions: decisions.map((d) => d.id),
 });
 
-/** Everything the user already answered for this task's pull requests: in the preview that opened one, or in an adoption. */
-function answeredBefore(dir: string): { unverifiable: Set<string>; decisions: Set<string> } {
+/** What the user already answered for this pull request: in the preview that opened it, or in an adoption of it. */
+function answeredBefore(dir: string, number: string): { unverifiable: Set<string>; decisions: Set<string> } {
   const file = taskFiles(dir).events;
   const out = { unverifiable: new Set<string>(), decisions: new Set<string>() };
 
   if (!existsSync(file)) return out;
 
   for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
-    const e = JSON.parse(line) as { event: string; answered?: { unverifiable: string[]; decisions: string[] } };
+    const e = JSON.parse(line) as { event: string; number?: string; answered?: { unverifiable: string[]; decisions: string[] } };
 
-    if ((e.event === "pr-opened" || e.event === "pr-adopted") && e.answered) {
+    if ((e.event === "pr-opened" || e.event === "pr-adopted") && e.number === number && e.answered) {
       e.answered.unverifiable.forEach((c) => out.unverifiable.add(c));
       e.answered.decisions.forEach((d) => out.decisions.add(d));
     }
@@ -271,7 +271,7 @@ function adoptPr(
   approve: string | undefined,
   cwd: string,
 ): Result {
-  const before = answeredBefore(dir);
+  const before = answeredBefore(dir, pr.number);
   const newUnverifiable = unverifiable.filter((c) => !before.unverifiable.has(c.criterion));
   const newDecisions = decisions.filter((d) => !before.decisions.has(d.id));
   const asked = newUnverifiable.length > 0 || newDecisions.length > 0;
@@ -332,6 +332,19 @@ export function createPr(
   // A pull request already open (opened by hand, by a call that timed out after the forge took it, or
   // before a CI fix) is the task's: adopted on a built task once it passes the same gates (#48).
   if (existing && existing.state === "open" && task.state === "in_review") {
+    // A commit pushed while in review is on the pull request already: it needs the judge and both lenses too.
+    const now = git(cwd, "rev-parse", "HEAD").out;
+    const spec = specHash(tracker, task.issue);
+    const judged = verdictGate(dir, task.issue, now, spec).problem;
+    const reviewed = judged ? undefined : reviewGate(dir, task.issue, now, spec).problem;
+
+    if (judged || reviewed) {
+      return act(
+        `${judged ? "the judge" : "the review"} does not allow it yet: ${judged ?? reviewed}`,
+        `${toBuilt(task)}, then run the judge and both lenses on it`,
+      );
+    }
+
     return done({ task: readState(dir), pr: existing, created: false });
   }
 
