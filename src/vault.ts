@@ -146,6 +146,9 @@ export function writeNote(
 
     if (!project) return { note: "none" };
 
+    // The vault's folder must be there: a typo or a disk not mounted gets no note made up for it.
+    if (!isDir(join(project, ".."))) return { note: "not written", findings: [`the vault folder ${join(project, "..")} does not exist`] };
+
     const found = findNote(project, task.issue);
 
     if (found) return { note: found, written: false };

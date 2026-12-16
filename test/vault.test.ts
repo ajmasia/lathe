@@ -7,7 +7,8 @@ import type { TaskState } from "../src/task.ts";
 import { fileName, notePath } from "../src/vault.ts";
 import { resumeTask } from "../src/work.ts";
 import { call, cycle } from "./harness.ts";
-import { lth, tempDir } from "./helpers.ts";
+import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
+import { ghState, standIns, withStandIns } from "./trackers.ts";
 
 type T = Parameters<typeof tempDir>[0];
 
@@ -177,4 +178,35 @@ test("a fix goes under Bugs, and a title is named as ai-rig names it: safe chara
   assert.equal(fileName("7", "a/b: [c]^ d?"), "7 - a b c d.md");
   assert.equal(fileName("7", "x".repeat(100)), `7 - ${"x".repeat(80)}.md`);
   assert.equal(fileName("7", "###"), "7 - untitled.md");
+});
+
+test("a vault folder that does not exist gets no note made up for it", (t) => {
+  const c = merged(t, true);
+
+  updateUserConfig((doc) => setValue(doc, "vault", join(c.root, "typo")));
+
+  const r = c.close();
+
+  assert.equal(r.code, 0);
+  assert.equal(r.data.note.note, "not written");
+  assert.match(r.data.note.findings[0], /does not exist/);
+  assert.ok(!existsSync(join(c.root, "typo")));
+});
+
+test("lth issue names the project wiki's index before any task is started", (t) => {
+  const home = tempDir(t);
+  const vault = tempDir(t);
+  const env = withStandIns(isolatedEnv(home), standIns(t, ghState()), { FAKE_AGENT_LOG: join(home, "agent.log") });
+  const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
+
+  mkdirSync(join(vault, "lathe", "wiki"), { recursive: true });
+  writeFileSync(join(vault, "lathe", "wiki", "index.md"), "# lathe wiki\n");
+  assert.equal(lth(repo, env, "issue", "6").json.data.wiki, undefined, "no vault set");
+  lth(repo, env, "config", "--user", "set", "vault", vault);
+  lth(repo, env, "config", "set", "vault.project", "lathe");
+
+  const r = lth(repo, env, "issue", "6");
+
+  assert.equal(r.code, 0);
+  assert.equal(r.json.data.wiki, join(vault, "lathe", "wiki", "index.md"));
 });

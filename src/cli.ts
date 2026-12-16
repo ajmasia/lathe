@@ -22,6 +22,7 @@ import { refuseInTaskSession, reportTask } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { moveCommand, resumeTask, startTask } from "./work.ts";
+import { wikiIndex } from "./vault.ts";
 
 interface Command {
   name: string;
@@ -170,7 +171,11 @@ const commands: Command[] = [
 
       const tracker = trackerFor(process.cwd());
 
-      return screenedIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), process.cwd(), subagent(adapterFor()));
+      const read = screenedIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), process.cwd(), subagent(adapterFor()));
+      const wiki = wikiIndex(process.cwd());
+
+      // The project wiki's index, for the grill to read before any task is started.
+      return wiki && read.data && typeof read.data === "object" ? { ...read, data: { ...read.data, wiki } } : read;
     },
   },
   {
