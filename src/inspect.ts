@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
-import { isAbsolute, join, normalize, relative } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { RawIssue, Tracker } from "./contract.ts";
@@ -326,7 +326,13 @@ function present(path: string): boolean {
  * that held nothing git listed or tracked before. A link is removed itself, never what it points to.
  * One that cannot be removed stays, and the comparison after reports it.
  */
-function removeLeftovers(checkout: string, leftovers: string[], before: ReturnType<typeof filesOf>, topBefore: Set<string>): string[] {
+export function removeLeftovers(
+  checkout: string,
+  leftovers: string[],
+  before: ReturnType<typeof filesOf>,
+  topBefore: Set<string>,
+  after: ReturnType<typeof filesOf> = filesOf(checkout),
+): string[] {
   const removed: string[] = [];
   const listed = [...before.keys()];
   const existed = (folder: string) =>
@@ -334,7 +340,9 @@ function removeLeftovers(checkout: string, leftovers: string[], before: ReturnTy
     listed.some((p) => p === `${folder}/` || p.startsWith(`${folder}/`)) ||
     git(checkout, "ls-files", "--", folder).out !== "";
 
-  for (const path of filesOf(checkout).keys()) {
+  const root = realpathSync(checkout);
+
+  for (const path of after.keys()) {
     if (before.has(path)) continue;
 
     const parts = path.replace(/\/$/, "").split("/");
@@ -348,6 +356,10 @@ function removeLeftovers(checkout: string, leftovers: string[], before: ReturnTy
 
     try {
       const full = join(checkout, folder);
+      const parent = dirname(folder);
+
+      // A folder above it that became a link since the listing would take the removal outside the checkout.
+      if (realpathSync(join(checkout, parent)) !== join(root, parent)) continue;
 
       if (lstatSync(full).isSymbolicLink()) unlinkSync(full);
       else rmSync(full, { recursive: true, force: true });

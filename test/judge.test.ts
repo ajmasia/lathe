@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specHash, specOf, verdictGate } from "../src/judge.ts";
-import { git, lth } from "./helpers.ts";
+import { git, lth, tempDir } from "./helpers.ts";
+import { removeLeftovers } from "../src/inspect.ts";
 import { built, setup } from "./cycle.ts";
 import { cycle, issueOf } from "./harness.ts";
 
@@ -788,4 +789,21 @@ test("a sandbox folder lth cannot remove is a change the judge made, not a crash
 
   assert.equal(r.code, 3, JSON.stringify(r));
   assert.match(c.events(), /"event":"judge-wrote","what":"files: \.claude\/\.cc-writes\/x"/);
+});
+
+test("a folder above the agent's own one that became a link is not followed: nothing outside the checkout is removed", (t) => {
+  const checkout = tempDir(t);
+  const outside = tempDir(t);
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(join(outside, ".claude"));
+  writeFileSync(join(outside, ".claude", "keep"), "x\n");
+  symlinkSync(outside, join(checkout, "pkg"));
+
+  // As if git had listed pkg/.claude/ as new, and pkg became a link to another folder afterwards.
+  const listed = new Map([["pkg/.claude/.cc-writes/x", { kind: "??" }]]);
+  const removed = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed);
+
+  assert.deepEqual(removed, []);
+  assert.ok(existsSync(join(outside, ".claude", "keep")));
 });
