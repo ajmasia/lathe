@@ -1,15 +1,37 @@
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
+import { setValue, updateRepoConfig } from "../src/config.ts";
+import { gitFacts } from "../src/gitfacts.ts";
+import { repoIdentity } from "../src/identity.ts";
+import { done } from "../src/output.ts";
 import { nfc, sameName } from "../src/text.ts";
+import { call, useHome } from "./harness.ts";
 import { git, isolatedEnv, lth, lthAsync, makeRepo, tempDir } from "./helpers.ts";
 
-function upstreamAndClone(t: Parameters<typeof tempDir>[0], base = "main") {
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
+type T = Parameters<typeof tempDir>[0];
+
+/**
+ * In-process: a home of the test's own, where asking a remote over ssh fails at once (nothing reaches
+ * the network); with `ownSsh`, git asks with the ssh it would pick by itself.
+ */
+function home(t: T, ownSsh = false) {
+  const { home: dir, env } = useHome(t);
+
+  if (ownSsh) delete process.env.GIT_SSH_COMMAND;
+
+  // For lth itself, the same home with nothing else set.
+  return { env, cli: isolatedEnv(dir) };
+}
+
+/** `lth git` in-process. */
+const facts = (cwd: string, base?: string) => call(() => done(gitFacts(cwd, base)));
+
+function upstreamAndClone(t: T, base = "main") {
+  const { env, cli } = home(t);
   const upstream = tempDir(t);
 
   git(upstream, env, "init", "-q", "-b", base);
@@ -19,19 +41,19 @@ function upstreamAndClone(t: Parameters<typeof tempDir>[0], base = "main") {
 
   git(upstream, env, "clone", "-q", upstream, clone);
 
-  return { home, env, upstream, clone };
+  return { env, cli, upstream, clone };
 }
 
 test("facts: root, main worktree, branch and base from a normal clone", (t) => {
-  const { env, clone } = upstreamAndClone(t, "trunk");
-  const r = lth(clone, env, "git");
+  const { clone } = upstreamAndClone(t, "trunk");
+  const r = facts(clone);
 
   assert.equal(r.code, 0);
-  assert.equal(r.json.data.root, clone);
-  assert.equal(r.json.data.mainWorktree, clone);
-  assert.equal(r.json.data.branch, "trunk");
-  assert.equal(r.json.data.base, "trunk");
-  assert.equal(r.json.data.baseSource, "origin/HEAD");
+  assert.equal(r.data.root, clone);
+  assert.equal(r.data.mainWorktree, clone);
+  assert.equal(r.data.branch, "trunk");
+  assert.equal(r.data.base, "trunk");
+  assert.equal(r.data.baseSource, "origin/HEAD");
 });
 
 test("base: without origin/HEAD it comes from what the remote reports", (t) => {
@@ -46,50 +68,44 @@ test("base: without origin/HEAD it comes from what the remote reports", (t) => {
   git(clone, env, "remote", "set-head", "origin", "-d");
   assert.throws(() => git(clone, env, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"), "no origin/HEAD");
 
-  const r = lth(clone, env, "git");
+  const r = facts(clone);
 
-  assert.equal(r.json.data.base, "trunk");
-  assert.equal(r.json.data.baseSource, "remote");
+  assert.equal(r.data.base, "trunk");
+  assert.equal(r.data.baseSource, "remote");
 });
 
 test("base: an unreachable remote does not hang and falls back to main or master", (t) => {
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
+  const { env } = home(t, true);
   const repo = makeRepo(tempDir(t), env, "ssh://git@unreachable.invalid/x/y.git");
   const start = Date.now();
-  const r = lth(repo, env, "git");
+  const r = facts(repo);
 
   assert.ok(Date.now() - start < 15_000);
-  assert.equal(r.json.data.base, "main");
-  assert.equal(r.json.data.baseSource, "local");
+  assert.equal(r.data.base, "main");
+  assert.equal(r.data.baseSource, "local");
 });
 
-test("base: the repo's config and --base win", (t) => {
-  const { env, clone } = upstreamAndClone(t);
+test("base: the repo's config wins, and through lth --base wins over it", (t) => {
+  const { env, cli, clone } = upstreamAndClone(t);
 
   git(clone, env, "branch", "develop");
   git(clone, env, "branch", "release");
-  lth(clone, env, "config", "set", "git.base", "develop");
-  assert.equal(lth(clone, env, "git").json.data.base, "develop");
-  assert.equal(lth(clone, env, "git").json.data.baseSource, "config");
-  assert.equal(lth(clone, env, "git", "--base", "release").json.data.base, "release");
+  updateRepoConfig(repoIdentity(clone).id, (doc) => setValue(doc, "git.base", "develop"));
+  assert.deepEqual([facts(clone).data.base, facts(clone).data.baseSource], ["develop", "config"]);
+
+  const r = lth(clone, cli, "git", "--base", "release");
+
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.deepEqual([r.json.data.base, r.json.data.baseSource], ["release", "option"]);
 });
 
 test("review 1: a base with no branch to measure from asks to act, it is not an empty success", (t) => {
-  const { env, clone } = upstreamAndClone(t);
-  const r = lth(clone, env, "git", "--base", "mian");
+  const { clone } = upstreamAndClone(t);
+  const r = facts(clone, "mian");
 
   assert.equal(r.code, 3);
-  assert.match(r.json.error ?? "", /mian/);
-  assert.match(r.json.hint ?? "", /fetch|--base/);
-});
-
-test("review 1: an empty --base is refused", (t) => {
-  const { env, clone } = upstreamAndClone(t);
-  const r = lth(clone, env, "git", "--base", "");
-
-  assert.equal(r.code, 1);
-  assert.match(r.json.error ?? "", /--base needs a value/);
+  assert.match(r.error ?? "", /mian/);
+  assert.match(r.hint ?? "", /fetch|--base/);
 });
 
 test("review 1: a base with unpushed commits does not count them as the branch's own", (t) => {
@@ -108,27 +124,10 @@ test("review 1: a base with unpushed commits does not count them as the branch's
   git(clone, env, "add", "f.txt");
   git(clone, env, "commit", "-q", "-m", "F");
 
-  const r = lth(clone, env, "git", "--base", "base1").json.data;
+  const r = facts(clone, "base1").data;
 
   assert.equal(r.mergeBase, git(clone, env, "rev-parse", "base1"));
   assert.deepEqual(r.changed, ["f.txt"]);
-});
-
-test("review 1: a remote that accepts the connection and then stalls does not hang", async (t) => {
-  const server = createServer(() => {});
-
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  t.after(() => server.close());
-
-  const port = (server.address() as AddressInfo).port;
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
-  const repo = makeRepo(tempDir(t), env, `ssh://git@127.0.0.1:${port}/x/y.git`);
-  const start = Date.now();
-  const r = await lthAsync(repo, env, "git");
-
-  assert.ok(Date.now() - start < 20_000, `took ${Date.now() - start} ms`);
-  assert.equal(r.json.data.base, "main");
 });
 
 test("facts: the same from a subdirectory and a linked worktree, whose main worktree is the clone", (t) => {
@@ -141,12 +140,12 @@ test("facts: the same from a subdirectory and a linked worktree, whose main work
 
   git(clone, env, "worktree", "add", "-q", wt, "-b", "feature");
 
-  const fromSub = lth(sub, env, "git").json.data;
+  const fromSub = facts(sub).data;
 
   assert.equal(fromSub.root, clone);
   assert.equal(fromSub.base, "main");
 
-  const fromWt = lth(wt, env, "git").json.data;
+  const fromWt = facts(wt).data;
 
   assert.equal(fromWt.root, wt);
   assert.equal(fromWt.mainWorktree, clone);
@@ -158,7 +157,7 @@ test("facts: a detached HEAD has no branch", (t) => {
   const { env, clone } = upstreamAndClone(t);
 
   git(clone, env, "checkout", "-q", "--detach");
-  assert.equal(lth(clone, env, "git").json.data.branch, null);
+  assert.equal(facts(clone).data.branch, null);
 });
 
 test("merge base: measured from the moved remote base, not a stale local one", (t) => {
@@ -174,7 +173,7 @@ test("merge base: measured from the moved remote base, not a stale local one", (
 
   assert.notEqual(git(clone, env, "rev-parse", "main"), originMain, "local main is stale");
 
-  const r = lth(clone, env, "git").json.data;
+  const r = facts(clone).data;
 
   assert.equal(r.mergeBase, originMain);
   assert.deepEqual(r.changed, []);
@@ -184,12 +183,12 @@ test("changed files: non-ASCII names come unquoted and in NFC, whatever form the
   const { env, clone } = upstreamAndClone(t);
 
   git(clone, env, "checkout", "-q", "-b", "feature");
-  writeFileSync(join(clone, "résumé.md"), "x\n");
+  writeFileSync(join(clone, "résumé.md"), "x\n");
   writeFileSync(join(clone, "plain.md"), "y\n");
   git(clone, env, "add", "-A");
   git(clone, env, "commit", "-q", "-m", "files");
 
-  const r = lth(clone, env, "git").json.data;
+  const r = facts(clone).data;
 
   assert.ok(!r.changed.some((f: string) => f.includes("\\")), "unquoted");
   assert.deepEqual(r.changed.map(nfc).sort(), ["plain.md", "résumé.md"]);
@@ -197,9 +196,8 @@ test("changed files: non-ASCII names come unquoted and in NFC, whatever form the
 });
 
 test("paths: a repo under a non-ASCII directory, in NFD on disk, is found as it is on disk and compares equal to NFC", (t) => {
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
-  const dir = join(tempDir(t), "répö");
+  const { env } = home(t);
+  const dir = join(tempDir(t), "répö");
 
   mkdirSync(dir);
   makeRepo(dir, env, "git@github.com:o/r.git");
@@ -208,72 +206,33 @@ test("paths: a repo under a non-ASCII directory, in NFD on disk, is found as it 
 
   mkdirSync(sub);
 
-  const r = lth(sub, env, "git");
+  const r = facts(sub);
 
   assert.equal(r.code, 0);
-  assert.equal(r.json.data.root, dir);
-  assert.ok(existsSync(r.json.data.root));
-  assert.ok(sameName(r.json.data.root, join(dir.slice(0, dir.lastIndexOf("/")), "répö")));
+  assert.equal(r.data.root, dir);
+  assert.ok(existsSync(r.data.root));
+  assert.ok(sameName(r.data.root, join(dir.slice(0, dir.lastIndexOf("/")), "répö")));
 
   const wt = join(tempDir(t), "wörk tree");
 
   git(dir, env, "worktree", "add", "-q", wt, "-b", "w");
 
-  const fromWt = lth(wt, env, "git").json.data;
+  const fromWt = facts(wt).data;
 
   assert.equal(fromWt.mainWorktree, dir);
   assert.equal(fromWt.root, wt);
 });
 
-test("cli: unknown options and options without values are refused before anything runs", (t) => {
-  const { env, clone } = upstreamAndClone(t);
-  const unknown = lth(clone, env, "git", "--nope");
+test("cli: unknown options, options without values, empty values and extra arguments are refused before anything runs", (t) => {
+  const { cli, clone } = upstreamAndClone(t);
+  const unknown = lth(clone, cli, "git", "--nope");
 
   assert.equal(unknown.code, 1);
   assert.match(unknown.json.error ?? "", /unknown option --nope/);
   assert.match(unknown.json.hint ?? "", /lth git/);
-  assert.equal(lth(clone, env, "git", "--base").code, 1);
-  assert.equal(lth(clone, env, "repo", "--force").code, 1);
-});
-
-test("review 1: a top directory whose name ends in a space keeps it", (t) => {
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
-  const dir = join(tempDir(t), "proj ");
-
-  mkdirSync(dir);
-  makeRepo(dir, env, "git@github.com:o/r.git");
-
-  const r = lth(dir, env, "git").json.data;
-
-  assert.equal(r.root, dir);
-  assert.equal(r.mainWorktree, dir);
-});
-
-test("review 2: the repo's core.sshCommand is used to ask the remote", (t) => {
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
-  const repo = makeRepo(tempDir(t), env, "ssh://git@example.invalid/x/y.git");
-  const mark = join(tempDir(t), "used");
-  const fake = join(tempDir(t), "fake-ssh");
-
-  writeFileSync(fake, `#!/bin/sh\necho "$@" > '${mark}'\nexit 1\n`, { mode: 0o755 });
-  git(repo, env, "config", "core.sshCommand", fake);
-  lth(repo, env, "git");
-  assert.ok(existsSync(mark), "core.sshCommand ran");
-  assert.match(readFileSync(mark, "utf8"), /BatchMode=yes/);
-});
-
-test("review 2: a base named as origin/<branch> is the remote branch", (t) => {
-  const { env, clone } = upstreamAndClone(t);
-  const r = lth(clone, env, "git", "--base", "origin/main");
-
-  assert.equal(r.code, 0);
-  assert.equal(r.json.data.base, "main");
-});
-
-test("review 2: extra arguments are refused", (t) => {
-  const { env, clone } = upstreamAndClone(t);
+  assert.equal(lth(clone, cli, "git", "--base").code, 1);
+  assert.equal(lth(clone, cli, "repo", "--force").code, 1);
+  assert.equal(lth(clone, cli, "git", "--base", "").code, 1, "an empty --base");
 
   for (const args of [
     ["git", "develop"],
@@ -281,21 +240,51 @@ test("review 2: extra arguments are refused", (t) => {
     ["doctor", "x"],
     ["help", "x"],
   ]) {
-    const r = lth(clone, env, ...args);
+    const r = lth(clone, cli, ...args);
 
     assert.equal(r.code, 1, args.join(" "));
     assert.match(r.json.error ?? "", /unexpected argument/);
   }
 });
 
-test("review 2: lth repo keeps a top directory name ending in a space", (t) => {
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
+test("review 1: a top directory whose name ends in a space keeps it, in the facts and in the repo's id", (t) => {
+  const { env } = home(t);
   const dir = join(tempDir(t), "proj ");
 
   mkdirSync(dir);
-  makeRepo(dir, env);
-  assert.equal(lth(dir, env, "repo").json.data.root, dir);
+  makeRepo(dir, env, "git@github.com:o/r.git");
+
+  const r = facts(dir).data;
+
+  assert.equal(r.root, dir);
+  assert.equal(r.mainWorktree, dir);
+
+  const bare = join(tempDir(t), "bare ");
+
+  mkdirSync(bare);
+  makeRepo(bare, env);
+  assert.equal(repoIdentity(bare).root, bare);
+});
+
+test("review 2: the repo's core.sshCommand is used to ask the remote", (t) => {
+  const { env } = home(t, true);
+  const repo = makeRepo(tempDir(t), env, "ssh://git@example.invalid/x/y.git");
+  const mark = join(tempDir(t), "used");
+  const fake = join(tempDir(t), "fake-ssh");
+
+  writeFileSync(fake, `#!/bin/sh\necho "$@" > '${mark}'\nexit 1\n`, { mode: 0o755 });
+  git(repo, env, "config", "core.sshCommand", fake);
+  facts(repo);
+  assert.ok(existsSync(mark), "core.sshCommand ran");
+  assert.match(readFileSync(mark, "utf8"), /BatchMode=yes/);
+});
+
+test("review 2: a base named as origin/<branch> is the remote branch", (t) => {
+  const { clone } = upstreamAndClone(t);
+  const r = facts(clone, "origin/main");
+
+  assert.equal(r.code, 0);
+  assert.equal(r.data.base, "main");
 });
 
 test("review 3: a tag named like the branch does not change the branch's name", (t) => {
@@ -304,7 +293,7 @@ test("review 3: a tag named like the branch does not change the branch's name", 
   git(clone, env, "checkout", "-q", "-b", "v1");
   git(clone, env, "tag", "v1");
 
-  assert.equal(lth(clone, env, "git").json.data.branch, "v1");
+  assert.equal(facts(clone).data.branch, "v1");
 });
 
 test("review 3: a local branch called origin/<x> does not hide origin/HEAD", (t) => {
@@ -312,33 +301,52 @@ test("review 3: a local branch called origin/<x> does not hide origin/HEAD", (t)
 
   git(clone, env, "branch", "origin/trunk");
 
-  const r = lth(clone, env, "git").json.data;
+  const r = facts(clone).data;
 
   assert.equal(r.base, "trunk");
   assert.equal(r.baseSource, "origin/HEAD");
 });
 
-test("review 3: an HTTP remote that stalls leaves no git process behind", async (t) => {
-  const sockets = new Set<Socket>();
-  const server = createServer((socket) => sockets.add(socket));
+// Each waits out git's own timeout, so they wait side by side; lth runs as a process here, so the test
+// can serve the remote meanwhile and see what lth leaves behind.
+describe("a remote that stalls", { concurrency: true }, () => {
+  test("review 1: one that accepts the connection and then stalls does not hang", async (t) => {
+    const server = createServer(() => {});
 
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  t.after(() => {
-    for (const socket of sockets) socket.destroy();
-    server.close();
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    t.after(() => server.close());
+
+    const port = (server.address() as AddressInfo).port;
+    const env = isolatedEnv(tempDir(t));
+    const repo = makeRepo(tempDir(t), env, `ssh://git@127.0.0.1:${port}/x/y.git`);
+    const start = Date.now();
+    const r = await lthAsync(repo, env, "git");
+
+    assert.ok(Date.now() - start < 20_000, `took ${Date.now() - start} ms`);
+    assert.equal(r.json.data.base, "main");
   });
 
-  const port = (server.address() as AddressInfo).port;
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
-  const repo = makeRepo(tempDir(t), env, `http://127.0.0.1:${port}/x/y.git`);
+  test("review 3: an HTTP remote that stalls leaves no git process behind", async (t) => {
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => sockets.add(socket));
 
-  const r = await lthAsync(repo, env, "git");
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    t.after(() => {
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    });
 
-  assert.equal(r.json.data.base, "main");
-  await new Promise((done) => setTimeout(done, 300));
+    const port = (server.address() as AddressInfo).port;
+    const env = isolatedEnv(tempDir(t));
+    const repo = makeRepo(tempDir(t), env, `http://127.0.0.1:${port}/x/y.git`);
 
-  const left = spawnSync("pgrep", ["-f", `127.0.0.1:${port}`], { encoding: "utf8" }).stdout.trim();
+    const r = await lthAsync(repo, env, "git");
 
-  assert.equal(left, "", "no git helper left");
+    assert.equal(r.json.data.base, "main");
+    await new Promise((done) => setTimeout(done, 300));
+
+    const left = spawnSync("pgrep", ["-f", `127.0.0.1:${port}`], { encoding: "utf8" }).stdout.trim();
+
+    assert.equal(left, "", "no git helper left");
+  });
 });
