@@ -852,3 +852,19 @@ test("a planted file is a write even when git lists the agent's folder whole, an
 
   assert.deepEqual(scratch, { removed: [".claude"], wrote: [] }, "the scratch alone is no write");
 });
+
+test("an agent folder git lists whole that cannot be read through is left, and counts as a write", (t) => {
+  const checkout = tempDir(t);
+  const locked = join(checkout, ".claude", "locked");
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(join(checkout, ".claude", "settings.json"), "{}\n");
+  chmodSync(locked, 0o300);
+
+  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude/", { kind: "!!" }]]), [".cc-writes"]);
+
+  // Readable again before the test's folder is removed.
+  chmodSync(locked, 0o700);
+  assert.deepEqual(r, { removed: [], wrote: [".claude"] });
+});

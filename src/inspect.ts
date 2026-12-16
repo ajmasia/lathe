@@ -374,7 +374,10 @@ export function removeLeftovers(
 
       removed.push(folder);
     } catch {
-      // Left in place: the comparison that follows names it as a change.
+      // Left in place, and a write: git may list it whole as ignored, where the comparison would not see it.
+      const whole = after.has(`${folder}/`) || after.has(folder);
+
+      if (whole && !wrote.some((w) => w === folder || w.startsWith(`${folder}/`))) wrote.push(folder);
     }
   }
 
