@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { tempDir } from "./helpers.ts";
 
 const RUNNER = join(import.meta.dirname, "..", "src", "group-run.ts");
+// A process in a session of its own (outside the command's group) holding the output for 5 s; node
+// rather than setsid, which macOS lacks.
+const LEAVES_GROUP = `'${process.execPath}' -e 'require("node:child_process").spawn("sleep", ["5"], { detached: true, stdio: "inherit" }).unref()'`;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -28,8 +31,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 
 test("once the command exited, a process outside its group holding the output does not stretch the wait past the limit", (t) => {
   const started = Date.now();
-  // The background sleep leaves the group (its own session) and keeps the output pipe open for 5 s.
-  const r = spawnSync(process.execPath, [RUNNER, "1000", "sh", "-c", "setsid sleep 5 & sleep 0.3; echo done"], {
+  const r = spawnSync(process.execPath, [RUNNER, "1000", "sh", "-c", `${LEAVES_GROUP}; echo done`], {
     cwd: tempDir(t),
     input: "",
     encoding: "utf8",
@@ -43,7 +45,7 @@ test("once the command exited, a process outside its group holding the output do
 
 test("a command out of time answers at the limit, even with its output held outside its group", (t) => {
   const started = Date.now();
-  const r = spawnSync(process.execPath, [RUNNER, "1000", "sh", "-c", "setsid sleep 5 & sleep 10"], {
+  const r = spawnSync(process.execPath, [RUNNER, "1000", "sh", "-c", `${LEAVES_GROUP}; sleep 10`], {
     cwd: tempDir(t),
     input: "",
     encoding: "utf8",
