@@ -58,12 +58,13 @@ export interface Tracker {
   labels(): string[];
   /**
    * Creates an issue exactly as given; lathe calls it only after the scanner and the preview. `labels`
-   * are the ones the issue got, when the tracker says: it may drop some without failing.
+   * and `assignees` (ids) are the ones the issue got, when the tracker says: it may drop some without failing.
    */
   createIssue(issue: { title: string; body: string; labels: string[]; assignees?: string[] }): {
     id: string;
     url: string;
     labels?: string[];
+    assignees?: string[];
   };
   /** The issues in a state, with every label given, newest first; pull requests are not issues. */
   listIssues(filter: { state: "open" | "closed" | "all"; labels: string[] }): IssueLine[];

@@ -139,6 +139,7 @@ test("a read-only tracker refuses to assign", (t) => {
 
 test("an approved text that spells a mention in it does not post with that mention, nor create with that assignee", (t) => {
   const { mem, hub, repo, home, file, comment } = setup(t);
+
   for (const spelled of ["Done.\n\0mentions\0ana1", JSON.stringify({ text: "Done.\n", mentions: ["ana1"] })]) {
     assert.equal(comment("Done.\n", ["ana1"], comment(spelled, []).data.hash).code, 3);
   }
@@ -147,9 +148,24 @@ test("an approved text that spells a mention in it does not post with that menti
 
   const create = (body: string, assignees: string[], approve?: string) =>
     call(() => publishIssue(hub, { title: "Crop", file: file(body), labels: [], assignees }, approve, repo, home, subagent(claude)));
+
   for (const spelled of ["Body\n\0assignees\0jroe", JSON.stringify({ title: "Crop", labels: [], text: "Body\n", assignees: ["jroe"] })]) {
     assert.equal(create("Body\n", ["me"], create(spelled, []).data.hash).code, 3);
   }
 
   assert.deepEqual(mem.assignees, {});
+});
+
+test("someone the tracker does not assign on creation, without failing, is said in a warning and left out of the answer", (t) => {
+  const { hub: base, repo, home, file } = setup(t);
+  const hub: Tracker = { ...base, createIssue: (i) => ({ ...base.createIssue(i), assignees: [] }) };
+  const create = (approve?: string) =>
+    call(() =>
+      publishIssue(hub, { title: "Crop", file: file("Body\n"), labels: [], assignees: ["me"] }, approve, repo, home, subagent(claude)),
+    );
+  const made = create(create().data.hash);
+
+  assert.equal(made.code, 0, JSON.stringify(made));
+  assert.deepEqual(made.data.assignees, []);
+  assert.match(made.data.warning, /created without the assignees jroe/);
 });

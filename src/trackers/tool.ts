@@ -197,7 +197,7 @@ export function toolTracker(
         throw e;
       }
 
-      const { id, url } = (answer ?? {}) as { id?: unknown; url?: unknown };
+      const { id, url, assignees: got } = (answer ?? {}) as { id?: unknown; url?: unknown; assignees?: unknown };
 
       // The adapter answered after doing something: the issue may exist even if the answer is wrong.
       if (typeof id !== "string" || id === "" || typeof url !== "string") {
@@ -206,7 +206,10 @@ export function toolTracker(
         throw new LthError(e.message, `${e.hint}; ${command} may have created it: look for the issue before running it again`);
       }
 
-      return { id, url };
+      // Who the adapter says it assigned, when it says so in the contract's shape.
+      const said = Array.isArray(got) && got.every((a) => typeof a === "string") ? { assignees: got as string[] } : {};
+
+      return { id, url, ...(assignees.length > 0 ? said : {}) };
     },
 
     listIssues({ state, labels }) {

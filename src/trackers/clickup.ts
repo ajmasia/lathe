@@ -408,7 +408,9 @@ export function clickupTracker({
       if (id === "")
         throw new LthError("ClickUp created the task but did not say its id", "look for it in the list before creating it again");
 
-      return { id, url: String(t.url ?? ""), labels: tagsOf(t) };
+      const assigned = ((t.assignees as { id?: unknown }[] | undefined) ?? []).map((a) => String(a.id));
+
+      return { id, url: String(t.url ?? ""), labels: tagsOf(t), ...(assignees.length > 0 ? { assignees: assigned } : {}) };
     },
 
     /**

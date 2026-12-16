@@ -185,7 +185,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
     },
 
     createIssue({ title, body, labels, assignees = [] }) {
-      let posted: { number: unknown; html_url: unknown; labels?: unknown[] };
+      let posted: { number: unknown; html_url: unknown; labels?: unknown[]; assignees?: { login?: unknown }[] };
       const asked = { title, body, labels, ...(assignees.length > 0 ? { assignees: assignees.map(login) } : {}) };
 
       try {
@@ -200,7 +200,14 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       // Without push access GitHub drops the labels and still creates the issue.
       const got = (posted.labels ?? []).map((l) => (typeof l === "string" ? l : String((l as { name: unknown }).name)));
 
-      return { id: String(posted.number), url: String(posted.html_url), labels: got };
+      const assigned = (posted.assignees ?? []).map((u) => String(u.login));
+
+      return {
+        id: String(posted.number),
+        url: String(posted.html_url),
+        labels: got,
+        ...(assignees.length > 0 ? { assignees: assigned } : {}),
+      };
     },
 
     listIssues({ state, labels }) {

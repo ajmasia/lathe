@@ -34,6 +34,8 @@ interface State {
   ignoreLabelRemoval?: boolean;
   /** GitHub fails to set a milestone (a server error). */
   failMilestone?: boolean;
+  /** GitHub drops the assignees of a new issue (a user without push access). */
+  dropAssignees?: boolean;
   /** GitHub drops the labels of a new issue (a user without push access). */
   dropLabels?: boolean;
   /** GitHub refuses to create an issue (HTTP 410, issues turned off). */
@@ -420,13 +422,14 @@ if (
     body: input.body ?? "",
     labels: state.dropLabels ? [] : (input.labels ?? []),
     comments: [],
-    ...(input.assignees ? { assignees: input.assignees } : {}),
+    ...(input.assignees && !state.dropAssignees ? { assignees: input.assignees } : {}),
   };
   save();
   out({
     number,
     html_url: `https://${state.host}/${repo}/issues/${number}`,
     labels: state.issues[`${repo}#${number}`]!.labels.map((name) => ({ name })),
+    assignees: (state.issues[`${repo}#${number}`]!.assignees ?? []).map((login) => ({ login })),
   });
 }
 

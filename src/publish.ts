@@ -145,6 +145,7 @@ export function resolvePeople(tracker: Tracker, asked: string[], members?: Perso
 
   for (const raw of asked) {
     const q = raw.trim().replace(/^@/, "").toLowerCase();
+
     const viewer = q === "me" ? tracker.viewer().toLowerCase() : undefined;
     const hits = members.filter((m) =>
       viewer !== undefined
@@ -390,7 +391,24 @@ export function publishIssue(
     ...(warning ? [warning] : []),
     ...(dropped.length > 0 ? [`created without the labels ${dropped.join(", ")}: the tracker dropped them (no right to label?)`] : []),
   ];
-  const answer = { tracker: tracker.name, id: made.id, url: made.url, labels: made.labels ?? asNamed, ...who, hash, created: true };
+  // GitHub drops an assignee it does not accept (no push access) and still creates the issue.
+  const assigned = made.assignees === undefined ? assignees : assignees.filter((p) => made.assignees!.includes(p.id));
+  const unassigned = assignees.filter((p) => !assigned.includes(p));
+
+  if (unassigned.length > 0)
+    notes.push(
+      `created without the assignees ${unassigned.map((p) => p.label).join(", ")}: the tracker dropped them (no right to assign?)`,
+    );
+
+  const answer = {
+    tracker: tracker.name,
+    id: made.id,
+    url: made.url,
+    labels: made.labels ?? asNamed,
+    ...(assignees.length > 0 ? { assignees: assigned.map((p) => p.label) } : {}),
+    hash,
+    created: true,
+  };
 
   try {
     recordEvent(cwd, { event: "published", kind: "issue", tracker: tracker.name, hash, id: made.id, url: made.url });

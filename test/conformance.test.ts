@@ -471,3 +471,13 @@ test("github: a mention is an @login before the text, assignees go by login, and
   assert.throws(() => forge.assign("6", { add: ["x y"], remove: [] }), /not a GitHub login/);
   assert.throws(() => forge.comment("6", "x", ["@evil"]), /not a GitHub login/);
 });
+
+test("github: an issue created with assignees says who GitHub assigned, which may be nobody", (t) => {
+  const { forge } = ghForge(t);
+
+  assert.deepEqual(forge.createIssue({ title: "x", body: "b", labels: [], assignees: ["jroe"] }).assignees, ["jroe"]);
+  assert.deepEqual(
+    ghForge(t, { dropAssignees: true }).forge.createIssue({ title: "x", body: "b", labels: [], assignees: ["jroe"] }).assignees,
+    [],
+  );
+});
