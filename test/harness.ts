@@ -6,7 +6,7 @@ import { setValue, updateRepoConfig } from "../src/config.ts";
 import type { CheckRun, Forge, PullRequest, RawIssue, Tracker } from "../src/contract.ts";
 import { closeTask, createPr, prChecks, pushTask } from "../src/deliver.ts";
 import { checkCriteria, judgeTask } from "../src/judge.ts";
-import { LthError, NotSupported, type Result } from "../src/output.ts";
+import { LthError, type Result } from "../src/output.ts";
 import { reviewTask, type Lens } from "../src/review.ts";
 import { taskDir } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
@@ -48,11 +48,12 @@ export function issueOf(criteria = ["It ships.", "It says so."]): RawIssue {
 type Pull = PullRequest & { title: string; body: string; draft: boolean; assignee: string };
 
 /**
- * A tracker and forge in memory, named `github` like the adapter that is both: the issues it holds, and
- * a record of what lth asked of it.
+ * A tracker and forge in memory, named `github` like the adapter that is both: the issues it holds, the
+ * repo's labels and milestones, and a record of what lth asked of it.
  */
-export function memHub(issues: RawIssue[] = [issueOf()]) {
+export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string[]; milestones?: string[] } = {}) {
   const store = new Map(issues.map((i) => [i.id, structuredClone(i)]));
+  const milestoneOf: Record<string, string | null> = {};
   const posted: { id: string; body: string }[] = [];
   const statuses: { id: string; status: string }[] = [];
   const closed: string[] = [];
@@ -93,17 +94,38 @@ export function memHub(issues: RawIssue[] = [issueOf()]) {
 
       return "closed";
     },
-    labels: () => [],
-    createIssue: () => {
-      throw new NotSupported("the test hub", "create issues");
+    labels: () => [...(repo.labels ?? [])],
+    createIssue({ title, body, labels }) {
+      const id = String(Math.max(0, ...[...store.keys()].map(Number).filter(Number.isInteger)) + 1);
+      const url = `https://github.com/owner/repo/issues/${id}`;
+
+      store.set(id, { id, title, url, state: "open", author: "jroe", labels: [...labels], body, comments: [] });
+
+      return { id, url, labels: [...labels] };
     },
-    listIssues: () => [],
-    editIssue: () => {
-      throw new NotSupported("the test hub", "edit issues");
+    // Newest first, as GitHub lists them.
+    listIssues: ({ state, labels }) =>
+      [...store.values()]
+        .filter((i) => (state === "all" || i.state === state) && labels.every((l) => i.labels.includes(l)))
+        .sort((a, b) => Number(b.id) - Number(a.id))
+        .map(({ id, title, state, author, labels }) => ({ id, title, state, author, labels: [...labels] })),
+    editIssue(id, change) {
+      Object.assign(issue(id), change);
+
+      return { url: issue(id).url };
     },
-    changeLabels: () => [],
-    milestones: () => [],
-    setMilestone: () => undefined,
+    changeLabels(id, { add, remove }) {
+      const found = issue(id);
+
+      found.labels = [...found.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !found.labels.includes(l))];
+
+      return [...found.labels];
+    },
+    milestones: () => [...(repo.milestones ?? [])],
+    setMilestone(id, milestone) {
+      issue(id);
+      milestoneOf[id] = milestone;
+    },
     pullRequest: (head) => {
       const pr = pulls.filter((p) => p.head === head).at(-1);
 
@@ -121,7 +143,7 @@ export function memHub(issues: RawIssue[] = [issueOf()]) {
     requiredChecks: (base) => required[base],
   };
 
-  return { hub, store, posted, statuses, closed, pulls, checks, required };
+  return { hub, store, posted, statuses, closed, pulls, checks, required, milestoneOf };
 }
 
 /** The stand-in subagent's light pass, in-process: a criterion with a vague word in it is not checkable. */
