@@ -415,7 +415,8 @@ export function clickupTracker({
           });
         }
 
-        if (answer.last_page !== false || got.length < TASKS_PAGE) break;
+        // A short page is the last too: an answer without last_page must not stop at the first page.
+        if (answer.last_page === true || got.length < TASKS_PAGE) break;
       }
 
       const want = labels.map((l) => l.toLowerCase());

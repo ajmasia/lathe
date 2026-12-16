@@ -582,6 +582,15 @@ test("the list is read over every page, newest first, with closed tasks only whe
   assert.deepEqual(Object.keys(both[0]!).sort(), ["author", "id", "labels", "state", "title"]);
 });
 
+test("without last_page, the list is still read until a short page", (t) => {
+  const state = clickupState(0);
+
+  state.noLastPage = true;
+  state.tasks = Array.from({ length: 150 }, (_, i) => ({ ...state.tasks[0]!, id: `86x${i}`, custom_id: `PD-${i}` }));
+
+  assert.equal(adapter(t, state).tracker.listIssues({ state: "all", labels: [] }).length, 150);
+});
+
 test("an edit sends only the name and the Markdown description; tags change one call each, a name with spaces encoded", (t) => {
   const { tracker, read } = adapter(t, clickupState(0));
 

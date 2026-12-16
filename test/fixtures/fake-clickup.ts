@@ -44,6 +44,8 @@ export interface ClickUpState {
   requests: { method: string; path: string; auth?: string; body?: unknown }[];
   /** What a refused token is told, `Token invalid` by default. */
   authErr?: string;
+  /** Leave `last_page` out of Get Tasks, which ClickUp documents but lathe must not depend on. */
+  noLastPage?: boolean;
   /** Answer every write with this status and no change, as a server that failed after or before taking it. */
   failWrites?: number;
 }
@@ -163,7 +165,7 @@ const server = createServer((req, res) => {
         return { ...shown, list: { id: t.list } };
       });
 
-      return send(200, { tasks: slice, last_page: (page + 1) * 100 >= all.length });
+      return send(200, { tasks: slice, ...(state.noLastPage ? {} : { last_page: (page + 1) * 100 >= all.length }) });
     }
 
     if (kind === "comment" && sub === "reply" && req.method === "GET") {
