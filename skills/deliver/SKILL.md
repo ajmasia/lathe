@@ -44,7 +44,8 @@ do.
      Tell the user and change nothing.
   3. `unknown`: read the failing job. Flaky (a timeout, the network, the runner, nothing this change
      touches): `lth pr checks <id> --rerun` once, then wait again. `red-after-rerun` (red again after
-     that): hand it to the user. Never run it again a second time.
+     that): hand it to the user. Never run it again a second time. `rerun-starting` (read within two
+     minutes of the rerun): the forge may still show the old failure; wait again.
   4. Caused by this change: the fix loop below.
 
   The fix loop: `lth work move <id> building`, fix it with a test, commit,
