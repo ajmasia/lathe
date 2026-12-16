@@ -4,7 +4,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { messageOf, messageProblem } from "../src/commitmsg.ts";
-import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
+import { setValue, updateRepoConfig } from "../src/config.ts";
+import { claude } from "../src/agent/claude.ts";
+import { preTool } from "../src/hook.ts";
+import { withEnv } from "./harness.ts";
+import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
 
 const bin = join(import.meta.dirname, "..", "bin", "lth.js");
 const LIMITS = { subjectMax: 72, bodyMaxLines: 10 };
@@ -29,15 +33,26 @@ function setup(t: T) {
   return { home, env, repo };
 }
 
-function bash(env: NodeJS.ProcessEnv, repo: string, command: string) {
-  const input = JSON.stringify({ hook_event_name: "PreToolUse", cwd: repo, tool_name: "Bash", tool_input: { command } });
-  const r = spawnSync(process.execPath, [bin, "hook", "pre-tool"], { input, env, encoding: "utf8" });
-  const out = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+const input = (repo: string, command: string) =>
+  JSON.stringify({ hook_event_name: "PreToolUse", cwd: repo, tool_name: "Bash", tool_input: { command } });
+
+function answer(stdout: string) {
+  const out = stdout.trim() ? JSON.parse(stdout) : {};
 
   return {
     decision: out.hookSpecificOutput?.permissionDecision as string | undefined,
     reason: (out.hookSpecificOutput?.permissionDecisionReason ?? "") as string,
   };
+}
+
+/** The hook as the agent runs it, for a Bash call in `repo`. */
+function bashProcess(env: NodeJS.ProcessEnv, repo: string, command: string) {
+  return answer(spawnSync(process.execPath, [bin, "hook", "pre-tool"], { input: input(repo, command), env, encoding: "utf8" }).stdout);
+}
+
+/** The hook's answer in-process, with process.env exactly `env` meanwhile. */
+function bash(env: NodeJS.ProcessEnv, repo: string, command: string) {
+  return answer(withEnv(env, () => preTool(claude, JSON.parse(input(repo, command)))).stdout);
 }
 
 const long = "feat(gate): " + "x".repeat(70);
@@ -103,15 +118,15 @@ test("git's whitespace cleanup is applied before counting", () => {
   assert.equal(messageProblem("\n\nfeat: a   \n\n\n\nwhy\n\n", LIMITS), undefined);
 });
 
-test("the hook denies an agent's commit with a long subject and lets a short one through", (t) => {
+test("through lth, the hook denies an agent's commit with a long subject and lets a short one through", (t) => {
   const { env, repo } = setup(t);
-  const denied = bash(env, repo, `git commit -m '${long}'`);
+  const denied = bashProcess(env, repo, `git commit -m '${long}'`);
 
   assert.equal(denied.decision, "deny");
   assert.match(denied.reason, /82 characters/);
   assert.match(denied.reason, /Recover:/);
 
-  assert.notEqual(bash(env, repo, "git commit -m 'feat(gate): short' -m 'Why, briefly.'").decision, "deny");
+  assert.notEqual(bashProcess(env, repo, "git commit -m 'feat(gate): short' -m 'Why, briefly.'").decision, "deny");
 });
 
 test("the hook checks -F files, several -m and heredocs, and lets through what it cannot read", (t) => {
@@ -171,8 +186,12 @@ test("a -F file the same command writes first is not read: what is on disk is th
 test("the limits come from the repo's config", (t) => {
   const { env, repo } = setup(t);
 
-  lth(repo, env, "config", "set", "git.subject_max", "20");
-  lth(repo, env, "config", "set", "git.body_max_lines", "1");
+  withEnv(env, () =>
+    updateRepoConfig("github.com/owner/repo", (doc) => {
+      setValue(doc, "git.subject_max", "20");
+      setValue(doc, "git.body_max_lines", "1");
+    }),
+  );
 
   assert.match(bash(env, repo, "git commit -m 'feat(gate): over twenty'").reason, /23 characters[^]*20/);
   assert.match(bash(env, repo, "git commit -m 'feat: a' -m 'one' -m 'two'").reason, /2 lines/);
