@@ -113,12 +113,6 @@ export function secondReview(tracker: Pick<Tracker, "name" | "visibility">, text
 }
 
 /**
- * Publishes a comment in two steps (ADR 0003, piece 4). Without `approve`: the scanner, the second
- * review where the destination needs one, then the exact text, the review and its hash back, exit 3,
- * nothing posted; the agent shows them to the user. With the hash the user approved: posted only if
- * the file still holds that exact text.
- */
-/**
  * `lth issue <id>`: the issue with what others wrote only as the security subagent's summary, its
  * instructions flagged; a subagent that failed is logged in the repo's event log.
  */
@@ -137,6 +131,12 @@ export function screenedIssue(marked: MarkedIssue, cwd: string, ask: Ask): Resul
   return done(issue);
 }
 
+/**
+ * Publishes a comment in two steps (ADR 0003, piece 4). Without `approve`: the scanner, the second
+ * review where the destination needs one, then the exact text, the review and its hash back, exit 3,
+ * nothing posted; the agent shows them to the user. With the hash the user approved: posted only if
+ * the file still holds that exact text.
+ */
 export function publishComment(
   tracker: Tracker,
   issue: string,
