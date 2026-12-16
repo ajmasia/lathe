@@ -17,6 +17,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- The tests of `judge`, `review` and `deliver` call the commands' functions in-process, on a task state prepared
+  with an in-memory tracker and forge (`test/harness.ts`), instead of running `lth` for every step; each file keeps
+  one whole cycle through `lth`. Duplicated tests and assertions on a message's wording alone are gone, and the
+  three files take about 50 s instead of about 255 s. `docs/testing.md` says what deserves a test and at which
+  level, and the build skill points to it.
 - CI's actions run on Node 24 (`actions/checkout` and `actions/setup-node` v7), so the jobs no longer warn that
   Node 20 is deprecated, and a new push to a pull request cancels the CI run it replaces; runs on `main` always
   finish.
