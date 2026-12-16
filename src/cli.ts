@@ -10,8 +10,7 @@ import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
-import { editIssue, labelIssue, listIssues, publishComment, publishIssue, testAdapter } from "./publish.ts";
-import { screenIssue } from "./screen.ts";
+import { editIssue, labelIssue, listIssues, publishComment, publishIssue, screenedIssue, testAdapter } from "./publish.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
@@ -156,18 +155,8 @@ const commands: Command[] = [
       if (id === undefined) return fail("which issue?", "lth issue <number>");
 
       const tracker = trackerFor(process.cwd());
-      const { issue, failed } = screenIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), subagent(adapterFor()));
 
-      if (failed) {
-        try {
-          recordEvent(repoIdentity(process.cwd()).id, { command: "issue", event: "screen-failed", error: failed });
-        } catch (e) {
-          // The warning about the subagent matters more than the log: it still reaches the agent.
-          issue.warning += `; it could not be recorded either (${e instanceof Error ? e.message : String(e)})`;
-        }
-      }
-
-      return done(issue);
+      return screenedIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), process.cwd(), subagent(adapterFor()));
     },
   },
   {
