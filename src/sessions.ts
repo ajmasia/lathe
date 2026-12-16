@@ -69,9 +69,26 @@ export function refuseInTaskSession(cwd: string, what: string): void {
  * else `cwd` itself.
  */
 export function checkoutFor(cwd: string, dir: string, task: TaskState): string {
-  if (!task.worktree || !existsSync(task.worktree) || inside(cwd, task.worktree)) return cwd;
+  if (!task.worktree) {
+    const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out;
 
-  const problem = reportProblem(dir, task, git(task.worktree, "rev-parse", "HEAD").out);
+    if (branch !== task.branch)
+      throw new LthError(`this checkout is on ${branch || "(detached)"}, not ${task.branch}`, `check out ${task.branch} first`, 3);
+
+    return cwd;
+  }
+
+  if (!existsSync(task.worktree))
+    throw new LthError(
+      `the worktree of task ${task.issue} is gone (${task.worktree})`,
+      `build it again with lth work start ${task.issue} --worktree, and report from its session`,
+      3,
+    );
+
+  if (inside(cwd, task.worktree)) return cwd;
+
+  // What is pushed is the branch, whatever the worktree has checked out.
+  const problem = reportProblem(dir, task, git(task.worktree, "rev-parse", `refs/heads/${task.branch}`).out);
 
   if (problem) throw new LthError(problem.error, problem.hint, 3);
 

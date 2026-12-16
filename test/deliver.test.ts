@@ -170,7 +170,7 @@ test("a rewritten branch is pushed only with --force, as a lease", (t) => {
   const plain = c.push();
 
   assert.equal(plain.code, 3);
-  assert.match(plain.hint ?? "", /lth work push --force/);
+  assert.match(plain.hint ?? "", /lth work push .*--force/);
   assert.notEqual(git(c.bare, c.env, "rev-parse", BRANCH), c.head());
   assert.equal(c.push(true).code, 0);
   assert.equal(git(c.bare, c.env, "rev-parse", BRANCH), c.head());

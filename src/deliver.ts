@@ -131,11 +131,11 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
         `the push was refused: ${first}`,
         force
           ? "the remote has commits this branch never saw: fetch, look at them, and rebase on them before pushing again"
-          : "the branch was rewritten or is behind its remote: after a rebase, lth work push --force",
+          : `the branch was rewritten or is behind its remote: after a rebase, lth work push ${quoted(task.issue)} --force`,
       );
     }
 
-    throw new LthError(`git push failed: ${first}`, "fix what git says, then lth work push again");
+    throw new LthError(`git push failed: ${first}`, `fix what git says, then lth work push ${quoted(task.issue)} again`);
   }
 
   const moved = task.state === "built" ? moveTask(dir, "delivering") : task;
@@ -305,7 +305,7 @@ function adoptPr(
   if (asked && approve !== hash) {
     return act(
       "the approved hash is not this one: the commit, the verdict or the review changed since its preview",
-      "preview it again: lth pr create",
+      `preview it again: lth pr create ${quoted(task.issue)}`,
     );
   }
 
@@ -355,7 +355,8 @@ export function createPr(
   const head = git(cwd, "rev-parse", "HEAD").out;
   const remote = git(cwd, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.branch}`).out;
 
-  if (head !== remote) return act(`${task.branch} on the remote is not this commit`, back("push it first: lth work push"));
+  if (head !== remote)
+    return act(`${task.branch} on the remote is not this commit`, back(`push it first: lth work push ${quoted(task.issue)}`));
 
   const spec = specHash(tracker, task.issue);
   const gate = verdictGate(dir, task.issue, head, spec);
@@ -422,7 +423,7 @@ export function createPr(
     (unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "") +
     (decisions.length > 0 ? `\n\ndecisions: ${decisions.map((d) => d.id).join(",")} @ ${head}` : "");
   const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
-  const again = `lth pr create --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
+  const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
 
   if (opts.approve === undefined) {
     const review = secondReview(forge, text, cwd, ask);
@@ -625,7 +626,7 @@ export function prChecks(
       }
 
       const hints: Record<Exclude<CiState, "green" | "failing">, string> = {
-        pending: opts.wait ? "still running at the timeout: wait again" : "wait for it: lth pr checks --wait",
+        pending: opts.wait ? "still running at the timeout: wait again" : `wait for it: lth pr checks ${quoted(task.issue)} --wait`,
         missing: given
           ? `required checks ${missing.join(", ")} have not reported ${opts.missingAfter} s after the others settled and may never report: tell the user`
           : `required checks have not reported yet (${missing.join(", ")}): wait again`,

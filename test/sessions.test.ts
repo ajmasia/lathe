@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { realpathSync, writeFileSync } from "node:fs";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { closeTask, createPr, prChecks, pushTask } from "../src/deliver.ts";
@@ -147,4 +147,55 @@ test("a report the branch moved past is refused, and one written before the judg
 
   assert.equal(again.code, 3, "the judge has not seen the new commit");
   assert.match(again.hint!, /lth judge 6/);
+});
+
+test("from the main checkout, the hints name the task, so the next command runs as written", (t) => {
+  const c = inWorktree(t);
+
+  c.report();
+  c.push();
+
+  const preview = c.pr();
+
+  assert.match(preview.hint!, /lth pr create '?6'? --title/);
+});
+
+test("the report is checked against the branch that is pushed, not what the worktree has checked out", (t) => {
+  const c = inWorktree(t);
+
+  c.report();
+  c.commit("b.txt");
+  git(c.wt, c.env, "checkout", "-q", "--detach", "HEAD~1");
+
+  const r = c.push();
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /report of task 6 is for/);
+});
+
+test("a task whose worktree is gone is refused from the main checkout, saying so", (t) => {
+  const c = inWorktree(t);
+
+  c.report();
+  rmSync(c.wt, { recursive: true, force: true });
+
+  const r = c.push();
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /worktree of task 6 is gone/);
+});
+
+test("a task without a worktree, named from a checkout on another branch, is refused instead of measured from it", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.judge();
+  c.review("code");
+  c.review("security");
+  git(c.repo, c.env, "checkout", "-q", "main");
+
+  const r = call(() => pushTask(c.repo, c.home, false, "6"));
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /this checkout is on main/);
 });
