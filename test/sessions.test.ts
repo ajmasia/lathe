@@ -125,7 +125,7 @@ test("from the main checkout, push, pull request, checks and close work on a tas
   assert.equal(opened.code, 0);
   c.mem.pulls[0]!.headSha = git(c.wt, c.env, "rev-parse", "HEAD");
   c.mem.checks[c.mem.pulls[0]!.headSha] = [{ name: "test", state: "success" }];
-  assert.equal(call(() => prChecks(c.mem.hub, c.repo, { issue: "6", wait: false, timeout: 10 })).code, 0);
+  assert.equal(call(() => prChecks(c.mem.hub, c.repo, { issue: "6", wait: false, timeout: 10, missingAfter: 600, rerun: false })).code, 0);
 
   c.mem.pulls[0]!.state = "merged";
   assert.equal(call(() => closeTask(c.mem.hub, c.mem.hub, "6", {}, c.repo, c.home, ask)).code, 0);
@@ -158,7 +158,7 @@ test("from the main checkout, the hints name the task, so the next command runs 
   const preview = c.pr();
 
   assert.match(
-    call(() => prChecks(c.mem.hub, c.repo, { issue: "6", wait: false, timeout: 10 })).hint!,
+    call(() => prChecks(c.mem.hub, c.repo, { issue: "6", wait: false, timeout: 10, missingAfter: 600, rerun: false })).hint!,
     /lth pr create '?6'?/,
     "no pull request yet",
   );
