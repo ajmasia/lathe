@@ -80,7 +80,7 @@ jobs:
   # changes documentation only and nothing had to run.
   test:
     needs: [scope, checks, tests]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - env:
