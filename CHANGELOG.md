@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- The agent's own folder that its sandbox writes in the checkout (`.claude/.cc-writes/` for Claude Code) stayed there
+  after `lth judge` or `lth review`. One the run created is now removed, recorded in the task's events and named in the
+  verdict or review (`removed`); one that was there before is never touched.
 - Unblocking a task after the judge or the review gave up no longer gives them three rounds again by itself. The move
   keeps the round counts and shows what they found with a hash; only `lth work move <issue> <state> --approve <hash>`,
   after the user's OK, starts the counts again. Without it, the next round that does not converge blocks the task at

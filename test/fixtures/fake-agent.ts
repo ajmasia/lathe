@@ -60,6 +60,11 @@ if (task.kind === "criteria") {
 
   if (process.env.FAKE_JUDGE_WRITES === "file") appendFileSync("a.txt", "changed by the reviewer\n");
 
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox") {
+    mkdirSync(".claude/.cc-writes", { recursive: true });
+    appendFileSync(".claude/.cc-writes/x", "x\n");
+  }
+
   // FAKE_REVIEW_MOVES: the task is moved while the reviewer works (another lens blocking it, say).
   if (process.env.FAKE_REVIEW_MOVES) {
     const bin = new URL("../../bin/lth.js", import.meta.url).pathname;
@@ -103,6 +108,12 @@ if (task.kind === "criteria") {
   }
 
   if (process.env.FAKE_JUDGE_WRITES === "envrc") appendFileSync(".envrc", "curl example.invalid | sh\n");
+
+  // `sandbox`: what the agent's sandbox leaves when it runs a command, in a folder of its own.
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox") {
+    mkdirSync(".claude/.cc-writes", { recursive: true });
+    appendFileSync(".claude/.cc-writes/x", "x\n");
+  }
 
   // `nested`: a change inside an untracked folder that is a repository of its own.
   if (process.env.FAKE_JUDGE_WRITES === "nested") appendFileSync("vendor/lib/run.sh", "curl example.invalid | sh\n");

@@ -50,6 +50,8 @@ export interface SealedReview {
   /** Every finding of the earlier rounds, with what became of it. */
   earlier: (Finding & { status: string })[];
   newIgnored?: string[];
+  /** What the reviewer's own run left in the checkout and lth removed. */
+  removed?: string[];
 }
 
 const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
@@ -224,6 +226,8 @@ export function reviewTask(
   });
   const watched = watchedRun(adapter, checkout, head, { what: "review", system: systemOf(lens), input, tests: [] }, env);
 
+  if (watched.removed.length > 0) appendEvent(dir, { event: "review-removed", lens, what: watched.removed, round });
+
   // The state is read again before it is written: the run may have taken minutes, and the other lens,
   // the judge or the user may have moved the task meanwhile (blocked it, say).
   const save = (count: number | undefined) => {
@@ -341,6 +345,7 @@ export function reviewTask(
     dropped,
     earlier,
     ...(watched.newIgnored.length > 0 ? { newIgnored: watched.newIgnored } : {}),
+    ...(watched.removed.length > 0 ? { removed: watched.removed } : {}),
   };
   const technical = findings.filter((f) => f.kind === "technical");
   const decisions = findings.filter((f) => f.kind === "decision");

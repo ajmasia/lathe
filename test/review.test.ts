@@ -378,3 +378,13 @@ test("--declined is read by id: a reason may hold a semicolon, and an id with no
   assert.deepEqual(parseDeclined("C1-1=; C1-2=why"), { "C1-1": "", "C1-2": "why" });
   assert.deepEqual(parseDeclined(undefined), {});
 });
+
+test("the agent's own folder that a review run created is removed and recorded", (t) => {
+  const c = judged(t);
+  const r = c.review("code", [], { FAKE_JUDGE_WRITES: "sandbox" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.ok(!existsSync(join(c.repo, ".claude")));
+  assert.deepEqual(c.sealed("code").removed, [".claude"]);
+  assert.match(c.events(), /"event":"review-removed","lens":"code","what":\[".claude"\]/);
+});

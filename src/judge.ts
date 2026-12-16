@@ -36,6 +36,8 @@ export interface SealedVerdict {
   spec: string;
   /** Ignored files the run left that were not there before (caches, build output), for the user to see. */
   newIgnored?: string[];
+  /** What the judge's own run left in the checkout and lth removed. */
+  removed?: string[];
   criteria: CriterionVerdict[];
 }
 
@@ -264,7 +266,10 @@ export function judgeTask(
   });
 
   const watched = watchedRun(adapter, checkout, head, { what: "judge", system: JUDGE_SYSTEM, input, tests }, env);
-  const { run, changed, newIgnored } = watched;
+  const { run, changed, newIgnored, removed } = watched;
+
+  if (removed.length > 0) appendEvent(dir, { event: "judge-removed", what: removed, round });
+
   let failed = watched.failed;
   let items: Record<string, unknown>[] = [];
 
@@ -336,6 +341,7 @@ export function judgeTask(
     ran,
     spec: hashOf(spec),
     ...(newIgnored.length > 0 ? { newIgnored } : {}),
+    ...(removed.length > 0 ? { removed } : {}),
     criteria: judged,
   };
   const notMet = judged.filter((c) => c.verdict === "not met");

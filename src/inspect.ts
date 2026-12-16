@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { isAbsolute, join, normalize, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -305,6 +305,37 @@ export interface Watched {
   failed?: unknown;
   changed?: string;
   newIgnored: string[];
+  /** What the agent's own run left in the checkout and lth removed (the adapter's `runLeftovers`). */
+  removed: string[];
+}
+
+/** Whether a path exists, a dangling link included. */
+function present(path: string): boolean {
+  try {
+    lstatSync(path);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes what the agent's run left that was not there before: a link itself, never what it points to. */
+function removeLeftovers(checkout: string, leftovers: string[], before: Set<string>): string[] {
+  const removed: string[] = [];
+
+  for (const name of leftovers) {
+    const path = join(checkout, name);
+
+    if (before.has(name) || !present(path)) continue;
+
+    if (lstatSync(path).isSymbolicLink()) unlinkSync(path);
+    else rmSync(path, { recursive: true, force: true });
+
+    removed.push(name);
+  }
+
+  return removed;
 }
 
 /**
@@ -319,6 +350,7 @@ export function watchedRun(
   env: NodeJS.ProcessEnv,
 ): Watched {
   const before = filesOf(checkout);
+  const there = new Set(adapter.runLeftovers.filter((name) => present(join(checkout, name))));
   let run: JudgeRun = { answer: "", commands: [] };
   let failed: unknown;
 
@@ -328,7 +360,9 @@ export function watchedRun(
     failed = e;
   }
 
+  // Its own scratch goes first (#49): what is left after it is what the checkout compares.
+  const removed = removeLeftovers(checkout, adapter.runLeftovers, there);
   const { changed, newIgnored } = changedBy(checkout, head, before);
 
-  return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored };
+  return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored, removed };
 }

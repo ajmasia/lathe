@@ -725,3 +725,36 @@ test("the unblock's preview shows what blocked the task: a judge that changed th
   assert.equal(preview.data.found.event, "judge-wrote");
   assert.match(preview.data.found.what, /planted\.txt/);
 });
+
+const statusIgnored = (repo: string, env: NodeJS.ProcessEnv) =>
+  git(repo, env, "status", "--porcelain", "--ignored", "--untracked-files=all");
+
+test("the agent's own folder that a judge run created is removed, recorded, and named in the verdict", (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const before = statusIgnored(c.repo, c.env);
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(statusIgnored(c.repo, c.env), before);
+  assert.ok(!existsSync(join(c.repo, ".claude")));
+  assert.deepEqual(r.data.removed, [".claude"]);
+  assert.match(c.events(), /"event":"judge-removed","what":\[".claude"\]/);
+});
+
+test("the agent's own folder that was there before the judge is never touched", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  mkdirSync(join(c.repo, ".claude"));
+  writeFileSync(join(c.repo, ".claude", "settings.json"), "{}\n");
+
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox" });
+
+  assert.equal(readFileSync(join(c.repo, ".claude", "settings.json"), "utf8"), "{}\n");
+  assert.ok(existsSync(join(c.repo, ".claude", ".cc-writes", "x")), "what it left inside stays");
+  assert.equal(r.data?.removed, undefined);
+  assert.doesNotMatch(c.events(), /judge-removed/);
+});
