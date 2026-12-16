@@ -253,10 +253,12 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
     changeLabels(id, { add, remove }) {
       const n = number(id);
+      // Every name checked before the first request: a bad one later must not leave earlier ones removed.
+      const paths = remove.map((old) => `repos/${repo}/issues/${n}/labels/${segment(old)}`);
 
-      for (const old of remove) {
+      for (const path of paths) {
         try {
-          gh(["-X", "DELETE", `repos/${repo}/issues/${n}/labels/${segment(old)}`]);
+          gh(["-X", "DELETE", path]);
         } catch (e) {
           // A label the issue does not carry is already removed.
           if (!(e instanceof LthError && e.code === 3)) throw e;

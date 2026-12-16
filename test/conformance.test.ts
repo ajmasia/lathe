@@ -495,6 +495,9 @@ test("github: a name read as . or .. in a request path is refused before any req
     assert.throws(() => forge.requiredChecks(name), /not a GitHub name/);
   }
 
+  // A good name before a bad one is not removed either: every name is checked before the first request.
+  assert.throws(() => forge.changeLabels("6", { add: [], remove: ["type/feature", ".."] }), /not a GitHub name/);
+
   assert.deepEqual(calls(), []);
 
   for (const repo of ["../repo", "owner/..", "owner/.", "owner/repo/x"]) {
