@@ -65,6 +65,9 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
   const pulls: Pull[] = [];
   const checks: Record<string, CheckRun[]> = {};
   const required: Record<string, string[]> = {};
+  /** Where each base stands, by its name: its last commit and how far a head is behind it. */
+  const bases: Record<string, { baseSha: string; behindBy: number }> = {};
+  const reruns: string[] = [];
 
   const issue = (id: string) => {
     const found = store.get(id);
@@ -159,9 +162,15 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
     },
     checks: (sha) => checks[sha] ?? [],
     requiredChecks: (base) => required[base],
+    compare: (base) => bases[base],
+    rerunFailed(sha) {
+      reruns.push(sha);
+
+      return (checks[sha] ?? []).some((c) => c.state === "failure") ? 1 : 0;
+    },
   };
 
-  return { hub, store, posted, statuses, closed, pulls, checks, required, milestoneOf, assignees, people };
+  return { hub, store, posted, statuses, closed, pulls, checks, required, bases, reruns, milestoneOf, assignees, people };
 }
 
 /** The stand-in subagent's light pass, in-process: a criterion with a vague word in it is not checkable. */
@@ -325,9 +334,10 @@ export function cycle(t: T, issues?: RawIssue[]) {
     extra: NodeJS.ProcessEnv = {},
     declined: Record<string, string> = {},
     issue = "6",
+    cwd = repo,
   ) =>
     call(() =>
-      reviewTask(mem.hub, agent, issue, lens, repo, declined, {
+      reviewTask(mem.hub, agent, issue, lens, cwd, declined, {
         ...process.env,
         FAKE_REVIEW_LENS: lens,
         FAKE_REVIEW_FINDINGS: JSON.stringify(findings),
@@ -376,8 +386,16 @@ export function cycle(t: T, issues?: RawIssue[]) {
     return r;
   };
 
-  const checks = (opts: { issue?: string; wait?: boolean; timeout?: number } = {}) =>
-    call(() => prChecks(mem.hub, repo, { issue: opts.issue, wait: opts.wait ?? false, timeout: opts.timeout ?? 1800 }));
+  const checks = (opts: { issue?: string; wait?: boolean; timeout?: number; missingAfter?: number; rerun?: boolean } = {}) =>
+    call(() =>
+      prChecks(mem.hub, repo, {
+        issue: opts.issue,
+        wait: opts.wait ?? false,
+        timeout: opts.timeout ?? 1800,
+        missingAfter: opts.missingAfter ?? 600,
+        rerun: opts.rerun ?? false,
+      }),
+    );
 
   const close = (opts: { file?: string; approve?: string } = {}, tracker: Tracker = mem.hub, issue = "6") =>
     call(() => closeTask(mem.hub, tracker, issue, opts, repo, home, ask));

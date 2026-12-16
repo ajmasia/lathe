@@ -745,6 +745,21 @@ test("the agent's own folder that a judge run created is removed, recorded, and 
   assert.match(c.events(), /"event":"judge-removed","what":\[".claude"\]/);
 });
 
+test("a new .claude/ holding more than the sandbox's scratch counts as a write, named, and the checkout is left as found", (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const before = statusIgnored(c.repo, c.env);
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox-planted" });
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(c.events(), /"event":"judge-wrote","what":"files: \.claude\/settings\.json"/);
+  assert.doesNotMatch(c.events(), /judge-wrote[^\n]*cc-writes/, "the scratch is not a write");
+  assert.ok(!existsSync(join(c.repo, ".claude")));
+  assert.equal(statusIgnored(c.repo, c.env), before);
+});
+
 test("the agent's own folder that was there before the judge is never touched", (t) => {
   const c = cycle(t);
 
@@ -802,8 +817,75 @@ test("a folder above the agent's own one that became a link is not followed: not
 
   // As if git had listed pkg/.claude/ as new, and pkg became a link to another folder afterwards.
   const listed = new Map([["pkg/.claude/.cc-writes/x", { kind: "??" }]]);
-  const removed = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed);
+  const { removed } = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed);
 
   assert.deepEqual(removed, []);
   assert.ok(existsSync(join(outside, ".claude", "keep")));
+});
+
+test("a planted file is a write even when git lists the agent's folder whole, and a new file or link of its name is one too", (t) => {
+  const checkout = tempDir(t);
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(join(checkout, ".claude", ".cc-writes"), { recursive: true });
+  writeFileSync(join(checkout, ".claude", ".cc-writes", "x"), "x\n");
+  writeFileSync(join(checkout, ".claude", "settings.json"), "{}\n");
+
+  // Ignored as a whole: git gives one entry for the folder, none for what is in it.
+  const whole = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude/", { kind: "!!" }]]), [".cc-writes"]);
+
+  assert.deepEqual(whole, { removed: [".claude"], wrote: [".claude/settings.json"] });
+  assert.ok(!existsSync(join(checkout, ".claude")));
+
+  writeFileSync(join(checkout, ".claude"), "not a folder\n");
+
+  const file = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude", { kind: "??" }]]), [".cc-writes"]);
+
+  assert.deepEqual(file, { removed: [".claude"], wrote: [".claude"] });
+
+  mkdirSync(join(checkout, ".claude", ".cc-writes"), { recursive: true });
+  writeFileSync(join(checkout, ".claude", ".cc-writes", "x"), "x\n");
+
+  const scratch = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude/.cc-writes/x", { kind: "??" }]]), [
+    ".cc-writes",
+  ]);
+
+  assert.deepEqual(scratch, { removed: [".claude"], wrote: [] }, "the scratch alone is no write");
+});
+
+test("an agent folder git lists whole that cannot be read through is left, and counts as a write", (t) => {
+  const checkout = tempDir(t);
+  const locked = join(checkout, ".claude", "locked");
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(join(checkout, ".claude", "settings.json"), "{}\n");
+  chmodSync(locked, 0o300);
+
+  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude/", { kind: "!!" }]]), [".cc-writes"]);
+
+  // Readable again before the test's folder is removed.
+  chmodSync(locked, 0o700);
+  assert.deepEqual(r, { removed: [], wrote: [".claude"] });
+});
+
+test("an agent folder whose removal fails part way names each planted file once", (t) => {
+  const checkout = tempDir(t);
+  const ro = join(checkout, ".claude", "ro");
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(ro, { recursive: true });
+  writeFileSync(join(ro, "f"), "x\n");
+  writeFileSync(join(checkout, ".claude", "settings.json"), "{}\n");
+  chmodSync(ro, 0o500);
+
+  const listed = new Map([
+    [".claude/ro/f", { kind: "??" }],
+    [".claude/settings.json", { kind: "??" }],
+  ]);
+  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed, [".cc-writes"]);
+
+  chmodSync(ro, 0o700);
+  assert.deepEqual(r.removed, []);
+  assert.equal(new Set(r.wrote).size, r.wrote.length, JSON.stringify(r.wrote));
 });

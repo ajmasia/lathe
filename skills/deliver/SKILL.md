@@ -8,13 +8,19 @@ description: Takes a built lathe task to a pull request with green CI - pushes t
 A built task, judged and reviewed, taken to a pull request with green CI. The user merges; you never
 do.
 
+A task in its own worktree is delivered from the orchestrating session, the repo's main checkout,
+naming it: `lth work push <id>`, `lth pr create <id> …`, `lth pr checks <id>`, `lth work close <id>`.
+They refuse inside the task's worktree, and need the task session's fresh report
+(`lth work report <id>` there); a stale one goes back to that session.
+
 ## 1. Push
 
-`lth work push`. The scanner checks what would leave first.
+`lth work push <id>`. The scanner checks what would leave first.
 
 - A finding stops it: take the text out of the commit that added it (amend it, or rewrite the unpushed
   commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD
-  changed: run the judge and both lenses again first. Never add to the scanner's allow list yourself.
+  changed: run the judge and both lenses again first. For a task in its worktree this is its session's
+  to do, ending with its report again. Never add to the scanner's allow list yourself.
 - Behind its base: tell the user; rebase only with their yes.
 - A rewritten branch needs `--force`, and only with the user's yes.
 
@@ -24,7 +30,7 @@ do.
    `## Problem` with `Closes #<id>`, `## Solution`, `## Testing`, `## How to revert`. lathe writes
    the Risk section itself; any of yours stays above it. The title is
    `<type>(<scope>): <summary>`, at most 100 characters.
-2. `lth pr create --title "<title>" --body-file <file>`.
+2. `lth pr create <id> --title "<title>" --body-file <file>`.
    - The judge or the review refuse it: do what the hint says, back in the build skill.
    - Exit 3 with a `hash`: this is the preview. Show the user the exact title and description, the
      second review when it ran, the criteria the judge could not verify, and the review's decisions
@@ -36,14 +42,29 @@ do.
 `lth pr checks <id> --wait`.
 
 - `green`: tell the user the pull request is ready for them.
-- `failing`: read the failing job. Not this change's (red on the base too, or a flaky job): tell the
-  user. Caused by this change: `lth work move <id> building`, fix it with a test, commit,
-  `lth work move <id> built`, run the judge and both lenses again (the build skill), `lth work push`,
+- `failing`: classify it before fixing anything, in this order; the answer's `base` and `cause` say
+  where it stands:
+  1. `stale-base` (the branch is behind its base): update it onto the base (a rebase, with the
+     user's yes as in Push), push, and wait again. Fix nothing.
+  2. `red-on-base` (every failing check is red on the base's last commit too): not this change's.
+     Tell the user and change nothing.
+  3. `unknown`: read the failing job. Flaky (a timeout, the network, the runner, nothing this change
+     touches): `lth pr checks <id> --rerun` once, then wait again. `red-after-rerun` (red again after
+     that): hand it to the user. Never run it again a second time. `rerun-starting` (read within two
+     minutes of the rerun): the forge may still show the old failure; wait again.
+  4. Caused by this change: the fix loop below.
+
+  The fix loop: for a task in its worktree, hand the failure back to its session, which is still
+  open: it fixes it there as below and ends with `lth work report <id>` again. Otherwise:
+  `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run the
+  judge and both lenses again (the build skill). Then `lth work push <id>`,
   then the same `lth pr create` command: with the pull request open it checks the same gates and
   moves the task back to in review. Anything new the judge or the review gave since it opened (a
   criterion it could not verify, a decision, a declined finding) comes as a preview with a hash:
   show it to the user and run it again with `--approve <hash>` only after their OK.
-- `missing` or `pending` at the timeout: tell the user what it waits for.
+- `missing`: a required check has not reported 10 minutes after the others settled
+  (`--missing-after <s>` changes the wait); it may never run. Tell the user which one.
+- `pending` at the timeout: tell the user what it waits for.
 - `none`: no check ran on the pull request; tell the user (the repo may have no CI).
 - Stop after three fixes that do not turn it green: hand it to the user.
 
@@ -52,7 +73,8 @@ do.
 Only once the user says it is merged: write a closing summary to a temporary file (what was done, the
 criteria, the review), then `lth work close <id> --summary-file <file>`. It previews it: show it, then
 the same command with `--approve <hash>`.
-Then `lth work done <id>` removes the task's worktree, if it has one.
+Then `lth work done <id>` closes the task's window and background session and removes its worktree,
+if it has one; one lth itself runs in is left, and the answer says so.
 
 ## Rules
 

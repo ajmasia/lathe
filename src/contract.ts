@@ -131,6 +131,10 @@ export interface Forge {
   checks(sha: string): CheckRun[];
   /** The checks the base branch requires, or undefined when the forge does not say (no protection, or no right to read it). */
   requiredChecks(base: string): string[] | undefined;
+  /** The base branch's last commit and how many of its commits `head` lacks, or undefined when the forge cannot say. */
+  compare(base: string, head: string): { baseSha: string; behindBy: number } | undefined;
+  /** Starts again the failed jobs of the CI runs on a commit; how many runs it started again. */
+  rerunFailed(sha: string): number;
 }
 
 /** The operations an external adapter answers, one JSON request per run. */
@@ -154,7 +158,9 @@ export type Operation =
   | "pr.view"
   | "pr.create"
   | "pr.checks"
-  | "pr.required";
+  | "pr.required"
+  | "pr.compare"
+  | "pr.rerun";
 
 export interface Request {
   op: Operation;

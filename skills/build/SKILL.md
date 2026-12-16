@@ -18,7 +18,9 @@ through `lth`; the task's state moves only with `lth work move`.
    - `built` or `delivering` (after a break, or sent back by the deliver skill): go on with the
      judge, section 3.
    - Any other state: say so to the user and stop.
-2. Read what the criteria touch: the repo's docs, its decision records, the code of the area.
+2. When `lth resume` gives a `wiki`, read that index of the project's wiki first, then open only the
+   pages the criteria touch.
+3. Read what the criteria touch: the repo's docs, its decision records, the code of the area.
 
 ## 2. Build, tests first
 
@@ -64,7 +66,9 @@ When every criterion has its evidence: run the repo's whole test command, then
 - Blocked after three rounds: show the user what is open and stop. The unblock works as for the judge:
   it keeps the count until the user approves its hash.
 
-Done when the judge and both lenses pass on the same commit. Next: the deliver skill.
+Done when the judge and both lenses pass on the same commit. In a task's own worktree (a task
+session, ADR 0017), end with `lth work report <id>`: the report the orchestrating session needs to
+deliver it; nothing that publishes runs from here. Next: the deliver skill.
 
 ## Rules
 

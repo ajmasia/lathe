@@ -324,7 +324,8 @@ function present(path: string): boolean {
  * Removes the agent's own folders (`leftovers`, at any depth: its sandbox writes one where a command
  * runs) that the run created: a path git lists now and did not before, under a folder of that name
  * that held nothing git listed or tracked before. A link is removed itself, never what it points to.
- * One that cannot be removed stays, and the comparison after reports it.
+ * One that cannot be removed stays, and the comparison after reports it. What a removed folder held
+ * besides the sandbox's `scratch` is returned as `wrote`: the run wrote it, whatever happens to it.
  */
 export function removeLeftovers(
   checkout: string,
@@ -332,8 +333,11 @@ export function removeLeftovers(
   before: ReturnType<typeof filesOf>,
   topBefore: Set<string>,
   after: ReturnType<typeof filesOf> = filesOf(checkout),
-): string[] {
+  scratch: string[] = [],
+): { removed: string[]; wrote: string[] } {
   const removed: string[] = [];
+  const wrote: string[] = [];
+  const tried = new Set<string>();
   const listed = [...before.keys()];
   const existed = (folder: string) =>
     topBefore.has(folder) ||
@@ -352,7 +356,10 @@ export function removeLeftovers(
 
     const folder = parts.slice(0, at + 1).join("/");
 
-    if (removed.includes(folder) || existed(folder)) continue;
+    // Each folder once: one that failed part way would be walked again for every path under it.
+    if (tried.has(folder) || existed(folder)) continue;
+
+    tried.add(folder);
 
     try {
       const full = join(checkout, folder);
@@ -361,16 +368,47 @@ export function removeLeftovers(
       // A folder above it that became a link since the listing would take the removal outside the checkout.
       if (realpathSync(join(checkout, parent)) !== join(root, parent)) continue;
 
-      if (lstatSync(full).isSymbolicLink()) unlinkSync(full);
+      const stat = lstatSync(full);
+
+      // Read on disk before it goes: git may list the folder whole (ignored, or a repository of its own).
+      wrote.push(...(stat.isDirectory() ? plantedIn(full, scratch).map((p) => `${folder}/${p}`) : [folder]));
+
+      if (stat.isSymbolicLink()) unlinkSync(full);
       else rmSync(full, { recursive: true, force: true });
 
       removed.push(folder);
     } catch {
-      // Left in place: the comparison that follows names it as a change.
+      // Left in place, and a write: git may list it whole as ignored, where the comparison would not see it.
+      const whole = after.has(`${folder}/`) || after.has(folder);
+
+      if (whole && !wrote.some((w) => w === folder || w.startsWith(`${folder}/`))) wrote.push(folder);
     }
   }
 
-  return removed;
+  return { removed, wrote };
+}
+
+/**
+ * Every file or link in an agent's folder outside its sandbox's `scratch`, as paths inside it: the
+ * sandbox only ever writes its scratch there, so the rest is the run's own writing (#95).
+ */
+function plantedIn(folder: string, scratch: string[]): string[] {
+  const found: string[] = [];
+
+  const walk = (rel: string) => {
+    for (const entry of readdirSync(join(folder, rel), { withFileTypes: true })) {
+      const path = rel === "" ? entry.name : `${rel}/${entry.name}`;
+
+      if (rel === "" && scratch.includes(entry.name)) continue;
+
+      if (entry.isDirectory()) walk(path);
+      else found.push(path);
+    }
+  };
+
+  walk("");
+
+  return found;
 }
 
 /**
@@ -396,8 +434,14 @@ export function watchedRun(
   }
 
   // Its own scratch goes first (#49): what is left after it is what the checkout compares.
-  const removed = removeLeftovers(checkout, adapter.runLeftovers, before, there);
-  const { changed, newIgnored } = changedBy(checkout, head, before);
+  const { removed, wrote } = removeLeftovers(checkout, adapter.runLeftovers, before, there, undefined, adapter.runScratch);
+  const compared = changedBy(checkout, head, before);
+  const { newIgnored } = compared;
+  // A file planted in the agent's own folder is a write even though the folder is gone now (#95).
+  // What the comparison already names (a leftover it could not remove) is not named twice.
+  const named = new Set(compared.changed?.startsWith("files: ") ? compared.changed.slice(7).split(", ") : []);
+  const extra = [...new Set(wrote)].filter((path) => !named.has(path));
+  const changed = extra.length > 0 ? [compared.changed, `files: ${extra.join(", ")}`].filter(Boolean).join("; ") : compared.changed;
 
   return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored, removed };
 }

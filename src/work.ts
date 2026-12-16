@@ -25,6 +25,7 @@ import {
   writeState,
 } from "./task.ts";
 import { addWorktree, checkLimit, overlaps, pickPort, prepare } from "./worktree.ts";
+import { wikiIndex } from "./vault.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -371,6 +372,7 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
   if (!state) throw new LthError(`no task for ${id}`, `start it with lth work start ${id}`, 3);
 
   const files = taskFiles(dir);
+  const wiki = wikiIndex(cwd);
   const work = existsSync(files.work) ? readFileSync(files.work, "utf8") : "";
   const criteria = section(work, "Criteria")
     .split("\n")
@@ -383,5 +385,7 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
     evidence: section(work, "Evidence"),
     next: section(work, "Next") || nextStep(state),
     step: nextStep(state),
+    // The project wiki's index, for the build and grill skills to read before working.
+    ...(wiki ? { wiki } : {}),
   });
 }

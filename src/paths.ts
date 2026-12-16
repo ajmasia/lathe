@@ -39,6 +39,11 @@ export function worktreeDir(id: string, branch: string, env?: NodeJS.ProcessEnv)
   return join(dataHome(env), "lth", "worktrees", ...id.split("/"), ...branch.split("/"));
 }
 
+/** This machine's own settings, apart from any repo (the vault folder). */
+export function userConfigFile(env?: NodeJS.ProcessEnv): string {
+  return join(configHome(env), "lth", "config.yaml");
+}
+
 /** Where a repo's config and state live: outside the repo, keyed by its id (ADR 0002). */
 export function repoConfigFile(id: string, env?: NodeJS.ProcessEnv): string {
   return join(configHome(env), "lth", "repos", ...id.split("/")) + ".yaml";

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { homedir } from "node:os";
-import { getValue, readRepoConfig, recordEvent, setValue, updateRepoConfig } from "./config.ts";
+import { getValue, readRepoConfig, readUserConfig, recordEvent, setValue, updateRepoConfig, updateUserConfig } from "./config.ts";
 import { adapterFor } from "./agent/index.ts";
 import { health, notes, readiness } from "./doctor.ts";
 import { gitFacts } from "./gitfacts.ts";
@@ -18,9 +18,11 @@ import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
 import { isLens, parseDeclined, reviewTask } from "./review.ts";
 import { board } from "./status.ts";
+import { refuseInTaskSession, reportTask } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { moveCommand, resumeTask, startTask } from "./work.ts";
+import { wikiIndex } from "./vault.ts";
 
 interface Command {
   name: string;
@@ -57,21 +59,27 @@ const commands: Command[] = [
   },
   {
     name: "config",
-    usage: "lth config get <key> | lth config set <key> <value>",
-    summary: "read or write the current repo's config, kept outside the repo",
+    usage: "lth config get <key> | lth config set <key> <value> | lth config --user get <key> | lth config --user set <key> <value>",
+    summary:
+      "read or write the current repo's config, kept outside the repo; with --user, this machine's own settings, apart from any repo (vault: the knowledge vault's folder)",
     raw: true,
-    run: ([action, key, value, ...rest]) => {
-      const { id } = repoIdentity(process.cwd());
+    run: (args) => {
+      const user = args[0] === "--user";
+      const [action, key, value, ...rest] = user ? args.slice(1) : args;
+      const flag = user ? " --user" : "";
 
       if (action === "get" && key !== undefined && value === undefined) {
-        const found = getValue(readRepoConfig(id), key);
+        const found = getValue(user ? readUserConfig() : readRepoConfig(repoIdentity(process.cwd()).id), key);
 
-        if (found === undefined) return act(`${key} is not set`, `set it with lth config set ${key} <value>`);
+        if (found === undefined) return act(`${key} is not set`, `set it with lth config${flag} set ${key} <value>`);
 
         return done({ key, value: found });
       }
 
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
+        if (user) return done({ key, value, file: updateUserConfig((doc) => setValue(doc, key, value)) });
+
+        const { id } = repoIdentity(process.cwd());
         const file = updateRepoConfig(id, (doc) => setValue(doc, key, value));
 
         recordEvent(id, { command: "config set", key });
@@ -79,7 +87,7 @@ const commands: Command[] = [
         return done({ key, value, file });
       }
 
-      return fail("wrong arguments for config", "lth config get <key> | lth config set <key> <value>");
+      return fail("wrong arguments for config", "lth config [--user] get <key> | lth config [--user] set <key> <value>");
     },
   },
   {
@@ -117,6 +125,9 @@ const commands: Command[] = [
           `lth issue ${action ?? "<number>"} takes no ${stray.map((o) => `--${o}`).join(", ")}`,
           "lth help shows each action and its options",
         );
+
+      // Writing an issue publishes: the orchestrating session's, never a task session's (ADR 0017).
+      if (action !== undefined && action !== "list") refuseInTaskSession(process.cwd(), `lth issue ${action}`);
 
       if (id === "list" && number === undefined) return listIssues(trackerFor(process.cwd()), state, options.lists.label ?? []);
 
@@ -160,7 +171,11 @@ const commands: Command[] = [
 
       const tracker = trackerFor(process.cwd());
 
-      return screenedIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), process.cwd(), subagent(adapterFor()));
+      const read = screenedIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), process.cwd(), subagent(adapterFor()));
+      const wiki = wikiIndex(process.cwd());
+
+      // The project wiki's index, for the grill to read before any task is started.
+      return wiki && read.data && typeof read.data === "object" ? { ...read, data: { ...read.data, wiki } } : read;
     },
   },
   {
@@ -175,6 +190,8 @@ const commands: Command[] = [
       const file = options.values["body-file"];
 
       if (id === undefined || file === undefined) return fail("which issue, and which text?", "lth comment <number> --body-file <file>");
+
+      refuseInTaskSession(process.cwd(), "lth comment");
 
       return publishComment(
         trackerFor(process.cwd()),
@@ -211,9 +228,9 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [--force] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
     summary:
-      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, push its branch through the scanner, close it after the merge, or remove its worktree",
+      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
     values: ["after", "summary-file", "approve", "launcher"],
     flags: ["force", "worktree", "apart"],
     positional: 3,
@@ -221,7 +238,7 @@ const commands: Command[] = [
       const cwd = process.cwd();
       const home = process.env.HOME || homedir();
       const usage =
-        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push | lth work close <issue> | lth work done <issue>";
+        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push [<issue>] | lth work report [<issue>] | lth work close <issue> | lth work done <issue>";
 
       if (action === "start" && issue !== undefined && state === undefined)
         return startTask(trackerFor(cwd), issue, cwd, options.values.after, options.flags.worktree === true, options.flags.apart === true);
@@ -240,9 +257,17 @@ const commands: Command[] = [
       if (action === "move" && issue !== undefined && state !== undefined)
         return moveCommand(issue, state, cwd, () => trackerFor(cwd), options.values.approve);
 
-      if (action === "push" && issue === undefined) return pushTask(cwd, home, options.flags.force === true);
+      if (action === "push" && state === undefined) {
+        refuseInTaskSession(cwd, "lth work push");
+
+        return pushTask(cwd, home, options.flags.force === true, issue);
+      }
+
+      if (action === "report" && state === undefined) return reportTask(cwd, issue);
 
       if (action === "close" && issue !== undefined && state === undefined) {
+        refuseInTaskSession(cwd, "lth work close");
+
         const tracker = trackerFor(cwd);
         const opts = { file: options.values["summary-file"], approve: options.values.approve };
 
@@ -310,16 +335,19 @@ const commands: Command[] = [
   },
   {
     name: "pr",
-    usage: "lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>]",
+    usage:
+      "lth pr create [<issue>] --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]",
     summary:
-      "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none)",
-    values: ["title", "body-file", "approve", "timeout"],
-    flags: ["draft", "wait"],
+      "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none), a failure with where its base stands and its likely cause; --rerun starts a failure's failed jobs again, once per commit",
+    values: ["title", "body-file", "approve", "timeout", "missing-after"],
+    flags: ["draft", "wait", "rerun"],
     positional: 2,
     run: ([action, issue], options) => {
       const cwd = process.cwd();
 
-      if (action === "create" && issue === undefined) {
+      if (action === "create") {
+        refuseInTaskSession(cwd, "lth pr create");
+
         const title = options.values.title;
         const file = options.values["body-file"];
 
@@ -332,6 +360,7 @@ const commands: Command[] = [
           draft: options.flags.draft === true,
           approve: options.values.approve,
           attribution: adapterFor().attribution,
+          issue,
         };
 
         return createPr(forgeFor(cwd), trackerFor(cwd), opts, cwd, process.env.HOME || homedir(), subagent(adapterFor()));
@@ -340,9 +369,20 @@ const commands: Command[] = [
       if (action === "checks") {
         const timeout = Number(options.values.timeout ?? 1800);
 
+        const missingAfter = Number(options.values["missing-after"] ?? 600);
+
         if (!Number.isFinite(timeout) || timeout <= 0) return fail("--timeout takes seconds", "lth pr checks --wait --timeout 1800");
 
-        return prChecks(forgeFor(cwd), cwd, { issue, wait: options.flags.wait === true, timeout });
+        if (!Number.isFinite(missingAfter) || missingAfter <= 0)
+          return fail("--missing-after takes seconds", "lth pr checks --wait --missing-after 600");
+
+        return prChecks(forgeFor(cwd), cwd, {
+          issue,
+          wait: options.flags.wait === true,
+          timeout,
+          missingAfter,
+          rerun: options.flags.rerun === true,
+        });
       }
 
       return fail("wrong arguments for pr", "lth pr create --title <t> --body-file <f> | lth pr checks [<issue>] [--wait]");

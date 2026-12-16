@@ -346,6 +346,15 @@ test("a review does not undo a move made while it ran", (t) => {
   assert.equal(c.state().reviewRounds.code, 1);
 });
 
+test("a reviewer that plants a file next to the sandbox's scratch has its review thrown away, and nothing is left", (t) => {
+  const c = judged(t);
+
+  assert.equal(c.review("code", [], { FAKE_JUDGE_WRITES: "sandbox-planted" }).code, 3);
+  assert.ok(!existsSync(join(c.dir(), "review-code.json")));
+  assert.match(c.events(), /"event":"review-wrote","lens":"code","what":"files: \.claude\/settings\.json"/);
+  assert.ok(!existsSync(join(c.repo, ".claude")));
+});
+
 test("a reviewer that changes the checkout has its review thrown away", (t) => {
   const c = judged(t);
 

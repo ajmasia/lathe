@@ -1,5 +1,6 @@
 import { specHash, verdictGate } from "./judge.ts";
 import { reviewGate } from "./review.ts";
+import { checkoutFor } from "./sessions.ts";
 import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,6 +10,7 @@ import { getValue, readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
+import { writeNote } from "./vault.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, publishComment, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
 import type { Ask } from "./subagent.ts";
@@ -71,8 +73,11 @@ function behindBase(cwd: string, base: string): number | null {
  * itself, so no hook sees it). A rewrite goes only with `--force`, as a lease that must include the
  * remote tip. A branch behind its base is reported, not refused.
  */
-export function pushTask(cwd: string, home: string, force: boolean): Result {
-  const { dir, task } = currentTask(cwd);
+export function pushTask(cwd: string, home: string, force: boolean, issue?: string): Result {
+  const { dir, task } = currentTask(cwd, issue);
+
+  // From the orchestrating session, the task's own worktree, once its report is for its HEAD (ADR 0017).
+  cwd = checkoutFor(cwd, dir, task);
 
   if (!["built", "delivering", "in_review"].includes(task.state)) {
     return act(`the task is ${task.state}: only a built task is pushed`, toBuilt(task));
@@ -94,7 +99,7 @@ export function pushTask(cwd: string, home: string, force: boolean): Result {
 
       return act(
         `This push would publish ${list}`,
-        "Recover: take it out (amend or rewrite the commit), then lth work push again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.",
+        `Recover: take it out (amend or rewrite the commit), then lth work push ${quoted(task.issue)} again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.`,
       );
     }
   } catch (e) {
@@ -127,11 +132,11 @@ export function pushTask(cwd: string, home: string, force: boolean): Result {
         `the push was refused: ${first}`,
         force
           ? "the remote has commits this branch never saw: fetch, look at them, and rebase on them before pushing again"
-          : "the branch was rewritten or is behind its remote: after a rebase, lth work push --force",
+          : `the branch was rewritten or is behind its remote: after a rebase, lth work push ${quoted(task.issue)} --force`,
       );
     }
 
-    throw new LthError(`git push failed: ${first}`, "fix what git says, then lth work push again");
+    throw new LthError(`git push failed: ${first}`, `fix what git says, then lth work push ${quoted(task.issue)} again`);
   }
 
   const moved = task.state === "built" ? moveTask(dir, "delivering") : task;
@@ -301,7 +306,7 @@ function adoptPr(
   if (asked && approve !== hash) {
     return act(
       "the approved hash is not this one: the commit, the verdict or the review changed since its preview",
-      "preview it again: lth pr create",
+      `preview it again: lth pr create ${quoted(task.issue)}`,
     );
   }
 
@@ -323,12 +328,15 @@ function adoptPr(
 export function createPr(
   forge: Forge,
   tracker: Tracker,
-  opts: { title: string; file: string; draft: boolean; approve?: string; attribution?: RegExp },
+  opts: { title: string; file: string; draft: boolean; approve?: string; attribution?: RegExp; issue?: string },
   cwd: string,
   home: string,
   ask: Ask,
 ): Result {
-  const { dir, task } = currentTask(cwd);
+  const { dir, task } = currentTask(cwd, opts.issue);
+
+  cwd = checkoutFor(cwd, dir, task);
+
   const existing = forge.pullRequest(task.branch);
 
   // A pull request already open (opened by hand, by a call that timed out after the forge took it, or
@@ -348,7 +356,8 @@ export function createPr(
   const head = git(cwd, "rev-parse", "HEAD").out;
   const remote = git(cwd, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.branch}`).out;
 
-  if (head !== remote) return act(`${task.branch} on the remote is not this commit`, back("push it first: lth work push"));
+  if (head !== remote)
+    return act(`${task.branch} on the remote is not this commit`, back(`push it first: lth work push ${quoted(task.issue)}`));
 
   const spec = specHash(tracker, task.issue);
   const gate = verdictGate(dir, task.issue, head, spec);
@@ -415,7 +424,7 @@ export function createPr(
     (unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "") +
     (decisions.length > 0 ? `\n\ndecisions: ${decisions.map((d) => d.id).join(",")} @ ${head}` : "");
   const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
-  const again = `lth pr create --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
+  const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
 
   if (opts.approve === undefined) {
     const review = secondReview(forge, text, cwd, ask);
@@ -517,33 +526,111 @@ function required(forge: Forge, cwd: string, base: string): { names: string[]; f
   return { names: [], from: "none" };
 }
 
-/** `lth pr checks [<issue>] [--wait] [--timeout <s>]`: the task's pull request's CI, typed; with `--wait`, until it settles. */
-export function prChecks(forge: Forge, cwd: string, opts: { issue?: string; wait: boolean; timeout: number }): Result {
-  const { task } = currentTask(cwd, opts.issue);
+/** Where the base stands for a failure: how far behind the branch is, and which of its failing checks are red on the base too. */
+function baseOf(forge: Forge, pr: { base: string; headSha: string }, failing: string[]) {
+  const cmp = forge.compare(pr.base, pr.headSha);
+  const red = cmp ? forge.checks(cmp.baseSha).filter((c) => c.state === "failure") : [];
+
+  return {
+    branch: pr.base,
+    behindBy: cmp ? cmp.behindBy : null,
+    redOnBase: failing.filter((name) => red.some((c) => c.name === name)),
+  };
+}
+
+/**
+ * A failure classified in the order it is handled: a stale base (update, fix nothing), red on the base
+ * too (the user's), red again after a rerun (the user's), else to read: flaky or this change's.
+ */
+function classify(base: ReturnType<typeof baseOf>, failing: string[], rerun: boolean, issue: string) {
+  const own = failing.filter((name) => !base.redOnBase.includes(name));
+
+  if (base.behindBy !== null && base.behindBy > 0)
+    return {
+      cause: "stale-base",
+      hint: `the branch is ${base.behindBy} commits behind ${base.branch}: update it onto ${base.branch}, push, and wait again; fix nothing yet`,
+    };
+
+  if (own.length === 0)
+    return {
+      cause: "red-on-base",
+      hint: `${failing.join(", ")} red on ${base.branch} too: not this change's; tell the user and change nothing`,
+    };
+
+  if (rerun) return { cause: "red-after-rerun", hint: `${own.join(", ")} red again after running it again: hand it to the user` };
+
+  return {
+    cause: "unknown",
+    hint:
+      `read ${own.join(", ")}: flaky (a timeout, the network, the runner), run it again once with lth pr checks ${issue} --rerun; ` +
+      "caused by this change, fix it on the branch, push, and wait again",
+  };
+}
+
+/**
+ * `lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]`: the task's pull
+ * request's CI, typed, a failure with where its base stands; with `--wait`, until it settles, and a
+ * required check that has not reported `missingAfter` seconds after the others settled is named
+ * missing instead of waited on. `--rerun` starts a failure's failed jobs again, once per commit.
+ */
+export function prChecks(
+  forge: Forge,
+  cwd: string,
+  opts: { issue?: string; wait: boolean; timeout: number; missingAfter: number; rerun: boolean },
+): Result {
+  const { dir, task } = currentTask(cwd, opts.issue);
   const interval = Number(process.env.LTH_POLL_MS) || 30_000;
   const deadline = Date.now() + opts.timeout * 1000;
+  const ranAgain = (sha: string) => logged(dir, { event: "ci-rerun", sha });
+  let missingSince: number | undefined;
 
   for (;;) {
     const pr = forge.pullRequest(task.branch);
 
-    if (!pr) return act(`${task.branch} has no pull request`, "open it with lth pr create");
+    if (!pr) return act(`${task.branch} has no pull request`, `open it with lth pr create ${quoted(task.issue)}`);
 
     // The pull request's own base: a stacked one may have been retargeted since the task recorded it.
     const req = required(forge, cwd, pr.base);
     const checks = forge.checks(pr.headSha);
     const { state, missing } = ciState(checks, req.names);
-    const data = { pr, state, checks, required: req.names, requiredFrom: req.from, missing };
+
+    if (opts.rerun) return rerun(forge, dir, task.issue, pr.headSha, state, ranAgain(pr.headSha));
+
+    const data: Record<string, unknown> = { pr, state, checks, required: req.names, requiredFrom: req.from, missing };
+
+    // "After the others settled" needs others: with no check started yet, CI may not have begun.
+    missingSince = state === "missing" && checks.length > 0 ? (missingSince ?? Date.now()) : undefined;
+
+    // Required checks still missing a while after every other check settled may never report.
+    const given = missingSince !== undefined && opts.wait && Date.now() - missingSince >= opts.missingAfter * 1000;
+    // The forge starts a rerun on its own time: right after it, the old failure is still the latest.
+    const rerunStarting = state === "failing" && opts.wait && Date.now() - rerunAt(dir, pr.headSha) < RERUN_GRACE_MS;
     // `none` right after a push may be CI not started yet: a wait keeps waiting for it, up to the timeout.
-    const settled = state === "green" || state === "failing" || (state === "none" && !opts.wait);
+    const settled = state === "green" || (state === "failing" && !rerunStarting) || given || (state === "none" && !opts.wait);
 
     if (settled || !opts.wait || Date.now() + interval > deadline) {
       if (state === "green") return done(data);
 
-      const hints: Record<CiState, string> = {
-        green: "",
-        failing: "read the failing check, fix it on the branch, push, and wait again",
-        pending: opts.wait ? "still running at the timeout: wait again" : "wait for it: lth pr checks --wait",
-        missing: `required checks have not reported yet (${missing.join(", ")}): wait again`,
+      if (state === "failing") {
+        const failing = checks.filter((c) => c.state === "failure").map((c) => c.name);
+        const base = baseOf(forge, pr, failing);
+        const rerunDone = ranAgain(pr.headSha);
+        const starting = Date.now() - rerunAt(dir, pr.headSha) < RERUN_GRACE_MS;
+        const { cause, hint } = starting
+          ? {
+              cause: "rerun-starting",
+              hint: `ran again moments ago, the forge may still show the old failure: lth pr checks ${task.issue} --wait`,
+            }
+          : classify(base, failing, rerunDone, task.issue);
+
+        return act("CI is failing", hint, { ...data, base, rerun: rerunDone, cause });
+      }
+
+      const hints: Record<Exclude<CiState, "green" | "failing">, string> = {
+        pending: opts.wait ? "still running at the timeout: wait again" : `wait for it: lth pr checks ${quoted(task.issue)} --wait`,
+        missing: given
+          ? `required checks ${missing.join(", ")} have not reported ${opts.missingAfter} s after the others settled and may never report: tell the user`
+          : `required checks have not reported yet (${missing.join(", ")}): wait again`,
         none: "no check ran on this commit: run the project's checks yourself",
       };
 
@@ -552,6 +639,48 @@ export function prChecks(forge: Forge, cwd: string, opts: { issue?: string; wait
 
     sleep(interval);
   }
+}
+
+/** How long a wait after a rerun reads a failure as the old one, not yet replaced by the rerun. */
+const RERUN_GRACE_MS = 120_000;
+
+/** When the commit's failure was last run again, in ms since the epoch; 0 when it never was. */
+function rerunAt(dir: string, sha: string): number {
+  try {
+    return readFileSync(taskFiles(dir).events, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { event?: string; sha?: string; at?: string })
+      .filter((e) => e.event === "ci-rerun" && e.sha === sha)
+      .reduce((latest, e) => Math.max(latest, Date.parse(e.at ?? "") || 0), 0);
+  } catch {
+    return 0;
+  }
+}
+
+/** Starts a failure's failed jobs again, once per commit, recorded in the task's log. */
+function rerun(forge: Forge, dir: string, issue: string, sha: string, state: CiState, already: boolean): Result {
+  if (state !== "failing") return act(`CI is ${state}: nothing failed to run again`, `lth pr checks ${issue} --wait`);
+
+  if (already)
+    return act(
+      `${sha.slice(0, 12)} already ran again once`,
+      Date.now() - rerunAt(dir, sha) < RERUN_GRACE_MS
+        ? `it ran again moments ago: wait for it with lth pr checks ${issue} --wait`
+        : "red again after running it again: hand it to the user",
+    );
+
+  const runs = forge.rerunFailed(sha);
+
+  if (runs === 0)
+    return act(
+      "no failed run on this commit could start again",
+      "the failure comes from a check the forge cannot run again: tell the user",
+    );
+
+  appendEvent(dir, { event: "ci-rerun", sha, runs });
+
+  return done({ sha, runs, next: `lth pr checks ${issue} --wait` });
 }
 
 /** Whether the task's log already holds an event with these fields. */
@@ -649,10 +778,17 @@ export function closeTask(
 
   appendEvent(dir, { event: "closed", issue: closed, summary, status });
 
+  // What was learned outlives the task: its note in the vault, when the repo has one.
+  // Only once the task is done: a note written earlier would hold an unfinished task, and never be written again.
+  const note = final.state === "done" ? writeNote(dir, final, cwd, home, pr.url) : { note: "not written: the task is not done" };
+
+  if ("written" in note && note.written) appendEvent(dir, { event: "note-written", note: note.note });
+
   return done({
     issue: closed,
     summary,
     status,
+    note,
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr,
   });

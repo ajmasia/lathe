@@ -65,6 +65,13 @@ Taken:
 
 Left out: safety that lives only in instructions, and a dependency on a specific branching tool.
 
+For the orchestrator (ADR 0017), taken: one main session that does everything that publishes while the work
+runs elsewhere; a worker's report sealed with its HEAD and refused when stale; waiting on typed events instead
+of reading a worker's output; CI failures classified before fixing (a stale base, red on the base, flaky, this
+change). Left out: subagents as the workers (a task gets a whole session in its own worktree and window, which
+the user can talk to, and which stays open until the task closes); dispatching tickets without the user (they
+still start each task, at most three open); and the token and cost side of its run metrics.
+
 ## noel
 
 [noel-lopez/skills](https://github.com/noel-lopez/skills): a documented workflow of skills where the

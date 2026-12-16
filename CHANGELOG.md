@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- A `.claude/` folder a judge or review run created was removed whole and only named, whatever it held: a planted
+  `.claude/settings.json` next to the sandbox's scratch went unnoticed. Now only the sandbox's own scratch
+  (`.cc-writes/`, named by the agent's adapter) is its; anything else in a folder the run created counts as a write
+  (the verdict or review is thrown away and the event names the files), and the folder is still removed.
+
 - `lth pr create` adopted an open pull request (opened by hand, or open before a CI fix) without the judge's and the
   review's gates and without a preview. It now adopts it only when the verdict and both lenses are fresh on HEAD, and
   what they gave since the pull request opened (criteria not verified, decisions, declined findings) goes through a
@@ -58,6 +63,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   knowledge vault and a minimal orchestrator move into v0.1, and it is done at a second handover.
 
 ### Added
+
+- `lth pr checks` says, with a failure, where its base stands: how many commits the branch is behind it and which
+  failing checks are red on the base's last commit too, and classifies it (`stale-base`, `red-on-base`,
+  `red-after-rerun`, or `unknown` to read). `--rerun` starts a failure's failed jobs again, once per commit, recorded
+  in the task's log. With `--wait`, a required check that has not reported 10 minutes after the others settled
+  (`--missing-after <s>`) is named missing instead of waited on until the timeout. The forge contract gains
+  `compare` and `rerunFailed` (`pr.compare`, `pr.rerun` for an external adapter). The deliver skill classifies a
+  failure in that order before fixing anything.
+
+- A task session ends at built with `lth work report [<issue>]`: its HEAD, the criteria and their evidence, the
+  judge's verdict, the review's rounds and the open decisions, in the task's folder. From the main checkout,
+  `lth work push <issue>`, `lth pr create <issue> …`, `lth pr checks <issue>` and `lth work close <issue>` work on a
+  task in its own worktree, once its report is for the branch's HEAD (ADR 0017). Inside a task's worktree, the
+  commands that publish (push, pull request, comment, issue writes, close) refuse and say to run them from the
+  orchestrating session.
+
+- ADR 0017: the orchestrating session starts tasks, waits for their events and does everything that publishes; task
+  sessions build, judge and review in their own worktree and end at built with a report sealed with their HEAD.
+  Approvals and decisions are answered in the orchestrating session, the grill in the task's window. The prior art
+  says what the orchestrator takes from moisesrj97/skills and what it leaves out.
+
+- The knowledge vault: `lth config --user set vault <path>` names this machine's vault folder and
+  `lth config set vault.project <name>` the repo's project in it, both outside the repo. `lth work close` writes the
+  task's note to `<vault>/<project>/raw/Features|Bugs/<issue> - <title>.md` (intent, criteria with their evidence, the
+  judge, the review's rounds, decisions and links to the issue and the pull request), through the scanner, and says
+  where; a finding stops the note, never the close, and a note already there is not written again. `lth resume`
+  names the project wiki's index (`wiki`) when the vault has one, and the build and grill skills read it before
+  working. The layout is ai-rig's, so both share one vault. Without a vault, nothing changes.
+
+- `lth work done` closes what `lth work open` started for the task before removing its worktree: the tmux window
+  `lth-<issue>` whose folder is the worktree (a window renamed, moved elsewhere or on another tmux server is left
+  alone), and every background session it recorded that still runs, with its whole group (on Linux, a pid now held
+  by a process running elsewhere is left alone). A window or session lth itself runs in is left too. The answer says
+  what it did (`window`, `session`).
 
 - ClickUp as a repo's tracker, with GitHub as its forge (`lth config set tracker clickup`, `clickup.workspace`,
   `clickup.list`, `clickup.statuses.<step>`). `lth issue` reads a task by its custom id (`PD-81175`) or its own,

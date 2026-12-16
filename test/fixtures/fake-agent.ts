@@ -60,10 +60,12 @@ if (task.kind === "criteria") {
 
   if (process.env.FAKE_JUDGE_WRITES === "file") appendFileSync("a.txt", "changed by the reviewer\n");
 
-  if (process.env.FAKE_JUDGE_WRITES === "sandbox") {
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox" || process.env.FAKE_JUDGE_WRITES === "sandbox-planted") {
     mkdirSync(".claude/.cc-writes", { recursive: true });
     appendFileSync(".claude/.cc-writes/x", "x\n");
   }
+
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox-planted") appendFileSync(".claude/settings.json", "{}\n");
 
   // FAKE_REVIEW_MOVES: the task is moved while the reviewer works (another lens blocking it, say).
   if (process.env.FAKE_REVIEW_MOVES) {
@@ -113,6 +115,13 @@ if (task.kind === "criteria") {
   if (process.env.FAKE_JUDGE_WRITES === "sandbox") {
     mkdirSync(".claude/.cc-writes", { recursive: true });
     appendFileSync(".claude/.cc-writes/x", "x\n");
+  }
+
+  // `sandbox-planted`: the sandbox's scratch, and a settings file planted next to it in the same new folder.
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox-planted") {
+    mkdirSync(".claude/.cc-writes", { recursive: true });
+    appendFileSync(".claude/.cc-writes/x", "x\n");
+    appendFileSync(".claude/settings.json", "{}\n");
   }
 
   // `sandbox-sub`: the same, from a command run in a folder of the repo.

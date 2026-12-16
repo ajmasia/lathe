@@ -398,5 +398,47 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
         return undefined;
       }
     },
+
+    /** The compare of the base with the head; a base or a head GitHub does not know says nothing. */
+    compare(base, head) {
+      if (!/^[0-9a-f]{7,64}$/.test(head)) throw new LthError(`not a commit: ${head}`, "this is a bug in lth");
+
+      try {
+        const r = gh([`repos/${repo}/compare/${segment(base)}...${head}`]) as { base_commit?: { sha?: unknown }; behind_by?: unknown };
+        const baseSha = r.base_commit?.sha;
+
+        return typeof baseSha === "string" && Number.isInteger(r.behind_by) ? { baseSha, behindBy: r.behind_by as number } : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+
+    /** Actions runs on the commit that failed, each started again on its failed jobs only. */
+    rerunFailed(sha) {
+      if (!/^[0-9a-f]{7,64}$/.test(sha)) throw new LthError(`not a commit: ${sha}`, "this is a bug in lth");
+
+      const failed = (
+        gh(["--paginate", "--slurp", `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]) as { workflow_runs?: unknown[] }[]
+      )
+        .flatMap((p) => p.workflow_runs ?? [])
+        .map((r) => r as Record<string, unknown>)
+        .filter((r) => r.status === "completed" && ["failure", "timed_out", "cancelled", "startup_failure"].includes(String(r.conclusion)));
+
+      // One refused (too old, or a run that never started) must not hide the ones already started.
+      const refused: string[] = [];
+
+      for (const run of failed) {
+        try {
+          gh(["-X", "POST", `repos/${repo}/actions/runs/${Number(run.id)}/rerun-failed-jobs`]);
+        } catch (e) {
+          refused.push(e instanceof Error ? e.message : String(e));
+        }
+      }
+
+      if (failed.length > 0 && refused.length === failed.length)
+        throw new LthError(`GitHub could not start the failed runs again: ${refused[0]}`, "tell the user");
+
+      return failed.length - refused.length;
+    },
   };
 }

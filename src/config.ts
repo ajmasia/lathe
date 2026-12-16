@@ -15,7 +15,7 @@ import {
 import { dirname, join } from "node:path";
 import { Document, isAlias, isMap, isScalar, parseDocument } from "yaml";
 import { LthError } from "./output.ts";
-import { repoConfigFile, repoStateDir } from "./paths.ts";
+import { repoConfigFile, repoStateDir, userConfigFile } from "./paths.ts";
 
 const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -35,8 +35,15 @@ export function keyPath(key: string): string[] {
  * (the failsafe schema), so `0123`, `1.10` or `false` never change meaning on the way through.
  */
 export function readRepoConfig(id: string): Document {
-  const file = repoConfigFile(id);
+  return readConfigFile(repoConfigFile(id));
+}
 
+/** This machine's settings (ADR 0002: outside every repo), read as the repo's config is. */
+export function readUserConfig(): Document {
+  return readConfigFile(userConfigFile());
+}
+
+function readConfigFile(file: string): Document {
   if (!existsSync(file)) return new Document({}, { schema: "failsafe" });
 
   const fix = "fix or remove the file, then run lth again";
@@ -122,8 +129,10 @@ function onDisk<T>(what: string, run: () => T): T {
  * through to its target (a config kept in a dotfiles repo stays a link).
  */
 export function writeRepoConfig(id: string, doc: Document): string {
-  const file = repoConfigFile(id);
+  return writeConfigFile(repoConfigFile(id), doc);
+}
 
+function writeConfigFile(file: string, doc: Document): string {
   return onDisk(file, () => {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 
@@ -144,7 +153,15 @@ const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
  * worktrees of one repo) never lose each other's keys. A lock older than 30 s is taken as stale.
  */
 export function updateRepoConfig(id: string, change: (doc: Document) => void): string {
-  const file = repoConfigFile(id);
+  return updateConfigFile(repoConfigFile(id), change);
+}
+
+/** This machine's settings, changed under the same lock as a repo's. */
+export function updateUserConfig(change: (doc: Document) => void): string {
+  return updateConfigFile(userConfigFile(), change);
+}
+
+function updateConfigFile(file: string, change: (doc: Document) => void): string {
   const lock = `${file}.lock`;
 
   onDisk(file, () => mkdirSync(dirname(file), { recursive: true, mode: 0o700 }));
@@ -175,11 +192,11 @@ export function updateRepoConfig(id: string, change: (doc: Document) => void): s
   }
 
   try {
-    const doc = readRepoConfig(id);
+    const doc = readConfigFile(file);
 
     change(doc);
 
-    return writeRepoConfig(id, doc);
+    return writeConfigFile(file, doc);
   } finally {
     closeSync(fd);
     rmSync(lock, { force: true });

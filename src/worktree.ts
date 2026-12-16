@@ -1,12 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
-import { appendEvent, readState, taskDir, writeState, type TaskState } from "./task.ts";
+import { appendEvent, readState, taskDir, taskFiles, writeState, type TaskState } from "./task.ts";
 
 /** At most this many tasks with a worktree at once, unless the repo's config says otherwise (ADR 0007). */
 const DEFAULT_MAX = 3;
@@ -192,7 +192,11 @@ export function openTask(
 }
 
 /** Removes a done task's worktree; one with changes not committed is left, and said so. */
-export function removeWorktree(cwd: string, repoId: string, issue: string): { removed: string; branch: "deleted" | "kept" } {
+export function removeWorktree(
+  cwd: string,
+  repoId: string,
+  issue: string,
+): { removed: string; branch: "deleted" | "kept"; session: string; window: string } {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
 
@@ -212,6 +216,13 @@ export function removeWorktree(cwd: string, repoId: string, issue: string): { re
     );
   }
 
+  // What `lth work open` started there goes first: nothing is left running in a folder that is gone.
+  const session = stopSession(dir, task.worktree);
+  const window = closeWindow(issue, task.worktree);
+
+  // Recorded now: a removal that fails next still leaves what was stopped in the task's log.
+  appendEvent(dir, { event: "session-closed", session, window });
+
   // From the repo's own checkout: run from inside the worktree, removing it would leave no folder to run in.
   const main = mainWorktree(cwd) ?? cwd;
   const r = git(main, "worktree", "remove", task.worktree);
@@ -227,7 +238,172 @@ export function removeWorktree(cwd: string, repoId: string, issue: string): { re
 
   delete rest.worktree;
   writeState(dir, rest);
-  appendEvent(dir, { event: "worktree-removed", path: task.worktree, branch });
+  appendEvent(dir, { event: "worktree-removed", path: task.worktree, branch, session, window });
 
-  return { removed: task.worktree, branch };
+  return { removed: task.worktree, branch, session, window };
+}
+
+const inFolder = (path: string, folder: string) => {
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+
+  const rel = relative(real(folder), real(path));
+
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+
+  // A process that ended but was not reaped yet (a zombie) answers the signal: it no longer runs.
+  try {
+    return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return true;
+  }
+};
+
+/** The process's parent and group: from /proc where there is one (Linux), else from ps (macOS). */
+function procStat(pid: number): { ppid: number; pgrp: number } | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The name in parentheses may hold spaces: the fields after it are what counts.
+    const [, ppid, pgrp] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+
+    return { ppid: Number(ppid), pgrp: Number(pgrp) };
+  } catch {
+    const ps = spawnSync("ps", ["-o", "ppid=,pgid=", "-p", String(pid)], { encoding: "utf8" });
+    const [ppid, pgrp] = (ps.status === 0 ? ps.stdout : "").trim().split(/\s+/).map(Number);
+
+    return Number.isInteger(ppid) && Number.isInteger(pgrp) ? { ppid: ppid!, pgrp: pgrp! } : undefined;
+  }
+}
+
+/** Whether lth itself runs inside the session `pid` started: in its group, or below it. */
+function runsInside(pid: number): boolean {
+  if (procStat(process.pid)?.pgrp === pid) return true;
+
+  for (let p: number | undefined = process.pid, hops = 0; p && p > 1 && hops < 64; hops++) {
+    if (p === pid) return true;
+
+    p = procStat(p)?.ppid;
+  }
+
+  return false;
+}
+
+type SessionEnd = "stopped" | "not running" | "none" | "not the task's" | "left: lth runs in it";
+
+/**
+ * Stops every background session `lth work open` recorded for the task that still runs, each with its
+ * whole group. Where the system says a process's folder (Linux), one that runs elsewhere is not the
+ * task's (its pid was reused) and is left alone; so is a session lth itself runs in.
+ */
+function stopSession(dir: string, worktree: string): SessionEnd {
+  let log: string;
+
+  try {
+    log = readFileSync(taskFiles(dir).events, "utf8");
+  } catch {
+    return "none";
+  }
+
+  const pids = new Set<number>();
+
+  // A line that cannot be read is skipped, never the whole log.
+  for (const line of log.split("\n").filter(Boolean)) {
+    try {
+      const e = JSON.parse(line) as { event?: string; launcher?: string; pid?: unknown };
+
+      if (e.event === "opened" && e.launcher === "background" && Number.isInteger(e.pid)) pids.add(e.pid as number);
+    } catch {
+      continue;
+    }
+  }
+
+  if (pids.size === 0) return "none";
+
+  const ends = [...pids].map((pid) => stopOne(pid, worktree));
+
+  // What the user most needs to hear first: one left running beats one stopped.
+  for (const end of ["left: lth runs in it", "stopped", "not the task's", "not running"] as const) if (ends.includes(end)) return end;
+
+  return "none";
+}
+
+function stopOne(pid: number, worktree: string): SessionEnd {
+  if (!alive(pid)) return "not running";
+
+  if (existsSync("/proc/self")) {
+    let folder: string;
+
+    try {
+      folder = readlinkSync(`/proc/${pid}/cwd`);
+    } catch {
+      return alive(pid) ? "not the task's" : "not running";
+    }
+
+    if (!inFolder(folder, worktree)) return "not the task's";
+  }
+
+  if (runsInside(pid)) return "left: lth runs in it";
+
+  const signal = (sig: NodeJS.Signals) => {
+    try {
+      process.kill(-pid, sig);
+    } catch {
+      try {
+        process.kill(pid, sig);
+      } catch {
+        // Gone between the two calls.
+      }
+    }
+  };
+
+  signal("SIGTERM");
+
+  const until = Date.now() + 3000;
+
+  while (alive(pid) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+
+  // The launcher started it detached, so its pid is its group's: what it started and survived SIGTERM goes too.
+  signal("SIGKILL");
+
+  return "stopped";
+}
+
+/**
+ * Closes the tmux window `lth-<issue>` of the tmux server lth talks to, when its folder is still the
+ * task's worktree. A window renamed, moved to another folder or on another server is left alone, and
+ * so is the window lth itself runs in.
+ */
+function closeWindow(issue: string, worktree: string): "closed" | "none" | "left: lth runs in it" {
+  const list = spawnSync("tmux", ["list-windows", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
+    encoding: "utf8",
+  });
+
+  if (list.status !== 0 || typeof list.stdout !== "string") return "none";
+
+  const own = process.env.TMUX_PANE
+    ? spawnSync("tmux", ["display-message", "-p", "-t", process.env.TMUX_PANE, "#{window_id}"], { encoding: "utf8" }).stdout?.trim()
+    : undefined;
+  const mine = list.stdout
+    .split("\n")
+    .map((l) => l.split("\t"))
+    .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree));
+
+  if (mine.some(([id]) => id === own)) return "left: lth runs in it";
+
+  for (const [id] of mine) spawnSync("tmux", ["kill-window", "-t", id!]);
+
+  return mine.length > 0 ? "closed" : "none";
 }
