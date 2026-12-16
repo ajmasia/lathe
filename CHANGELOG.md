@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- CI's actions run on Node 24 (`actions/checkout` and `actions/setup-node` v7), so the jobs no longer warn that
+  Node 20 is deprecated, and a new push to a pull request cancels the CI run it replaces; runs on `main` always
+  finish.
 - v0.1's goal is now lathe as the harness for daily work (ADR 0016): complete GitHub and ClickUp trackers, a
   knowledge vault and a minimal orchestrator move into v0.1, and it is done at a second handover.
 
