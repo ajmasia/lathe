@@ -46,11 +46,12 @@ test("the light pass flags a vague criterion, and the task is not aligned until 
     "the clear criterion passes",
   );
   assert.equal(c.move("6", "aligned").code, 3);
-  assert.equal(c.criteria("6", [1]).code, 3, "only a flagged criterion can be accepted");
 
   const accepted = c.criteria("6", [2]);
 
   assert.equal(accepted.code, 0, JSON.stringify(accepted));
+  // With nothing left flagged, accepting a criterion that was never flagged is still refused.
+  assert.equal(c.criteria("6", [1]).code, 3, "only a flagged criterion can be accepted");
   assert.match(c.events(), /"event":"criteria-accepted","criteria":\[2\]/);
   assert.equal(c.move("6", "aligned").data.task.state, "aligned");
 });
@@ -143,13 +144,33 @@ test("a pull request needs a verdict, on this commit, with every criterion met",
   assert.equal(c.state().judgeRounds, 1);
   assert.ok(gate(c).problem, "a criterion not met");
 
+  // The review is clean and the branch pushed, so only the judge's gate can refuse the pull request.
+  const reviewedAndPushed = () => {
+    c.review("code");
+    c.review("security");
+    c.push();
+  };
+
+  const refused = () => {
+    const r = c.pr();
+
+    assert.equal(r.code, 3);
+    assert.equal(r.data, undefined, "no preview");
+  };
+
+  reviewedAndPushed();
+  refused();
+
   c.judge();
 
   assert.equal(gate(c).problem, undefined);
+  assert.ok(c.pr().data.hash, "a passing, current verdict gives the preview");
 
   c.commit("b.txt", "b\n");
+  reviewedAndPushed();
 
   assert.ok(gate(c).problem, "a commit after the verdict makes it stale");
+  refused();
 
   c.judge();
 
