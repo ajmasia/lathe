@@ -415,6 +415,44 @@ test("lth work done stops the task's background session, its whole group, before
   assert.equal(remove("6").code, 3, "nothing left to remove");
 });
 
+test("lth work done stops every background session the task was opened with, not only the last", (t) => {
+  const { start, open, remove, toDone } = setup(t);
+
+  writeFileSync(join(process.env.PATH!.split(":")[0]!, "claude"), "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+  start("6", { worktree: true });
+  open("6", "background");
+  open("6", "background");
+  toDone("6");
+
+  const pids = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("{"))
+    .map((l) => JSON.parse(l))
+    .filter((e) => e.event === "opened")
+    .map((e) => e.pid as number);
+
+  const running = (p: number) => {
+    try {
+      process.kill(p, 0);
+    } catch {
+      return false;
+    }
+
+    try {
+      return !/ Z /.test(readFileSync(`/proc/${p}/stat`, "utf8"));
+    } catch {
+      return true;
+    }
+  };
+
+  assert.equal(pids.length, 2);
+
+  const r = remove("6");
+
+  assert.equal(r.data.session, "stopped");
+  assert.deepEqual(pids.filter(running), [], "both sessions");
+});
+
 test("a recorded session pid now held by a process running elsewhere is left alone", { skip: !existsSync("/proc/self") }, (t) => {
   const { home, start, remove, toDone } = setup(t);
   const other = spawn("sleep", ["30"], { cwd: home, stdio: "ignore" });

@@ -272,7 +272,7 @@ const alive = (pid: number) => {
   }
 };
 
-/** The process's parent and group, where the system says them (Linux), or nothing. */
+/** The process's parent and group: from /proc where there is one (Linux), else from ps (macOS). */
 function procStat(pid: number): { ppid: number; pgrp: number } | undefined {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
@@ -281,7 +281,10 @@ function procStat(pid: number): { ppid: number; pgrp: number } | undefined {
 
     return { ppid: Number(ppid), pgrp: Number(pgrp) };
   } catch {
-    return undefined;
+    const ps = spawnSync("ps", ["-o", "ppid=,pgid=", "-p", String(pid)], { encoding: "utf8" });
+    const [ppid, pgrp] = (ps.status === 0 ? ps.stdout : "").trim().split(/\s+/).map(Number);
+
+    return Number.isInteger(ppid) && Number.isInteger(pgrp) ? { ppid: ppid!, pgrp: pgrp! } : undefined;
   }
 }
 
@@ -298,13 +301,14 @@ function runsInside(pid: number): boolean {
   return false;
 }
 
+type SessionEnd = "stopped" | "not running" | "none" | "not the task's" | "left: lth runs in it";
+
 /**
- * Stops the background session `lth work open` recorded for the task, its whole group, when it still
- * runs. Where the system says a process's folder (Linux), one that runs elsewhere is not the task's:
- * its pid was reused, and it is left alone; so is the session lth itself runs in.
+ * Stops every background session `lth work open` recorded for the task that still runs, each with its
+ * whole group. Where the system says a process's folder (Linux), one that runs elsewhere is not the
+ * task's (its pid was reused) and is left alone; so is a session lth itself runs in.
  */
-function stopSession(dir: string, worktree: string): "stopped" | "not running" | "none" | "not the task's" | "left: lth runs in it" {
-  let pid: number | undefined;
+function stopSession(dir: string, worktree: string): SessionEnd {
   let log: string;
 
   try {
@@ -313,23 +317,34 @@ function stopSession(dir: string, worktree: string): "stopped" | "not running" |
     return "none";
   }
 
+  const pids = new Set<number>();
+
   // A line that cannot be read is skipped, never the whole log.
   for (const line of log.split("\n").filter(Boolean)) {
     try {
       const e = JSON.parse(line) as { event?: string; launcher?: string; pid?: unknown };
 
-      if (e.event === "opened" && e.launcher === "background" && Number.isInteger(e.pid)) pid = e.pid as number;
+      if (e.event === "opened" && e.launcher === "background" && Number.isInteger(e.pid)) pids.add(e.pid as number);
     } catch {
       continue;
     }
   }
 
-  if (pid === undefined) return "none";
+  if (pids.size === 0) return "none";
 
+  const ends = [...pids].map((pid) => stopOne(pid, worktree));
+
+  // What the user most needs to hear first: one left running beats one stopped.
+  for (const end of ["left: lth runs in it", "stopped", "not the task's", "not running"] as const) if (ends.includes(end)) return end;
+
+  return "none";
+}
+
+function stopOne(pid: number, worktree: string): SessionEnd {
   if (!alive(pid)) return "not running";
 
   if (existsSync("/proc/self")) {
-    let folder: string | undefined;
+    let folder: string;
 
     try {
       folder = readlinkSync(`/proc/${pid}/cwd`);
@@ -344,10 +359,10 @@ function stopSession(dir: string, worktree: string): "stopped" | "not running" |
 
   const signal = (sig: NodeJS.Signals) => {
     try {
-      process.kill(-pid!, sig);
+      process.kill(-pid, sig);
     } catch {
       try {
-        process.kill(pid!, sig);
+        process.kill(pid, sig);
       } catch {
         // Gone between the two calls.
       }
