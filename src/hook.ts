@@ -83,6 +83,34 @@ function answer(result: HookAnswer): never {
 }
 
 /**
+ * The hook's answer to one tool call the agent is about to make: the read guard, lth's own files, a
+ * commit message's shape and the outbound scanner. An error is thrown: the caller denies the call.
+ */
+export function preTool(adapter: AgentAdapter, input: unknown): HookAnswer {
+  const event = adapter.hookEvent(input);
+  const homes = new Set([process.env.HOME || homedir(), accountHome()].filter(Boolean));
+  let reason: string | undefined;
+
+  for (const home of homes) reason ??= judge(event.request, { home, cwd: event.cwd, agent: adapter.credentialFiles, env: process.env });
+
+  if (reason) return adapter.deny(`This would read ${reason}. ${RECOVER}`);
+
+  if (event.writes?.some((path) => isLthOwned(path, event.cwd))) {
+    return adapter.deny(
+      "Only lth writes a task's state and event logs. Recover: edit the task's work.md; move the task with lth work move <issue> <state>.",
+    );
+  }
+
+  if (event.request.kind !== "command") return adapter.allow();
+
+  const style = messageStyle(event.request.command, event.cwd);
+
+  if (style) return adapter.deny(style);
+
+  return outbound(adapter, event.request.command, event.cwd, process.env.HOME || homedir());
+}
+
+/**
  * The read hook. It fails closed: any error, its own included, denies the call (ADR 0003); the agent
  * registers it so that a crash or a timeout blocks too.
  */
@@ -103,29 +131,7 @@ export function runHook(kind: string | undefined, agent?: string): never {
   try {
     if (kind !== "pre-tool") return answer(failed(`unknown hook ${kind}`));
 
-    const event = adapter.hookEvent(JSON.parse(readFileSync(0, "utf8")));
-    const homes = new Set([process.env.HOME || homedir(), accountHome()].filter(Boolean));
-    let reason: string | undefined;
-
-    for (const home of homes) reason ??= judge(event.request, { home, cwd: event.cwd, agent: adapter.credentialFiles, env: process.env });
-
-    if (reason) return answer(adapter.deny(`This would read ${reason}. ${RECOVER}`));
-
-    if (event.writes?.some((path) => isLthOwned(path, event.cwd))) {
-      return answer(
-        adapter.deny(
-          "Only lth writes a task's state and event logs. Recover: edit the task's work.md; move the task with lth work move <issue> <state>.",
-        ),
-      );
-    }
-
-    if (event.request.kind !== "command") return answer(adapter.allow());
-
-    const style = messageStyle(event.request.command, event.cwd);
-
-    if (style) return answer(adapter.deny(style));
-
-    return answer(outbound(adapter, event.request.command, event.cwd, process.env.HOME || homedir()));
+    return answer(preTool(adapter, JSON.parse(readFileSync(0, "utf8"))));
   } catch (e) {
     return answer(failed(e instanceof Error ? e.message.split("\n")[0]! : String(e)));
   }
