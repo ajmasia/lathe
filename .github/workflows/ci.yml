@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run it replaces. Any other run has a group of its own, so runs on main
+# are never cancelled or queued behind each other.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Runs on every pull request, whatever its base, so each pull request of a stack has its own CI.
 jobs:
   # Whether a pull request changes documentation only (lathe's tier 0, less the skills and the agent's
@@ -17,11 +23,11 @@ jobs:
     outputs:
       docs: ${{ steps.scope.outputs.docs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The base branch too, to compare against it.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - id: scope
@@ -40,8 +46,8 @@ jobs:
     if: needs.scope.outputs.docs != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -60,8 +66,8 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -74,6 +80,8 @@ jobs:
   # changes documentation only and nothing had to run.
   test:
     needs: [scope, checks, tests]
+    # always(), not !cancelled(): a run cancelled by hand would leave this job skipped, which branch protection
+    # counts as passing. A run a newer push cancels shows it red on a commit that is no longer the head.
     if: always()
     runs-on: ubuntu-latest
     steps:
