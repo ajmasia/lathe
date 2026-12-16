@@ -87,6 +87,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   names the project wiki's index (`wiki`) when the vault has one, and the build and grill skills read it before
   working. The layout is ai-rig's, so both share one vault. Without a vault, nothing changes.
 
+- `lth work done` closes what `lth work open` started for the task before removing its worktree: the tmux window
+  `lth-<issue>` whose folder is the worktree (a window renamed, moved elsewhere or on another tmux server is left
+  alone), and the background session it recorded, with its whole group (a pid now held by a process running
+  elsewhere is left alone). The answer says what it did (`window`, `session`).
+
 - ClickUp as a repo's tracker, with GitHub as its forge (`lth config set tracker clickup`, `clickup.workspace`,
   `clickup.list`, `clickup.statuses.<step>`). `lth issue` reads a task by its custom id (`PD-81175`) or its own,
   with its tags and every comment; a task's criteria come from a `## Criteria` (or `## Criterios`) section of its

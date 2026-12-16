@@ -1,12 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
-import { appendEvent, readState, taskDir, writeState, type TaskState } from "./task.ts";
+import { appendEvent, readState, taskDir, taskFiles, writeState, type TaskState } from "./task.ts";
 
 /** At most this many tasks with a worktree at once, unless the repo's config says otherwise (ADR 0007). */
 const DEFAULT_MAX = 3;
@@ -192,7 +192,11 @@ export function openTask(
 }
 
 /** Removes a done task's worktree; one with changes not committed is left, and said so. */
-export function removeWorktree(cwd: string, repoId: string, issue: string): { removed: string; branch: "deleted" | "kept" } {
+export function removeWorktree(
+  cwd: string,
+  repoId: string,
+  issue: string,
+): { removed: string; branch: "deleted" | "kept"; session: string; window: string } {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
 
@@ -212,6 +216,10 @@ export function removeWorktree(cwd: string, repoId: string, issue: string): { re
     );
   }
 
+  // What `lth work open` started there goes first: nothing is left running in a folder that is gone.
+  const session = stopSession(dir, task.worktree);
+  const window = closeWindow(issue, task.worktree);
+
   // From the repo's own checkout: run from inside the worktree, removing it would leave no folder to run in.
   const main = mainWorktree(cwd) ?? cwd;
   const r = git(main, "worktree", "remove", task.worktree);
@@ -227,7 +235,107 @@ export function removeWorktree(cwd: string, repoId: string, issue: string): { re
 
   delete rest.worktree;
   writeState(dir, rest);
-  appendEvent(dir, { event: "worktree-removed", path: task.worktree, branch });
+  appendEvent(dir, { event: "worktree-removed", path: task.worktree, branch, session, window });
 
-  return { removed: task.worktree, branch };
+  return { removed: task.worktree, branch, session, window };
+}
+
+const inFolder = (path: string, folder: string) => {
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+
+  const rel = relative(real(folder), real(path));
+
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+
+  // A process that ended but was not reaped yet (a zombie) answers the signal: it no longer runs.
+  try {
+    return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * Stops the background session `lth work open` recorded for the task, its whole group, when it still
+ * runs. Where the system says a process's folder (Linux), one that runs elsewhere is not the task's:
+ * its pid was reused, and it is left alone.
+ */
+function stopSession(dir: string, worktree: string): "stopped" | "not running" | "none" | "not the task's" {
+  let pid: number | undefined;
+
+  try {
+    for (const line of readFileSync(taskFiles(dir).events, "utf8").split("\n").filter(Boolean)) {
+      const e = JSON.parse(line) as { event?: string; launcher?: string; pid?: unknown };
+
+      if (e.event === "opened" && e.launcher === "background" && Number.isInteger(e.pid)) pid = e.pid as number;
+    }
+  } catch {
+    return "none";
+  }
+
+  if (pid === undefined) return "none";
+
+  if (!alive(pid)) return "not running";
+
+  const proc = `/proc/${pid}/cwd`;
+
+  if (existsSync("/proc/self") && !(existsSync(proc) && inFolder(readlinkSync(proc), worktree))) return "not the task's";
+
+  // The launcher started it detached: its pid is its group's, which holds what it started too.
+  const signal = (sig: NodeJS.Signals) => {
+    try {
+      process.kill(-pid!, sig);
+    } catch {
+      try {
+        process.kill(pid!, sig);
+      } catch {
+        // Gone between the two calls.
+      }
+    }
+  };
+
+  signal("SIGTERM");
+
+  const until = Date.now() + 3000;
+
+  while (alive(pid) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+
+  if (alive(pid)) signal("SIGKILL");
+
+  return "stopped";
+}
+
+/**
+ * Closes the tmux window `lth-<issue>` of the tmux server lth talks to, when its folder is still the
+ * task's worktree. A window renamed, moved to another folder or on another server is left alone.
+ */
+function closeWindow(issue: string, worktree: string): "closed" | "none" {
+  const list = spawnSync("tmux", ["list-windows", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
+    encoding: "utf8",
+  });
+
+  if (list.status !== 0 || typeof list.stdout !== "string") return "none";
+
+  const mine = list.stdout
+    .split("\n")
+    .map((l) => l.split("\t"))
+    .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree));
+
+  for (const [id] of mine) spawnSync("tmux", ["kill-window", "-t", id!]);
+
+  return mine.length > 0 ? "closed" : "none";
 }

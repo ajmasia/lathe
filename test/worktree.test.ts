@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig } from "../src/config.ts";
@@ -38,7 +38,12 @@ function fakeBin(t: T) {
   const tmuxLog = join(bin, "..", "tmux.log");
 
   mkdirSync(bin);
-  writeFileSync(join(bin, "tmux"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\n`, { mode: 0o755 });
+  // `list-windows` answers the windows in FAKE_TMUX_WINDOWS, as tmux prints them, when the file is there.
+  writeFileSync(
+    join(bin, "tmux"),
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\nif [ "$1" = list-windows ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\n`,
+    { mode: 0o755 },
+  );
   writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGENT}" "$@"\n`, { mode: 0o755 });
 
   return { bin, tmuxLog };
@@ -280,6 +285,109 @@ test("removing a done task's worktree deletes its merged branch, and refuses one
   assert.ok(!existsSync(path));
   assert.equal(r.data.branch, "deleted");
   assert.equal(status(true).data.tasks[0].worktree, null);
+});
+
+test("lth work done closes the task's tmux window when it is in the worktree, and leaves a renamed or moved one", (t) => {
+  const { home, worktrees, tmuxLog, start, remove, toDone } = setup(t);
+  const path = join(worktrees, "feat", "6-task-6");
+  const windows = join(home, "windows.txt");
+
+  start("6", { worktree: true });
+  toDone("6");
+  process.env.FAKE_TMUX_WINDOWS = windows;
+  writeFileSync(windows, [`@1\tlth-6\t${path}`, `@2\tmy-notes\t${path}`, `@3\tlth-6\t${home}`, `@4\tlth-66\t${path}`].join("\n") + "\n");
+
+  const r = remove("6");
+
+  assert.equal(r.code, 0);
+  assert.equal(r.data.window, "closed");
+
+  const kills = readFileSync(tmuxLog, "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("kill-window"));
+
+  assert.deepEqual(kills, ["kill-window -t @1"], "only the window named lth-6 in the worktree");
+});
+
+test("lth work done with no window of the task, or no tmux server, closes nothing and says so", (t) => {
+  const { tmuxLog, start, remove, toDone } = setup(t);
+
+  start("6", { worktree: true });
+  toDone("6");
+
+  const r = remove("6");
+
+  assert.equal(r.data.window, "none");
+  assert.equal(r.data.session, "none");
+  assert.doesNotMatch(existsSync(tmuxLog) ? readFileSync(tmuxLog, "utf8") : "", /kill-window/);
+});
+
+test("lth work done stops the task's background session, its whole group, before removing the worktree", (t) => {
+  const { home, worktrees, start, open, remove, toDone } = setup(t);
+  const path = join(worktrees, "feat", "6-task-6");
+  const child = join(home, "child.pid");
+
+  // An agent that keeps running, with a process of its own in its group.
+  writeFileSync(join(process.env.PATH!.split(":")[0]!, "claude"), `#!/bin/sh\nsleep 60 &\necho $! > '${child}'\nexec sleep 60\n`, {
+    mode: 0o755,
+  });
+  start("6", { worktree: true });
+
+  const pid = open("6", "background").data;
+
+  toDone("6");
+
+  const until = Date.now() + 5000;
+
+  while (!existsSync(child) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+
+  const opened = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .find((e) => e.event === "opened");
+  const r = remove("6");
+
+  // Ended, or ended and not reaped yet by this test's process (a zombie).
+  const gone = (p: number) => {
+    try {
+      process.kill(p, 0);
+    } catch {
+      return true;
+    }
+
+    try {
+      return / Z /.test(readFileSync(`/proc/${p}/stat`, "utf8"));
+    } catch {
+      return true;
+    }
+  };
+
+  assert.ok(pid);
+  assert.equal(r.code, 0);
+  assert.equal(r.data.session, "stopped");
+  assert.ok(gone(opened.pid), "the session");
+  assert.ok(gone(Number(readFileSync(child, "utf8"))), "what it started");
+  assert.ok(!existsSync(path));
+  assert.equal(remove("6").code, 3, "nothing left to remove");
+});
+
+test("a recorded session pid now held by a process running elsewhere is left alone", { skip: !existsSync("/proc/self") }, (t) => {
+  const { home, start, remove, toDone } = setup(t);
+  const other = spawn("sleep", ["30"], { cwd: home, stdio: "ignore" });
+
+  t.after(() => other.kill());
+  start("6", { worktree: true });
+  toDone("6");
+  appendFileSync(
+    join(taskDir(REPO_ID, "6"), "events.jsonl"),
+    JSON.stringify({ event: "opened", launcher: "background", pid: other.pid }) + "\n",
+  );
+
+  const r = remove("6");
+
+  assert.equal(r.data.session, "not the task's");
+  assert.doesNotThrow(() => process.kill(other.pid!, 0), "still running");
 });
 
 test("a worktree that cannot be made leaves the work file, and starting again builds the worktree", (t) => {
