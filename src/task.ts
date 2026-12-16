@@ -44,9 +44,9 @@ export interface TaskState {
   state: State;
   /** Where a blocked task returns to. */
   before?: State;
-  /** The judge's rounds in a row with a criterion not met, since it last passed or the task was unblocked (ADR 0012: at most three). */
+  /** The judge's rounds in a row with a criterion not met, since it last passed or the user approved an unblock (ADR 0012: at most three; #43). */
   judgeRounds?: number;
-  /** The review's rounds in a row with findings to fix, per lens, since it last came out clean (ADR 0013: at most three). */
+  /** The review's rounds in a row with findings to fix, per lens, since it last came out clean or the user approved an unblock (ADR 0013: at most three; #43). */
   reviewRounds?: Partial<Record<"code" | "security", number>>;
   /** The issue's id as its tracker shows it (a ClickUp task's custom id), for branch and title patterns. */
   ticket?: string;

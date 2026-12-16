@@ -314,7 +314,8 @@ test("after three rounds with a criterion not met, the task is blocked and hande
   assert.equal(unblocked.code, 3);
   assert.equal(c.state().state, "delivering");
   assert.equal(c.state().judgeRounds, 3);
-  assert.deepEqual(unblocked.data.judge.notMet, [1]);
+  assert.equal(unblocked.data.found.event, "judged");
+  assert.deepEqual(unblocked.data.found.notMet, [1]);
   assert.match(unblocked.hint ?? "", /lth work move 6 delivering --approve [0-9a-f]{64}/);
 
   const again = c.judge(notMet);
@@ -353,6 +354,17 @@ test("an approval is for that unblock only: a stale hash, or one on a task that 
   c.move("6", "built");
 
   assert.equal(c.move("6", "built", { approve: preview.data.hash }).code, 3, "the hash of an earlier unblock");
+  assert.equal(c.state().judgeRounds, 4);
+
+  // Blocked and unblocked again with no round between: same counts, but another unblock, so another hash.
+  const before = c.move("6", "blocked", "built");
+
+  c.move("6", "blocked");
+
+  const after = c.move("6", "built");
+
+  assert.notEqual(after.data.hash, before.data.hash);
+  assert.equal(c.move("6", "built", { approve: before.data.hash }).code, 3, "an approval of an earlier unblock with the same counts");
   assert.equal(c.state().judgeRounds, 4);
 
   const fresh = cycle(t);
@@ -695,4 +707,21 @@ test("a judge out of time is stopped with what it started, and lth answers withi
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
   await pause(2000);
   assert.equal(readFileSync(join(c.repo, "a.txt"), "utf8"), before);
+});
+
+test("the unblock's preview shows what blocked the task: a judge that changed the checkout, not an older verdict", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.judge({ FAKE_JUDGE_VERDICT: "not met" });
+  c.judge({ FAKE_JUDGE_VERDICT: "not met" });
+  c.judge({ FAKE_JUDGE_WRITES: "untracked" });
+  rmSync(join(c.repo, "planted.txt"), { force: true });
+
+  assert.equal(c.state().state, "blocked");
+
+  const preview = c.move("6", "built");
+
+  assert.equal(preview.data.found.event, "judge-wrote");
+  assert.match(preview.data.found.what, /planted\.txt/);
 });

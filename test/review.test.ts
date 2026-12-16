@@ -211,6 +211,8 @@ test("an unblock the user did not approve keeps the review's count: the next rou
   const preview = c.move("6", "built");
 
   assert.equal(preview.code, 3);
+  assert.equal(preview.data.found.event, "reviewed");
+  assert.equal(preview.data.found.findings.length, 3, "the three still to fix that blocked it, by title");
   assert.equal(c.state().reviewRounds.code, 3);
   assert.match(c.review("code", [finding({ scenario: "s9" })]).error ?? "", /the unblock was not approved/);
   assert.equal(c.state().state, "blocked");

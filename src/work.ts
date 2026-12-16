@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { alignedGate, readVerdict } from "./judge.ts";
+import { alignedGate } from "./judge.ts";
+import { type Lens, readReview } from "./review.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { Tracker } from "./contract.ts";
@@ -252,7 +253,7 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
   const preview = unblockPreview(dir, repo, issue, task);
 
   return act(
-    "moved, but the judge's and the review's round counts were kept: show the user what they found and this move; the counts start again only with their approval",
+    "moved, but the judge's and the review's round counts were kept: show the user what blocked it and this move; the counts start again only with their approval",
     `after the user's OK: lth work move ${issue} ${to} --approve ${preview.hash}`,
     preview,
   );
@@ -260,36 +261,59 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
 
 const hasRounds = (task: TaskState) => task.judgeRounds !== undefined || task.reviewRounds !== undefined;
 
-/** The last move in the task's event log, if any. */
-function lastMove(dir: string): { at: string; from: string; to: string } | undefined {
+type TaskEvent = { at: string; event: string; [key: string]: unknown };
+
+/** The task's event log, oldest first. */
+function eventsOf(dir: string): TaskEvent[] {
   const file = taskFiles(dir).events;
 
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) return [];
 
-  const moves = readFileSync(file, "utf8")
+  return readFileSync(file, "utf8")
     .split("\n")
     .filter(Boolean)
-    .map((l) => JSON.parse(l) as { at: string; event: string; from: string; to: string })
-    .filter((e) => e.event === "moved");
-
-  return moves.at(-1);
+    .map((l) => JSON.parse(l) as TaskEvent);
 }
 
-/** What the user approves when they unblock a task: this unblock (its time), its move and the counts it would start again. */
+/** The last move in the task's event log, if any. */
+const lastMove = (dir: string) =>
+  eventsOf(dir).findLast((e) => e.event === "moved") as (TaskEvent & { from: string; to: string }) | undefined;
+
+/** The rounds that block a task: a verdict, a review, or a run that changed the checkout. */
+const BLOCKING = ["judged", "judge-wrote", "reviewed", "review-wrote"];
+
+/** What blocked the task: the last judge or review round before it was moved to blocked, with the review's findings by title. */
+function foundOf(dir: string): Record<string, unknown> | undefined {
+  const events = eventsOf(dir);
+  const blockedAt = events.findLastIndex((e) => e.event === "moved" && e.to === "blocked");
+  const round = events.slice(0, Math.max(blockedAt, 0)).findLast((e) => BLOCKING.includes(e.event));
+
+  if (!round) return undefined;
+
+  const found: Record<string, unknown> = { ...round };
+
+  delete found.at;
+
+  if (round.event !== "reviewed") return found;
+
+  const ids = (round.technical as string[] | undefined) ?? [];
+  const sealed = readReview(dir, round.lens as Lens);
+
+  return { ...found, findings: (sealed?.findings ?? []).filter((f) => ids.includes(f.id)).map((f) => `${f.id} ${f.title}`) };
+}
+
+/** What the user approves when they unblock a task: this unblock (its time), its move, what blocked it and the counts it would start again. */
 function unblockPreview(dir: string, repo: string, issue: string, task: TaskState) {
   const unblock = lastMove(dir);
-  const verdict = readVerdict(dir);
-  const judge = {
-    rounds: task.judgeRounds ?? 0,
-    notMet: (verdict?.criteria ?? []).filter((c) => c.verdict === "not met").map((c) => c.n),
-  };
+  const found = foundOf(dir);
+  const judge = { rounds: task.judgeRounds ?? 0 };
   const review = { rounds: task.reviewRounds ?? {} };
   const move = { from: "blocked", to: task.state };
   const hash = createHash("sha256")
     .update(JSON.stringify({ repo, issue, at: unblock?.at, move, judge: judge.rounds, review: review.rounds }), "utf8")
     .digest("hex");
 
-  return { task, move, judge, review, hash };
+  return { task, move, ...(found ? { found } : {}), judge, review, hash };
 }
 
 /** `lth work move <issue> <state> --approve <hash>`: the user's approval of the unblock just made, which starts the counts again. */
