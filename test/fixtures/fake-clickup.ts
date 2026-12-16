@@ -10,6 +10,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 interface Comment {
   id: string;
   comment_text: string;
+  /** The member ids a rich comment tagged. */
+  tagged?: number[];
   user: { id: number; username: string };
   date: string;
   reply_count?: number;
@@ -25,6 +27,7 @@ interface Task {
   status: { status: string; type: string };
   creator: { id: number; username: string };
   tags: { name: string }[];
+  assignees?: { id: number; username: string }[];
   /** Milliseconds, as text, as ClickUp answers it. */
   date_created?: string;
   markdown_description?: string;
@@ -37,7 +40,10 @@ export interface ClickUpState {
   user: string;
   userId: number;
   workspace: string;
-  lists: Record<string, { statuses: string[]; closed: string[]; space?: string }>;
+  lists: Record<
+    string,
+    { statuses: string[]; closed: string[]; space?: string; members?: { id: number; username: string; email?: string }[] }
+  >;
   /** Each space's tags, lowercase as ClickUp keeps them. */
   spaces?: Record<string, { tags: string[] }>;
   tasks: Task[];
@@ -95,6 +101,14 @@ const server = createServer((req, res) => {
         : send(404, { err: "List not found" });
     }
 
+    if (kind === "list" && sub === "member" && req.method === "GET") {
+      const list = state.lists[id!];
+
+      return list ? send(200, { members: list.members ?? [] }) : send(404, { err: "List not found" });
+    }
+
+    const memberOf = (list: string, uid: unknown) => state.lists[list]?.members?.find((m) => m.id === uid);
+
     if (kind === "space" && sub === "tag" && req.method === "GET") {
       const space = state.spaces?.[id!];
 
@@ -109,7 +123,7 @@ const server = createServer((req, res) => {
       if (!list) return send(404, { err: "List not found" });
 
       const fields = Object.keys(body ?? {});
-      const stray = fields.filter((f) => !["name", "markdown_content", "description", "tags"].includes(f));
+      const stray = fields.filter((f) => !["name", "markdown_content", "description", "tags", "assignees"].includes(f));
 
       if (stray.length > 0) return send(400, { err: `Unexpected fields: ${stray.join(", ")}` });
 
@@ -118,6 +132,11 @@ const server = createServer((req, res) => {
       const tags = (body.tags ?? []) as unknown[];
 
       if (!Array.isArray(tags) || tags.some((t) => typeof t !== "string")) return send(400, { err: "Tags must be strings" });
+
+      const asked = (body?.assignees ?? []) as unknown[];
+
+      if (!Array.isArray(asked) || asked.some((a) => typeof a !== "number" || !memberOf(id!, a)))
+        return send(400, { err: "Assignees must be member ids" });
 
       const n = state.tasks.length + 1;
       const made: Task = {
@@ -133,6 +152,7 @@ const server = createServer((req, res) => {
         date_created: String(Date.UTC(2026, 11, 16) + n * 1000),
         markdown_description: String(body.markdown_content ?? body.description ?? ""),
         comments: [],
+        ...(asked.length > 0 ? { assignees: asked.map((a) => memberOf(id!, a)!).map(({ id, username }) => ({ id, username })) } : {}),
       };
 
       state.tasks.push(made);
@@ -206,7 +226,7 @@ const server = createServer((req, res) => {
 
     if (sub === undefined && req.method === "PUT") {
       const fields = Object.keys(body ?? {});
-      const stray = fields.filter((f) => !["status", "name", "markdown_content", "description"].includes(f));
+      const stray = fields.filter((f) => !["status", "name", "markdown_content", "description", "assignees"].includes(f));
 
       // Update Task takes no tags: ClickUp ignores them, so the fake refuses them to catch it.
       if (stray.length > 0) return send(400, { err: `Unexpected fields: ${stray.join(", ")}` });
@@ -218,6 +238,18 @@ const server = createServer((req, res) => {
         if (!list.statuses.includes(status)) return send(400, { err: "Status does not exist", ECODE: "ITEM_114" });
 
         task.status = { status, type: list.closed.includes(status) ? "closed" : "custom" };
+      }
+
+      if (body?.assignees !== undefined) {
+        const { add = [], rem = [] } = body.assignees as { add?: unknown[]; rem?: unknown[] };
+
+        if ([...add, ...rem].some((a) => typeof a !== "number")) return send(400, { err: "Assignees must be numbers" });
+
+        // ClickUp assigns only members of the task's list.
+        const now = (task.assignees ?? []).filter((a) => !rem.includes(a.id));
+        const added = add.map((a) => memberOf(task.list, a)).filter((m) => m !== undefined);
+
+        task.assignees = [...now, ...added.filter((m) => !now.some((a) => a.id === m.id)).map(({ id, username }) => ({ id, username }))];
       }
 
       if (body?.name !== undefined) task.name = String(body.name);
@@ -262,9 +294,21 @@ const server = createServer((req, res) => {
     }
 
     if (sub === "comment" && req.method === "POST") {
+      const rich = body?.comment as { text?: string; type?: string; user?: { id?: unknown } }[] | undefined;
+
+      if (rich !== undefined && (!Array.isArray(rich) || body?.comment_text !== undefined))
+        return send(400, { err: "Send comment_text or comment, not both" });
+
+      const tagged = (rich ?? []).filter((b) => b.type === "tag").map((b) => b.user?.id);
+
+      if (tagged.some((u) => typeof u !== "number")) return send(400, { err: "A tag needs a user id" });
+
       const comment = {
         id: String(9_000_000 + task.comments.length),
-        comment_text: String(body?.comment_text ?? ""),
+        comment_text: rich
+          ? rich.map((b) => (b.type === "tag" ? `@${memberOf(task.list, b.user?.id)?.username ?? "?"}` : (b.text ?? ""))).join("")
+          : String(body?.comment_text ?? ""),
+        ...(tagged.length > 0 ? { tagged: tagged as number[] } : {}),
         user: { id: state.userId, username: state.user },
         date: String(Date.UTC(2026, 11, 15) + task.comments.length * 1000),
       };

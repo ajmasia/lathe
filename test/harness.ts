@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig } from "../src/config.ts";
-import type { CheckRun, Forge, PullRequest, RawIssue, Tracker } from "../src/contract.ts";
+import type { CheckRun, Forge, Person, PullRequest, RawIssue, Tracker } from "../src/contract.ts";
 import { closeTask, createPr, prChecks, pushTask } from "../src/deliver.ts";
 import { checkCriteria, judgeTask } from "../src/judge.ts";
 import { done, LthError, type Result } from "../src/output.ts";
@@ -54,7 +54,12 @@ type Pull = PullRequest & { title: string; body: string; draft: boolean; assigne
 export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string[]; milestones?: string[] } = {}) {
   const store = new Map(issues.map((i) => [i.id, structuredClone(i)]));
   const milestoneOf: Record<string, string | null> = {};
-  const posted: { id: string; body: string }[] = [];
+  const posted: { id: string; body: string; mentions?: string[] }[] = [];
+  const assignees: Record<string, string[]> = {};
+  const people: Person[] = [
+    { id: "jroe", name: "jroe", label: "jroe" },
+    { id: "someone-else", name: "someone-else", label: "someone-else" },
+  ];
   const statuses: { id: string; status: string }[] = [];
   const closed: string[] = [];
   const pulls: Pull[] = [];
@@ -72,12 +77,13 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
   const hub: Tracker & Forge = {
     name: "github",
     readOnly: false,
+    textMentions: true,
     viewer: () => "jroe",
     visibility: () => "private",
     fetchIssue: (id) => structuredClone(issue(id)),
-    comment(id, body) {
+    comment(id, body, mentions = []) {
       issue(id).comments.push({ id: String(9000 + posted.length), author: "jroe", body, createdAt: "2026-12-15T00:00:00Z" });
-      posted.push({ id, body });
+      posted.push({ id, body, ...(mentions.length > 0 ? { mentions } : {}) });
 
       return { url: `https://github.com/owner/repo/issues/${id}#issuecomment-${9000 + posted.length}` };
     },
@@ -95,11 +101,13 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
       return "closed";
     },
     labels: () => [...(repo.labels ?? [])],
-    createIssue({ title, body, labels }) {
+    createIssue({ title, body, labels, assignees: who = [] }) {
       const id = String(Math.max(0, ...[...store.keys()].map(Number).filter(Number.isInteger)) + 1);
       const url = `https://github.com/owner/repo/issues/${id}`;
 
       store.set(id, { id, title, url, state: "open", author: "jroe", labels: [...labels], body, comments: [] });
+
+      if (who.length > 0) assignees[id] = [...who];
 
       return { id, url, labels: [...labels] };
     },
@@ -120,6 +128,16 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
       found.labels = [...found.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !found.labels.includes(l))];
 
       return [...found.labels];
+    },
+    members: () => structuredClone(people),
+    assign(id, { add, remove }) {
+      issue(id);
+      assignees[id] = [
+        ...(assignees[id] ?? []).filter((a) => !remove.includes(a)),
+        ...add.filter((a) => !(assignees[id] ?? []).includes(a)),
+      ];
+
+      return [...assignees[id]];
     },
     milestones: () => [...(repo.milestones ?? [])],
     setMilestone(id, milestone) {
@@ -143,7 +161,7 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
     requiredChecks: (base) => required[base],
   };
 
-  return { hub, store, posted, statuses, closed, pulls, checks, required, milestoneOf };
+  return { hub, store, posted, statuses, closed, pulls, checks, required, milestoneOf, assignees, people };
 }
 
 /** The stand-in subagent's light pass, in-process: a criterion with a vague word in it is not checkable. */

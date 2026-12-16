@@ -74,7 +74,19 @@ export function clickupState(comments = 30): ClickUpState {
     user: "jroe",
     userId: 1,
     workspace: "W1",
-    lists: { L1: { statuses: ["to do", "in progress", "done"], closed: ["done"], space: "S1" } },
+    lists: {
+      L1: {
+        statuses: ["to do", "in progress", "done"],
+        closed: ["done"],
+        space: "S1",
+        members: [
+          { id: 1, username: "jroe", email: "jroe@example.invalid" },
+          { id: 2, username: "someone-else" },
+          { id: 3, username: "Ana Pérez", email: "ana@example.invalid" },
+          { id: 4, username: "Ana Pérez", email: "ana.p@example.invalid" },
+        ],
+      },
+    },
     spaces: { S1: { tags: ["frontend", "backend", "needs review"] } },
     tasks: [
       {

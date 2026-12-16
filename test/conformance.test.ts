@@ -166,6 +166,37 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     }
   });
 
+  test(`${name}: lists the people who can be mentioned or assigned, in the contract's shape`, (t) => {
+    const { tracker } = make(t);
+    const people = tracker.members();
+
+    assert.ok(people.length > 0);
+    assert.ok(
+      people.every(
+        (p) =>
+          typeof p.id === "string" &&
+          p.id !== "" &&
+          typeof p.name === "string" &&
+          typeof p.label === "string" &&
+          (p.email === undefined || typeof p.email === "string"),
+      ),
+    );
+    assert.equal(typeof tracker.textMentions, "boolean");
+  });
+
+  test(`${name}: ${writable ? "assigns and unassigns people, and mentions one in a comment" : "refuses to assign"}`, (t) => {
+    const { tracker, issue } = make(t);
+    const someone = tracker.members().at(-1)!.id;
+
+    if (writable) {
+      assert.ok(tracker.assign(issue, { add: [someone], remove: [] }).includes(someone));
+      assert.ok(!tracker.assign(issue, { add: [], remove: [someone] }).includes(someone));
+      assert.match(tracker.comment(issue, "For you.", [someone]).url, /^https:\/\//);
+    } else {
+      assert.throws(() => tracker.assign(issue, { add: [someone], remove: [] }), LthError);
+    }
+  });
+
   test(`${name}: ${writable ? "posts a comment exactly as given" : "refuses to write"}`, (t) => {
     const { tracker, issue, posted } = make(t);
     const body = "exact text\n\nwith `code` and a trailing space ";
@@ -427,4 +458,16 @@ test("github: commit statuses are read over every page", (t) => {
   const { forge } = ghForge(t, { statuses: { [sha]: statuses } });
 
   assert.equal(forge.checks(sha).length, 130);
+});
+
+test("github: a mention is an @login before the text, assignees go by login, and a malformed login never reaches GitHub", (t) => {
+  const { s, forge } = ghForge(t);
+  const state = () => JSON.parse(readFileSync(s.stateFile, "utf8"));
+
+  forge.comment("6", "Review please.", ["someone-else"]);
+  assert.equal(state().issues["owner/repo#6"].comments.at(-1).body, "@someone-else\n\nReview please.");
+
+  assert.deepEqual(forge.assign("6", { add: ["jroe", "stranger"], remove: [] }), ["jroe"]);
+  assert.throws(() => forge.assign("6", { add: ["x y"], remove: [] }), /not a GitHub login/);
+  assert.throws(() => forge.comment("6", "x", ["@evil"]), /not a GitHub login/);
 });

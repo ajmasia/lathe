@@ -7,6 +7,7 @@ import {
   type Forge,
   type IssueLine,
   type Operation,
+  type Person,
   type Response,
   type Tracker,
 } from "../contract.ts";
@@ -94,6 +95,9 @@ export function toolTracker(
   return {
     name: `tool:${name}`,
 
+    /** lathe cannot tell how an external tracker reads an `@login`: the preview lists them as if it notified. */
+    textMentions: true,
+
     /** The contracts the adapter says it implements: a tracker-only one is never asked as a forge. */
     get contracts() {
       return caps().contracts;
@@ -122,11 +126,11 @@ export function toolTracker(
     },
 
     /** Sent to the adapter even when it says it is read-only: `lth tools test` proves the adapter itself refuses. */
-    comment(id, body) {
+    comment(id, body, mentions = []) {
       let answer: unknown;
 
       try {
-        answer = call("issue.comment", { id, body });
+        answer = call("issue.comment", { id, body, ...(mentions.length > 0 ? { mentions: JSON.stringify(mentions) } : {}) });
       } catch (e) {
         // An adapter killed or silent after posting may have posted already.
         if (e instanceof LthError && /did not answer/.test(e.message)) {
@@ -175,11 +179,16 @@ export function toolTracker(
     },
 
     /** Sent even when the adapter says it is read-only, as comment is: the adapter itself must refuse. */
-    createIssue({ title, body, labels }) {
+    createIssue({ title, body, labels, assignees = [] }) {
       let answer: unknown;
 
       try {
-        answer = call("issue.create", { title, body, labels: JSON.stringify(labels) });
+        answer = call("issue.create", {
+          title,
+          body,
+          labels: JSON.stringify(labels),
+          ...(assignees.length > 0 ? { assignees: JSON.stringify(assignees) } : {}),
+        });
       } catch (e) {
         if (e instanceof LthError && /did not answer/.test(e.message)) {
           throw new LthError(e.message, `look for the issue before running it again: ${command} may have created it`, e.code);
@@ -238,6 +247,34 @@ export function toolTracker(
       const answer = call("issue.labels", { id, add: JSON.stringify(add), remove: JSON.stringify(remove) });
 
       if (!Array.isArray(answer) || !answer.every((l) => typeof l === "string")) throw outside("issue.labels");
+
+      return answer;
+    },
+
+    members() {
+      const answer = call("repo.members");
+
+      const ok = (p: unknown): p is Person => {
+        const m = p as Partial<Person> | null;
+
+        return (
+          typeof m?.id === "string" &&
+          m.id !== "" &&
+          typeof m.name === "string" &&
+          typeof m.label === "string" &&
+          (m.email === undefined || typeof m.email === "string")
+        );
+      };
+
+      if (!Array.isArray(answer) || !answer.every(ok)) throw outside("repo.members");
+
+      return answer.map(({ id, name, email, label }) => ({ id, name, label, ...(email === undefined ? {} : { email }) }));
+    },
+
+    assign(id, { add, remove }) {
+      const answer = call("issue.assign", { id, add: JSON.stringify(add), remove: JSON.stringify(remove) });
+
+      if (!Array.isArray(answer) || !answer.every((a) => typeof a === "string")) throw outside("issue.assign");
 
       return answer;
     },

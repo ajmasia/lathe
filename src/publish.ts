@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { recordEvent as recordRepoEvent } from "./config.ts";
-import type { Tracker } from "./contract.ts";
+import type { Person, Tracker } from "./contract.ts";
 import { checkIssue } from "./contract.ts";
 import { recordEvent } from "./events.ts";
 import { repoIdentity } from "./identity.ts";
@@ -132,6 +132,50 @@ export function screenedIssue(marked: MarkedIssue, cwd: string, ask: Ask): Resul
 }
 
 /**
+ * The people asked for, among the tracker's members: by id, name, email or how lathe names them, without
+ * case; `me` is the user. One that matches nobody, or more than one person, stops it, naming it, before
+ * anything is published or changed.
+ */
+export function resolvePeople(tracker: Tracker, asked: string[], members?: Person[]): Person[] {
+  if (asked.length === 0) return [];
+
+  members ??= tracker.members();
+
+  const found: Person[] = [];
+
+  for (const raw of asked) {
+    const q = raw.trim().replace(/^@/, "").toLowerCase();
+    const viewer = q === "me" ? tracker.viewer().toLowerCase() : undefined;
+    const hits = members.filter((m) =>
+      viewer !== undefined
+        ? m.label.toLowerCase() === viewer || m.id.toLowerCase() === viewer
+        : [m.id, m.name, m.label, m.email ?? ""].some((v) => v.toLowerCase() === q),
+    );
+
+    if (hits.length === 0)
+      throw new LthError(
+        q === "me" ? "you are not among the people who can be mentioned or assigned here" : `nobody here is ${raw}`,
+        "name someone among the repo's members, by name, email or id",
+        3,
+      );
+
+    if (hits.length > 1)
+      throw new LthError(`${raw} is more than one person: ${hits.map((h) => h.label).join(", ")}`, "name them by email or id", 3);
+
+    if (!found.some((f) => f.id === hits[0]!.id)) found.push(hits[0]!);
+  }
+
+  return found;
+}
+
+/** Every `@login` in the text, which a tracker that reads mentions in text would notify. */
+export function mentionsInText(text: string): string[] {
+  const all = [...text.matchAll(/(?:^|[^\w`@])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\/[A-Za-z0-9_.-]+)?)/g)].map((m) => `@${m[1]}`);
+
+  return [...new Set(all)];
+}
+
+/**
  * Publishes a comment in two steps (ADR 0003, piece 4). Without `approve`: the scanner, the second
  * review where the destination needs one, then the exact text, the review and its hash back, exit 3,
  * nothing posted; the agent shows them to the user. With the hash the user approved: posted only if
@@ -145,6 +189,7 @@ export function publishComment(
   cwd: string,
   home: string,
   ask: Ask,
+  mention: string[] = [],
 ): Result {
   const text = readBody(file);
   const { findings, warning } = scan(text, cwd, home);
@@ -155,8 +200,17 @@ export function publishComment(
     return act(`This comment would publish ${list}`, RECOVER);
   }
 
+  // Only the people the user names are mentioned; an `@` in the text stays text where the tracker allows.
+  const people = resolvePeople(tracker, mention);
+  const ids = people.map((p) => p.id);
   const repo = repoIdentity(cwd).id;
-  const hash = hashOf(tracker.name, repo, issue, text);
+  const hash = hashOf(tracker.name, repo, issue, ids.length > 0 ? `${text}\0mentions\0${ids.join("\n")}` : text);
+  const flags = mention.map((m) => ` --mention ${quoted(m)}`).join("");
+  const inText = tracker.textMentions ? mentionsInText(text) : [];
+  const notice = {
+    ...(people.length > 0 ? { notifies: people.map((p) => p.label) } : {}),
+    ...(inText.length > 0 ? { mentionedInText: inText } : {}),
+  };
 
   if (approve === undefined) {
     const review = secondReview(tracker, text, cwd, ask);
@@ -171,33 +225,36 @@ export function publishComment(
       repo,
       issue,
       text,
+      ...notice,
       hash,
       ...(review ? { review } : {}),
       ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
     };
 
     return act(
-      review
-        ? "preview: show this exact text and the second review (its findings, or that it did not run) to the user, and post it only after their OK"
-        : "preview: show this exact text to the user and post it only after their OK",
-      `after the user's OK: lth comment ${quoted(issue)} --body-file ${quoted(file)} --approve ${hash}`,
+      `${
+        review
+          ? "preview: show this exact text and the second review (its findings, or that it did not run) to the user"
+          : "preview: show this exact text to the user"
+      }${Object.keys(notice).length > 0 ? ", and who it notifies," : ""} and post it only after their OK`,
+      `after the user's OK: lth comment ${quoted(issue)} --body-file ${quoted(file)}${flags} --approve ${hash}`,
       preview,
     );
   }
 
-  const preview = { tracker: tracker.name, repo, issue, text, hash, ...(warning ? { warning } : {}) };
+  const preview = { tracker: tracker.name, repo, issue, text, ...notice, hash, ...(warning ? { warning } : {}) };
 
   if (approve !== hash) {
     return act(
-      "the text, issue, tracker or repo changed since its preview, so it was not posted",
-      `preview it again: lth comment ${quoted(issue)} --body-file ${quoted(file)}`,
+      "the text, the people mentioned, the issue, tracker or repo changed since its preview, so it was not posted",
+      `preview it again: lth comment ${quoted(issue)} --body-file ${quoted(file)}${flags}`,
       preview,
     );
   }
 
   if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "publish through a tracker that can write");
 
-  const { url } = tracker.comment(issue, text);
+  const { url } = ids.length > 0 ? tracker.comment(issue, text, ids) : tracker.comment(issue, text);
 
   try {
     recordEvent(cwd, { event: "published", kind: "comment", tracker: tracker.name, issue, hash, url });
@@ -238,16 +295,24 @@ function createdBefore(repo: string, hash: string): { id: string; url: string } 
  */
 export function publishIssue(
   tracker: Tracker,
-  issue: { title: string; file: string; labels: string[] },
+  issue: { title: string; file: string; labels: string[]; assignees?: string[] },
   approve: string | undefined,
   cwd: string,
   home: string,
   ask: Ask,
 ): Result {
-  const { title, file, labels } = issue;
+  const { title, file, labels, assignees: asked = [] } = issue;
   const text = readBody(file, "the issue's body");
   const repo = repoIdentity(cwd).id;
-  const hash = hashOf(tracker.name, repo, "new", `${title}\0${labels.join("\n")}\0${text}`);
+  // The people, as ids, are part of what is approved: a name that later meant someone else would not match.
+  const assignees = resolvePeople(tracker, asked);
+  const ids = assignees.map((p) => p.id);
+  const hash = hashOf(
+    tracker.name,
+    repo,
+    "new",
+    `${title}\0${labels.join("\n")}\0${text}${ids.length > 0 ? `\0assignees\0${ids.join("\n")}` : ""}`,
+  );
   const before = createdBefore(repo, hash);
 
   // Approved and created already: the same answer again, whatever changed in the repo since.
@@ -278,7 +343,8 @@ export function publishIssue(
     return act(`the repo has no label ${unknown.join(", ")}`, "use labels the repo has, or create them in the tracker first");
   }
 
-  const again = `lth issue create --title ${quoted(title)} --body-file ${quoted(file)}${labels.map((l) => ` --label ${quoted(l)}`).join("")}`;
+  const again = `lth issue create --title ${quoted(title)} --body-file ${quoted(file)}${labels.map((l) => ` --label ${quoted(l)}`).join("")}${asked.map((a) => ` --assignee ${quoted(a)}`).join("")}`;
+  const who = assignees.length > 0 ? { assignees: assignees.map((p) => p.label) } : {};
 
   if (approve === undefined) {
     const review = secondReview(tracker, `${title}\n\n${text}`, cwd, ask);
@@ -293,8 +359,8 @@ export function publishIssue(
       before
         ? `this exact issue was already created as ${before.id}: approving it answers with that issue and creates nothing`
         : review
-          ? "preview: show this exact title, text and labels and the second review (its findings, or that it did not run) to the user, and create the issue only after their OK"
-          : "preview: show this exact title, text and labels to the user and create the issue only after their OK",
+          ? "preview: show this exact title, text, labels and assignees and the second review (its findings, or that it did not run) to the user, and create the issue only after their OK"
+          : "preview: show this exact title, text, labels and assignees to the user and create the issue only after their OK",
       `after the user's OK: ${again} --approve ${hash}`,
       {
         tracker: tracker.name,
@@ -302,6 +368,7 @@ export function publishIssue(
         title,
         text,
         labels,
+        ...who,
         hash,
         ...(before ? { exists: before } : {}),
         ...(review ? { review } : {}),
@@ -311,26 +378,23 @@ export function publishIssue(
   }
 
   if (approve !== hash) {
-    return act("the title, text, labels, tracker or repo changed since its preview, so nothing was created", `preview it again: ${again}`, {
-      tracker: tracker.name,
-      repo,
-      title,
-      text,
-      labels,
-      hash,
-    });
+    return act(
+      "the title, text, labels, assignees, tracker or repo changed since its preview, so nothing was created",
+      `preview it again: ${again}`,
+      { tracker: tracker.name, repo, title, text, labels, ...who, hash },
+    );
   }
 
   if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "create it through a tracker that can write");
 
   const asNamed = named.filter((l): l is string => l !== undefined);
-  const made = tracker.createIssue({ title, body: text, labels: asNamed });
+  const made = tracker.createIssue({ title, body: text, labels: asNamed, ...(ids.length > 0 ? { assignees: ids } : {}) });
   const dropped = made.labels === undefined ? [] : asNamed.filter((l) => !made.labels!.includes(l));
   const notes = [
     ...(warning ? [warning] : []),
     ...(dropped.length > 0 ? [`created without the labels ${dropped.join(", ")}: the tracker dropped them (no right to label?)`] : []),
   ];
-  const answer = { tracker: tracker.name, id: made.id, url: made.url, labels: made.labels ?? asNamed, hash, created: true };
+  const answer = { tracker: tracker.name, id: made.id, url: made.url, labels: made.labels ?? asNamed, ...who, hash, created: true };
 
   try {
     recordEvent(cwd, { event: "published", kind: "issue", tracker: tracker.name, hash, id: made.id, url: made.url });
@@ -534,6 +598,42 @@ export function labelIssue(tracker: Tracker, id: string, add: string[], remove: 
     issue: id,
     labels: after,
     ...(notes.length > 0 ? { warning: `${notes.join("; ")}: the tracker did not make that change (no right to label?)` } : {}),
+  });
+}
+
+/**
+ * `lth issue assign`: assignees publish no text, so they change directly, as labels do; someone who is
+ * not among the members, or is more than one of them, stops it before any change.
+ */
+export function assignIssue(tracker: Tracker, id: string, add: string[], remove: string[]): Result {
+  if (add.length === 0 && remove.length === 0)
+    throw new LthError("nobody to assign or unassign", "give --add <person> or --remove <person>");
+
+  const members = tracker.members();
+  const adding = resolvePeople(tracker, add, members);
+  const removing = resolvePeople(tracker, remove, members);
+  const both = adding.filter((a) => removing.some((r) => r.id === a.id));
+
+  if (both.length > 0)
+    throw new LthError(`${both.map((b) => b.label).join(", ")} is both added and removed`, "add them or remove them, not both");
+
+  if (tracker.readOnly) throw new LthError(`${tracker.name} is read-only`, "change it through a tracker that can write");
+
+  const after = tracker.assign(id, { add: adding.map((p) => p.id), remove: removing.map((p) => p.id) });
+  const label = (pid: string) => members.find((p) => p.id === pid)?.label ?? pid;
+  // The tracker may drop someone without failing (GitHub, for a user it cannot assign).
+  const missing = adding.filter((p) => !after.includes(p.id));
+  const kept = removing.filter((p) => after.includes(p.id));
+  const notes = [
+    ...(missing.length > 0 ? [`${missing.map((p) => p.label).join(", ")} is not assigned after adding`] : []),
+    ...(kept.length > 0 ? [`${kept.map((p) => p.label).join(", ")} is still assigned after removing`] : []),
+  ];
+
+  return done({
+    tracker: tracker.name,
+    issue: id,
+    assignees: after.map(label),
+    ...(notes.length > 0 ? { warning: `${notes.join("; ")}: the tracker did not make that change` } : {}),
   });
 }
 

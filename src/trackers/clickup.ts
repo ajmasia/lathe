@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import type { Forge, IssueLine, RawComment, RawIssue, Tracker } from "../contract.ts";
+import type { Forge, IssueLine, Person, RawComment, RawIssue, Tracker } from "../contract.ts";
 import { LthError, NotSupported } from "../output.ts";
 import { criteriaOf } from "../task.ts";
 
@@ -204,6 +204,13 @@ export function clickupTracker({
     return encodeURIComponent(name);
   };
 
+  /** A member's id as ClickUp takes it, a number. */
+  const userId = (id: string) => {
+    if (!/^\d+$/.test(id)) throw new LthError(`not a ClickUp user id: ${id}`, "give a member of the repo's list");
+
+    return Number(id);
+  };
+
   const withQuery = (path: string, query: string) => `${path}${path.includes("?") ? "&" : "?"}${query}`;
 
   const rawTask = (id: string) => {
@@ -314,6 +321,7 @@ export function clickupTracker({
   return {
     name: "clickup",
     readOnly: false,
+    textMentions: false,
 
     viewer() {
       viewer ??= who((call("GET", "user") as { user?: unknown }).user);
@@ -342,10 +350,20 @@ export function clickupTracker({
       return issue;
     },
 
-    comment(id, body) {
+    /**
+     * Plain text, as ClickUp shows `comment_text`: an `@name` in it notifies nobody. A mention is a tag
+     * of the member's id, before the text, sent as ClickUp's rich comment.
+     */
+    comment(id, body, mentions = []) {
       const url = String(rawTask(id).url ?? "");
+      const rich = [...mentions.flatMap((m) => [{ type: "tag", user: { id: userId(m) } }, { text: " " }]), { text: `\n${body}` }];
 
-      call("POST", task(id, "/comment"), { comment_text: body, notify_all: false }, true);
+      call(
+        "POST",
+        task(id, "/comment"),
+        mentions.length > 0 ? { comment: rich, notify_all: false } : { comment_text: body, notify_all: false },
+        true,
+      );
 
       return { url };
     },
@@ -377,11 +395,14 @@ export function clickupTracker({
     labels: () => [...spaceTags()],
 
     /** In the repo's list, with the description as Markdown; the id is the custom one when the workspace has them. */
-    createIssue({ title, body, labels }) {
-      const t = call("POST", `list/${segment(theList())}/task`, { name: title, markdown_content: body, tags: labels }, true) as Record<
-        string,
-        unknown
-      >;
+    createIssue({ title, body, labels, assignees = [] }) {
+      const asked = {
+        name: title,
+        markdown_content: body,
+        tags: labels,
+        ...(assignees.length > 0 ? { assignees: assignees.map(userId) } : {}),
+      };
+      const t = call("POST", `list/${segment(theList())}/task`, asked, true) as Record<string, unknown>;
       const id = String(t.custom_id ?? t.id ?? "");
 
       if (id === "")
@@ -456,6 +477,26 @@ export function clickupTracker({
       for (const tag of remove) call("DELETE", task(id, `/tag/${segment(tag)}`), undefined, true);
 
       return tagsOf(rawTask(id));
+    },
+
+    /** The members of the repo's list: the people who can see its tasks. */
+    members() {
+      const all = (call("GET", `list/${segment(theList())}/member`) as { members?: Record<string, unknown>[] }).members ?? [];
+
+      return all
+        .filter((m) => who(m) !== UNKNOWN)
+        .map((m): Person => ({
+          id: String(m.id),
+          name: String(m.username ?? "").trim() || "user",
+          ...(typeof m.email === "string" && m.email !== "" ? { email: m.email } : {}),
+          label: who(m),
+        }));
+    },
+
+    assign(id, { add, remove }) {
+      call("PUT", task(id), { assignees: { add: add.map(userId), rem: remove.map(userId) } }, true);
+
+      return ((rawTask(id).assignees as { id?: unknown }[] | undefined) ?? []).map((a) => String(a.id));
     },
 
     milestones: later("milestones"),
