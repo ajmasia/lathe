@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { specHash } from "../src/judge.ts";
-import { reviewGate } from "../src/review.ts";
+import { parseDeclined, reviewGate } from "../src/review.ts";
 import { git, lth } from "./helpers.ts";
 import { built } from "./cycle.ts";
 import { cycle } from "./harness.ts";
@@ -37,7 +37,8 @@ function judged(t: T) {
 }
 
 test("the whole cycle through lth: a planted defect is kept, sealed with HEAD, and stops the pull request", (t) => {
-  const { env, repo, taskDir, create } = built(t);
+  const { env, repo, taskDir, create, home } = built(t);
+  const log = join(home, "agent.log");
 
   lth(repo, env, "judge", "6");
 
@@ -56,7 +57,19 @@ test("the whole cycle through lth: a planted defect is kept, sealed with HEAD, a
   assert.equal(sealed.head, git(repo, env, "rev-parse", "HEAD"));
   assert.equal(sealed.findings[0].id, "C1-1");
 
-  lth(repo, env, "review", "6", "--lens", "security");
+  lth(repo, { ...env, FAKE_AGENT_LOG: log }, "review", "6", "--lens", "security");
+
+  // What the reviewer was started with, as the agent got it: it reads and runs nothing, no shell.
+  const args = JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!) as string[];
+
+  assert.ok(args.includes("--tools=Read,Grep,Glob"), JSON.stringify(args));
+  assert.ok(args.includes("--setting-sources="), JSON.stringify(args));
+  assert.equal(
+    // The settings name Bash only in the read hook's matcher; the prompt is the reviewer's instructions.
+    args.filter((a) => !/^--(settings|system-prompt)=/.test(a)).find((a) => /\bBash\b/.test(a)),
+    undefined,
+    "no shell, in any form",
+  );
 
   const refused = create();
 
@@ -336,4 +349,12 @@ test("the reviewer reads and runs nothing: no shell, and the same subagent mecha
 
     assert.match(source, /import \{[^}]*\bquoteProblem\b[^}]*\bwatchedRun\b[^}]*\} from "\.\/inspect\.ts"/, file);
   }
+});
+
+test("--declined is read by id: a reason may hold a semicolon, and an id with no reason is kept so the review refuses it", () => {
+  assert.deepEqual(parseDeclined("C1-2=x; see the notes"), { "C1-2": "x; see the notes" });
+  assert.deepEqual(parseDeclined("C1-1=not needed; S2-1=out of scope"), { "C1-1": "not needed", "S2-1": "out of scope" });
+  assert.deepEqual(parseDeclined("C1-1"), { "C1-1": "" });
+  assert.deepEqual(parseDeclined("C1-1=; C1-2=why"), { "C1-1": "", "C1-2": "why" });
+  assert.deepEqual(parseDeclined(undefined), {});
 });
