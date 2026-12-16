@@ -868,3 +868,24 @@ test("an agent folder git lists whole that cannot be read through is left, and c
   chmodSync(locked, 0o700);
   assert.deepEqual(r, { removed: [], wrote: [".claude"] });
 });
+
+test("an agent folder whose removal fails part way names each planted file once", (t) => {
+  const checkout = tempDir(t);
+  const ro = join(checkout, ".claude", "ro");
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(ro, { recursive: true });
+  writeFileSync(join(ro, "f"), "x\n");
+  writeFileSync(join(checkout, ".claude", "settings.json"), "{}\n");
+  chmodSync(ro, 0o500);
+
+  const listed = new Map([
+    [".claude/ro/f", { kind: "??" }],
+    [".claude/settings.json", { kind: "??" }],
+  ]);
+  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed, [".cc-writes"]);
+
+  chmodSync(ro, 0o700);
+  assert.deepEqual(r.removed, []);
+  assert.equal(new Set(r.wrote).size, r.wrote.length, JSON.stringify(r.wrote));
+});

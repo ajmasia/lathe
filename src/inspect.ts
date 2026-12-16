@@ -337,6 +337,7 @@ export function removeLeftovers(
 ): { removed: string[]; wrote: string[] } {
   const removed: string[] = [];
   const wrote: string[] = [];
+  const tried = new Set<string>();
   const listed = [...before.keys()];
   const existed = (folder: string) =>
     topBefore.has(folder) ||
@@ -355,7 +356,10 @@ export function removeLeftovers(
 
     const folder = parts.slice(0, at + 1).join("/");
 
-    if (removed.includes(folder) || existed(folder)) continue;
+    // Each folder once: one that failed part way would be walked again for every path under it.
+    if (tried.has(folder) || existed(folder)) continue;
+
+    tried.add(folder);
 
     try {
       const full = join(checkout, folder);
@@ -434,7 +438,10 @@ export function watchedRun(
   const compared = changedBy(checkout, head, before);
   const { newIgnored } = compared;
   // A file planted in the agent's own folder is a write even though the folder is gone now (#95).
-  const changed = wrote.length > 0 ? [compared.changed, `files: ${wrote.join(", ")}`].filter(Boolean).join("; ") : compared.changed;
+  // What the comparison already names (a leftover it could not remove) is not named twice.
+  const named = new Set(compared.changed?.startsWith("files: ") ? compared.changed.slice(7).split(", ") : []);
+  const extra = [...new Set(wrote)].filter((path) => !named.has(path));
+  const changed = extra.length > 0 ? [compared.changed, `files: ${extra.join(", ")}`].filter(Boolean).join("; ") : compared.changed;
 
   return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored, removed };
 }
