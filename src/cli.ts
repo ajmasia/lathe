@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { homedir } from "node:os";
-import { getValue, readRepoConfig, recordEvent, setValue, updateRepoConfig } from "./config.ts";
+import { getValue, readRepoConfig, readUserConfig, recordEvent, setValue, updateRepoConfig, updateUserConfig } from "./config.ts";
 import { adapterFor } from "./agent/index.ts";
 import { health, notes, readiness } from "./doctor.ts";
 import { gitFacts } from "./gitfacts.ts";
@@ -58,21 +58,27 @@ const commands: Command[] = [
   },
   {
     name: "config",
-    usage: "lth config get <key> | lth config set <key> <value>",
-    summary: "read or write the current repo's config, kept outside the repo",
+    usage: "lth config get <key> | lth config set <key> <value> | lth config --user get <key> | lth config --user set <key> <value>",
+    summary:
+      "read or write the current repo's config, kept outside the repo; with --user, this machine's own settings, apart from any repo (vault: the knowledge vault's folder)",
     raw: true,
-    run: ([action, key, value, ...rest]) => {
-      const { id } = repoIdentity(process.cwd());
+    run: (args) => {
+      const user = args[0] === "--user";
+      const [action, key, value, ...rest] = user ? args.slice(1) : args;
+      const flag = user ? " --user" : "";
 
       if (action === "get" && key !== undefined && value === undefined) {
-        const found = getValue(readRepoConfig(id), key);
+        const found = getValue(user ? readUserConfig() : readRepoConfig(repoIdentity(process.cwd()).id), key);
 
-        if (found === undefined) return act(`${key} is not set`, `set it with lth config set ${key} <value>`);
+        if (found === undefined) return act(`${key} is not set`, `set it with lth config${flag} set ${key} <value>`);
 
         return done({ key, value: found });
       }
 
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
+        if (user) return done({ key, value, file: updateUserConfig((doc) => setValue(doc, key, value)) });
+
+        const { id } = repoIdentity(process.cwd());
         const file = updateRepoConfig(id, (doc) => setValue(doc, key, value));
 
         recordEvent(id, { command: "config set", key });
@@ -80,7 +86,7 @@ const commands: Command[] = [
         return done({ key, value, file });
       }
 
-      return fail("wrong arguments for config", "lth config get <key> | lth config set <key> <value>");
+      return fail("wrong arguments for config", "lth config [--user] get <key> | lth config [--user] set <key> <value>");
     },
   },
   {

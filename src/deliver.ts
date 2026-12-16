@@ -10,6 +10,7 @@ import { getValue, readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
+import { writeNote } from "./vault.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, publishComment, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
 import type { Ask } from "./subagent.ts";
@@ -777,10 +778,16 @@ export function closeTask(
 
   appendEvent(dir, { event: "closed", issue: closed, summary, status });
 
+  // What was learned outlives the task: its note in the vault, when the repo has one.
+  const note = writeNote(dir, final, cwd, home, pr.url);
+
+  if ("written" in note && note.written) appendEvent(dir, { event: "note-written", note: note.note });
+
   return done({
     issue: closed,
     summary,
     status,
+    note,
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr,
   });

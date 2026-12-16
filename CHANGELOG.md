@@ -79,6 +79,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   Approvals and decisions are answered in the orchestrating session, the grill in the task's window. The prior art
   says what the orchestrator takes from moisesrj97/skills and what it leaves out.
 
+- The knowledge vault: `lth config --user set vault <path>` names this machine's vault folder and
+  `lth config set vault.project <name>` the repo's project in it, both outside the repo. `lth work close` writes the
+  task's note to `<vault>/<project>/raw/Features|Bugs/<issue> - <title>.md` (intent, criteria with their evidence, the
+  judge, the review's rounds, decisions and links to the issue and the pull request), through the scanner, and says
+  where; a finding stops the note, never the close, and a note already there is not written again. `lth resume`
+  names the project wiki's index (`wiki`) when the vault has one, and the build and grill skills read it before
+  working. The layout is ai-rig's, so both share one vault. Without a vault, nothing changes.
+
 - ClickUp as a repo's tracker, with GitHub as its forge (`lth config set tracker clickup`, `clickup.workspace`,
   `clickup.list`, `clickup.statuses.<step>`). `lth issue` reads a task by its custom id (`PD-81175`) or its own,
   with its tags and every comment; a task's criteria come from a `## Criteria` (or `## Criterios`) section of its
