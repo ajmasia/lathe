@@ -97,6 +97,12 @@ test("the whole cycle through lth: pushed, previewed, opened, CI green, closed a
   assert.equal(gh().pulls["owner/repo"][0].body, CYCLE_BODY + RISK("a.txt"));
   assert.deepEqual(gh().pulls["owner/repo"][0].assignees, ["jroe"]);
 
+  // --wait keeps waiting while no check has started, up to --timeout.
+  const started = Date.now();
+
+  assert.equal(lth(repo, { ...env, LTH_POLL_MS: "200" }, "pr", "checks", "--wait", "--timeout", "1").json.data.state, "none");
+  assert.ok(Date.now() - started >= 800, "it waited");
+
   const state = gh();
 
   state.checkRuns = { [SHA]: [{ name: "test", status: "completed", conclusion: "success" }] };
@@ -539,6 +545,7 @@ test("a read-only tracker is never asked to close the issue or clear its status;
 
   assert.equal(r.code, 0, JSON.stringify(r));
   assert.match(r.data.issue, /read-only, close it by hand/);
+  assert.equal(r.data.status, "not cleared: read-only tracker", "its status is never touched either");
   assert.equal(r.data.task, "done");
 });
 
