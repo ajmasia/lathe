@@ -6,7 +6,7 @@ import { setValue, updateRepoConfig } from "../src/config.ts";
 import type { CheckRun, Forge, PullRequest, RawIssue, Tracker } from "../src/contract.ts";
 import { closeTask, createPr, prChecks, pushTask } from "../src/deliver.ts";
 import { checkCriteria, judgeTask } from "../src/judge.ts";
-import { LthError, type Result } from "../src/output.ts";
+import { done, LthError, type Result } from "../src/output.ts";
 import { reviewTask, type Lens } from "../src/review.ts";
 import { taskDir } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
@@ -373,4 +373,11 @@ export function cycle(t: T, issues?: RawIssue[]) {
     built,
     ready,
   };
+}
+
+/** `lth install` or `lth uninstall` in-process, with process.env exactly `env`: the answer as lth gives it. */
+export function installer(env: NodeJS.ProcessEnv, action: "install" | "uninstall"): { code: number; json: Answer } {
+  const json = withEnv(env, () => call(() => done(action === "install" ? claude.install() : claude.uninstall())));
+
+  return { code: json.code, json };
 }
