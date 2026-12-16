@@ -41,7 +41,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   a step not mapped is reported and the task is not moved. The closing note links the pull request. The token
   lives in `~/.config/lathe/clickup-token` (mode 600), which the read hook denies to the agent, and is sent only to
   ClickUp. `lth tools test clickup --issue <id>` checks the adapter against the real API reading only, and the
-  list's statuses against the map. Creating, listing, editing and tagging tasks come with #59.
+  list's statuses against the map.
+- `lth issue create`, `edit`, `label` and `list` work on ClickUp too: a task is created in the repo's list with its
+  description as Markdown, through the scanner and a preview as on GitHub; labels are the tags of the list's space,
+  and a tag the space does not have is refused, naming it; the list is read over every page, newest first, by state
+  and with every tag given. ClickUp has no milestones, so `--milestone` says it is not supported there.
 - Per-repo branch and pull request title patterns: `git.branch` with `{type}`, `{ticket}` and `{slug}` (default
   `{type}/{ticket}-{slug}`), and `git.pr_title` with `{summary}` and `{ticket}` (default `{summary}`, still
   Conventional Commits). `{ticket}` is the task's id as its tracker shows it.

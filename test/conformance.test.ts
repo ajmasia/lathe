@@ -25,10 +25,10 @@ interface Subject {
   created?: (id: string) => { title: string; body: string; labels: string[] } | undefined;
 }
 
-/** What an adapter does not offer: the forge half (a tracker only), and creating, listing, editing and labelling (not yet). */
+/** What an adapter does not offer: the forge half (a tracker only), and milestones (ClickUp has none). */
 interface Limits {
   forge?: false;
-  later?: true;
+  milestones?: false;
 }
 
 const notYet = (e: unknown) => e instanceof NotSupported;
@@ -99,20 +99,15 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     else assert.throws(() => tracker.setStatus(issue, "in-progress"), LthError);
   });
 
-  test(`${name}: ${limits.later ? "says it cannot list labels yet" : "lists the repo's labels"}`, (t) => {
-    if (limits.later) return assert.throws(() => make(t).tracker.labels(), notYet);
-
+  test(`${name}: lists the repo's labels`, (t) => {
     const labels = make(t).tracker.labels();
 
     assert.ok(labels.length > 0);
     assert.ok(labels.every((l) => typeof l === "string" && l !== ""));
   });
 
-  test(`${name}: ${limits.later ? "says it cannot create issues yet" : writable ? "creates an issue exactly as given" : "refuses to create an issue"}`, (t) => {
+  test(`${name}: ${writable ? "creates an issue exactly as given" : "refuses to create an issue"}`, (t) => {
     const { tracker, created } = make(t);
-
-    if (limits.later) return assert.throws(() => tracker.createIssue({ title: "A follow-up", body: "b", labels: [] }), notYet);
-
     const issue = { title: "A follow-up", body: "exact body\n\nwith `code` ", labels: [tracker.labels()[0]!] };
 
     if (writable) {
@@ -127,30 +122,36 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     }
   });
 
-  test(`${name}: ${limits.later ? "says it cannot list issues yet" : "lists issues one line each, in the contract's shape"}`, (t) => {
+  test(`${name}: lists issues one line each, in the contract's shape`, (t) => {
     const { tracker, issue } = make(t);
-
-    if (limits.later) return assert.throws(() => tracker.listIssues({ state: "all", labels: [] }), notYet);
-
     const lines = tracker.listIssues({ state: "all", labels: [] });
 
     assert.ok(lines.some((l) => l.id === issue));
     assert.ok(lines.every((l) => typeof l.title === "string" && ["open", "closed"].includes(l.state) && Array.isArray(l.labels)));
   });
 
-  const edits = limits.later
-    ? "says it cannot edit, label or set a milestone yet"
-    : writable
-      ? "edits, labels and sets the milestone of an issue"
-      : "refuses to edit, label or set a milestone";
+  test(`${name}: ${writable ? "edits and labels an issue" : "refuses to edit or label an issue"}`, (t) => {
+    const { tracker, issue, created } = make(t);
 
-  test(`${name}: ${edits}`, (t) => {
+    if (writable) {
+      const label = tracker.labels().at(-1)!;
+
+      assert.match(tracker.editIssue(issue, { title: "New title", body: "new body" }).url, /^https:\/\//);
+      assert.ok(tracker.changeLabels(issue, { add: [label], remove: [] }).includes(label));
+      assert.ok(!tracker.changeLabels(issue, { add: [], remove: [label] }).includes(label));
+
+      if (created) assert.deepEqual({ ...created(issue), labels: undefined }, { title: "New title", body: "new body", labels: undefined });
+    } else {
+      assert.throws(() => tracker.editIssue(issue, { title: "New title" }), LthError);
+      assert.throws(() => tracker.changeLabels(issue, { add: ["bug"], remove: [] }), LthError);
+    }
+  });
+
+  test(`${name}: ${limits.milestones === false ? "says it has no milestones" : writable ? "sets and clears the milestone of an issue" : "refuses to set a milestone"}`, (t) => {
     const { tracker, issue } = make(t);
 
-    if (limits.later) {
+    if (limits.milestones === false) {
       assert.throws(() => tracker.milestones(), notYet);
-      assert.throws(() => tracker.editIssue(issue, { title: "New title" }), notYet);
-      assert.throws(() => tracker.changeLabels(issue, { add: ["bug"], remove: [] }), notYet);
 
       return assert.throws(() => tracker.setMilestone(issue, "v1"), notYet);
     }
@@ -158,13 +159,9 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     const milestone = tracker.milestones()[0]!;
 
     if (writable) {
-      assert.match(tracker.editIssue(issue, { title: "New title", body: "new body" }).url, /^https:\/\//);
-      assert.ok(tracker.changeLabels(issue, { add: [tracker.labels()[0]!], remove: [] }).includes(tracker.labels()[0]!));
       tracker.setMilestone(issue, milestone);
       tracker.setMilestone(issue, null);
     } else {
-      assert.throws(() => tracker.editIssue(issue, { title: "New title" }), LthError);
-      assert.throws(() => tracker.changeLabels(issue, { add: ["bug"], remove: [] }), LthError);
       assert.throws(() => tracker.setMilestone(issue, milestone), LthError);
     }
   });
@@ -216,10 +213,16 @@ conformance(
     const tracker = clickupTracker({ workspace: "W1", list: "L1", statuses: { "in-progress": "in progress", done: "done" }, env });
     const posted = () => read().tasks[0]!.comments.at(-1)?.comment_text;
 
-    return { tracker, issue: "PD-7", comments: 30, posted };
+    const created = (id: string) => {
+      const task = read().tasks.find((x) => x.custom_id === id || x.id === id);
+
+      return task && { title: task.name, body: task.markdown_description ?? "", labels: task.tags.map((g) => g.name) };
+    };
+
+    return { tracker, issue: "PD-7", comments: 30, posted, created };
   },
   true,
-  { forge: false, later: true },
+  { forge: false, milestones: false },
 );
 
 conformance(

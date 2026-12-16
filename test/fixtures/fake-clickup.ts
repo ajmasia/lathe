@@ -25,6 +25,8 @@ interface Task {
   status: { status: string; type: string };
   creator: { id: number; username: string };
   tags: { name: string }[];
+  /** Milliseconds, as text, as ClickUp answers it. */
+  date_created?: string;
   markdown_description?: string;
   checklists?: { name: string; items: { name: string; resolved: boolean }[] }[];
   comments: Comment[];
@@ -35,11 +37,17 @@ export interface ClickUpState {
   user: string;
   userId: number;
   workspace: string;
-  lists: Record<string, { statuses: string[]; closed: string[] }>;
+  lists: Record<string, { statuses: string[]; closed: string[]; space?: string }>;
+  /** Each space's tags, lowercase as ClickUp keeps them. */
+  spaces?: Record<string, { tags: string[] }>;
   tasks: Task[];
   requests: { method: string; path: string; auth?: string; body?: unknown }[];
   /** What a refused token is told, `Token invalid` by default. */
   authErr?: string;
+  /** Leave `last_page` out of Get Tasks, which ClickUp documents but lathe must not depend on. */
+  noLastPage?: boolean;
+  /** Start each page of Get Tasks one task early, as when a task is created between two page requests. */
+  shiftPages?: boolean;
   /** Answer every write with this status and no change, as a server that failed after or before taking it. */
   failWrites?: number;
 }
@@ -79,10 +87,88 @@ const server = createServer((req, res) => {
 
     if (kind === "user" && req.method === "GET") return send(200, { user: { id: state.userId, username: state.user } });
 
-    if (kind === "list" && req.method === "GET") {
+    if (kind === "list" && sub === undefined && req.method === "GET") {
       const list = state.lists[id!];
 
-      return list ? send(200, { id, statuses: list.statuses.map((s) => ({ status: s })) }) : send(404, { err: "List not found" });
+      return list
+        ? send(200, { id, statuses: list.statuses.map((s) => ({ status: s })), ...(list.space ? { space: { id: list.space } } : {}) })
+        : send(404, { err: "List not found" });
+    }
+
+    if (kind === "space" && sub === "tag" && req.method === "GET") {
+      const space = state.spaces?.[id!];
+
+      return space
+        ? send(200, { tags: space.tags.map((name) => ({ name, tag_fg: "#000000", tag_bg: "#000000" })) })
+        : send(404, { err: "Space not found" });
+    }
+
+    if (kind === "list" && sub === "task" && req.method === "POST") {
+      const list = state.lists[id!];
+
+      if (!list) return send(404, { err: "List not found" });
+
+      const fields = Object.keys(body ?? {});
+      const stray = fields.filter((f) => !["name", "markdown_content", "description", "tags"].includes(f));
+
+      if (stray.length > 0) return send(400, { err: `Unexpected fields: ${stray.join(", ")}` });
+
+      if (typeof body?.name !== "string" || body.name === "") return send(400, { err: "Task name invalid", ECODE: "INPUT_005" });
+
+      const tags = (body.tags ?? []) as unknown[];
+
+      if (!Array.isArray(tags) || tags.some((t) => typeof t !== "string")) return send(400, { err: "Tags must be strings" });
+
+      const n = state.tasks.length + 1;
+      const made: Task = {
+        id: `86n${n}`,
+        custom_id: `PD-${1000 + n}`,
+        name: body.name,
+        url: `https://app.clickup.com/t/86n${n}`,
+        list: id!,
+        status: { status: list.statuses[0]!, type: "open" },
+        creator: { id: state.userId, username: state.user },
+        // ClickUp keeps tags lowercase.
+        tags: (tags as string[]).map((t) => ({ name: t.toLowerCase() })),
+        date_created: String(Date.UTC(2026, 11, 16) + n * 1000),
+        markdown_description: String(body.markdown_content ?? body.description ?? ""),
+        comments: [],
+      };
+
+      state.tasks.push(made);
+
+      const shown: Partial<Task> = { ...made };
+
+      delete shown.comments;
+      delete shown.list;
+
+      return send(200, { ...shown, list: { id: made.list } });
+    }
+
+    if (kind === "list" && sub === "task" && req.method === "GET") {
+      if (!state.lists[id!]) return send(404, { err: "List not found" });
+
+      const page = Number(url.searchParams.get("page") ?? "0");
+      const closed = url.searchParams.get("include_closed") === "true";
+      const tags = url.searchParams.getAll("tags[]");
+      // ClickUp answers a task with any of the tags given.
+      const all = state.tasks
+        .filter((t) => t.list === id)
+        .filter((t) => closed || t.status.type !== "closed")
+        .filter((t) => tags.length === 0 || t.tags.some((g) => tags.includes(g.name)))
+        .sort((a, b) => Number(b.date_created ?? 0) - Number(a.date_created ?? 0));
+      const from = Math.max(0, page * 100 - (state.shiftPages ? page : 0));
+      const slice = all.slice(from, from + 100).map((t) => {
+        const shown: Partial<Task> = { ...t };
+
+        delete shown.comments;
+        delete shown.list;
+        delete shown.markdown_description;
+
+        return { ...shown, list: { id: t.list } };
+      });
+
+      return send(200, { tasks: slice, ...(state.noLastPage ? {} : { last_page: (page + 1) * 100 >= all.length }) });
     }
 
     if (kind === "comment" && sub === "reply" && req.method === "GET") {
@@ -108,22 +194,53 @@ const server = createServer((req, res) => {
       delete shown.comments;
       delete shown.list;
 
+      const space = state.lists[list]?.space;
+
       return send(200, {
         ...shown,
         list: { id: list },
+        ...(space ? { space: { id: space } } : {}),
         ...(url.searchParams.get("include_markdown_description") ? {} : { markdown_description: undefined }),
       });
     }
 
     if (sub === undefined && req.method === "PUT") {
-      const status = String(body?.status ?? "");
-      const list = state.lists[task.list]!;
+      const fields = Object.keys(body ?? {});
+      const stray = fields.filter((f) => !["status", "name", "markdown_content", "description"].includes(f));
 
-      if (!list.statuses.includes(status)) return send(400, { err: "Status does not exist", ECODE: "ITEM_114" });
+      // Update Task takes no tags: ClickUp ignores them, so the fake refuses them to catch it.
+      if (stray.length > 0) return send(400, { err: `Unexpected fields: ${stray.join(", ")}` });
 
-      task.status = { status, type: list.closed.includes(status) ? "closed" : "custom" };
+      if (body?.status !== undefined) {
+        const status = String(body.status);
+        const list = state.lists[task.list]!;
 
-      return send(200, { id: task.id });
+        if (!list.statuses.includes(status)) return send(400, { err: "Status does not exist", ECODE: "ITEM_114" });
+
+        task.status = { status, type: list.closed.includes(status) ? "closed" : "custom" };
+      }
+
+      if (body?.name !== undefined) task.name = String(body.name);
+
+      if (body?.markdown_content !== undefined) task.markdown_description = String(body.markdown_content);
+
+      return send(200, { id: task.id, custom_id: task.custom_id, url: task.url, name: task.name });
+    }
+
+    if (sub === "tag" && (req.method === "POST" || req.method === "DELETE")) {
+      const name = decodeURIComponent(rest[3] ?? "");
+      const space = state.spaces?.[state.lists[task.list]?.space ?? ""];
+
+      if (req.method === "POST") {
+        // A tag the space lacks would be created on the fly by ClickUp; lathe must never ask for one.
+        if (!space?.tags.includes(name)) return send(400, { err: `Tag not in the space: ${name}` });
+
+        if (!task.tags.some((g) => g.name === name)) task.tags.push({ name });
+      } else {
+        task.tags = task.tags.filter((g) => g.name !== name);
+      }
+
+      return send(200, {});
     }
 
     if (sub === "comment" && req.method === "GET") {
