@@ -336,7 +336,7 @@ test("a pull request preview says so loudly when the scanner itself failed", (t)
   assert.match(r.data.warning, /the scanner failed/);
 });
 
-/** A pull request opened by hand for task 6's branch. */
+/** A pull request opened by hand for task 6's branch, carrying what was pushed. */
 const byHand = (c: ReturnType<typeof cycle>) =>
   c.mem.pulls.push({
     number: "55",
@@ -344,7 +344,7 @@ const byHand = (c: ReturnType<typeof cycle>) =>
     state: "open",
     head: BRANCH,
     base: "main",
-    headSha: SHA,
+    headSha: git(c.repo, c.env, "rev-parse", `refs/remotes/origin/${BRANCH}`),
     title: "t",
     body: "b",
     draft: false,
@@ -560,6 +560,20 @@ test("a task in review is gated on what the pull request carries, not on a commi
   assert.match(r.error ?? "", /on the remote is not this commit/);
 });
 
+test("an open pull request that carries another commit than the one judged is not adopted", (t) => {
+  const c = cycle(t);
+
+  c.ready();
+  byHand(c);
+  c.mem.pulls[0]!.headSha = "a".repeat(40);
+
+  const r = c.pr();
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.error ?? "", /carries aaaaaaa, not this commit/);
+  assert.notEqual(c.state().state, "in_review");
+});
+
 test("a task in review whose pull request was closed is told the moves back to built", (t) => {
   const c = inReview(t);
 
@@ -599,7 +613,7 @@ test("a stacked task whose parent merged targets where the parent went, with no 
 test("lth pr checks answers green only when every required check has reported and passed, and only those it requires", (t) => {
   const c = inReview(t);
 
-  c.mem.checks[SHA] = [{ name: "test", state: "success" }];
+  c.mem.checks[c.mem.pulls[0]!.headSha] = [{ name: "test", state: "success" }];
   c.mem.required.main = ["test", "e2e"];
 
   const missing = c.checks();
@@ -609,7 +623,7 @@ test("lth pr checks answers green only when every required check has reported an
   assert.deepEqual(missing.data.missing, ["e2e"]);
   assert.equal(missing.data.requiredFrom, "branch protection");
 
-  c.mem.checks[SHA].push({ name: "e2e", state: "success" });
+  c.mem.checks[c.mem.pulls[0]!.headSha]!.push({ name: "e2e", state: "success" });
 
   assert.equal(c.checks().code, 0);
 
@@ -629,7 +643,7 @@ test("lth pr checks reads required checks from the pull request's own base, even
 
   c.mem.pulls[0]!.base = "release";
   c.mem.required.release = ["e2e"];
-  c.mem.checks[SHA] = [{ name: "test", state: "success" }];
+  c.mem.checks[c.mem.pulls[0]!.headSha] = [{ name: "test", state: "success" }];
 
   const r = c.checks();
 
@@ -643,7 +657,7 @@ test("lth pr checks --wait waits for a late check, and while none has started, u
   process.env.LTH_POLL_MS = "100";
 
   for (const runs of [[], [{ name: "lint", state: "pending" as const }]]) {
-    c.mem.checks[SHA] = runs;
+    c.mem.checks[c.mem.pulls[0]!.headSha] = runs;
 
     const started = Date.now();
     const r = c.checks({ wait: true, timeout: 0.4 });

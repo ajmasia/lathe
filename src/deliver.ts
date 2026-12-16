@@ -365,6 +365,14 @@ export function createPr(
     ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
   ];
 
+  // What the forge says the pull request carries, not the local copy of the branch, which may be stale.
+  if (existing && adopting && existing.headSha && existing.headSha !== head) {
+    return act(
+      `the pull request #${existing.number} carries ${existing.headSha.slice(0, 7)}, not this commit (${head.slice(0, 7)})`,
+      back("fetch the branch and look at what it carries with the user; the judge and both lenses run on the commit it carries"),
+    );
+  }
+
   if (existing && adopting) {
     return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, opts.approve, cwd);
   }

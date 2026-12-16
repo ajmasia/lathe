@@ -335,7 +335,19 @@ export function cycle(t: T, issues?: RawIssue[]) {
       }),
     );
 
-  const push = (force = false) => call(() => pushTask(repo, home, force));
+  /** `lth work push`; an open pull request on the branch then carries the pushed commit, as on a forge. */
+  const push = (force = false) => {
+    const r = call(() => pushTask(repo, home, force));
+
+    if (r.code === 0) {
+      const branch = git(repo, env, "symbolic-ref", "--short", "HEAD");
+      const sha = git(repo, env, "rev-parse", "HEAD");
+
+      for (const pull of mem.pulls) if (pull.head === branch && pull.state === "open") pull.headSha = sha;
+    }
+
+    return r;
+  };
 
   /** `lth pr create`: the preview, or with `approve` the pull request; the description from `body`. */
   const pr = (opts: { title?: string; body?: string; approve?: string; file?: string } = {}) => {
@@ -343,7 +355,7 @@ export function cycle(t: T, issues?: RawIssue[]) {
 
     if (opts.body !== undefined || opts.file === undefined) writeFileSync(file, opts.body ?? prBody());
 
-    return call(() =>
+    const r = call(() =>
       createPr(
         mem.hub,
         mem.hub,
@@ -353,6 +365,15 @@ export function cycle(t: T, issues?: RawIssue[]) {
         ask,
       ),
     );
+
+    // A pull request just opened carries what the branch has on the remote, as on a forge.
+    if (r.code === 0 && r.data?.created) {
+      const pull = mem.pulls.find((p) => p.number === r.data.pr.number)!;
+
+      pull.headSha = git(repo, env, "rev-parse", `refs/remotes/origin/${pull.head}`);
+    }
+
+    return r;
   };
 
   const checks = (opts: { issue?: string; wait?: boolean; timeout?: number } = {}) =>
