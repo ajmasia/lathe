@@ -61,7 +61,8 @@ When every criterion has its evidence: run the repo's whole test command, then
 - One you are sure is wrong: review again with `--declined "<id>=<why>"`. The user sees every decline.
 - A decision: leave it; the user answers it in the preview.
 - After any commit, the judge's verdict is stale: run `lth judge <id>` again before the pull request.
-- Blocked after three rounds: show the user what is open and stop.
+- Blocked after three rounds: show the user what is open and stop. The unblock works as for the judge:
+  it keeps the count until the user approves its hash.
 
 Done when the judge and both lenses pass on the same commit. Next: the deliver skill.
 
