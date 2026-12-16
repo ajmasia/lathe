@@ -18,6 +18,7 @@ import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
 import { isLens, parseDeclined, reviewTask } from "./review.ts";
 import { board } from "./status.ts";
+import { refuseInTaskSession, reportTask } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { moveCommand, resumeTask, startTask } from "./work.ts";
@@ -118,6 +119,9 @@ const commands: Command[] = [
           "lth help shows each action and its options",
         );
 
+      // Writing an issue publishes: the orchestrating session's, never a task session's (ADR 0017).
+      if (action !== undefined && action !== "list") refuseInTaskSession(process.cwd(), `lth issue ${action}`);
+
       if (id === "list" && number === undefined) return listIssues(trackerFor(process.cwd()), state, options.lists.label ?? []);
 
       if (id === "edit" && number !== undefined) {
@@ -176,6 +180,8 @@ const commands: Command[] = [
 
       if (id === undefined || file === undefined) return fail("which issue, and which text?", "lth comment <number> --body-file <file>");
 
+      refuseInTaskSession(process.cwd(), "lth comment");
+
       return publishComment(
         trackerFor(process.cwd()),
         id,
@@ -211,9 +217,9 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [--force] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
     summary:
-      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, push its branch through the scanner, close it after the merge, or remove its worktree",
+      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
     values: ["after", "summary-file", "approve", "launcher"],
     flags: ["force", "worktree", "apart"],
     positional: 3,
@@ -221,7 +227,7 @@ const commands: Command[] = [
       const cwd = process.cwd();
       const home = process.env.HOME || homedir();
       const usage =
-        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push | lth work close <issue> | lth work done <issue>";
+        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push [<issue>] | lth work report [<issue>] | lth work close <issue> | lth work done <issue>";
 
       if (action === "start" && issue !== undefined && state === undefined)
         return startTask(trackerFor(cwd), issue, cwd, options.values.after, options.flags.worktree === true, options.flags.apart === true);
@@ -240,9 +246,17 @@ const commands: Command[] = [
       if (action === "move" && issue !== undefined && state !== undefined)
         return moveCommand(issue, state, cwd, () => trackerFor(cwd), options.values.approve);
 
-      if (action === "push" && issue === undefined) return pushTask(cwd, home, options.flags.force === true);
+      if (action === "push" && state === undefined) {
+        refuseInTaskSession(cwd, "lth work push");
+
+        return pushTask(cwd, home, options.flags.force === true, issue);
+      }
+
+      if (action === "report" && state === undefined) return reportTask(cwd, issue);
 
       if (action === "close" && issue !== undefined && state === undefined) {
+        refuseInTaskSession(cwd, "lth work close");
+
         const tracker = trackerFor(cwd);
         const opts = { file: options.values["summary-file"], approve: options.values.approve };
 
@@ -311,7 +325,7 @@ const commands: Command[] = [
   {
     name: "pr",
     usage:
-      "lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]",
+      "lth pr create [<issue>] --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]",
     summary:
       "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none), a failure with where its base stands and its likely cause; --rerun starts a failure's failed jobs again, once per commit",
     values: ["title", "body-file", "approve", "timeout", "missing-after"],
@@ -320,7 +334,9 @@ const commands: Command[] = [
     run: ([action, issue], options) => {
       const cwd = process.cwd();
 
-      if (action === "create" && issue === undefined) {
+      if (action === "create") {
+        refuseInTaskSession(cwd, "lth pr create");
+
         const title = options.values.title;
         const file = options.values["body-file"];
 
@@ -333,6 +349,7 @@ const commands: Command[] = [
           draft: options.flags.draft === true,
           approve: options.values.approve,
           attribution: adapterFor().attribution,
+          issue,
         };
 
         return createPr(forgeFor(cwd), trackerFor(cwd), opts, cwd, process.env.HOME || homedir(), subagent(adapterFor()));

@@ -67,6 +67,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `compare` and `rerunFailed` (`pr.compare`, `pr.rerun` for an external adapter). The deliver skill classifies a
   failure in that order before fixing anything.
 
+- A task session ends at built with `lth work report [<issue>]`: its HEAD, the criteria and their evidence, the
+  judge's verdict, the review's rounds and the open decisions, in the task's folder. From the main checkout,
+  `lth work push <issue>`, `lth pr create <issue> …`, `lth pr checks <issue>` and `lth work close <issue>` work on a
+  task in its own worktree, once its report is for the branch's HEAD (ADR 0017). Inside a task's worktree, the
+  commands that publish (push, pull request, comment, issue writes, close) refuse and say to run them from the
+  orchestrating session.
+
 - ADR 0017: the orchestrating session starts tasks, waits for their events and does everything that publishes; task
   sessions build, judge and review in their own worktree and end at built with a report sealed with their HEAD.
   Approvals and decisions are answered in the orchestrating session, the grill in the task's window. The prior art

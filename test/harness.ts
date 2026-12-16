@@ -334,9 +334,10 @@ export function cycle(t: T, issues?: RawIssue[]) {
     extra: NodeJS.ProcessEnv = {},
     declined: Record<string, string> = {},
     issue = "6",
+    cwd = repo,
   ) =>
     call(() =>
-      reviewTask(mem.hub, agent, issue, lens, repo, declined, {
+      reviewTask(mem.hub, agent, issue, lens, cwd, declined, {
         ...process.env,
         FAKE_REVIEW_LENS: lens,
         FAKE_REVIEW_FINDINGS: JSON.stringify(findings),

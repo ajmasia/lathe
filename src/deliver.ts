@@ -1,5 +1,6 @@
 import { specHash, verdictGate } from "./judge.ts";
 import { reviewGate } from "./review.ts";
+import { checkoutFor } from "./sessions.ts";
 import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -71,8 +72,11 @@ function behindBase(cwd: string, base: string): number | null {
  * itself, so no hook sees it). A rewrite goes only with `--force`, as a lease that must include the
  * remote tip. A branch behind its base is reported, not refused.
  */
-export function pushTask(cwd: string, home: string, force: boolean): Result {
-  const { dir, task } = currentTask(cwd);
+export function pushTask(cwd: string, home: string, force: boolean, issue?: string): Result {
+  const { dir, task } = currentTask(cwd, issue);
+
+  // From the orchestrating session, the task's own worktree, once its report is for its HEAD (ADR 0017).
+  cwd = checkoutFor(cwd, dir, task);
 
   if (!["built", "delivering", "in_review"].includes(task.state)) {
     return act(`the task is ${task.state}: only a built task is pushed`, toBuilt(task));
@@ -323,12 +327,15 @@ function adoptPr(
 export function createPr(
   forge: Forge,
   tracker: Tracker,
-  opts: { title: string; file: string; draft: boolean; approve?: string; attribution?: RegExp },
+  opts: { title: string; file: string; draft: boolean; approve?: string; attribution?: RegExp; issue?: string },
   cwd: string,
   home: string,
   ask: Ask,
 ): Result {
-  const { dir, task } = currentTask(cwd);
+  const { dir, task } = currentTask(cwd, opts.issue);
+
+  cwd = checkoutFor(cwd, dir, task);
+
   const existing = forge.pullRequest(task.branch);
 
   // A pull request already open (opened by hand, by a call that timed out after the forge took it, or
