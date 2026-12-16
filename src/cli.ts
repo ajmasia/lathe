@@ -10,7 +10,7 @@ import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
-import { editIssue, labelIssue, listIssues, publishComment, publishIssue, screenedIssue, testAdapter } from "./publish.ts";
+import { assignIssue, editIssue, labelIssue, listIssues, publishComment, publishIssue, screenedIssue, testAdapter } from "./publish.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
@@ -92,20 +92,21 @@ const commands: Command[] = [
   {
     name: "issue",
     usage:
-      "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--approve <hash>] | lth issue list [--state open|closed|all] [--label <l>]... | lth issue edit <number> [--title <t>] [--body-file <f>] [--milestone <m>|none] [--approve <hash>] | lth issue label <number> [--add <l>]... [--remove <l>]...",
+      "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--assignee <person>]... [--approve <hash>] | lth issue list [--state open|closed|all] [--label <l>]... | lth issue edit <number> [--title <t>] [--body-file <f>] [--milestone <m>|none] [--approve <hash>] | lth issue label <number> [--add <l>]... [--remove <l>]... | lth issue assign <number> [--add <person>]... [--remove <person>]...",
     summary:
-      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; create a new one or edit a title or body (the scanner and a preview of the exact text first, then the approved hash), with the milestone in what is approved; list issues one line each; label one, or set its milestone, directly",
+      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; create a new one or edit a title or body (the scanner and a preview of the exact text first, then the approved hash), with the milestone in what is approved; list issues one line each; label one, assign people to it (by name, email, id or me; GitHub: by login) or set its milestone, directly",
     values: ["title", "body-file", "approve", "state", "milestone"],
-    lists: ["label", "add", "remove"],
+    lists: ["label", "add", "remove", "assignee"],
     positional: 2,
     run: ([id, number], options) => {
       const { title, "body-file": file, approve, state, milestone } = options.values;
       // Every action declares its own options: one meant for another is refused, never dropped.
       const allowed: Record<string, string[]> = {
-        create: ["title", "body-file", "approve", "label"],
+        create: ["title", "body-file", "approve", "label", "assignee"],
         list: ["state", "label"],
         edit: ["title", "body-file", "milestone", "approve"],
         label: ["add", "remove"],
+        assign: ["add", "remove"],
       };
       const given = [...Object.keys(options.values), ...Object.keys(options.lists)];
       const action = id !== undefined && Object.hasOwn(allowed, id) ? id : undefined;
@@ -134,7 +135,10 @@ const commands: Command[] = [
       if (id === "label" && number !== undefined)
         return labelIssue(trackerFor(process.cwd()), number, options.lists.add ?? [], options.lists.remove ?? []);
 
-      if (id === "edit" || id === "label") return fail(`which issue to ${id}?`, `lth issue ${id} <number>`);
+      if (id === "assign" && number !== undefined)
+        return assignIssue(trackerFor(process.cwd()), number, options.lists.add ?? [], options.lists.remove ?? []);
+
+      if (id === "edit" || id === "label" || id === "assign") return fail(`which issue to ${id}?`, `lth issue ${id} <number>`);
 
       if (number !== undefined) return fail(`unexpected argument: ${number}`, "lth issue <number>");
 
@@ -144,7 +148,7 @@ const commands: Command[] = [
 
         return publishIssue(
           trackerFor(process.cwd()),
-          { title, file, labels: options.lists.label ?? [] },
+          { title, file, labels: options.lists.label ?? [], assignees: options.lists.assignee ?? [] },
           approve,
           process.cwd(),
           process.env.HOME || homedir(),
@@ -161,9 +165,11 @@ const commands: Command[] = [
   },
   {
     name: "comment",
-    usage: "lth comment <number> --body-file <file> [--approve <hash>]",
-    summary: "publish a comment: first the scanner and a preview of the exact text, then, with the approved hash, the post",
+    usage: "lth comment <number> --body-file <file> [--mention <person>]... [--approve <hash>]",
+    summary:
+      "publish a comment: first the scanner and a preview of the exact text and who it notifies, then, with the approved hash, the post; --mention notifies a member by name, email, id or me (GitHub: by login)",
     values: ["body-file", "approve"],
+    lists: ["mention"],
     positional: 1,
     run: ([id], options) => {
       const file = options.values["body-file"];
@@ -178,6 +184,7 @@ const commands: Command[] = [
         process.cwd(),
         process.env.HOME || homedir(),
         subagent(adapterFor()),
+        options.lists.mention ?? [],
       );
     },
   },

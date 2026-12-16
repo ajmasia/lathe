@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import type { CheckRun, Forge, IssueLine, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
+import type { CheckRun, Forge, IssueLine, Person, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
 import { LthError } from "../output.ts";
 
 interface Options {
@@ -54,6 +54,13 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
   const checkIssueLabels = (pages: unknown) => (pages as { name: unknown }[][]).flat().map((l) => String(l.name));
 
+  /** A login as GitHub allows it, so nothing else reaches the text of a mention. */
+  const login = (name: string) => {
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(name)) throw new LthError(`not a GitHub login: ${name}`, "give the person's login");
+
+    return name;
+  };
+
   const number = (id: string) => {
     if (!/^[1-9]\d*$/.test(id)) throw new LthError(`not an issue number: ${id}`, "give the issue's number, as in lth issue 6");
 
@@ -62,6 +69,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
   return {
     name: "github",
+    textMentions: true,
     readOnly: false,
 
     viewer() {
@@ -108,12 +116,14 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       return issue;
     },
 
-    comment(id, body) {
+    /** A mention is an `@login` before the text: GitHub notifies every login written in a comment. */
+    comment(id, body, mentions = []) {
       const n = number(id);
+      const text = mentions.length > 0 ? `${mentions.map((m) => `@${login(m)}`).join(" ")}\n\n${body}` : body;
       let posted: { html_url: unknown };
 
       try {
-        posted = gh(["-X", "POST", `repos/${repo}/issues/${n}/comments`, "--input", "-"], JSON.stringify({ body })) as {
+        posted = gh(["-X", "POST", `repos/${repo}/issues/${n}/comments`, "--input", "-"], JSON.stringify({ body: text })) as {
           html_url: unknown;
         };
       } catch (e) {
@@ -174,11 +184,12 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       return pages.flat().map((l) => String(l.name));
     },
 
-    createIssue({ title, body, labels }) {
-      let posted: { number: unknown; html_url: unknown; labels?: unknown[] };
+    createIssue({ title, body, labels, assignees = [] }) {
+      let posted: { number: unknown; html_url: unknown; labels?: unknown[]; assignees?: { login?: unknown }[] };
+      const asked = { title, body, labels, ...(assignees.length > 0 ? { assignees: assignees.map(login) } : {}) };
 
       try {
-        posted = gh(["-X", "POST", `repos/${repo}/issues`, "--input", "-"], JSON.stringify({ title, body, labels })) as typeof posted;
+        posted = gh(["-X", "POST", `repos/${repo}/issues`, "--input", "-"], JSON.stringify(asked)) as typeof posted;
       } catch (e) {
         // A refusal GitHub answered (4xx) created nothing; a lost or failed answer may come after it did.
         if (!(e instanceof LthError) || !/^gh (did not answer|failed)/.test(e.message) || /HTTP 4\d\d/.test(e.message)) throw e;
@@ -189,7 +200,14 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       // Without push access GitHub drops the labels and still creates the issue.
       const got = (posted.labels ?? []).map((l) => (typeof l === "string" ? l : String((l as { name: unknown }).name)));
 
-      return { id: String(posted.number), url: String(posted.html_url), labels: got };
+      const assigned = (posted.assignees ?? []).map((u) => String(u.login));
+
+      return {
+        id: String(posted.number),
+        url: String(posted.html_url),
+        labels: got,
+        ...(assignees.length > 0 ? { assignees: assigned } : {}),
+      };
     },
 
     listIssues({ state, labels }) {
@@ -232,6 +250,30 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       if (add.length > 0) gh(["-X", "POST", `repos/${repo}/issues/${n}/labels`, "--input", "-"], JSON.stringify({ labels: add }));
 
       return checkIssueLabels(gh(["--paginate", "--slurp", `repos/${repo}/issues/${n}/labels?per_page=100`]));
+    },
+
+    /** The users GitHub lets be assigned in the repo, the ones a mention is offered for too: by login only, GitHub gives no name or email. */
+    members() {
+      const pages = gh(["--paginate", "--slurp", `repos/${repo}/assignees?per_page=100`]) as { login: unknown }[][];
+
+      return pages.flat().map((u): Person => {
+        const name = String(u.login);
+
+        return { id: name, name, label: name };
+      });
+    },
+
+    /** GitHub drops an assignee it does not accept without failing: the answer is who is assigned after. */
+    assign(id, { add, remove }) {
+      const n = number(id);
+
+      if (remove.length > 0)
+        gh(["-X", "DELETE", `repos/${repo}/issues/${n}/assignees`, "--input", "-"], JSON.stringify({ assignees: remove.map(login) }));
+
+      if (add.length > 0)
+        gh(["-X", "POST", `repos/${repo}/issues/${n}/assignees`, "--input", "-"], JSON.stringify({ assignees: add.map(login) }));
+
+      return ((gh([`repos/${repo}/issues/${n}`]) as { assignees?: { login: unknown }[] }).assignees ?? []).map((u) => String(u.login));
     },
 
     milestones() {

@@ -46,6 +46,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   description as Markdown, through the scanner and a preview as on GitHub; labels are the tags of the list's space,
   and a tag the space does not have is refused, naming it; the list is read over every page, newest first, by state
   and with every tag given. ClickUp has no milestones, so `--milestone` says it is not supported there.
+- People on both trackers: `lth comment --mention <person>` notifies exactly the people named, as a real mention
+  on ClickUp (a tag of the member) and as an `@login` on GitHub; the preview lists who it notifies, which is part of
+  the approved hash, and on GitHub also every `@login` already in the text. `lth issue assign <id> --add/--remove
+  <person>` changes assignees directly, and `lth issue create --assignee <person>` assigns on creation. A person is
+  a member (ClickUp: the repo's list, by name, email or id; GitHub: the repo's assignable users, by login, as
+  GitHub gives no name or email for them) or `me`; one
+  that matches nobody or more than one person is refused before anything changes. An `@` in the text never becomes a
+  ClickUp mention.
 - Per-repo branch and pull request title patterns: `git.branch` with `{type}`, `{ticket}` and `{slug}` (default
   `{type}/{ticket}-{slug}`), and `git.pr_title` with `{summary}` and `{ticket}` (default `{summary}`, still
   Conventional Commits). `{ticket}` is the task's id as its tracker shows it.

@@ -23,15 +23,31 @@ export interface RawIssue {
   comments: RawComment[];
 }
 
+/** Someone who can be mentioned in, or assigned to, an issue. */
+export interface Person {
+  /** What the tracker knows them by: a GitHub login, a ClickUp user id. */
+  id: string;
+  /** Their name as they show it. */
+  name: string;
+  email?: string;
+  /** How lathe names them, as it names authors: `viewer()` is the user's own. */
+  label: string;
+}
+
 export interface Tracker {
   name: string;
   /** A read-only adapter refuses every write. */
   readOnly: boolean;
+  /** Whether an `@login` written in the text notifies that person (GitHub) or is only text (ClickUp). */
+  textMentions: boolean;
   /** The login the adapter acts as: text by anyone else is marked as by others. */
   viewer(): string;
   fetchIssue(id: string): RawIssue;
-  /** Posts a comment exactly as given; lathe calls it only after the scanner and the preview. */
-  comment(id: string, body: string): { url: string };
+  /**
+   * Posts a comment exactly as given; lathe calls it only after the scanner and the preview. `mentions`
+   * are ids of `members()` to notify, as the tracker mentions people.
+   */
+  comment(id: string, body: string, mentions?: string[]): { url: string };
   /** Who can read what it publishes; `unknown` when it cannot tell, which lathe treats as public. */
   visibility(): Visibility;
   /** Moves the issue to a workflow status (`in-progress`), replacing the status it had; an empty status only clears it. */
@@ -42,15 +58,24 @@ export interface Tracker {
   labels(): string[];
   /**
    * Creates an issue exactly as given; lathe calls it only after the scanner and the preview. `labels`
-   * are the ones the issue got, when the tracker says: it may drop some without failing.
+   * and `assignees` (ids) are the ones the issue got, when the tracker says: it may drop some without failing.
    */
-  createIssue(issue: { title: string; body: string; labels: string[] }): { id: string; url: string; labels?: string[] };
+  createIssue(issue: { title: string; body: string; labels: string[]; assignees?: string[] }): {
+    id: string;
+    url: string;
+    labels?: string[];
+    assignees?: string[];
+  };
   /** The issues in a state, with every label given, newest first; pull requests are not issues. */
   listIssues(filter: { state: "open" | "closed" | "all"; labels: string[] }): IssueLine[];
   /** Changes the title or the body exactly as given; lathe calls it only after the scanner and the preview. */
   editIssue(id: string, change: { title?: string; body?: string }): { url: string };
   /** Adds and removes labels; answers the labels the issue has after. */
   changeLabels(id: string, change: { add: string[]; remove: string[] }): string[];
+  /** Who can be mentioned or assigned: GitHub's assignable users, the members of ClickUp's list. */
+  members(): Person[];
+  /** Adds and removes assignees by `members()` id; answers the ids assigned after. */
+  assign(id: string, change: { add: string[]; remove: string[] }): string[];
   /** The repo's milestones by title, open or closed. */
   milestones(): string[];
   /** Sets the issue's milestone by title, or clears it with null. */
@@ -122,6 +147,8 @@ export type Operation =
   | "issue.edit"
   | "issue.labels"
   | "issue.milestone"
+  | "issue.assign"
+  | "repo.members"
   | "repo.milestones"
   | "repo.labels"
   | "pr.view"

@@ -65,7 +65,15 @@ else if (request.op === "issue.fetch") {
   answer({ ok: true, data: [{ id, title: issue.title, state: "open", author: issue.author, labels: issue.labels }] });
 } else if (request.op === "repo.milestones") {
   answer({ ok: true, data: ["v1"] });
-} else if (["issue.edit", "issue.labels", "issue.milestone"].includes(request.op) && readOnly) {
+} else if (request.op === "repo.members") {
+  answer({
+    ok: true,
+    data: [
+      { id: "standin-user", name: "Standin User", label: "standin-user" },
+      { id: "u2", name: "Second", email: "second@example.invalid", label: "second" },
+    ],
+  });
+} else if (["issue.edit", "issue.labels", "issue.milestone", "issue.assign"].includes(request.op) && readOnly) {
   answer({ ok: false, error: "this adapter is read-only" });
 } else if (request.op === "issue.edit") {
   answer({ ok: true, data: { url: issue.url } });
@@ -74,6 +82,11 @@ else if (request.op === "issue.fetch") {
   const remove = JSON.parse(request.args.remove ?? "[]") as string[];
 
   answer({ ok: true, data: [...new Set([...issue.labels, ...add])].filter((l) => !remove.includes(l)) });
+} else if (request.op === "issue.assign") {
+  const add = JSON.parse(request.args.add ?? "[]") as string[];
+  const remove = JSON.parse(request.args.remove ?? "[]") as string[];
+
+  answer({ ok: true, data: add.filter((a) => !remove.includes(a)) });
 } else if (request.op === "issue.milestone") {
   answer({ ok: true, data: null });
 } else if (request.op === "pr.view") {

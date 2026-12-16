@@ -329,6 +329,26 @@ test("a ClickUp task through the whole cycle: read, started on the repo's branch
     ["PD-1002"],
   );
 
+  // People through lth: assigned directly, mentioned through the preview.
+  const assigned = lth(repo, env, "issue", "assign", "PD-1002", "--add", "me", "--add", "someone-else");
+
+  assert.equal(assigned.code, 0, JSON.stringify(assigned.json));
+  assert.deepEqual(assigned.json.data.assignees, ["jroe [1]", "someone-else [2]"]);
+
+  const ping = join(tempDir(t), "ping.md");
+
+  writeFileSync(ping, "Ready for a look.\n");
+
+  const mention = lth(repo, env, "comment", "PD-1002", "--body-file", ping, "--mention", "ana@example.invalid");
+
+  assert.equal(mention.code, 3, JSON.stringify(mention.json));
+  assert.deepEqual(mention.json.data.notifies, ["Ana Pérez [3]"]);
+  assert.equal(
+    lth(repo, env, "comment", "PD-1002", "--body-file", ping, "--mention", "ana@example.invalid", "--approve", mention.json.data.hash).code,
+    0,
+  );
+  assert.deepEqual(cu.read().tasks.at(-1)!.comments.at(-1)!.tagged, [3]);
+
   const read = lth(repo, env, "issue", "PD-7");
 
   assert.equal(read.code, 0, JSON.stringify(read.json));
@@ -654,4 +674,47 @@ test("a task seen on two pages, as when one is created while the list is read, i
 
   assert.equal(ids.length, new Set(ids).size);
   assert.ok(ids.includes("PD-50"));
+});
+
+test("the list's members are the people: named as authors are, with their email when ClickUp gives it", (t) => {
+  const people = adapter(t, clickupState(0)).tracker.members();
+
+  assert.deepEqual(people[0], { id: "1", name: "jroe", email: "jroe@example.invalid", label: "jroe [1]" });
+  assert.deepEqual(
+    people.map((p) => p.label),
+    ["jroe [1]", "someone-else [2]", "Ana Pérez [3]", "Ana Pérez [4]"],
+  );
+});
+
+test("a mention is a tag of the member's id before the text; an @name in the text alone tags nobody", (t) => {
+  const { tracker, read } = adapter(t, clickupState(0));
+
+  tracker.comment("PD-7", "Ping @jroe, review please.");
+
+  assert.deepEqual(writes(read).at(-1)!.body, { comment_text: "Ping @jroe, review please.", notify_all: false });
+  assert.equal(read().tasks[0]!.comments.at(-1)!.tagged, undefined);
+
+  tracker.comment("PD-7", "Review please.", ["3", "2"]);
+
+  assert.deepEqual(writes(read).at(-1)!.body, {
+    comment: [
+      { type: "tag", user: { id: 3 } },
+      { text: " " },
+      { type: "tag", user: { id: 2 } },
+      { text: " " },
+      { text: "\nReview please." },
+    ],
+    notify_all: false,
+  });
+  assert.deepEqual(read().tasks[0]!.comments.at(-1)!.tagged, [3, 2]);
+});
+
+test("assignees are member ids, as numbers, on creation and in add/rem changes", (t) => {
+  const { tracker, read } = adapter(t, clickupState(0));
+  const made = tracker.createIssue({ title: "Crop", body: "b", labels: [], assignees: ["1"] });
+
+  assert.deepEqual((writes(read).at(-1)!.body as { assignees: unknown }).assignees, [1]);
+  assert.deepEqual(tracker.assign(made.id, { add: ["3"], remove: ["1"] }), ["3"]);
+  assert.deepEqual(writes(read).at(-1)!.body, { assignees: { add: [3], rem: [1] } });
+  assert.throws(() => tracker.assign(made.id, { add: ["jroe"], remove: [] }), /not a ClickUp user id/);
 });

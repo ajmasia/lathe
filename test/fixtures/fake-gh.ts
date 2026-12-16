@@ -34,6 +34,8 @@ interface State {
   ignoreLabelRemoval?: boolean;
   /** GitHub fails to set a milestone (a server error). */
   failMilestone?: boolean;
+  /** GitHub drops the assignees of a new issue (a user without push access). */
+  dropAssignees?: boolean;
   /** GitHub drops the labels of a new issue (a user without push access). */
   dropLabels?: boolean;
   /** GitHub refuses to create an issue (HTTP 410, issues turned off). */
@@ -42,6 +44,8 @@ interface State {
   milestones?: Record<string, { title: string; number: number }[]>;
   /** The labels a repo has, by `owner/name`; missing, every label its issues carry. */
   repoLabels?: Record<string, string[]>;
+  /** The users that can be assigned, by `owner/name`; missing, the login and `someone-else`. */
+  assignable?: Record<string, string[]>;
   /** Required checks by `owner/name@branch`; a branch missing here has no protection (404). */
   protection?: Record<string, string[]>;
   issues: Record<
@@ -56,6 +60,7 @@ interface State {
       comments: { id: number; user: string; body: string; created_at: string }[];
       milestone?: number | null;
       pull?: boolean;
+      assignees?: string[];
     }
   >;
 }
@@ -113,6 +118,7 @@ if (rest.length === 1 && /^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(rest[0]!)) {
     user: { login: issue.user },
     body: issue.body,
     labels: issue.labels.map((name) => ({ name })),
+    assignees: (issue.assignees ?? []).map((login) => ({ login })),
   });
 }
 
@@ -230,16 +236,43 @@ if (rest.length === 5 && rest[0] === "-X" && rest[1] === "POST" && /^repos\/[^/]
   out({ number, html_url: `https://${state.host}/${repo}/pull/${number}` });
 }
 
-if (rest.length === 5 && rest[0] === "-X" && rest[1] === "POST" && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/assignees$/.test(rest[2]!)) {
+const assignable = (repo: string) => state.assignable?.[repo] ?? [state.login, "someone-else"];
+
+if (
+  rest.length === 5 &&
+  rest[0] === "-X" &&
+  (rest[1] === "POST" || rest[1] === "DELETE") &&
+  /^repos\/[^/]+\/[^/]+\/issues\/\d+\/assignees$/.test(rest[2]!)
+) {
   const [, owner, name, , number] = rest[2]!.split("/");
-  const pr = state.pulls?.[`${owner}/${name}`]?.find((p) => p.number === Number(number));
+  const asked = (JSON.parse(readFileSync(0, "utf8")) as { assignees: string[] }).assignees;
+  const pr = rest[1] === "POST" ? state.pulls?.[`${owner}/${name}`]?.find((p) => p.number === Number(number)) : undefined;
 
-  if (!pr) die(1, "gh: Not Found (HTTP 404)");
+  if (pr) {
+    pr.assignees.push(...asked);
+    save();
+    out({ number: pr.number });
+  }
 
-  pr.assignees.push(...(JSON.parse(readFileSync(0, "utf8")) as { assignees: string[] }).assignees);
+  const { issue, key } = issueOf(rest[2]!);
+  const now = issue.assignees ?? [];
+
+  // GitHub drops a user it cannot assign, without failing.
+  issue.assignees =
+    rest[1] === "POST"
+      ? [...new Set([...now, ...asked.filter((a) => assignable(`${owner}/${name}`).includes(a))])]
+      : now.filter((a) => !asked.includes(a));
+  state.issues[key] = issue;
   save();
-  out({ number: pr.number });
+  out({ number: issue.number, assignees: issue.assignees.map((login) => ({ login })) });
 }
+
+const assigneesMatch =
+  rest.length === 3 && rest[0] === "--paginate" && rest[1] === "--slurp"
+    ? /^repos\/([^/]+\/[^/]+)\/assignees\?per_page=100$/.exec(rest[2]!)
+    : null;
+
+if (assigneesMatch) out([assignable(assigneesMatch[1]!).map((login) => ({ login }))]);
 
 const runsMatch =
   rest.length === 3 && rest[0] === "--paginate"
@@ -363,7 +396,7 @@ if (
   rest[3] === "--input"
 ) {
   const repo = rest[2]!.slice(6, -7);
-  const input = JSON.parse(readFileSync(0, "utf8")) as { title?: string; body?: string; labels?: string[] };
+  const input = JSON.parse(readFileSync(0, "utf8")) as { title?: string; body?: string; labels?: string[]; assignees?: string[] };
 
   if (!input.title) die(1, "gh: Validation Failed (HTTP 422)");
 
@@ -373,6 +406,8 @@ if (
   const unknown = (input.labels ?? []).filter((l) => !repoLabels(repo).includes(l));
 
   if (unknown.length > 0) die(1, `fake gh: lathe asked for labels the repo does not have: ${unknown.join(", ")}`);
+
+  if ((input.assignees ?? []).some((a) => !assignable(repo).includes(a))) die(1, "gh: Validation Failed (HTTP 422)");
 
   const numbers = Object.keys(state.issues)
     .filter((k) => k.startsWith(`${repo}#`))
@@ -387,12 +422,14 @@ if (
     body: input.body ?? "",
     labels: state.dropLabels ? [] : (input.labels ?? []),
     comments: [],
+    ...(input.assignees && !state.dropAssignees ? { assignees: input.assignees } : {}),
   };
   save();
   out({
     number,
     html_url: `https://${state.host}/${repo}/issues/${number}`,
     labels: state.issues[`${repo}#${number}`]!.labels.map((name) => ({ name })),
+    assignees: (state.issues[`${repo}#${number}`]!.assignees ?? []).map((login) => ({ login })),
   });
 }
 
