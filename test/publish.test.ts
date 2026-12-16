@@ -359,3 +359,14 @@ test("lth help shows that tools test needs an issue", (t) => {
   assert.match(tools.usage, /--issue <id>/);
   assert.doesNotMatch(tools.usage, /\[--issue/);
 });
+
+test("a test that sets its home twice leaves process.env as it found it", async (t) => {
+  const before = { ...process.env };
+
+  await t.test("two homes", (st) => {
+    useHome(st);
+    useHome(st, { FAKE_AGENT: "fail" });
+  });
+
+  assert.deepEqual({ ...process.env }, before);
+});

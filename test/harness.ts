@@ -211,9 +211,11 @@ export function withEnv<R>(env: NodeJS.ProcessEnv, fn: () => R): R {
 }
 
 /** Points process.env at a fresh home for this test only: lth's state, config and git all read from it. */
+/** The environment each test found before its first `useHome`. */
+const found = new WeakMap<T, NodeJS.ProcessEnv>();
+
 export function useHome(t: T, extra: NodeJS.ProcessEnv = {}): { home: string; env: NodeJS.ProcessEnv } {
   const home = tempDir(t);
-  const saved = { ...process.env };
   const env = {
     ...isolatedEnv(home),
     GIT_SSH_COMMAND: "false",
@@ -224,8 +226,15 @@ export function useHome(t: T, extra: NodeJS.ProcessEnv = {}): { home: string; en
     ...extra,
   };
 
+  // A test may set its home more than once: the environment it found is the one put back, once.
+  if (!found.has(t)) {
+    const saved = { ...process.env };
+
+    found.set(t, saved);
+    t.after(() => replaceEnv(saved));
+  }
+
   replaceEnv(env);
-  t.after(() => replaceEnv(saved));
 
   return { home, env };
 }
