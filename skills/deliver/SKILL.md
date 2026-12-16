@@ -15,11 +15,12 @@ They refuse inside the task's worktree, and need the task session's fresh report
 
 ## 1. Push
 
-`lth work push`. The scanner checks what would leave first.
+`lth work push <id>`. The scanner checks what would leave first.
 
 - A finding stops it: take the text out of the commit that added it (amend it, or rewrite the unpushed
   commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD
-  changed: run the judge and both lenses again first. Never add to the scanner's allow list yourself.
+  changed: run the judge and both lenses again first. For a task in its worktree this is its session's
+  to do, ending with its report again. Never add to the scanner's allow list yourself.
 - Behind its base: tell the user; rebase only with their yes.
 - A rewritten branch needs `--force`, and only with the user's yes.
 
@@ -29,7 +30,7 @@ They refuse inside the task's worktree, and need the task session's fresh report
    `## Problem` with `Closes #<id>`, `## Solution`, `## Testing`, `## How to revert`. lathe writes
    the Risk section itself; any of yours stays above it. The title is
    `<type>(<scope>): <summary>`, at most 100 characters.
-2. `lth pr create --title "<title>" --body-file <file>`.
+2. `lth pr create <id> --title "<title>" --body-file <file>`.
    - The judge or the review refuse it: do what the hint says, back in the build skill.
    - Exit 3 with a `hash`: this is the preview. Show the user the exact title and description, the
      second review when it ran, the criteria the judge could not verify, and the review's decisions
@@ -53,8 +54,10 @@ They refuse inside the task's worktree, and need the task session's fresh report
      minutes of the rerun): the forge may still show the old failure; wait again.
   4. Caused by this change: the fix loop below.
 
-  The fix loop: `lth work move <id> building`, fix it with a test, commit,
-  `lth work move <id> built`, run the judge and both lenses again (the build skill), `lth work push`,
+  The fix loop: for a task in its worktree, hand the failure back to its session, which is still
+  open: it fixes it there as below and ends with `lth work report <id>` again. Otherwise:
+  `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run the
+  judge and both lenses again (the build skill). Then `lth work push <id>`,
   then the same `lth pr create` command: with the pull request open it checks the same gates and
   moves the task back to in review. Anything new the judge or the review gave since it opened (a
   criterion it could not verify, a decision, a declined finding) comes as a preview with a hash:
