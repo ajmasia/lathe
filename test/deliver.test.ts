@@ -336,23 +336,37 @@ test("a pull request preview says so loudly when the scanner itself failed", (t)
   assert.match(r.data.warning, /the scanner failed/);
 });
 
-test("an open pull request lth did not open becomes the task's, and the task moves to in review", (t) => {
-  const c = cycle(t);
-
-  c.built();
-  c.push();
+/** A pull request opened by hand for task 6's branch, carrying what was pushed. */
+const byHand = (c: ReturnType<typeof cycle>) =>
   c.mem.pulls.push({
     number: "55",
     url: "u",
     state: "open",
     head: BRANCH,
     base: "main",
-    headSha: SHA,
+    headSha: git(c.repo, c.env, "rev-parse", `refs/remotes/origin/${BRANCH}`),
     title: "t",
     body: "b",
     draft: false,
     assignee: "",
   });
+
+test("an open pull request lth did not open becomes the task's under the same gates, and the task moves to in review", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.push();
+  byHand(c);
+
+  const refused = c.pr();
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.error ?? "", /the judge does not allow it yet/);
+  assert.notEqual(c.state().state, "in_review");
+
+  c.judge();
+  c.review("code");
+  c.review("security");
 
   const r = c.pr();
 
@@ -362,6 +376,202 @@ test("an open pull request lth did not open becomes the task's, and the task mov
   assert.equal(r.data.task.pr, "55");
   assert.equal(c.mem.pulls.length, 1);
   assert.match(c.events(), /pr-adopted/);
+});
+
+test("a pull request opened by hand with a criterion the judge could not verify is adopted only with the approved hash", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.judge({ FAKE_JUDGE_VERDICT: "unverifiable" });
+  c.review("code");
+  c.review("security");
+  c.push();
+  byHand(c);
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.unverifiable.map((x: { n: number }) => x.n),
+    [1],
+  );
+  assert.notEqual(c.state().state, "in_review");
+  assert.equal(c.pr({ approve: "0".repeat(64) }).code, 3);
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
+  assert.equal(c.state().state, "in_review");
+});
+
+/** Task 6 in review, back to building for a CI fix: a new commit, built and pushed. */
+function ciFix(t: T) {
+  const c = inReview(t);
+
+  c.move("6", "building");
+  c.commit("b.txt", "b\n", "fix(forge): the failing check");
+  c.move("6", "built");
+  c.push();
+
+  return c;
+}
+
+test("after a CI fix, the open pull request goes back to review only once the judge and both lenses ran on the new commit", (t) => {
+  const c = ciFix(t);
+
+  assert.match(c.pr().error ?? "", /the judge does not allow it yet/);
+  c.judge();
+  assert.match(c.pr().error ?? "", /the review does not allow it yet/);
+  c.review("code");
+  c.review("security");
+
+  // Nothing new for the user since the pull request opened: taken as it is.
+  const r = c.pr();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.created, false);
+  assert.equal(c.state().state, "in_review");
+});
+
+test("a decision the review raised after the pull request opened is shown in a preview and needs the approved hash", (t) => {
+  const c = ciFix(t);
+  const decision = {
+    title: "who may read it",
+    severity: "P2",
+    kind: "decision",
+    quote: { path: "a.txt", line: 1, text: "hello world" },
+    confirm: "read a.txt",
+    scenario: "a reader expects a greeting to the user",
+  };
+
+  c.judge();
+  c.review("code");
+  c.review("security", [decision]);
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.decisions.map((d: { title: string }) => d.title),
+    ["who may read it"],
+  );
+  assert.equal(preview.data.pr, "100");
+  assert.notEqual(c.state().state, "in_review", "not in review before the user's OK");
+  assert.equal(c.mem.pulls.length, 1, "nothing opened");
+
+  const adopted = c.pr({ approve: preview.data.hash });
+
+  assert.equal(adopted.code, 0, JSON.stringify(adopted));
+  assert.equal(c.state().state, "in_review");
+
+  // Answered once: the same decision after another fix is not asked again.
+  c.move("6", "building");
+  c.commit("c.txt", "c\n", "fix(forge): another check");
+  c.move("6", "built");
+  c.push();
+  c.judge();
+  c.review("code");
+  c.review("security");
+  assert.equal(c.pr().code, 0);
+});
+
+test("answers given on an earlier pull request do not count for a new one opened by hand", (t) => {
+  const c = cycle(t);
+  const decision = {
+    title: "who may read it",
+    severity: "P2",
+    kind: "decision",
+    quote: { path: "a.txt", line: 1, text: "hello world" },
+    confirm: "read a.txt",
+    scenario: "a reader expects a greeting to the user",
+  };
+
+  c.built();
+  c.judge();
+  c.review("code");
+  c.review("security", [decision]);
+  c.push();
+
+  const opened = c.pr();
+
+  assert.equal(c.pr({ approve: opened.data.hash }).code, 0, "the decision answered on #100");
+
+  // #100 closed, back to built, and a new pull request opened by hand on the same branch.
+  c.mem.pulls[0]!.state = "closed";
+  c.move("6", "building", "built");
+  byHand(c);
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.decisions.map((d: { title: string }) => d.title),
+    ["who may read it"],
+  );
+});
+
+test("a task in review with a new commit is not taken back without the judge and both lenses", (t) => {
+  const c = inReview(t);
+
+  c.commit("b.txt", "b\n", "fix(forge): pushed while in review");
+  c.push();
+
+  const r = c.pr();
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.error ?? "", /the judge does not allow it yet/);
+  assert.match(r.hint ?? "", /lth work move 6 building/);
+});
+
+test("a task moved to in review by hand still shows a decision raised after its pull request opened", (t) => {
+  const c = ciFix(t);
+
+  c.judge();
+  c.review("code");
+  c.review("security", [
+    {
+      title: "who may read it",
+      severity: "P2",
+      kind: "decision",
+      quote: { path: "a.txt", line: 1, text: "hello world" },
+      confirm: "read a.txt",
+      scenario: "a reader expects a greeting to the user",
+    },
+  ]);
+  c.move("6", "in_review");
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.decisions.map((d: { title: string }) => d.title),
+    ["who may read it"],
+  );
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
+});
+
+test("a task in review is gated on what the pull request carries, not on a commit undone locally", (t) => {
+  const c = inReview(t);
+
+  c.commit("b.txt", "b\n", "fix(forge): pushed while in review");
+  c.push();
+  git(c.repo, c.env, "reset", "-q", "--hard", "HEAD~1");
+
+  const r = c.pr();
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.error ?? "", /on the remote is not this commit/);
+});
+
+test("an open pull request that carries another commit than the one judged is not adopted", (t) => {
+  const c = cycle(t);
+
+  c.ready();
+  byHand(c);
+  c.mem.pulls[0]!.headSha = "a".repeat(40);
+
+  const r = c.pr();
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.error ?? "", /carries aaaaaaa, not this commit/);
+  assert.notEqual(c.state().state, "in_review");
 });
 
 test("a task in review whose pull request was closed is told the moves back to built", (t) => {
@@ -403,7 +613,7 @@ test("a stacked task whose parent merged targets where the parent went, with no 
 test("lth pr checks answers green only when every required check has reported and passed, and only those it requires", (t) => {
   const c = inReview(t);
 
-  c.mem.checks[SHA] = [{ name: "test", state: "success" }];
+  c.mem.checks[c.mem.pulls[0]!.headSha] = [{ name: "test", state: "success" }];
   c.mem.required.main = ["test", "e2e"];
 
   const missing = c.checks();
@@ -413,7 +623,7 @@ test("lth pr checks answers green only when every required check has reported an
   assert.deepEqual(missing.data.missing, ["e2e"]);
   assert.equal(missing.data.requiredFrom, "branch protection");
 
-  c.mem.checks[SHA].push({ name: "e2e", state: "success" });
+  c.mem.checks[c.mem.pulls[0]!.headSha]!.push({ name: "e2e", state: "success" });
 
   assert.equal(c.checks().code, 0);
 
@@ -433,7 +643,7 @@ test("lth pr checks reads required checks from the pull request's own base, even
 
   c.mem.pulls[0]!.base = "release";
   c.mem.required.release = ["e2e"];
-  c.mem.checks[SHA] = [{ name: "test", state: "success" }];
+  c.mem.checks[c.mem.pulls[0]!.headSha] = [{ name: "test", state: "success" }];
 
   const r = c.checks();
 
@@ -447,7 +657,7 @@ test("lth pr checks --wait waits for a late check, and while none has started, u
   process.env.LTH_POLL_MS = "100";
 
   for (const runs of [[], [{ name: "lint", state: "pending" as const }]]) {
-    c.mem.checks[SHA] = runs;
+    c.mem.checks[c.mem.pulls[0]!.headSha] = runs;
 
     const started = Date.now();
     const r = c.checks({ wait: true, timeout: 0.4 });

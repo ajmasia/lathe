@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specHash, specOf, verdictGate } from "../src/judge.ts";
-import { git, lth } from "./helpers.ts";
+import { git, lth, tempDir } from "./helpers.ts";
+import { removeLeftovers } from "../src/inspect.ts";
 import { built, setup } from "./cycle.ts";
 import { cycle, issueOf } from "./harness.ts";
 
@@ -307,8 +308,72 @@ test("after three rounds with a criterion not met, the task is blocked and hande
   assert.equal(c.state().state, "blocked");
   assert.match(third.hint ?? "", /lth work move 6 delivering/, "back to where it was: pushed, so delivering");
   assert.equal(c.judge().code, 3, "a blocked task is not judged");
-  assert.equal(c.move("6", "delivering").code, 0);
-  assert.equal(c.judge().code, 0, "three rounds again");
+
+  // Unblocked without the user's approval: moved, but the count stays, so one more round not met blocks it at once.
+  const unblocked = c.move("6", "delivering");
+
+  assert.equal(unblocked.code, 3);
+  assert.equal(c.state().state, "delivering");
+  assert.equal(c.state().judgeRounds, 3);
+  assert.equal(unblocked.data.found.event, "judged");
+  assert.deepEqual(unblocked.data.found.notMet, [1]);
+  assert.match(unblocked.hint ?? "", /lth work move 6 delivering --approve [0-9a-f]{64}/);
+
+  const again = c.judge(notMet);
+
+  assert.equal(again.code, 3);
+  assert.equal(c.state().state, "blocked");
+  assert.match(again.error ?? "", /the unblock was not approved/);
+
+  // Approved: the count starts again, so the judge has its three rounds.
+  const preview = c.move("6", "delivering");
+  const approved = c.move("6", "delivering", { approve: preview.data.hash });
+
+  assert.equal(approved.code, 0, JSON.stringify(approved));
+  assert.equal(c.state().judgeRounds, undefined);
+
+  for (const round of [1, 2]) assert.equal(c.judge(notMet).code, 3, `round ${round}`);
+
+  assert.equal(c.state().state, "delivering");
+  assert.equal(c.judge().code, 0, "a passing verdict starts the count again");
+});
+
+test("an approval is for that unblock only: a stale hash, or one on a task that was not unblocked, resets nothing", (t) => {
+  const c = cycle(t);
+  const notMet = { FAKE_JUDGE_VERDICT: "not met" };
+
+  c.built();
+
+  for (let i = 0; i < 3; i++) c.judge(notMet);
+
+  const preview = c.move("6", "built");
+
+  assert.equal(c.move("6", "built", { approve: "0".repeat(64) }).code, 3, "a hash nobody was shown");
+  assert.equal(c.state().judgeRounds, 3);
+
+  c.judge(notMet);
+  c.move("6", "built");
+
+  assert.equal(c.move("6", "built", { approve: preview.data.hash }).code, 3, "the hash of an earlier unblock");
+  assert.equal(c.state().judgeRounds, 4);
+
+  // Blocked and unblocked again with no round between: same counts, but another unblock, so another hash.
+  const before = c.move("6", "blocked", "built");
+
+  c.move("6", "blocked");
+
+  const after = c.move("6", "built");
+
+  assert.notEqual(after.data.hash, before.data.hash);
+  assert.equal(c.move("6", "built", { approve: before.data.hash }).code, 3, "an approval of an earlier unblock with the same counts");
+  assert.equal(c.state().judgeRounds, 4);
+
+  const fresh = cycle(t);
+
+  fresh.built();
+  fresh.judge(notMet);
+  assert.equal(fresh.move("6", "built", { approve: preview.data.hash }).code, 3, "never blocked");
+  assert.equal(fresh.state().judgeRounds, 1);
 });
 
 test("a round counts only while a criterion is not met: a passing verdict starts the count again", (t) => {
@@ -358,8 +423,8 @@ test("a judge that changes a tracked file, commits, writes and fails, or leaves 
     git(c.repo, c.env, "reset", "-q", "--hard", what === "commit" ? "HEAD~1" : "HEAD");
     rmSync(join(c.repo, "planted.txt"), { force: true });
 
-    // Each write is a round; the user's unblock after the third starts the count again.
-    if (c.state().state === "blocked") c.move("6", "built");
+    // Each write is a round; the user's approved unblock after the third starts the count again.
+    if (c.state().state === "blocked") c.move("6", "built", { approve: c.move("6", "built").data.hash });
   }
 });
 
@@ -612,4 +677,133 @@ test("an agreement in Spanish counts, and its criteria restate a task someone el
     agreement: "## Acuerdo\nVale.\n\n## Criterios\n- [ ] Se pega la imagen.\n\n## Cambios en el acuerdo\nAlgo más.",
     byOthers: true,
   });
+});
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+test("what the judge leaves running is stopped when it exits: nothing it writes later reaches the checkout", async (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const before = readFileSync(join(c.repo, "a.txt"), "utf8");
+  const r = c.judge({ FAKE_AGENT_LEAVES: "800" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  await pause(1500);
+  assert.equal(readFileSync(join(c.repo, "a.txt"), "utf8"), before);
+});
+
+test("a judge out of time is stopped with what it started, and lth answers within its time limit", async (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const before = readFileSync(join(c.repo, "a.txt"), "utf8");
+  const started = Date.now();
+  const r = c.judge({ FAKE_AGENT: "slow", FAKE_AGENT_LEAVES: "1500", LTH_JUDGE_TIMEOUT_MS: "1000" });
+
+  assert.notEqual(r.code, 0);
+  assert.match(r.error ?? JSON.stringify(r), /did not finish in time/);
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  await pause(2000);
+  assert.equal(readFileSync(join(c.repo, "a.txt"), "utf8"), before);
+});
+
+test("the unblock's preview shows what blocked the task: a judge that changed the checkout, not an older verdict", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.judge({ FAKE_JUDGE_VERDICT: "not met" });
+  c.judge({ FAKE_JUDGE_VERDICT: "not met" });
+  c.judge({ FAKE_JUDGE_WRITES: "untracked" });
+  rmSync(join(c.repo, "planted.txt"), { force: true });
+
+  assert.equal(c.state().state, "blocked");
+
+  const preview = c.move("6", "built");
+
+  assert.equal(preview.data.found.event, "judge-wrote");
+  assert.match(preview.data.found.what, /planted\.txt/);
+});
+
+const statusIgnored = (repo: string, env: NodeJS.ProcessEnv) =>
+  git(repo, env, "status", "--porcelain", "--ignored", "--untracked-files=all");
+
+test("the agent's own folder that a judge run created is removed, recorded, and named in the verdict", (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const before = statusIgnored(c.repo, c.env);
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(statusIgnored(c.repo, c.env), before);
+  assert.ok(!existsSync(join(c.repo, ".claude")));
+  assert.deepEqual(r.data.removed, [".claude"]);
+  assert.match(c.events(), /"event":"judge-removed","what":\[".claude"\]/);
+});
+
+test("the agent's own folder that was there before the judge is never touched", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  mkdirSync(join(c.repo, ".claude"));
+  writeFileSync(join(c.repo, ".claude", "settings.json"), "{}\n");
+
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox" });
+
+  assert.equal(readFileSync(join(c.repo, ".claude", "settings.json"), "utf8"), "{}\n");
+  assert.ok(existsSync(join(c.repo, ".claude", ".cc-writes", "x")), "what it left inside stays");
+  assert.equal(r.data?.removed, undefined);
+  assert.doesNotMatch(c.events(), /judge-removed/);
+});
+
+test("the agent's own folder made by a command run in a folder of the repo is removed too", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  mkdirSync(join(c.repo, "pkg"));
+  writeFileSync(join(c.repo, "pkg", "index.js"), "\n");
+  git(c.repo, c.env, "add", "pkg");
+  git(c.repo, c.env, "commit", "-qm", "test: a package");
+
+  const before = statusIgnored(c.repo, c.env);
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox-sub" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(statusIgnored(c.repo, c.env), before);
+  assert.deepEqual(r.data.removed, ["pkg/.claude"]);
+});
+
+test("a sandbox folder lth cannot remove is a change the judge made, not a crash", (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox-locked" });
+
+  // Writable again at once, so the test's folder can be removed after it.
+  chmodSync(join(c.repo, ".claude", ".cc-writes"), 0o700);
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(c.events(), /"event":"judge-wrote","what":"files: \.claude\/\.cc-writes\/x"/);
+});
+
+test("a folder above the agent's own one that became a link is not followed: nothing outside the checkout is removed", (t) => {
+  const checkout = tempDir(t);
+  const outside = tempDir(t);
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(join(outside, ".claude"));
+  writeFileSync(join(outside, ".claude", "keep"), "x\n");
+  symlinkSync(outside, join(checkout, "pkg"));
+
+  // As if git had listed pkg/.claude/ as new, and pkg became a link to another folder afterwards.
+  const listed = new Map([["pkg/.claude/.cc-writes/x", { kind: "??" }]]);
+  const removed = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed);
+
+  assert.deepEqual(removed, []);
+  assert.ok(existsSync(join(outside, ".claude", "keep")));
 });

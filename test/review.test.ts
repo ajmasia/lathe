@@ -201,6 +201,26 @@ test("after three rounds with findings to fix, the task is blocked and goes to t
   assert.equal(c.sealed("code").round, 3);
 });
 
+test("an unblock the user did not approve keeps the review's count: the next round with findings blocks it again", (t) => {
+  const c = judged(t);
+
+  for (let i = 0; i < 3; i++) c.review("code", [finding({ scenario: `s${i}` })]);
+
+  assert.equal(c.state().state, "blocked");
+
+  const preview = c.move("6", "built");
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.found.event, "reviewed");
+  assert.equal(preview.data.found.findings.length, 3, "the three still to fix that blocked it, by title");
+  assert.equal(c.state().reviewRounds.code, 3);
+  assert.match(c.review("code", [finding({ scenario: "s9" })]).error ?? "", /the unblock was not approved/);
+  assert.equal(c.state().state, "blocked");
+
+  c.move("6", "built", { approve: c.move("6", "built").data.hash });
+  assert.equal(c.state().reviewRounds, undefined);
+});
+
 test("ids never repeat, even after a clean round", (t) => {
   const c = judged(t);
 
@@ -357,4 +377,14 @@ test("--declined is read by id: a reason may hold a semicolon, and an id with no
   assert.deepEqual(parseDeclined("C1-1"), { "C1-1": "" });
   assert.deepEqual(parseDeclined("C1-1=; C1-2=why"), { "C1-1": "", "C1-2": "why" });
   assert.deepEqual(parseDeclined(undefined), {});
+});
+
+test("the agent's own folder that a review run created is removed and recorded", (t) => {
+  const c = judged(t);
+  const r = c.review("code", [], { FAKE_JUDGE_WRITES: "sandbox" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.ok(!existsSync(join(c.repo, ".claude")));
+  assert.deepEqual(c.sealed("code").removed, [".claude"]);
+  assert.match(c.events(), /"event":"review-removed","lens":"code","what":\[".claude"\]/);
 });

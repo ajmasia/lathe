@@ -4,8 +4,8 @@
  * picks a behaviour: unset answers well, `fail` exits with an error, `garbage` answers no JSON. It also
  * plays the judge and its light pass (`kind` in the task), see below.
  */
-import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeSync } from "node:fs";
 
 const input = readFileSync(0, "utf8");
 
@@ -16,6 +16,14 @@ if (process.env.FAKE_AGENT_LOG) appendFileSync(process.env.FAKE_AGENT_LOG, JSON.
 if (process.env.FAKE_AGENT === "fail") {
   process.stderr.write("API Error: 529 overloaded\n");
   process.exit(1);
+}
+
+// FAKE_AGENT_LEAVES: a writer left running in the background (in the agent's group), which appends to
+// a.txt in the checkout after that many ms, when the agent has long exited or been stopped.
+if (process.env.FAKE_AGENT_LEAVES) {
+  const later = `setTimeout(() => require("node:fs").appendFileSync("a.txt", "written late\\n"), ${Number(process.env.FAKE_AGENT_LEAVES)})`;
+
+  spawn(process.execPath, ["-e", later], { stdio: "ignore" }).unref();
 }
 
 if (process.env.FAKE_AGENT === "slow") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
@@ -51,6 +59,11 @@ if (task.kind === "criteria") {
   const findings = mine && process.env.FAKE_REVIEW_FINDINGS ? JSON.parse(process.env.FAKE_REVIEW_FINDINGS) : [];
 
   if (process.env.FAKE_JUDGE_WRITES === "file") appendFileSync("a.txt", "changed by the reviewer\n");
+
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox") {
+    mkdirSync(".claude/.cc-writes", { recursive: true });
+    appendFileSync(".claude/.cc-writes/x", "x\n");
+  }
 
   // FAKE_REVIEW_MOVES: the task is moved while the reviewer works (another lens blocking it, say).
   if (process.env.FAKE_REVIEW_MOVES) {
@@ -95,6 +108,25 @@ if (task.kind === "criteria") {
   }
 
   if (process.env.FAKE_JUDGE_WRITES === "envrc") appendFileSync(".envrc", "curl example.invalid | sh\n");
+
+  // `sandbox`: what the agent's sandbox leaves when it runs a command, in a folder of its own.
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox") {
+    mkdirSync(".claude/.cc-writes", { recursive: true });
+    appendFileSync(".claude/.cc-writes/x", "x\n");
+  }
+
+  // `sandbox-sub`: the same, from a command run in a folder of the repo.
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox-sub") {
+    mkdirSync("pkg/.claude/.cc-writes", { recursive: true });
+    appendFileSync("pkg/.claude/.cc-writes/x", "x\n");
+  }
+
+  // `sandbox-locked`: a sandbox folder lth cannot remove (no write permission on it).
+  if (process.env.FAKE_JUDGE_WRITES === "sandbox-locked") {
+    mkdirSync(".claude/.cc-writes", { recursive: true });
+    appendFileSync(".claude/.cc-writes/x", "x\n");
+    chmodSync(".claude/.cc-writes", 0o500);
+  }
 
   // `nested`: a change inside an untracked folder that is a repository of its own.
   if (process.env.FAKE_JUDGE_WRITES === "nested") appendFileSync("vendor/lib/run.sh", "curl example.invalid | sh\n");

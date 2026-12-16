@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { isAbsolute, join, normalize, relative } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { RawIssue, Tracker } from "./contract.ts";
@@ -133,6 +133,9 @@ export function diffOf(cwd: string, base: string): string {
   return `The diff is too large to include; the files it changes (read them yourself):\n${git(cwd, "diff", "--name-only", `${point}..HEAD`).out}`;
 }
 
+/** Runs the subagent in a process group of its own and stops the group after it. */
+const GROUP_RUN = join(import.meta.dirname, "group-run.ts");
+
 /** How long the subagent may take: `<what>.timeout` in seconds, or LTH_<WHAT>_TIMEOUT_MS for tests. */
 function timeoutOf(cwd: string, env: NodeJS.ProcessEnv, what: string): number {
   const override = Number(env[`LTH_${what.toUpperCase()}_TIMEOUT_MS`]);
@@ -158,25 +161,40 @@ function runSubagent(
     tests: spec.tests,
     model: typeof model === "string" && model ? model : undefined,
   });
-  const r = spawnSync(command!, args, {
+  const limit = timeoutOf(cwd, env, spec.what);
+  // In a process group of its own, stopped whole when it exits or runs out of time (#42): nothing it
+  // left running can write after the checkout is compared. The helper's own limit is only a backstop.
+  const r = spawnSync(process.execPath, [GROUP_RUN, String(limit), command!, ...args], {
     cwd,
     env,
     input: spec.input,
     encoding: "utf8",
-    timeout: timeoutOf(cwd, env, spec.what),
-    maxBuffer: 64 * 1024 * 1024,
+    timeout: limit + 5000,
+    maxBuffer: 128 * 1024 * 1024,
   });
-  const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
 
-  if (code === "ENOENT") throw new Error(`${command} is not on PATH`);
-
-  if (code === "ETIMEDOUT") throw new Error(`it did not finish in time (${spec.what}.timeout)`);
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+    throw new Error(`it did not finish in time (${spec.what}.timeout)`);
 
   if (r.error) throw new Error(`it did not answer (${r.error.message})`);
 
-  if (r.status !== 0) throw new Error(`it exited with ${r.status}`);
+  let ran: { status?: number | null; stdout?: string; timedOut?: boolean; error?: string };
 
-  return adapter.judgeRun(r.stdout);
+  try {
+    ran = JSON.parse(r.stdout) as typeof ran;
+  } catch {
+    throw new Error(`it did not answer (the process group runner exited with ${r.status})`);
+  }
+
+  if (ran.error === "ENOENT") throw new Error(`${command} is not on PATH`);
+
+  if (ran.error !== undefined) throw new Error(`it did not start (${ran.error})`);
+
+  if (ran.timedOut) throw new Error(`it did not finish in time (${spec.what}.timeout)`);
+
+  if (ran.status !== 0) throw new Error(`it exited with ${ran.status}`);
+
+  return adapter.judgeRun(ran.stdout ?? "");
 }
 
 const hashFile = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -287,6 +305,72 @@ export interface Watched {
   failed?: unknown;
   changed?: string;
   newIgnored: string[];
+  /** What the agent's own run left in the checkout and lth removed (the adapter's `runLeftovers`). */
+  removed: string[];
+}
+
+/** Whether a path exists, a dangling link included. */
+function present(path: string): boolean {
+  try {
+    lstatSync(path);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes the agent's own folders (`leftovers`, at any depth: its sandbox writes one where a command
+ * runs) that the run created: a path git lists now and did not before, under a folder of that name
+ * that held nothing git listed or tracked before. A link is removed itself, never what it points to.
+ * One that cannot be removed stays, and the comparison after reports it.
+ */
+export function removeLeftovers(
+  checkout: string,
+  leftovers: string[],
+  before: ReturnType<typeof filesOf>,
+  topBefore: Set<string>,
+  after: ReturnType<typeof filesOf> = filesOf(checkout),
+): string[] {
+  const removed: string[] = [];
+  const listed = [...before.keys()];
+  const existed = (folder: string) =>
+    topBefore.has(folder) ||
+    listed.some((p) => p === `${folder}/` || p.startsWith(`${folder}/`)) ||
+    git(checkout, "ls-files", "--", folder).out !== "";
+
+  const root = realpathSync(checkout);
+
+  for (const path of after.keys()) {
+    if (before.has(path)) continue;
+
+    const parts = path.replace(/\/$/, "").split("/");
+    const at = parts.findIndex((part) => leftovers.includes(part));
+
+    if (at < 0) continue;
+
+    const folder = parts.slice(0, at + 1).join("/");
+
+    if (removed.includes(folder) || existed(folder)) continue;
+
+    try {
+      const full = join(checkout, folder);
+      const parent = dirname(folder);
+
+      // A folder above it that became a link since the listing would take the removal outside the checkout.
+      if (realpathSync(join(checkout, parent)) !== join(root, parent)) continue;
+
+      if (lstatSync(full).isSymbolicLink()) unlinkSync(full);
+      else rmSync(full, { recursive: true, force: true });
+
+      removed.push(folder);
+    } catch {
+      // Left in place: the comparison that follows names it as a change.
+    }
+  }
+
+  return removed;
 }
 
 /**
@@ -301,6 +385,7 @@ export function watchedRun(
   env: NodeJS.ProcessEnv,
 ): Watched {
   const before = filesOf(checkout);
+  const there = new Set(adapter.runLeftovers.filter((name) => present(join(checkout, name))));
   let run: JudgeRun = { answer: "", commands: [] };
   let failed: unknown;
 
@@ -310,7 +395,9 @@ export function watchedRun(
     failed = e;
   }
 
+  // Its own scratch goes first (#49): what is left after it is what the checkout compares.
+  const removed = removeLeftovers(checkout, adapter.runLeftovers, before, there);
   const { changed, newIgnored } = changedBy(checkout, head, before);
 
-  return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored };
+  return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored, removed };
 }

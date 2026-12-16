@@ -39,9 +39,10 @@ do.
 - `failing`: read the failing job. Not this change's (red on the base too, or a flaky job): tell the
   user. Caused by this change: `lth work move <id> building`, fix it with a test, commit,
   `lth work move <id> built`, run the judge and both lenses again (the build skill), `lth work push`,
-  then the same `lth pr create` command: with the pull request open it only moves the task back to
-  in review, with no new preview. So show the user anything new the judge or the review gave (a
-  criterion it could not verify, a decision, a declined finding) before you wait again.
+  then the same `lth pr create` command: with the pull request open it checks the same gates and
+  moves the task back to in review. Anything new the judge or the review gave since it opened (a
+  criterion it could not verify, a decision, a declined finding) comes as a preview with a hash:
+  show it to the user and run it again with `--approve <hash>` only after their OK.
 - `missing` or `pending` at the timeout: tell the user what it waits for.
 - `none`: no check ran on the pull request; tell the user (the repo may have no CI).
 - Stop after three fixes that do not turn it green: hand it to the user.

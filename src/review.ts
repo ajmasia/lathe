@@ -50,6 +50,8 @@ export interface SealedReview {
   /** Every finding of the earlier rounds, with what became of it. */
   earlier: (Finding & { status: string })[];
   newIgnored?: string[];
+  /** What the reviewer's own run left in the checkout and lth removed. */
+  removed?: string[];
 }
 
 const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
@@ -172,8 +174,8 @@ export function reviewTask(
   const rounds = task.reviewRounds ?? {};
   const round = (rounds[lens] ?? 0) + 1;
 
-  if (round > MAX_ROUNDS)
-    return act(`the ${lens} review already ran ${MAX_ROUNDS} rounds with findings to fix`, "hand the task to the user");
+  // Past the limit only after an unblock the user did not approve (#43): one more round, which blocks at once unless it is clean.
+  const kept = round > MAX_ROUNDS ? "; the round count was kept, since the unblock was not approved" : "";
 
   const checkout = checkoutOf(cwd, task, "lth review");
   const seq = (readReview(taskOf(cwd, issue).dir, lens)?.seq ?? 0) + 1;
@@ -224,6 +226,8 @@ export function reviewTask(
   });
   const watched = watchedRun(adapter, checkout, head, { what: "review", system: systemOf(lens), input, tests: [] }, env);
 
+  if (watched.removed.length > 0) appendEvent(dir, { event: "review-removed", lens, what: watched.removed, round });
+
   // The state is read again before it is written: the run may have taken minutes, and the other lens,
   // the judge or the user may have moved the task meanwhile (blocked it, say).
   const save = (count: number | undefined) => {
@@ -253,8 +257,8 @@ export function reviewTask(
       block();
 
       return act(
-        `the ${lens} reviewer changed the checkout (${watched.changed}) in round ${round}: its review is thrown away, and the task is blocked and goes to the user`,
-        `show the user what changed (git status, git log); they put it back and unblock it with lth work move ${issue} ${task.state}`,
+        `the ${lens} reviewer changed the checkout (${watched.changed}) in round ${round}: its review is thrown away, and the task is blocked and goes to the user${kept}`,
+        `show the user what changed (git status, git log); they put it back and unblock it with lth work move ${issue} ${task.state} and approve the hash it gives`,
       );
     }
 
@@ -341,6 +345,7 @@ export function reviewTask(
     dropped,
     earlier,
     ...(watched.newIgnored.length > 0 ? { newIgnored: watched.newIgnored } : {}),
+    ...(watched.removed.length > 0 ? { removed: watched.removed } : {}),
   };
   const technical = findings.filter((f) => f.kind === "technical");
   const decisions = findings.filter((f) => f.kind === "decision");
@@ -355,8 +360,8 @@ export function reviewTask(
     block();
 
     return act(
-      `after ${round} ${lens} rounds, ${technical.map((f) => f.id).join(", ")} are still to fix: the task is blocked and goes to the user`,
-      `tell the user what the review found; they decide, then unblock it with lth work move ${issue} ${task.state}`,
+      `after ${round} ${lens} rounds, ${technical.map((f) => f.id).join(", ")} are still to fix: the task is blocked and goes to the user${kept}`,
+      `tell the user what the review found; they decide, then unblock it with lth work move ${issue} ${task.state} and approve the hash it gives`,
       sealed,
     );
   }

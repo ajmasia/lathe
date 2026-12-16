@@ -47,6 +47,11 @@ export interface AgentAdapter {
   attribution: RegExp;
   /** The agent's own credential files, absolute or home-relative: the read hook denies them too. */
   credentialFiles: string[];
+  /**
+   * The names of the folders the agent's own run may leave in a checkout, at any depth (its sandbox's
+   * scratch folder): removed after a subagent run when the run created them (#49).
+   */
+  runLeftovers: string[];
   install(): InstallReport;
   uninstall(): InstallReport;
   /** Whether the read hook is installed and will run (an organisation, or the repo of `cwd`, may turn hooks off). */

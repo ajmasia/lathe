@@ -36,6 +36,8 @@ export interface SealedVerdict {
   spec: string;
   /** Ignored files the run left that were not there before (caches, build output), for the user to see. */
   newIgnored?: string[];
+  /** What the judge's own run left in the checkout and lth removed. */
+  removed?: string[];
   criteria: CriterionVerdict[];
 }
 
@@ -217,7 +219,8 @@ export function judgeTask(
   // A round counts while the judge finds a criterion not met; a verdict with none starts the count again.
   const round = (task.judgeRounds ?? 0) + 1;
 
-  if (round > MAX_ROUNDS) return act(`the judge already found criteria not met ${MAX_ROUNDS} times`, "hand the task to the user");
+  // Past the limit only after an unblock the user did not approve (#43): one more round, which blocks at once unless it passes.
+  const kept = round > MAX_ROUNDS ? "; the round count was kept, since the unblock was not approved" : "";
 
   const checkout = checkoutOf(cwd, task, "lth judge");
   const head = git(checkout, "rev-parse", "HEAD").out;
@@ -263,7 +266,10 @@ export function judgeTask(
   });
 
   const watched = watchedRun(adapter, checkout, head, { what: "judge", system: JUDGE_SYSTEM, input, tests }, env);
-  const { run, changed, newIgnored } = watched;
+  const { run, changed, newIgnored, removed } = watched;
+
+  if (removed.length > 0) appendEvent(dir, { event: "judge-removed", what: removed, round });
+
   let failed = watched.failed;
   let items: Record<string, unknown>[] = [];
 
@@ -286,8 +292,8 @@ export function judgeTask(
       if (readState(dir)?.state !== "blocked") moveTask(dir, "blocked");
 
       return act(
-        `the judge changed the checkout (${changed}) in round ${round}: its verdict is thrown away, and the task is blocked and goes to the user`,
-        `show the user what changed (git status, git log); they put it back and unblock it with lth work move ${issue} ${task.state}`,
+        `the judge changed the checkout (${changed}) in round ${round}: its verdict is thrown away, and the task is blocked and goes to the user${kept}`,
+        `show the user what changed (git status, git log); they put it back and unblock it with lth work move ${issue} ${task.state} and approve the hash it gives`,
       );
     }
 
@@ -335,6 +341,7 @@ export function judgeTask(
     ran,
     spec: hashOf(spec),
     ...(newIgnored.length > 0 ? { newIgnored } : {}),
+    ...(removed.length > 0 ? { removed } : {}),
     criteria: judged,
   };
   const notMet = judged.filter((c) => c.verdict === "not met");
@@ -356,8 +363,8 @@ export function judgeTask(
     appendEvent(dir, { event: "judge-gave-up", round });
 
     return act(
-      `after ${round} rounds, criteria ${notMet.map((c) => `#${c.n}`).join(", ")} are still not met: the task is blocked and goes to the user`,
-      `tell the user what the judge found; they decide, then unblock it with lth work move ${issue} ${task.state}`,
+      `after ${round} rounds, criteria ${notMet.map((c) => `#${c.n}`).join(", ")} are still not met: the task is blocked and goes to the user${kept}`,
+      `tell the user what the judge found; they decide, then unblock it with lth work move ${issue} ${task.state} and approve the hash it gives`,
       sealed,
     );
   }

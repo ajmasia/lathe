@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- `lth pr create` adopted an open pull request (opened by hand, or open before a CI fix) without the judge's and the
+  review's gates and without a preview. It now adopts it only when the verdict and both lenses are fresh on HEAD, and
+  what they gave since the pull request opened (criteria not verified, decisions, declined findings) goes through a
+  preview and its approved hash first; with nothing new, it is adopted as it is.
+- The agent's own folder that its sandbox writes in the checkout (`.claude/.cc-writes/` for Claude Code) stayed there
+  after `lth judge` or `lth review`. One the run created is now removed, recorded in the task's events and named in the
+  verdict or review (`removed`); one that was there before is never touched.
+- Unblocking a task after the judge or the review gave up no longer gives them three rounds again by itself. The move
+  keeps the round counts and shows what they found with a hash; only `lth work move <issue> <state> --approve <hash>`,
+  after the user's OK, starts the counts again. Without it, the next round that does not converge blocks the task at
+  once and says why. A passing verdict still starts the judge's count again.
+- A process the judge or the reviewer left running in the background, or one still running when it ran out of time,
+  could write in the checkout after lth compared it. The agent now runs in a process group of its own, stopped whole
+  when it exits or times out, before the checkout is compared, and within the same time limit.
 - The Risk section of a pull request repeated a file's path as its area (`` `src/cli.ts`: `src/cli.ts` ``). Files at
   the top of the repo now share one `(root)` line, and a file directly in a folder goes under that folder; deeper
   files keep their area.
