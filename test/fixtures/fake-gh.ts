@@ -48,6 +48,11 @@ interface State {
   assignable?: Record<string, string[]>;
   /** Required checks by `owner/name@branch`; a branch missing here has no protection (404). */
   protection?: Record<string, string[]>;
+  /** Compares by `owner/name@base...head`: the base's last commit and how far behind the head is; missing, 404. */
+  compares?: Record<string, { sha: string; behindBy: number }>;
+  /** Actions runs by commit; a rerun of the failed jobs is recorded in `reruns`. */
+  actionRuns?: Record<string, { id: number; status: string; conclusion: string | null }[]>;
+  reruns?: number[];
   issues: Record<
     string,
     {
@@ -294,6 +299,34 @@ if (statusMatch) {
   for (let i = 0; i < Math.max(1, all.length); i += 100) pages.push({ statuses: all.slice(i, i + 100) });
 
   out(pages);
+}
+
+const compareMatch = rest.length === 1 ? /^repos\/([^/]+\/[^/]+)\/compare\/([^/]+)\.\.\.([0-9a-f]+)$/.exec(rest[0]!) : null;
+
+if (compareMatch) {
+  const found = state.compares?.[`${compareMatch[1]}@${decodeURIComponent(compareMatch[2]!)}...${compareMatch[3]}`];
+
+  if (!found) die(1, "gh: Not Found (HTTP 404)");
+
+  out({ base_commit: { sha: found.sha }, behind_by: found.behindBy, ahead_by: 1 });
+}
+
+const actionRunsMatch =
+  rest.length === 3 && rest[0] === "--paginate" && rest[1] === "--slurp"
+    ? /^repos\/[^/]+\/[^/]+\/actions\/runs\?head_sha=([0-9a-f]+)&per_page=100$/.exec(rest[2]!)
+    : null;
+
+if (actionRunsMatch) out([{ workflow_runs: state.actionRuns?.[actionRunsMatch[1]!] ?? [] }]);
+
+const rerunMatch =
+  rest.length === 3 && rest[0] === "-X" && rest[1] === "POST"
+    ? /^repos\/[^/]+\/[^/]+\/actions\/runs\/(\d+)\/rerun-failed-jobs$/.exec(rest[2]!)
+    : null;
+
+if (rerunMatch) {
+  state.reruns = [...(state.reruns ?? []), Number(rerunMatch[1])];
+  save();
+  out({});
 }
 
 const protMatch =

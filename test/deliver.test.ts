@@ -668,6 +668,131 @@ test("lth pr checks --wait waits for a late check, and while none has started, u
   }
 });
 
+test("lth pr checks says, with a failure, that the branch is behind its base: update it, fix nothing", (t) => {
+  const c = inReview(t);
+  const head = c.mem.pulls[0]!.headSha;
+
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+  c.mem.bases.main = { baseSha: "c".repeat(40), behindBy: 2 };
+
+  const r = c.checks();
+
+  assert.equal(r.code, 3);
+  assert.equal(r.data.state, "failing");
+  assert.deepEqual(r.data.base, { branch: "main", behindBy: 2, redOnBase: [] });
+  assert.equal(r.data.cause, "stale-base");
+  assert.match(r.hint!, /2 commits behind main/);
+  assert.match(r.hint!, /fix nothing/);
+});
+
+test("lth pr checks says which failing checks are red on the base's last commit too: not this change's", (t) => {
+  const c = inReview(t);
+  const head = c.mem.pulls[0]!.headSha;
+  const base = "c".repeat(40);
+
+  c.mem.checks[head] = [
+    { name: "test", state: "failure" },
+    { name: "lint", state: "success" },
+  ];
+  c.mem.checks[base] = [
+    { name: "test", state: "failure" },
+    { name: "lint", state: "failure" },
+  ];
+  c.mem.bases.main = { baseSha: base, behindBy: 0 };
+
+  const r = c.checks();
+
+  assert.deepEqual(r.data.base, { branch: "main", behindBy: 0, redOnBase: ["test"] });
+  assert.equal(r.data.cause, "red-on-base");
+  assert.match(r.hint!, /red on main too/);
+
+  // One failure of its own besides: that one is still to look at.
+  c.mem.checks[head]!.push({ name: "e2e", state: "failure" });
+
+  const mixed = c.checks();
+
+  assert.deepEqual(mixed.data.base.redOnBase, ["test"]);
+  assert.equal(mixed.data.cause, "unknown");
+  assert.match(mixed.hint!, /e2e/);
+});
+
+test("lth pr checks says the base is unknown when the forge cannot compare, and still classifies nothing as stale", (t) => {
+  const c = inReview(t);
+
+  c.mem.checks[c.mem.pulls[0]!.headSha] = [{ name: "test", state: "failure" }];
+
+  const r = c.checks();
+
+  assert.deepEqual(r.data.base, { branch: "main", behindBy: null, redOnBase: [] });
+  assert.equal(r.data.cause, "unknown");
+  assert.match(r.hint!, /--rerun/);
+});
+
+test("lth pr checks --rerun runs a failure again once per commit; red again goes to the user", (t) => {
+  const c = inReview(t);
+  const head = c.mem.pulls[0]!.headSha;
+
+  c.mem.checks[head] = [{ name: "test", state: "success" }];
+
+  const green = c.checks({ rerun: true });
+
+  assert.equal(green.code, 3, "nothing failing: nothing to run again");
+  assert.deepEqual(c.mem.reruns, []);
+
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+
+  const first = c.checks({ rerun: true });
+
+  assert.equal(first.code, 0);
+  assert.deepEqual(first.data, { sha: head, runs: 1 });
+  assert.deepEqual(c.mem.reruns, [head]);
+  assert.match(c.events(), /"event":"ci-rerun"/);
+
+  const after = c.checks();
+
+  assert.equal(after.data.rerun, true);
+  assert.equal(after.data.cause, "red-after-rerun");
+  assert.match(after.hint!, /hand it to the user/);
+
+  const again = c.checks({ rerun: true });
+
+  assert.equal(again.code, 3);
+  assert.match(again.error!, /already ran again/);
+  assert.deepEqual(c.mem.reruns, [head], "never twice on the same commit");
+});
+
+test("lth pr checks --rerun says so when the forge had no failed run to start again", (t) => {
+  const c = inReview(t);
+  const head = c.mem.pulls[0]!.headSha;
+
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+  c.mem.hub.rerunFailed = () => 0;
+
+  const r = c.checks({ rerun: true });
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /no failed run/);
+  assert.doesNotMatch(c.events(), /ci-rerun/);
+});
+
+test("lth pr checks --wait names a required check still missing a while after the others settled, without waiting on", (t) => {
+  const c = inReview(t);
+
+  process.env.LTH_POLL_MS = "50";
+  c.mem.checks[c.mem.pulls[0]!.headSha] = [{ name: "test", state: "success" }];
+  c.mem.required.main = ["test", "e2e"];
+
+  const started = Date.now();
+  const r = c.checks({ wait: true, timeout: 30, missingAfter: 0.2 });
+
+  assert.equal(r.code, 3);
+  assert.equal(r.data.state, "missing");
+  assert.deepEqual(r.data.missing, ["e2e"]);
+  assert.match(r.hint!, /e2e/);
+  assert.match(r.hint!, /may never report/);
+  assert.ok(Date.now() - started < 5000, "it stopped well before the timeout");
+});
+
 test("CI is typed: a failure, a pending check, a required check not reported, none, and green", () => {
   const ok = { name: "test", state: "success" as const };
 

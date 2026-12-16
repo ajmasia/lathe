@@ -508,6 +508,8 @@ export function clickupTracker({
     createPullRequest: notForge,
     checks: notForge,
     requiredChecks: notForge,
+    compare: notForge,
+    rerunFailed: notForge,
 
     /** The list's statuses against the repo's map: a step mapped to a status the list lacks would fail later. */
     selfCheck() {

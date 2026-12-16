@@ -80,6 +80,10 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     const required = tracker.requiredChecks("main");
 
     assert.ok(required === undefined || required.every((c) => typeof c === "string"));
+
+    const base = tracker.compare("main", "a".repeat(40));
+
+    assert.ok(base === undefined || (typeof base.baseSha === "string" && Number.isInteger(base.behindBy)));
   });
 
   test(`${name}: ${writable ? "closes an issue" : "refuses to close an issue"}`, (t) => {
@@ -437,6 +441,32 @@ test("github: checks come from check runs and commit statuses, typed", (t) => {
     forge.checks(sha).map((c) => `${c.name}:${c.state}`),
     ["test:success", "lint:pending", "e2e:failure", "docs:skipped", "ci/legacy:failure"],
   );
+});
+
+test("github: a compare gives the base's last commit and how far behind the head is; an unknown one says nothing", (t) => {
+  const head = "d".repeat(40);
+  const { forge } = ghForge(t, { compares: { [`owner/repo@main...${head}`]: { sha: "e".repeat(40), behindBy: 3 } } });
+
+  assert.deepEqual(forge.compare("main", head), { baseSha: "e".repeat(40), behindBy: 3 });
+  assert.equal(forge.compare("dev", head), undefined);
+});
+
+test("github: a rerun starts again only the failed jobs of the commit's failed runs", (t) => {
+  const sha = "d".repeat(40);
+  const { s, forge } = ghForge(t, {
+    actionRuns: {
+      [sha]: [
+        { id: 1, status: "completed", conclusion: "failure" },
+        { id: 2, status: "completed", conclusion: "success" },
+        { id: 3, status: "in_progress", conclusion: null },
+        { id: 4, status: "completed", conclusion: "timed_out" },
+      ],
+    },
+  });
+
+  assert.equal(forge.rerunFailed(sha), 2);
+  assert.deepEqual(JSON.parse(readFileSync(s.stateFile, "utf8")).reruns, [1, 4]);
+  assert.equal(forge.rerunFailed("a".repeat(40)), 0);
 });
 
 test("github: required checks come from branch protection, and an unprotected branch says nothing", (t) => {

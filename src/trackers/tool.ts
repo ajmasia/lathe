@@ -351,5 +351,26 @@ export function toolTracker(
         return undefined;
       }
     },
+
+    /** An adapter that cannot compare answers `null`, or does not know the operation. */
+    compare(base, head) {
+      try {
+        const answer = call("pr.compare", { base, head }) as { baseSha?: unknown; behindBy?: unknown } | null;
+
+        return typeof answer?.baseSha === "string" && Number.isInteger(answer.behindBy) && (answer.behindBy as number) >= 0
+          ? { baseSha: answer.baseSha, behindBy: answer.behindBy as number }
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+
+    rerunFailed(sha) {
+      const answer = call("pr.rerun", { sha });
+
+      if (!Number.isInteger(answer) || (answer as number) < 0) throw outside("pr.rerun");
+
+      return answer as number;
+    },
   };
 }

@@ -109,4 +109,8 @@ else if (request.op === "issue.fetch") {
   answer({ ok: true, data: [{ name: "test", state: "success" }] });
 } else if (request.op === "pr.required") {
   answer({ ok: true, data: ["test"] });
+} else if (request.op === "pr.compare") {
+  answer({ ok: true, data: { baseSha: "b".repeat(40), behindBy: 0 } });
+} else if (request.op === "pr.rerun") {
+  answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: 0 });
 } else answer({ ok: false, error: `unknown operation ${request.op}` });

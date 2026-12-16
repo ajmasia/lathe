@@ -517,11 +517,63 @@ function required(forge: Forge, cwd: string, base: string): { names: string[]; f
   return { names: [], from: "none" };
 }
 
-/** `lth pr checks [<issue>] [--wait] [--timeout <s>]`: the task's pull request's CI, typed; with `--wait`, until it settles. */
-export function prChecks(forge: Forge, cwd: string, opts: { issue?: string; wait: boolean; timeout: number }): Result {
-  const { task } = currentTask(cwd, opts.issue);
+/** Where the base stands for a failure: how far behind the branch is, and which of its failing checks are red on the base too. */
+function baseOf(forge: Forge, pr: { base: string; headSha: string }, failing: string[]) {
+  const cmp = forge.compare(pr.base, pr.headSha);
+  const red = cmp ? forge.checks(cmp.baseSha).filter((c) => c.state === "failure") : [];
+
+  return {
+    branch: pr.base,
+    behindBy: cmp ? cmp.behindBy : null,
+    redOnBase: failing.filter((name) => red.some((c) => c.name === name)),
+  };
+}
+
+/**
+ * A failure classified in the order it is handled: a stale base (update, fix nothing), red on the base
+ * too (the user's), red again after a rerun (the user's), else to read: flaky or this change's.
+ */
+function classify(base: ReturnType<typeof baseOf>, failing: string[], rerun: boolean, issue: string) {
+  const own = failing.filter((name) => !base.redOnBase.includes(name));
+
+  if (base.behindBy !== null && base.behindBy > 0)
+    return {
+      cause: "stale-base",
+      hint: `the branch is ${base.behindBy} commits behind ${base.branch}: update it onto ${base.branch}, push, and wait again; fix nothing yet`,
+    };
+
+  if (own.length === 0)
+    return {
+      cause: "red-on-base",
+      hint: `${failing.join(", ")} red on ${base.branch} too: not this change's; tell the user and change nothing`,
+    };
+
+  if (rerun) return { cause: "red-after-rerun", hint: `${own.join(", ")} red again after running it again: hand it to the user` };
+
+  return {
+    cause: "unknown",
+    hint:
+      `read ${own.join(", ")}: flaky (a timeout, the network, the runner), run it again once with lth pr checks ${issue} --rerun; ` +
+      "caused by this change, fix it on the branch, push, and wait again",
+  };
+}
+
+/**
+ * `lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]`: the task's pull
+ * request's CI, typed, a failure with where its base stands; with `--wait`, until it settles, and a
+ * required check that has not reported `missingAfter` seconds after the others settled is named
+ * missing instead of waited on. `--rerun` starts a failure's failed jobs again, once per commit.
+ */
+export function prChecks(
+  forge: Forge,
+  cwd: string,
+  opts: { issue?: string; wait: boolean; timeout: number; missingAfter: number; rerun: boolean },
+): Result {
+  const { dir, task } = currentTask(cwd, opts.issue);
   const interval = Number(process.env.LTH_POLL_MS) || 30_000;
   const deadline = Date.now() + opts.timeout * 1000;
+  const ranAgain = (sha: string) => logged(dir, { event: "ci-rerun", sha });
+  let missingSince: number | undefined;
 
   for (;;) {
     const pr = forge.pullRequest(task.branch);
@@ -532,18 +584,35 @@ export function prChecks(forge: Forge, cwd: string, opts: { issue?: string; wait
     const req = required(forge, cwd, pr.base);
     const checks = forge.checks(pr.headSha);
     const { state, missing } = ciState(checks, req.names);
-    const data = { pr, state, checks, required: req.names, requiredFrom: req.from, missing };
+
+    if (opts.rerun) return rerun(forge, dir, task.issue, pr.headSha, state, ranAgain(pr.headSha));
+
+    const data: Record<string, unknown> = { pr, state, checks, required: req.names, requiredFrom: req.from, missing };
+
+    missingSince = state === "missing" ? (missingSince ?? Date.now()) : undefined;
+
+    // Required checks still missing a while after every other check settled may never report.
+    const given = state === "missing" && opts.wait && Date.now() - missingSince! >= opts.missingAfter * 1000;
     // `none` right after a push may be CI not started yet: a wait keeps waiting for it, up to the timeout.
-    const settled = state === "green" || state === "failing" || (state === "none" && !opts.wait);
+    const settled = state === "green" || state === "failing" || given || (state === "none" && !opts.wait);
 
     if (settled || !opts.wait || Date.now() + interval > deadline) {
       if (state === "green") return done(data);
 
-      const hints: Record<CiState, string> = {
-        green: "",
-        failing: "read the failing check, fix it on the branch, push, and wait again",
+      if (state === "failing") {
+        const failing = checks.filter((c) => c.state === "failure").map((c) => c.name);
+        const base = baseOf(forge, pr, failing);
+        const rerunDone = ranAgain(pr.headSha);
+        const { cause, hint } = classify(base, failing, rerunDone, task.issue);
+
+        return act("CI is failing", hint, { ...data, base, rerun: rerunDone, cause });
+      }
+
+      const hints: Record<Exclude<CiState, "green" | "failing">, string> = {
         pending: opts.wait ? "still running at the timeout: wait again" : "wait for it: lth pr checks --wait",
-        missing: `required checks have not reported yet (${missing.join(", ")}): wait again`,
+        missing: given
+          ? `required checks ${missing.join(", ")} have not reported ${opts.missingAfter} s after the others settled and may never report: tell the user`
+          : `required checks have not reported yet (${missing.join(", ")}): wait again`,
         none: "no check ran on this commit: run the project's checks yourself",
       };
 
@@ -552,6 +621,25 @@ export function prChecks(forge: Forge, cwd: string, opts: { issue?: string; wait
 
     sleep(interval);
   }
+}
+
+/** Starts a failure's failed jobs again, once per commit, recorded in the task's log. */
+function rerun(forge: Forge, dir: string, issue: string, sha: string, state: CiState, already: boolean): Result {
+  if (state !== "failing") return act(`CI is ${state}: nothing failed to run again`, `lth pr checks ${issue} --wait`);
+
+  if (already) return act(`${sha.slice(0, 12)} already ran again once`, "red again after running it again: hand it to the user");
+
+  const runs = forge.rerunFailed(sha);
+
+  if (runs === 0)
+    return act(
+      "no failed run on this commit could start again",
+      "the failure comes from a check the forge cannot run again: tell the user",
+    );
+
+  appendEvent(dir, { event: "ci-rerun", sha, runs });
+
+  return done({ sha, runs });
 }
 
 /** Whether the task's log already holds an event with these fields. */

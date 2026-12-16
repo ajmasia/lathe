@@ -59,6 +59,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `lth pr checks` says, with a failure, where its base stands: how many commits the branch is behind it and which
+  failing checks are red on the base's last commit too, and classifies it (`stale-base`, `red-on-base`,
+  `red-after-rerun`, or `unknown` to read). `--rerun` starts a failure's failed jobs again, once per commit, recorded
+  in the task's log. With `--wait`, a required check that has not reported 10 minutes after the others settled
+  (`--missing-after <s>`) is named missing instead of waited on until the timeout. The forge contract gains
+  `compare` and `rerunFailed` (`pr.compare`, `pr.rerun` for an external adapter). The deliver skill classifies a
+  failure in that order before fixing anything.
+
 - ClickUp as a repo's tracker, with GitHub as its forge (`lth config set tracker clickup`, `clickup.workspace`,
   `clickup.list`, `clickup.statuses.<step>`). `lth issue` reads a task by its custom id (`PD-81175`) or its own,
   with its tags and every comment; a task's criteria come from a `## Criteria` (or `## Criterios`) section of its

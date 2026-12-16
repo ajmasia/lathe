@@ -310,11 +310,12 @@ const commands: Command[] = [
   },
   {
     name: "pr",
-    usage: "lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>]",
+    usage:
+      "lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]",
     summary:
-      "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none)",
-    values: ["title", "body-file", "approve", "timeout"],
-    flags: ["draft", "wait"],
+      "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none), a failure with where its base stands and its likely cause; --rerun starts a failure's failed jobs again, once per commit",
+    values: ["title", "body-file", "approve", "timeout", "missing-after"],
+    flags: ["draft", "wait", "rerun"],
     positional: 2,
     run: ([action, issue], options) => {
       const cwd = process.cwd();
@@ -340,9 +341,20 @@ const commands: Command[] = [
       if (action === "checks") {
         const timeout = Number(options.values.timeout ?? 1800);
 
+        const missingAfter = Number(options.values["missing-after"] ?? 600);
+
         if (!Number.isFinite(timeout) || timeout <= 0) return fail("--timeout takes seconds", "lth pr checks --wait --timeout 1800");
 
-        return prChecks(forgeFor(cwd), cwd, { issue, wait: options.flags.wait === true, timeout });
+        if (!Number.isFinite(missingAfter) || missingAfter <= 0)
+          return fail("--missing-after takes seconds", "lth pr checks --wait --missing-after 600");
+
+        return prChecks(forgeFor(cwd), cwd, {
+          issue,
+          wait: options.flags.wait === true,
+          timeout,
+          missingAfter,
+          rerun: options.flags.rerun === true,
+        });
       }
 
       return fail("wrong arguments for pr", "lth pr create --title <t> --body-file <f> | lth pr checks [<issue>] [--wait]");
