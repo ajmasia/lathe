@@ -324,7 +324,8 @@ function present(path: string): boolean {
  * Removes the agent's own folders (`leftovers`, at any depth: its sandbox writes one where a command
  * runs) that the run created: a path git lists now and did not before, under a folder of that name
  * that held nothing git listed or tracked before. A link is removed itself, never what it points to.
- * One that cannot be removed stays, and the comparison after reports it.
+ * One that cannot be removed stays, and the comparison after reports it. What a removed folder held
+ * besides the sandbox's `scratch` is returned as `wrote`: the run wrote it, whatever happens to it.
  */
 export function removeLeftovers(
   checkout: string,
@@ -332,7 +333,8 @@ export function removeLeftovers(
   before: ReturnType<typeof filesOf>,
   topBefore: Set<string>,
   after: ReturnType<typeof filesOf> = filesOf(checkout),
-): string[] {
+  scratch: string[] = [],
+): { removed: string[]; wrote: string[] } {
   const removed: string[] = [];
   const listed = [...before.keys()];
   const existed = (folder: string) =>
@@ -370,7 +372,20 @@ export function removeLeftovers(
     }
   }
 
-  return removed;
+  // Inside a folder it created, only the sandbox's scratch is the sandbox's: the rest is the run's writing.
+  const wrote = [...after.keys()].filter((path) => {
+    if (before.has(path)) return false;
+
+    const folder = removed.find((f) => path.startsWith(`${f}/`));
+
+    if (!folder) return false;
+
+    const inside = path.slice(folder.length + 1);
+
+    return inside !== "" && !scratch.some((name) => inside === name || inside === `${name}/` || inside.startsWith(`${name}/`));
+  });
+
+  return { removed, wrote };
 }
 
 /**
@@ -396,8 +411,11 @@ export function watchedRun(
   }
 
   // Its own scratch goes first (#49): what is left after it is what the checkout compares.
-  const removed = removeLeftovers(checkout, adapter.runLeftovers, before, there);
-  const { changed, newIgnored } = changedBy(checkout, head, before);
+  const { removed, wrote } = removeLeftovers(checkout, adapter.runLeftovers, before, there, undefined, adapter.runScratch);
+  const compared = changedBy(checkout, head, before);
+  const { newIgnored } = compared;
+  // A file planted in the agent's own folder is a write even though the folder is gone now (#95).
+  const changed = wrote.length > 0 ? [compared.changed, `files: ${wrote.join(", ")}`].filter(Boolean).join("; ") : compared.changed;
 
   return { run, ...(failed !== undefined ? { failed } : {}), ...(changed ? { changed } : {}), newIgnored, removed };
 }

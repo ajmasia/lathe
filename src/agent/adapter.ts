@@ -52,6 +52,11 @@ export interface AgentAdapter {
    * scratch folder): removed after a subagent run when the run created them (#49).
    */
   runLeftovers: string[];
+  /**
+   * The names, inside one of `runLeftovers`, that are only the sandbox's scratch: anything else a run
+   * put in a folder it created counts as a write, even though the folder is removed (#95).
+   */
+  runScratch: string[];
   install(): InstallReport;
   uninstall(): InstallReport;
   /** Whether the read hook is installed and will run (an organisation, or the repo of `cwd`, may turn hooks off). */

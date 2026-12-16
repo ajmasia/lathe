@@ -745,6 +745,21 @@ test("the agent's own folder that a judge run created is removed, recorded, and 
   assert.match(c.events(), /"event":"judge-removed","what":\[".claude"\]/);
 });
 
+test("a new .claude/ holding more than the sandbox's scratch counts as a write, named, and the checkout is left as found", (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const before = statusIgnored(c.repo, c.env);
+  const r = c.judge({ FAKE_JUDGE_WRITES: "sandbox-planted" });
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(c.events(), /"event":"judge-wrote","what":"files: \.claude\/settings\.json"/);
+  assert.doesNotMatch(c.events(), /judge-wrote[^\n]*cc-writes/, "the scratch is not a write");
+  assert.ok(!existsSync(join(c.repo, ".claude")));
+  assert.equal(statusIgnored(c.repo, c.env), before);
+});
+
 test("the agent's own folder that was there before the judge is never touched", (t) => {
   const c = cycle(t);
 
@@ -802,7 +817,7 @@ test("a folder above the agent's own one that became a link is not followed: not
 
   // As if git had listed pkg/.claude/ as new, and pkg became a link to another folder afterwards.
   const listed = new Map([["pkg/.claude/.cc-writes/x", { kind: "??" }]]);
-  const removed = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed);
+  const { removed } = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed);
 
   assert.deepEqual(removed, []);
   assert.ok(existsSync(join(outside, ".claude", "keep")));

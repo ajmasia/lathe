@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- A `.claude/` folder a judge or review run created was removed whole and only named, whatever it held: a planted
+  `.claude/settings.json` next to the sandbox's scratch went unnoticed. Now only the sandbox's own scratch
+  (`.cc-writes/`, named by the agent's adapter) is its; anything else in a folder the run created counts as a write
+  (the verdict or review is thrown away and the event names the files), and the folder is still removed.
+
 - `lth pr create` adopted an open pull request (opened by hand, or open before a CI fix) without the judge's and the
   review's gates and without a preview. It now adopts it only when the verdict and both lenses are fresh on HEAD, and
   what they gave since the pull request opened (criteria not verified, decisions, declined findings) goes through a
