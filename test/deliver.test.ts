@@ -7,7 +7,6 @@ import { git, lth } from "./helpers.ts";
 import { BODY as CYCLE_BODY, built } from "./cycle.ts";
 import { cycle, issueOf, prBody } from "./harness.ts";
 import { ciState, shapeProblems } from "../src/deliver.ts";
-import { forgeFor } from "../src/trackers/index.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -86,6 +85,13 @@ test("the whole cycle through lth: pushed, previewed, opened, CI green, closed a
   save(state);
 
   assert.equal(lth(repo, env, "pr", "checks").json.data.state, "green");
+
+  // A tracker-only external adapter is never asked as a forge: GitHub still answers for the remote.
+  const ext = { ...env, STANDIN_CONTRACTS: "tracker", STANDIN_ID: "6" };
+
+  lth(repo, ext, "config", "set", "tracker", "tool:standin");
+  assert.equal(lth(repo, ext, "pr", "checks", "6").json.data.pr.number, "100");
+  lth(repo, env, "config", "set", "tracker", "github");
   assert.equal(lth(repo, env, "work", "close", "6").code, 3, "not merged yet");
 
   const merged = gh();
@@ -516,24 +522,6 @@ test("a read-only tracker is never asked to close the issue or clear its status;
   assert.equal(r.code, 0, JSON.stringify(r));
   assert.match(r.data.issue, /read-only, close it by hand/);
   assert.equal(r.data.task, "done");
-});
-
-test("a tracker-only external adapter is never asked as a forge: GitHub answers for the remote", (t) => {
-  const c = cycle(t);
-  const bin = join(c.home, "bin");
-
-  mkdirSync(bin);
-  writeFileSync(
-    join(bin, "lth-tool-standin"),
-    `#!/bin/sh\nexec "${process.execPath}" "${join(import.meta.dirname, "fixtures", "standin-tool.ts")}" "$@"\n`,
-    {
-      mode: 0o755,
-    },
-  );
-  Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, STANDIN_CONTRACTS: "tracker", STANDIN_ID: "6" });
-  c.config("tracker", "tool:standin");
-
-  assert.equal(forgeFor(c.repo).name, "github");
 });
 
 test("the shape check names each missing part: a reference to another issue does not count, and the title is at most 100 characters", () => {
