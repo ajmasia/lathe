@@ -73,7 +73,8 @@ They refuse inside the task's worktree, and need the task session's fresh report
 Only once the user says it is merged: write a closing summary to a temporary file (what was done, the
 criteria, the review), then `lth work close <id> --summary-file <file>`. It previews it: show it, then
 the same command with `--approve <hash>`.
-Then `lth work done <id>` removes the task's worktree, if it has one.
+Then `lth work done <id>` closes the task's window and background session and removes its worktree,
+if it has one; one lth itself runs in is left, and the answer says so.
 
 ## Rules
 
