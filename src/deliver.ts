@@ -779,7 +779,8 @@ export function closeTask(
   appendEvent(dir, { event: "closed", issue: closed, summary, status });
 
   // What was learned outlives the task: its note in the vault, when the repo has one.
-  const note = writeNote(dir, final, cwd, home, pr.url);
+  // Only once the task is done: a note written earlier would hold an unfinished task, and never be written again.
+  const note = final.state === "done" ? writeNote(dir, final, cwd, home, pr.url) : { note: "not written: the task is not done" };
 
   if ("written" in note && note.written) appendEvent(dir, { event: "note-written", note: note.note });
 

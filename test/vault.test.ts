@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
+import type { TaskState } from "../src/task.ts";
+import { fileName, notePath } from "../src/vault.ts";
 import { resumeTask } from "../src/work.ts";
 import { call, cycle } from "./harness.ts";
 import { lth, tempDir } from "./helpers.ts";
@@ -100,4 +102,79 @@ test("lth config --user keeps this machine's vault apart from any repo", (t) => 
   assert.equal(lth(c.repo, c.env, "config", "--user", "get", "vault").json.data.value, "/tmp/vault");
   assert.equal(lth(c.repo, c.env, "config", "get", "vault").code, 3, "not in the repo's config");
   assert.ok(!existsSync(join(c.repo, "lth")));
+});
+
+test("a relative vault folder or a project that is a path is not used: nothing is written, in the repo or elsewhere", (t) => {
+  for (const [vault, project] of [
+    ["notes", "lathe"],
+    [null, ".."],
+    [null, "a/b"],
+  ] as const) {
+    const c = merged(t, true);
+
+    if (vault) updateUserConfig((doc) => setValue(doc, "vault", vault));
+
+    c.config("vault.project", project);
+
+    const r = c.close();
+
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.data.note, { note: "none" }, `${vault} ${project}`);
+    assert.equal(c.files().length, 0);
+    assert.ok(!existsSync(join(c.repo, "notes")));
+  }
+});
+
+test("a note ai-rig already wrote for the task, in any category or in a task folder, is not written again", (t) => {
+  for (const place of ["Research/6 - Its own title.md", "Features/6 - Big task/6 - notes.md"]) {
+    const c = merged(t, true);
+    const existing = join(c.root, "lathe", "raw", place);
+
+    mkdirSync(join(existing, ".."), { recursive: true });
+    writeFileSync(existing, "# 6\n");
+
+    const r = c.close();
+
+    assert.deepEqual(r.data.note, { note: existing, written: false });
+    assert.equal(c.files().length, 1);
+  }
+});
+
+test("a vault that cannot be written leaves the close done and says the note was not written; a rerun writes it", (t) => {
+  const c = merged(t, true);
+
+  mkdirSync(join(c.root, "lathe"), { recursive: true });
+  writeFileSync(join(c.root, "lathe", "raw"), "not a folder");
+
+  const r = c.close();
+
+  assert.equal(r.code, 0);
+  assert.equal(r.data.note.note, "not written");
+  assert.match(r.data.note.findings[0], /vault could not be used/);
+  assert.equal(c.state().state, "done");
+
+  rmSync(join(c.root, "lathe", "raw"));
+  assert.equal(c.close().data.note.written, true);
+});
+
+test("a task the close leaves short of done gets no note yet", (t) => {
+  const c = merged(t, true);
+
+  c.move("6", "building");
+
+  const r = c.close();
+
+  assert.equal(r.code, 0);
+  assert.match(r.data.task, /left building/);
+  assert.deepEqual(r.data.note, { note: "not written: the task is not done" });
+  assert.equal(c.files().length, 0);
+});
+
+test("a fix goes under Bugs, and a title is named as ai-rig names it: safe characters, cut at 80, never empty", () => {
+  const task = { issue: "7", title: "Fix #12 crash", branch: "fix/7-crash" } as TaskState;
+
+  assert.equal(notePath("/v/p", task), join("/v/p", "raw", "Bugs", "7 - Fix 12 crash.md"));
+  assert.equal(fileName("7", "a/b: [c]^ d?"), "7 - a b c d.md");
+  assert.equal(fileName("7", "x".repeat(100)), `7 - ${"x".repeat(80)}.md`);
+  assert.equal(fileName("7", "###"), "7 - untitled.md");
 });
