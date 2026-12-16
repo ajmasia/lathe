@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commandWords, diffChunks, gitActions } from "../src/outbound.ts";
+import { allowScanTime, commandWords, diffChunks, gitActions, scanBudget } from "../src/outbound.ts";
 
 test("git commit and push are recognised by their words", () => {
   assert.deepEqual(
@@ -129,4 +129,15 @@ test("a heredoc body is one word, not commands, and -F - reads it as the message
 
   assert.equal(call?.action, "commit");
   assert.equal(call?.message, "fix: a\n\nbody\n");
+});
+
+test("tests may give the scan more time, never less than a real push's 6 s, and give it back", () => {
+  allowScanTime(1);
+  assert.equal(scanBudget(), 6000);
+
+  allowScanTime(60_000);
+  assert.equal(scanBudget(), 60_000);
+
+  allowScanTime(0);
+  assert.equal(scanBudget(), 6000);
 });

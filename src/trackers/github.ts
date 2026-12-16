@@ -13,10 +13,26 @@ interface Options {
 const firstLine = (s: string) => s.trim().split("\n")[0] ?? "";
 
 /**
+ * A name as one segment of a request's path. `.` and `..` are refused: the URL would resolve them, so
+ * removing a label named `..` would become a request on the issue itself.
+ */
+const segment = (name: string) => {
+  if (name === "." || name === "..") throw new LthError(`not a GitHub name: ${name}`, "use a label or branch with another name");
+
+  return encodeURIComponent(name);
+};
+
+/**
  * GitHub on the tracker contract, through `gh` and the login it already has (ADR 0004): no token of
  * lathe's own. Every call names the host, so the remote's host is the one asked.
  */
 export function githubTracker({ host, repo, env = process.env }: Options): Tracker & Forge {
+  // Every path starts with the repo: an owner or name read as . or .. would climb out of it.
+  const parts = repo.split("/");
+
+  if (parts.length !== 2 || parts.some((p) => !/^[A-Za-z0-9._-]+$/.test(p) || p === "." || p === ".."))
+    throw new LthError(`not a GitHub repo: ${repo}`, "check the repo's remote: it must name owner/name");
+
   let viewer: string | undefined;
 
   const gh = (args: string[], input?: string, timeout = 30_000): unknown => {
@@ -161,7 +177,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       const current = pages.flat().map((l) => String(l.name));
 
       for (const old of current) {
-        if (old.startsWith("status/") && old !== label) gh(["-X", "DELETE", `repos/${repo}/issues/${n}/labels/${encodeURIComponent(old)}`]);
+        if (old.startsWith("status/") && old !== label) gh(["-X", "DELETE", `repos/${repo}/issues/${n}/labels/${segment(old)}`]);
       }
 
       if (label && !current.includes(label))
@@ -237,10 +253,12 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
     changeLabels(id, { add, remove }) {
       const n = number(id);
+      // Every name checked before the first request: a bad one later must not leave earlier ones removed.
+      const paths = remove.map((old) => `repos/${repo}/issues/${n}/labels/${segment(old)}`);
 
-      for (const old of remove) {
+      for (const path of paths) {
         try {
-          gh(["-X", "DELETE", `repos/${repo}/issues/${n}/labels/${encodeURIComponent(old)}`]);
+          gh(["-X", "DELETE", path]);
         } catch (e) {
           // A label the issue does not carry is already removed.
           if (!(e instanceof LthError && e.code === 3)) throw e;
@@ -367,8 +385,10 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
     /** From branch protection; a branch without it, or a login that may not read it, says nothing. */
     requiredChecks(base) {
+      const branch = segment(base);
+
       try {
-        const r = gh([`repos/${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`]) as {
+        const r = gh([`repos/${repo}/branches/${branch}/protection/required_status_checks`]) as {
           contexts?: unknown[];
           checks?: { context?: unknown }[];
         };

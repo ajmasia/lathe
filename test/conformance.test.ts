@@ -1,6 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { checkIssue, checkPullRequest, checkRuns, type Forge, type Tracker } from "../src/contract.ts";
 import { LthError, NotSupported } from "../src/output.ts";
 import { clickupTracker } from "../src/trackers/clickup.ts";
@@ -480,4 +481,28 @@ test("github: an issue created with assignees says who GitHub assigned, which ma
     ghForge(t, { dropAssignees: true }).forge.createIssue({ title: "x", body: "b", labels: [], assignees: ["jroe"] }).assignees,
     [],
   );
+});
+
+test("github: a name read as . or .. in a request path is refused before any request: a label, a base branch or the repo", (t) => {
+  const s = standIns(t, { ...ghState(1), repoLabels: { "owner/repo": ["..", "."] } });
+  const log = join(tempDir(t), "gh.log");
+  const env = withStandIns(isolatedEnv(tempDir(t)), s, { FAKE_GH_LOG: log });
+  const forge = githubTracker({ host: "github.com", repo: "owner/repo", env });
+  const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []);
+
+  for (const name of ["..", "."]) {
+    assert.throws(() => forge.changeLabels("6", { add: [], remove: [name] }), /not a GitHub name/);
+    assert.throws(() => forge.requiredChecks(name), /not a GitHub name/);
+  }
+
+  // A good name before a bad one is not removed either: every name is checked before the first request.
+  assert.throws(() => forge.changeLabels("6", { add: [], remove: ["type/feature", ".."] }), /not a GitHub name/);
+
+  assert.deepEqual(calls(), []);
+
+  for (const repo of ["../repo", "owner/..", "owner/.", "owner/repo/x"]) {
+    assert.throws(() => githubTracker({ host: "github.com", repo, env }), /not a GitHub repo/);
+  }
+
+  assert.deepEqual(calls(), []);
 });

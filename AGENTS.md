@@ -1,6 +1,6 @@
 # lathe
 
-A personal harness for coding agents, run as `lth`. Status: design; see [README.md](README.md).
+A personal harness for coding agents, run as `lth`. For what works today, see the status in [README.md](README.md).
 
 ## Before changing anything
 

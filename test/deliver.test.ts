@@ -7,11 +7,13 @@ import { git, lth } from "./helpers.ts";
 import { BODY as CYCLE_BODY, built } from "./cycle.ts";
 import { cycle, issueOf, prBody } from "./harness.ts";
 import { ciState, shapeProblems } from "../src/deliver.ts";
+import { allowScanTime } from "../src/outbound.ts";
 
 type T = Parameters<typeof cycle>[0];
 
 /** lth's part of the Risk section, added under the author's own (#38), for a change to these top-level files. */
-const RISK = (...files: string[]) => `\n**Tier 1**: code changes.\n\n${files.map((f) => `- \`${f}\`: \`${f}\``).join("\n")}\n`;
+/** lth's Risk part for files at the top of the repo, which share the `(root)` line. */
+const RISK = (...files: string[]) => `\n**Tier 1**: code changes.\n\n- \`(root)\`: ${files.map((f) => `\`${f}\``).join(", ")}\n`;
 
 const BRANCH = "feat/6-github-on-the-contract";
 
@@ -206,6 +208,10 @@ test("a branch behind its base is pushed and reported as behind", (t) => {
 });
 
 test("a push with more unpushed commits than the scanner reads goes ahead with a warning and an event", (t) => {
+  // 200 commits take more than a real push's 6 s on a loaded runner: this test is about the cap, not the clock.
+  allowScanTime(120_000);
+  t.after(() => allowScanTime(0));
+
   const c = cycle(t);
 
   c.built();

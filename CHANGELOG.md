@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- The Risk section of a pull request repeated a file's path as its area (`` `src/cli.ts`: `src/cli.ts` ``). Files at
+  the top of the repo now share one `(root)` line, and a file directly in a folder goes under that folder; deeper
+  files keep their area.
+- GitHub's adapter put a label or branch name in a request's path as is: a name `.` or `..` would be resolved by the
+  URL, so removing a label named `..` would become a request on the issue itself (as fixed for ClickUp). Such names
+  are refused before any request, and so is a repo whose owner or name is one.
+- The test of a push with more commits than the scanner reads failed on a slow runner: its 200 commits took more than
+  the scan's 6 s, so it logged a failed scan instead of a partial one. Tests in-process may now give the scan more
+  time (never less, and nothing in the environment can); real pushes keep the 6 s.
 - CI took 10 to 15 minutes per pull request: the runner of a private repo has 2 CPUs, where `node --test` runs one
   file at a time, and most tests ran `lth` as a process. With the suite in-process (below), CI is one job, `test`,
   the check branch protection requires: install, type check, lint and the suite (`npm run test:ci`, four files at
@@ -15,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- The README's status says lathe is in daily use (an issue from GitHub or ClickUp through grill, build and deliver
+  with Claude Code; v0.1 still open) instead of "design"; AGENTS.md points at it instead of keeping its own copy.
 - The tests of `judge`, `review` and `deliver` call the commands' functions in-process, on a task state prepared
   with an in-memory tracker and forge (`test/harness.ts`), instead of running `lth` for every step; each file keeps
   one whole cycle through `lth`. Duplicated tests and assertions on a message's wording alone are gone, and the
