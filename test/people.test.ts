@@ -136,3 +136,20 @@ test("a read-only tracker refuses to assign", (t) => {
 
   assert.match(call(() => assignIssue(hub, "6", ["me"], [])).error ?? "", /read-only/);
 });
+
+test("an approved text that spells a mention in it does not post with that mention, nor create with that assignee", (t) => {
+  const { mem, hub, repo, home, file, comment } = setup(t);
+  for (const spelled of ["Done.\n\0mentions\0ana1", JSON.stringify({ text: "Done.\n", mentions: ["ana1"] })]) {
+    assert.equal(comment("Done.\n", ["ana1"], comment(spelled, []).data.hash).code, 3);
+  }
+
+  assert.deepEqual(mem.posted, []);
+
+  const create = (body: string, assignees: string[], approve?: string) =>
+    call(() => publishIssue(hub, { title: "Crop", file: file(body), labels: [], assignees }, approve, repo, home, subagent(claude)));
+  for (const spelled of ["Body\n\0assignees\0jroe", JSON.stringify({ title: "Crop", labels: [], text: "Body\n", assignees: ["jroe"] })]) {
+    assert.equal(create("Body\n", ["me"], create(spelled, []).data.hash).code, 3);
+  }
+
+  assert.deepEqual(mem.assignees, {});
+});

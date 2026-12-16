@@ -204,7 +204,8 @@ export function publishComment(
   const people = resolvePeople(tracker, mention);
   const ids = people.map((p) => p.id);
   const repo = repoIdentity(cwd).id;
-  const hash = hashOf(tracker.name, repo, issue, ids.length > 0 ? `${text}\0mentions\0${ids.join("\n")}` : text);
+  // Text and people as parts of one JSON value, always: a text that spelled the parts would otherwise be approved for them.
+  const hash = hashOf(tracker.name, repo, issue, JSON.stringify({ text, mentions: ids }));
   const flags = mention.map((m) => ` --mention ${quoted(m)}`).join("");
   const inText = tracker.textMentions ? mentionsInText(text) : [];
   const notice = {
@@ -307,12 +308,7 @@ export function publishIssue(
   // The people, as ids, are part of what is approved: a name that later meant someone else would not match.
   const assignees = resolvePeople(tracker, asked);
   const ids = assignees.map((p) => p.id);
-  const hash = hashOf(
-    tracker.name,
-    repo,
-    "new",
-    `${title}\0${labels.join("\n")}\0${text}${ids.length > 0 ? `\0assignees\0${ids.join("\n")}` : ""}`,
-  );
+  const hash = hashOf(tracker.name, repo, "new", JSON.stringify({ title, labels, text, assignees: ids }));
   const before = createdBefore(repo, hash);
 
   // Approved and created already: the same answer again, whatever changed in the repo since.
