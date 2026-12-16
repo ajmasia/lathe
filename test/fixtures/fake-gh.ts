@@ -53,6 +53,8 @@ interface State {
   /** Actions runs by commit; a rerun of the failed jobs is recorded in `reruns`. */
   actionRuns?: Record<string, { id: number; status: string; conclusion: string | null }[]>;
   reruns?: number[];
+  /** Runs GitHub refuses to start again (HTTP 403). */
+  refuseRerun?: number[];
   issues: Record<
     string,
     {
@@ -324,6 +326,8 @@ const rerunMatch =
     : null;
 
 if (rerunMatch) {
+  if (state.refuseRerun?.includes(Number(rerunMatch[1]))) die(1, "gh: This workflow run cannot be retried (HTTP 403)");
+
   state.reruns = [...(state.reruns ?? []), Number(rerunMatch[1])];
   save();
   out({});

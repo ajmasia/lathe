@@ -606,7 +606,13 @@ export function prChecks(
         const failing = checks.filter((c) => c.state === "failure").map((c) => c.name);
         const base = baseOf(forge, pr, failing);
         const rerunDone = ranAgain(pr.headSha);
-        const { cause, hint } = classify(base, failing, rerunDone, task.issue);
+        const starting = Date.now() - rerunAt(dir, pr.headSha) < RERUN_GRACE_MS;
+        const { cause, hint } = starting
+          ? {
+              cause: "rerun-starting",
+              hint: `ran again moments ago, the forge may still show the old failure: lth pr checks ${task.issue} --wait`,
+            }
+          : classify(base, failing, rerunDone, task.issue);
 
         return act("CI is failing", hint, { ...data, base, rerun: rerunDone, cause });
       }
@@ -659,7 +665,7 @@ function rerun(forge: Forge, dir: string, issue: string, sha: string, state: CiS
 
   appendEvent(dir, { event: "ci-rerun", sha, runs });
 
-  return done({ sha, runs });
+  return done({ sha, runs, next: `lth pr checks ${issue} --wait` });
 }
 
 /** Whether the task's log already holds an event with these fields. */

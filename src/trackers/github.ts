@@ -424,9 +424,21 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
         .map((r) => r as Record<string, unknown>)
         .filter((r) => r.status === "completed" && ["failure", "timed_out", "cancelled", "startup_failure"].includes(String(r.conclusion)));
 
-      for (const run of failed) gh(["-X", "POST", `repos/${repo}/actions/runs/${Number(run.id)}/rerun-failed-jobs`]);
+      // One refused (too old, or a run that never started) must not hide the ones already started.
+      const refused: string[] = [];
 
-      return failed.length;
+      for (const run of failed) {
+        try {
+          gh(["-X", "POST", `repos/${repo}/actions/runs/${Number(run.id)}/rerun-failed-jobs`]);
+        } catch (e) {
+          refused.push(e instanceof Error ? e.message : String(e));
+        }
+      }
+
+      if (failed.length > 0 && refused.length === failed.length)
+        throw new LthError(`GitHub could not start the failed runs again: ${refused[0]}`, "tell the user");
+
+      return failed.length - refused.length;
     },
   };
 }

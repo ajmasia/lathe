@@ -469,6 +469,17 @@ test("github: a rerun starts again only the failed jobs of the commit's failed r
   assert.equal(forge.rerunFailed("a".repeat(40)), 0);
 });
 
+test("github: a run GitHub refuses to start again does not hide the ones it started; all refused is an error", (t) => {
+  const sha = "d".repeat(40);
+  const runs = [
+    { id: 1, status: "completed", conclusion: "startup_failure" },
+    { id: 2, status: "completed", conclusion: "failure" },
+  ];
+
+  assert.equal(ghForge(t, { actionRuns: { [sha]: runs }, refuseRerun: [1] }).forge.rerunFailed(sha), 1);
+  assert.throws(() => ghForge(t, { actionRuns: { [sha]: runs }, refuseRerun: [1, 2] }).forge.rerunFailed(sha), /could not start/);
+});
+
 test("github: required checks come from branch protection, and an unprotected branch says nothing", (t) => {
   const { forge } = ghForge(t, { protection: { "owner/repo@main": ["test"] } });
 

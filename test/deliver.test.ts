@@ -744,9 +744,14 @@ test("lth pr checks --rerun runs a failure again once per commit; red again goes
   const first = c.checks({ rerun: true });
 
   assert.equal(first.code, 0);
-  assert.deepEqual(first.data, { sha: head, runs: 1 });
+  assert.deepEqual(first.data, { sha: head, runs: 1, next: "lth pr checks 6 --wait" });
   assert.deepEqual(c.mem.reruns, [head]);
   assert.match(c.events(), /"event":"ci-rerun"/);
+
+  // Past the grace the rerun had: the failure read now is the rerun's own.
+  const events = c.events().replace(/"at":"[^"]+"(?=,"event":"ci-rerun")/, '"at":"2000-01-01T00:00:00.000Z"');
+
+  writeFileSync(join(c.dir("6"), "events.jsonl"), events);
 
   const after = c.checks();
 
@@ -775,6 +780,9 @@ test("lth pr checks --wait right after a rerun waits for it instead of reading t
 
   assert.ok(Date.now() - started >= 300, "it waited for the rerun");
   assert.equal(waiting.data.state, "failing");
+  assert.equal(waiting.data.cause, "rerun-starting", "the old failure is not red again yet");
+  assert.match(waiting.hint!, /--wait/);
+  assert.equal(c.checks().data.cause, "rerun-starting", "nor without a wait");
 
   c.mem.checks[head] = [{ name: "test", state: "success" }];
 
