@@ -61,6 +61,6 @@ test("the check branch protection requires is one job that waits for every part,
   const job = ci.slice(ci.indexOf("\n  test:\n"));
 
   assert.match(job, /needs: \[scope, checks, tests\]/);
-  assert.match(job, /if: \$\{\{ !cancelled\(\) \}\}/, "a run cancelled by a newer push reports nothing");
+  assert.match(job, /if: always\(\)/);
   assert.match(job, /\[ "\$CHECKS" = success \] && \[ "\$TESTS" = success \]/);
 });

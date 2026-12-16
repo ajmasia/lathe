@@ -80,7 +80,9 @@ jobs:
   # changes documentation only and nothing had to run.
   test:
     needs: [scope, checks, tests]
-    if: ${{ !cancelled() }}
+    # always(), not !cancelled(): a run cancelled by hand would leave this job skipped, which branch protection
+    # counts as passing. A run a newer push cancels shows it red on a commit that is no longer the head.
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
