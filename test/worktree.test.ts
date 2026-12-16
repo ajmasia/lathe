@@ -3,220 +3,244 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { claude } from "../src/agent/claude.ts";
+import { setValue, updateRepoConfig } from "../src/config.ts";
+import type { RawIssue } from "../src/contract.ts";
+import { checkCriteria } from "../src/judge.ts";
+import { done } from "../src/output.ts";
+import { board } from "../src/status.ts";
+import { taskDir } from "../src/task.ts";
+import { moveCommand, startTask } from "../src/work.ts";
+import { openTask, removeWorktree, type Launcher } from "../src/worktree.ts";
+import { ask, call, memHub, REPO_ID, useHome } from "./harness.ts";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
 
 type T = Parameters<typeof tempDir>[0];
 
-const ISSUE = (n: number, area: string) => ({
-  number: n,
+const FAKE_AGENT = join(import.meta.dirname, "fixtures", "fake-agent.ts");
+const TO_DONE = ["aligned", "building", "built", "delivering", "in_review", "done"];
+
+const issue = (n: number, area: string): RawIssue => ({
+  id: String(n),
   title: `Task ${n}`,
+  url: `https://github.com/owner/repo/issues/${n}`,
   state: "open",
-  user: "jroe",
-  body: "## Criteria\n- [ ] It works.",
+  author: "jroe",
   labels: ["type/feature", area],
+  body: "## Criteria\n- [ ] It works.",
   comments: [],
 });
 
-/**
- * A repo with a GitHub origin whose pushes and fetches stay local, three issues, a fake tmux that
- * records what it was asked, and the agent's stand-in: nothing opens in the user's own tmux.
- */
-function setup(t: T) {
-  const home = tempDir(t);
-  const state = { ...ghState(1), visibility: { "owner/repo": "private" } } as ReturnType<typeof ghState> & Record<string, unknown>;
-
-  state.issues = {
-    "owner/repo#6": ISSUE(6, "area/forge"),
-    "owner/repo#7": ISSUE(7, "area/forge"),
-    "owner/repo#8": ISSUE(8, "area/core"),
-  } as never;
-
-  const s = standIns(t, state);
-  const bin = join(home, "bin");
-  const tmuxLog = join(home, "tmux.log");
+/** A folder with a fake tmux that records what it was asked, and the agent's stand-in as `claude`. */
+function fakeBin(t: T) {
+  const bin = join(tempDir(t), "bin");
+  const tmuxLog = join(bin, "..", "tmux.log");
 
   mkdirSync(bin);
   writeFileSync(join(bin, "tmux"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGENT}" "$@"\n`, { mode: 0o755 });
 
-  const env = {
-    ...withStandIns(isolatedEnv(home), s),
-    PATH: `${bin}:${s.bin}:${process.env.PATH}`,
-    GIT_SSH_COMMAND: "false",
-    GIT_AUTHOR_NAME: "T",
-    GIT_AUTHOR_EMAIL: "t@example.invalid",
-    GIT_COMMITTER_NAME: "T",
-    GIT_COMMITTER_EMAIL: "t@example.invalid",
-    FAKE_AGENT_LOG: join(home, "agent.log"),
-  };
+  return { bin, tmuxLog };
+}
+
+/**
+ * In-process: a repo with a GitHub origin, three issues (6 and 7 share an area) in an in-memory tracker,
+ * a fake tmux and the agent's stand-in first on PATH: nothing opens in the user's own tmux.
+ */
+function setup(t: T) {
+  const { bin, tmuxLog } = fakeBin(t);
+  const { home, env } = useHome(t, { PATH: `${bin}:${process.env.PATH}` });
+  const mem = memHub([issue(6, "area/forge"), issue(7, "area/forge"), issue(8, "area/core")]);
   const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
-
-  lth(repo, env, "config", "set", "git.base", "main");
-
   const worktrees = join(home, ".local", "share", "lth", "worktrees", "github.com", "owner", "repo");
-  const stateFile = s.stateFile;
+  const config = (key: string, value: string) => updateRepoConfig(REPO_ID, (doc) => setValue(doc, key, value));
 
-  return { home, env, repo, worktrees, tmuxLog, stateFile };
+  process.env.FAKE_AGENT_LOG = join(home, "agent.log");
+  config("git.base", "main");
+
+  const start = (n: string, opts: { worktree?: boolean; after?: string; apart?: boolean } = {}) =>
+    call(() => startTask(mem.hub, n, repo, opts.after, opts.worktree === true, opts.apart === true));
+  const open = (n: string, launcher?: Launcher) => call(() => done(openTask(claude, REPO_ID, n, launcher)));
+  const remove = (n: string, cwd = repo) => call(() => done(removeWorktree(cwd, REPO_ID, n)));
+  const status = (local = false) => call(() => done(board(local ? undefined : mem.hub, REPO_ID)));
+  const move = (n: string, ...states: string[]) => states.map((s) => call(() => moveCommand(n, s, repo, () => mem.hub))).at(-1)!;
+
+  /** Its criteria checked and moved all the way to done. */
+  const toDone = (n: string) => {
+    call(() => checkCriteria(mem.hub, n, repo, ask));
+
+    return move(n, ...TO_DONE);
+  };
+
+  return { home, env, repo, worktrees, tmuxLog, mem, config, start, open, remove, status, move, toDone };
 }
 
 test("a task starts in its own worktree outside the repo, prepared and given its port, and the checkout stays where it was", (t) => {
-  const { env, repo, worktrees } = setup(t);
+  const { env, repo, worktrees, config, start } = setup(t);
 
-  lth(repo, env, "config", "set", "worktree.setup", "echo $PORT > port.txt");
-  lth(repo, env, "config", "set", "worktree.port_base", "4000");
+  config("worktree.setup", "echo $PORT > port.txt");
+  config("worktree.port_base", "4000");
 
-  const r = lth(repo, env, "work", "start", "6", "--worktree");
+  const r = start("6", { worktree: true });
   const path = join(worktrees, "feat", "6-task-6");
 
-  assert.equal(r.code, 0, JSON.stringify(r.json));
-  assert.equal(r.json.data.task.worktree, path);
-  assert.equal(r.json.data.task.port, 4001);
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.task.worktree, path);
+  assert.equal(r.data.task.port, 4001);
   assert.equal(git(path, env, "branch", "--show-current"), "feat/6-task-6");
   assert.equal(readFileSync(join(path, "port.txt"), "utf8"), "4001\n");
   assert.equal(git(repo, env, "branch", "--show-current"), "main");
   assert.equal(git(repo, env, "status", "--porcelain", "--ignored"), "", "nothing in the repo");
-  assert.equal(lth(repo, env, "work", "start", "8", "--worktree").json.data.task.port, 4002);
+  assert.equal(start("8", { worktree: true }).data.task.port, 4002);
 });
 
-test("a failing setup leaves the worktree and says so", (t) => {
-  const { env, repo, worktrees } = setup(t);
+test("a failing setup leaves the worktree and says so, on a first start and on a start again into a worktree", (t) => {
+  const { env, repo, worktrees, config, start } = setup(t);
 
-  lth(repo, env, "config", "set", "worktree.setup", "exit 4");
+  config("worktree.setup", "exit 4");
 
-  const r = lth(repo, env, "work", "start", "6", "--worktree");
+  const first = start("6", { worktree: true });
 
-  assert.equal(r.code, 0);
-  assert.match(r.json.data.warning, /setup failed/);
+  assert.equal(first.code, 0);
+  assert.match(first.data.warning, /setup failed/);
   assert.ok(existsSync(join(worktrees, "feat", "6-task-6")));
+
+  start("8");
+  git(repo, env, "switch", "-q", "main");
+
+  const again = start("8", { worktree: true });
+
+  assert.equal(again.code, 0, JSON.stringify(again));
+  assert.equal(again.data.branch, "worktree");
+  assert.match(again.data.warning, /setup failed/);
 });
 
-test("past the limit of tasks with a worktree, another is refused, naming them", (t) => {
-  const { env, repo } = setup(t);
+test("past the limit of tasks with a worktree, another is refused, naming them, also for a task started without one", (t) => {
+  const { env, repo, config, start } = setup(t);
 
-  lth(repo, env, "config", "set", "tasks.max", "1");
-  lth(repo, env, "work", "start", "6", "--worktree");
+  config("tasks.max", "1");
+  start("6", { worktree: true });
 
-  const r = lth(repo, env, "work", "start", "8", "--worktree");
+  const r = start("8", { worktree: true });
 
   assert.equal(r.code, 3);
-  assert.match(r.json.error ?? "", /limit is 1\): 6/);
+  assert.match(r.error ?? "", /limit is 1\): 6/);
+
+  start("8");
+  git(repo, env, "switch", "-q", "main");
+  assert.equal(start("8", { worktree: true }).code, 3, "the limit holds when a started task asks for a worktree");
 });
 
 test("starting a task that shares an area with an open one stops before making anything, proposing to stack or to go apart", (t) => {
-  const { env, repo, worktrees, home } = setup(t);
-  const tasks = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks");
+  const { worktrees, start } = setup(t);
 
-  lth(repo, env, "work", "start", "6", "--worktree");
+  start("6", { worktree: true });
 
-  const near = lth(repo, env, "work", "start", "7", "--worktree");
+  const near = start("7", { worktree: true });
 
   assert.equal(near.code, 3);
-  assert.deepEqual(near.json.data.near, ["6"]);
-  assert.match(near.json.hint ?? "", /--after <issue>.*--apart --worktree/);
-  assert.ok(!existsSync(join(tasks, "7")), "no task made");
+  assert.deepEqual(near.data.near, ["6"]);
+  assert.match(near.hint ?? "", /--after <issue>.*--apart --worktree/);
+  assert.ok(!existsSync(taskDir(REPO_ID, "7")), "no task made");
   assert.ok(!existsSync(join(worktrees, "feat", "7-task-7")), "no worktree made");
 
-  const stacked = lth(repo, env, "work", "start", "7", "--worktree", "--after", "6");
+  const stacked = start("7", { worktree: true, after: "6" });
 
-  assert.equal(stacked.code, 0, JSON.stringify(stacked.json));
-  assert.equal(stacked.json.data.task.base, "feat/6-task-6");
-  assert.equal(lth(repo, env, "work", "start", "8", "--worktree").code, 0, "another area goes ahead");
+  assert.equal(stacked.code, 0, JSON.stringify(stacked));
+  assert.equal(stacked.data.task.base, "feat/6-task-6");
+  assert.equal(start("8", { worktree: true }).code, 0, "another area goes ahead");
 });
 
-test("--apart starts a task that shares an area, as asked", (t) => {
-  const { env, repo } = setup(t);
+test("apart starts a task that shares an area, as asked", (t) => {
+  const { start } = setup(t);
 
-  lth(repo, env, "work", "start", "6", "--worktree");
+  start("6", { worktree: true });
 
-  const r = lth(repo, env, "work", "start", "7", "--worktree", "--apart");
+  const r = start("7", { worktree: true, apart: true });
 
-  assert.equal(r.code, 0, JSON.stringify(r.json));
-  assert.equal(r.json.data.task.base, "main");
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.task.base, "main");
 });
 
-test("lth work open starts the agent in a new tmux window in the worktree, ready to resume", (t) => {
-  const { env, repo, worktrees, tmuxLog } = setup(t);
+test("opening a task inside tmux starts the agent in a new window in the worktree, ready to resume", (t) => {
+  const { worktrees, tmuxLog, config, start, open } = setup(t);
 
-  lth(repo, env, "config", "set", "worktree.port_base", "4000");
-  lth(repo, env, "work", "start", "6", "--worktree");
+  config("worktree.port_base", "4000");
+  start("6", { worktree: true });
+  process.env.TMUX = "/tmp/fake,1,0";
 
-  const r = lth(repo, { ...env, TMUX: "/tmp/fake,1,0" }, "work", "open", "6");
-  const call = readFileSync(tmuxLog, "utf8");
+  const r = open("6");
+  const log = readFileSync(tmuxLog, "utf8");
 
-  assert.equal(r.json.data.launcher, "tmux");
-  assert.match(call, new RegExp(`new-window -c ${join(worktrees, "feat", "6-task-6")} -n lth-6 -e PORT=4001`));
-  assert.match(call, /claude -- 'lth resume 6'/);
+  assert.equal(r.data.launcher, "tmux");
+  assert.match(log, new RegExp(`new-window -c ${join(worktrees, "feat", "6-task-6")} -n lth-6 -e PORT=4001`));
+  assert.match(log, /claude -- 'lth resume 6'/);
 });
 
-test("outside tmux, lth work open prints the command", (t) => {
-  const { env, repo, worktrees } = setup(t);
+test("outside tmux, opening a task prints the command", (t) => {
+  const { worktrees, start, open } = setup(t);
 
-  lth(repo, env, "work", "start", "6", "--worktree");
+  start("6", { worktree: true });
 
-  const r = lth(repo, env, "work", "open", "6");
+  const r = open("6");
 
-  assert.equal(r.json.data.launcher, "print");
-  assert.equal(r.json.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- 'lth resume 6'`);
+  assert.equal(r.data.launcher, "print");
+  assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- 'lth resume 6'`);
 });
 
-test("lth work open --launcher background runs a session with no one attached and keeps its output with the task", (t) => {
-  const { env, repo, home } = setup(t);
+test("the background launcher runs a session with no one attached and keeps its output with the task", (t) => {
+  const { home, start, open } = setup(t);
 
-  lth(repo, env, "work", "start", "6", "--worktree");
+  start("6", { worktree: true });
 
-  const r = lth(repo, env, "work", "open", "6", "--launcher", "background");
+  const r = open("6", "background");
   const log = join(home, "agent.log");
   const until = Date.now() + 5000;
 
   while (!existsSync(log) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 
-  assert.equal(r.json.data.launcher, "background");
-  assert.equal(r.json.data.log, join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "6", "session.log"));
+  assert.equal(r.data.launcher, "background");
+  assert.equal(r.data.log, join(taskDir(REPO_ID, "6"), "session.log"));
   assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!), ["-p", "--", "lth resume 6"]);
 });
 
 test("a task without a worktree cannot be opened", (t) => {
-  const { env, repo } = setup(t);
+  const { start, open } = setup(t);
 
-  lth(repo, env, "work", "start", "6");
+  start("6");
 
-  assert.equal(lth(repo, env, "work", "open", "6").code, 3);
+  assert.equal(open("6").code, 3);
 });
 
-test("lth status shows each task with its worktree, pull request, CI and whether it waits for the user", (t) => {
-  const { env, repo, stateFile, worktrees } = setup(t);
+test("status shows each task with its worktree, pull request, CI and whether it waits for the user", (t) => {
+  const { repo, worktrees, mem, start, move, status } = setup(t);
 
-  lth(repo, env, "work", "start", "6", "--worktree");
-  lth(repo, env, "work", "start", "8", "--worktree");
+  start("6", { worktree: true });
+  start("8", { worktree: true });
+  call(() => checkCriteria(mem.hub, "6", repo, ask));
+  move("6", "aligned", "building", "built", "delivering", "in_review");
 
-  lth(repo, env, "judge", "criteria", "6");
-  for (const s of ["aligned", "building", "built", "delivering", "in_review"]) lth(repo, env, "work", "move", "6", s);
+  const sha = "e".repeat(40);
 
-  const state = JSON.parse(readFileSync(stateFile, "utf8"));
+  mem.pulls.push({
+    number: "101",
+    url: "https://github.com/owner/repo/pull/101",
+    title: "t",
+    body: "b",
+    head: "feat/6-task-6",
+    base: "main",
+    headSha: sha,
+    state: "open",
+    draft: false,
+    assignee: "",
+  });
+  mem.checks[sha] = [{ name: "test", state: "success" }];
 
-  state.pulls = {
-    "owner/repo": [
-      {
-        number: 101,
-        title: "t",
-        body: "b",
-        head: "feat/6-task-6",
-        base: "main",
-        sha: "e".repeat(40),
-        state: "open",
-        merged: false,
-        draft: false,
-        assignees: [],
-      },
-    ],
-  };
-  state.checkRuns = { ["e".repeat(40)]: [{ name: "test", status: "completed", conclusion: "success" }] };
-  writeFileSync(stateFile, JSON.stringify(state));
+  const r = status();
+  const [six, eight] = r.data.tasks;
 
-  const r = lth(repo, env, "status");
-  const [six, eight] = r.json.data.tasks;
-
-  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.code, 0, JSON.stringify(r));
   assert.deepEqual(
     { issue: six.issue, state: six.state, pr: six.pr?.number, ci: six.ci, waits: six.waits, worktree: six.worktree },
     {
@@ -229,104 +253,157 @@ test("lth status shows each task with its worktree, pull request, CI and whether
     },
   );
   assert.deepEqual({ issue: eight.issue, pr: eight.pr, waits: eight.waits }, { issue: "8", pr: null, waits: "the agreement on the task" });
-  assert.equal(lth(repo, env, "status", "--local").json.data.tasks[0].pr, null);
+  assert.equal(status(true).data.tasks[0].pr, null, "local asks no forge");
 });
 
-test("lth work done removes a done task's worktree, and refuses one not done or with changes", (t) => {
-  const { env, repo, worktrees } = setup(t);
+test("removing a done task's worktree deletes its merged branch, and refuses one not done or with changes", (t) => {
+  const { worktrees, start, remove, toDone, status } = setup(t);
   const path = join(worktrees, "feat", "6-task-6");
 
-  lth(repo, env, "work", "start", "6", "--worktree");
+  start("6", { worktree: true });
 
-  assert.equal(lth(repo, env, "work", "done", "6").code, 3, "not done yet");
+  assert.equal(remove("6").code, 3, "not done yet");
 
-  lth(repo, env, "judge", "criteria", "6");
-  for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", "6", s);
-
+  toDone("6");
   writeFileSync(join(path, "scratch.txt"), "x");
 
-  const dirty = lth(repo, env, "work", "done", "6");
+  const dirty = remove("6");
 
   assert.equal(dirty.code, 3);
-  assert.match(dirty.json.error ?? "", /changes not committed/);
+  assert.ok(existsSync(path), "the worktree with changes stays");
 
-  git(path, env, "clean", "-fq");
+  rmSync(join(path, "scratch.txt"));
 
-  const r = lth(repo, env, "work", "done", "6");
+  const r = remove("6");
 
-  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.equal(r.code, 0, JSON.stringify(r));
   assert.ok(!existsSync(path));
-  assert.equal(r.json.data.branch, "deleted");
-});
-
-test("two tasks in worktrees, opened in tmux, shown by lth status, and cleaned up after closing", (t) => {
-  const { env, repo, tmuxLog } = setup(t);
-  const tmux = { ...env, TMUX: "/tmp/fake,1,0" };
-
-  for (const n of ["6", "8"]) {
-    lth(repo, env, "work", "start", n, "--worktree");
-    lth(repo, tmux, "work", "open", n);
-  }
-
-  assert.equal(
-    readFileSync(tmuxLog, "utf8")
-      .split("\n")
-      .filter((l) => l.startsWith("new-window")).length,
-    2,
-  );
-  assert.deepEqual(
-    lth(repo, env, "status", "--local").json.data.tasks.map((r: { worktree: string | null }) => r.worktree !== null),
-    [true, true],
-  );
-
-  for (const n of ["6", "8"]) {
-    lth(repo, env, "judge", "criteria", n);
-    for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", n, s);
-
-    assert.equal(lth(repo, env, "work", "done", n).code, 0);
-  }
-
-  assert.deepEqual(
-    lth(repo, env, "status", "--local").json.data.tasks.map((r: { worktree: string | null }) => r.worktree),
-    [null, null],
-  );
-});
-
-test("a task started again into a worktree says when its setup fails", (t) => {
-  const { env, repo } = setup(t);
-
-  lth(repo, env, "work", "start", "6");
-  git(repo, env, "switch", "-q", "main");
-  lth(repo, env, "config", "set", "worktree.setup", "exit 4");
-
-  const r = lth(repo, env, "work", "start", "6", "--worktree");
-
-  assert.equal(r.code, 0, JSON.stringify(r.json));
-  assert.equal(r.json.data.branch, "worktree");
-  assert.match(r.json.data.warning, /setup failed/);
+  assert.equal(r.data.branch, "deleted");
+  assert.equal(status(true).data.tasks[0].worktree, null);
 });
 
 test("a worktree that cannot be made leaves the work file, and starting again builds the worktree", (t) => {
-  const { env, repo, worktrees, home } = setup(t);
-  const work = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "6", "work.md");
+  const { worktrees, start } = setup(t);
 
   mkdirSync(worktrees, { recursive: true });
   writeFileSync(join(worktrees, "feat"), "in the way");
 
-  assert.notEqual(lth(repo, env, "work", "start", "6", "--worktree").code, 0);
-  assert.match(readFileSync(work, "utf8"), /- \[ \] It works\./);
+  // lth answers an error it did not foresee with exit 1; in-process it is the error itself.
+  assert.throws(() => start("6", { worktree: true }), /EEXIST/);
+  assert.match(readFileSync(join(taskDir(REPO_ID, "6"), "work.md"), "utf8"), /- \[ \] It works\./);
 
   rmSync(join(worktrees, "feat"));
 
-  const again = lth(repo, env, "work", "start", "6", "--worktree");
+  const again = start("6", { worktree: true });
 
-  assert.equal(again.code, 0, JSON.stringify(again.json));
+  assert.equal(again.code, 0, JSON.stringify(again));
   assert.ok(existsSync(join(worktrees, "feat", "6-task-6")));
 });
 
+test("a done task is not started again, and its removed worktree is not built anew", (t) => {
+  const { worktrees, start, remove, toDone } = setup(t);
+
+  start("6", { worktree: true });
+  toDone("6");
+  remove("6");
+
+  const r = start("6");
+
+  assert.equal(r.code, 3);
+  assert.equal(r.data, undefined, "nothing started");
+  assert.ok(!existsSync(join(worktrees, "feat", "6-task-6")));
+});
+
+test("a worktree deleted by hand is built again", (t) => {
+  const { worktrees, start } = setup(t);
+  const path = join(worktrees, "feat", "6-task-6");
+
+  start("6", { worktree: true });
+  rmSync(path, { recursive: true, force: true });
+
+  const r = start("6");
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.ok(existsSync(path));
+});
+
+test("a task whose branch is checked out in the main checkout is told how to move it into a worktree", (t) => {
+  const { start } = setup(t);
+
+  start("6");
+
+  const r = start("6", { worktree: true });
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.hint ?? "", /switch that checkout off feat\/6-task-6 first/);
+});
+
+/** Through lth: a repo on the fake gh with issues 6, 7 and 9 in one area and 8 in another, and a fake tmux. */
+function lthSetup(t: T) {
+  const home = tempDir(t);
+  const state = { ...ghState(1), visibility: { "owner/repo": "private" } } as ReturnType<typeof ghState> & Record<string, unknown>;
+  const gh = (n: number, area: string) => ({ ...issue(n, area), number: n, user: "jroe" });
+
+  state.issues = {
+    "owner/repo#6": gh(6, "area/forge"),
+    "owner/repo#7": gh(7, "area/forge"),
+    "owner/repo#8": gh(8, "area/core"),
+    "owner/repo#9": gh(9, "area/forge"),
+  } as never;
+
+  const s = standIns(t, state);
+  const { bin, tmuxLog } = fakeBin(t);
+  const env = {
+    ...withStandIns(isolatedEnv(home), s),
+    PATH: `${bin}:${s.bin}:${process.env.PATH}`,
+    GIT_SSH_COMMAND: "false",
+    GIT_AUTHOR_NAME: "T",
+    GIT_AUTHOR_EMAIL: "t@example.invalid",
+    GIT_COMMITTER_NAME: "T",
+    GIT_COMMITTER_EMAIL: "t@example.invalid",
+  };
+  const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
+
+  lth(repo, env, "config", "set", "git.base", "main");
+
+  const worktrees = join(home, ".local", "share", "lth", "worktrees", "github.com", "owner", "repo");
+
+  return { env, repo, worktrees, tmuxLog };
+}
+
+test("the whole cycle through lth: tasks in worktrees, stacked or apart, opened in tmux, shown by lth status, and cleaned up from inside", (t) => {
+  const { env, repo, worktrees, tmuxLog } = lthSetup(t);
+  const tmux = { ...env, TMUX: "/tmp/fake,1,0" };
+  const six = join(worktrees, "feat", "6-task-6");
+
+  assert.equal(lth(repo, env, "work", "start", "6", "--worktree").code, 0);
+  assert.equal(lth(repo, env, "work", "start", "7", "--worktree").json.data.near[0], "6", "--worktree alone stops on a shared area");
+  assert.equal(lth(repo, env, "work", "start", "7", "--worktree", "--after", "6").json.data.task.base, "feat/6-task-6");
+  assert.equal(lth(repo, env, "work", "start", "9", "--worktree", "--apart").json.data.task.base, "main");
+
+  const opened = lth(repo, tmux, "work", "open", "6");
+
+  assert.equal(opened.json.data.launcher, "tmux");
+  assert.match(readFileSync(tmuxLog, "utf8"), /^new-window -c \S+6-task-6 -n lth-6/m);
+  assert.equal(lth(repo, env, "work", "open", "6", "--launcher", "nope").code, 1, "an unknown launcher is refused");
+  assert.deepEqual(
+    lth(repo, env, "status", "--local").json.data.tasks.map((r: { worktree: string | null }) => r.worktree !== null),
+    [true, true, true],
+  );
+
+  lth(repo, env, "judge", "criteria", "6");
+  for (const s of TO_DONE) lth(repo, env, "work", "move", "6", s);
+
+  const removed = lth(six, env, "work", "done", "6");
+
+  assert.equal(removed.code, 0, JSON.stringify(removed.json));
+  assert.equal(removed.json.data.branch, "deleted", "run from inside the worktree, the merged branch is still deleted");
+  assert.equal(lth(repo, env, "status").json.data.tasks[0].worktree, null);
+});
+
 test("the background launcher fails when the agent cannot be started", (t) => {
-  const { env, repo, home } = setup(t);
-  const bin = join(home, "onlygit");
+  const { env, repo } = lthSetup(t);
+  const bin = join(tempDir(t), "onlygit");
 
   lth(repo, env, "work", "start", "6", "--worktree");
   mkdirSync(bin);
@@ -336,71 +413,4 @@ test("the background launcher fails when the agent cannot be started", (t) => {
 
   assert.equal(r.code, 1, JSON.stringify(r.json));
   assert.match(r.json.error ?? "", /could not be started/);
-});
-
-test("the limit holds when a task started without a worktree asks for one", (t) => {
-  const { env, repo } = setup(t);
-
-  lth(repo, env, "config", "set", "tasks.max", "1");
-  lth(repo, env, "work", "start", "6", "--worktree");
-  lth(repo, env, "work", "start", "8");
-  git(repo, env, "switch", "-q", "main");
-
-  assert.equal(lth(repo, env, "work", "start", "8", "--worktree").code, 3);
-});
-
-test("a done task is not started again, and its removed worktree is not built anew", (t) => {
-  const { env, repo, worktrees } = setup(t);
-
-  lth(repo, env, "work", "start", "6", "--worktree");
-
-  lth(repo, env, "judge", "criteria", "6");
-  for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", "6", s);
-
-  lth(repo, env, "work", "done", "6");
-
-  const r = lth(repo, env, "work", "start", "6");
-
-  assert.equal(r.code, 3);
-  assert.match(r.json.error ?? "", /is done/);
-  assert.ok(!existsSync(join(worktrees, "feat", "6-task-6")));
-});
-
-test("a worktree deleted by hand is built again", (t) => {
-  const { env, repo, worktrees } = setup(t);
-  const path = join(worktrees, "feat", "6-task-6");
-
-  lth(repo, env, "work", "start", "6", "--worktree");
-  rmSync(path, { recursive: true, force: true });
-
-  const r = lth(repo, env, "work", "start", "6");
-
-  assert.equal(r.code, 0, JSON.stringify(r.json));
-  assert.ok(existsSync(path));
-});
-
-test("lth work done run from inside the worktree still deletes the merged branch", (t) => {
-  const { env, repo, worktrees } = setup(t);
-  const path = join(worktrees, "feat", "6-task-6");
-
-  lth(repo, env, "work", "start", "6", "--worktree");
-
-  lth(repo, env, "judge", "criteria", "6");
-  for (const s of ["aligned", "building", "built", "delivering", "in_review", "done"]) lth(repo, env, "work", "move", "6", s);
-
-  const r = lth(path, env, "work", "done", "6");
-
-  assert.equal(r.code, 0, JSON.stringify(r.json));
-  assert.equal(r.json.data.branch, "deleted");
-});
-
-test("a task whose branch is checked out in the main checkout is told how to move it into a worktree", (t) => {
-  const { env, repo } = setup(t);
-
-  lth(repo, env, "work", "start", "6");
-
-  const r = lth(repo, env, "work", "start", "6", "--worktree");
-
-  assert.equal(r.code, 3, JSON.stringify(r.json));
-  assert.match(r.json.hint ?? "", /switch that checkout off feat\/6-task-6 first/);
 });

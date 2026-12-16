@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { installer } from "./harness.ts";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { claude, managedSettingsFiles } from "../src/agent/claude.ts";
 
@@ -42,26 +43,26 @@ test("install backs up the settings first, says where, and keeps what was there"
 });
 
 test("install twice changes nothing the second time", (t) => {
-  const { home, env, repo } = setup(t);
+  const { home, env } = setup(t);
 
-  lth(repo, env, "install");
+  installer(env, "install");
 
   const first = readFileSync(settingsOf(home), "utf8");
-  const again = lth(repo, env, "install");
+  const again = installer(env, "install");
 
   assert.equal(again.json.data.changed, false);
   assert.equal(readFileSync(settingsOf(home), "utf8"), first);
 });
 
 test("uninstall leaves the settings as they were before install", (t) => {
-  const { home, env, repo } = setup(t);
+  const { home, env } = setup(t);
   const original = { model: "x", hooks: { Stop: [{ hooks: [{ type: "command", command: "s" }] }] } };
 
   mkdirSync(join(home, ".claude"));
   writeFileSync(settingsOf(home), JSON.stringify(original));
-  lth(repo, env, "install");
+  installer(env, "install");
 
-  const r = lth(repo, env, "uninstall");
+  const r = installer(env, "uninstall");
 
   assert.equal(r.json.data.changed, true);
   assert.ok(existsSync(r.json.data.backup));
@@ -69,23 +70,23 @@ test("uninstall leaves the settings as they were before install", (t) => {
 });
 
 test("uninstall removes a settings file lathe created", (t) => {
-  const { home, env, repo } = setup(t);
+  const { home, env } = setup(t);
 
-  lth(repo, env, "install");
+  installer(env, "install");
   assert.ok(existsSync(settingsOf(home)));
-  lth(repo, env, "uninstall");
+  installer(env, "uninstall");
 
   assert.ok(!existsSync(settingsOf(home)));
-  assert.equal(lth(repo, env, "uninstall").json.data.changed, false);
+  assert.equal(installer(env, "uninstall").json.data.changed, false);
 });
 
 test("a broken settings file is refused with a hint and left alone", (t) => {
-  const { home, env, repo } = setup(t);
+  const { home, env } = setup(t);
 
   mkdirSync(join(home, ".claude"));
   writeFileSync(settingsOf(home), "{ broken");
 
-  const r = lth(repo, env, "install");
+  const r = installer(env, "install");
 
   assert.equal(r.code, 1);
   assert.match(r.json.hint ?? "", /fix the file/);
@@ -98,7 +99,7 @@ test("doctor reports the read hook and the network sandbox", (t) => {
 
   assert.equal(hookCheck().ok, false);
   assert.match(hookCheck().detail, /lth install/);
-  lth(repo, env, "install");
+  installer(env, "install");
   assert.equal(hookCheck().ok, true);
 
   const sandbox = () => lth(repo, env, "doctor").json.data.notes.find((c: { name: string }) => c.name === "network sandbox");
@@ -114,7 +115,7 @@ test("doctor reports the read hook and the network sandbox", (t) => {
 test("doctor says when the organisation runs only its own hooks", (t) => {
   const { home, env, repo } = setup(t);
 
-  lth(repo, env, "install");
+  installer(env, "install");
   writeFileSync(join(home, ".claude", "remote-settings.json"), JSON.stringify({ allowManagedHooksOnly: true }));
 
   const check = lth(repo, env, "doctor").json.data.readiness.find((c: { name: string }) => c.name === "read hook");
@@ -140,42 +141,42 @@ const hookCheckOf = (repo: string, env: NodeJS.ProcessEnv) =>
   lth(repo, env, "doctor").json.data.readiness.find((c: { name: string }) => c.name === "read hook");
 
 test("a symlinked settings file stays a link through install and uninstall", (t) => {
-  const { home, env, repo } = setup(t);
+  const { home, env } = setup(t);
   const target = join(tempDir(t), "settings.json");
 
   writeFileSync(target, JSON.stringify({ model: "x" }));
   mkdirSync(join(home, ".claude"));
   symlinkSync(target, settingsOf(home));
 
-  lth(repo, env, "install");
+  installer(env, "install");
   assert.ok(lstatSync(settingsOf(home)).isSymbolicLink());
   assert.match(readFileSync(target, "utf8"), /hook pre-tool/);
 
-  lth(repo, env, "uninstall");
+  installer(env, "uninstall");
   assert.ok(lstatSync(settingsOf(home)).isSymbolicLink());
   assert.deepEqual(read(target), { model: "x" });
 });
 
 test("uninstall removes only the settings file lathe created, not another one", (t) => {
-  const { home, env, repo } = setup(t);
+  const { home, env } = setup(t);
   const other = join(home, "claude-work");
 
-  lth(repo, { ...env, CLAUDE_CONFIG_DIR: other }, "install");
+  installer({ ...env, CLAUDE_CONFIG_DIR: other }, "install");
   mkdirSync(join(home, ".claude"));
   writeFileSync(settingsOf(home), "{}");
-  lth(repo, env, "install");
-  lth(repo, env, "uninstall");
+  installer(env, "install");
+  installer(env, "uninstall");
 
   assert.ok(existsSync(settingsOf(home)));
 
-  lth(repo, { ...env, CLAUDE_CONFIG_DIR: other }, "uninstall");
+  installer({ ...env, CLAUDE_CONFIG_DIR: other }, "uninstall");
   assert.ok(!existsSync(join(other, "settings.json")));
 });
 
 test("doctor says when the settings turn every hook off", (t) => {
   const { home, env, repo } = setup(t);
 
-  lth(repo, env, "install");
+  installer(env, "install");
   writeFileSync(settingsOf(home), JSON.stringify({ ...read(settingsOf(home)), disableAllHooks: true }));
 
   const check = hookCheckOf(repo, env);
@@ -187,7 +188,7 @@ test("doctor says when the settings turn every hook off", (t) => {
 test("doctor says when the installed hook command can no longer start", (t) => {
   const { home, env, repo } = setup(t);
 
-  lth(repo, env, "install");
+  installer(env, "install");
 
   const settings = read(settingsOf(home));
   const ours = settings.hooks.PreToolUse.at(-1).hooks[0];
@@ -235,7 +236,7 @@ test("a prompt that starts with a dash is never read as an option", () => {
 test("doctor reads the repo's own settings: hooks turned off there fail, a sandbox turned off there is reported", (t) => {
   const { home, env, repo } = setup(t);
 
-  lth(repo, env, "install");
+  installer(env, "install");
   writeFileSync(settingsOf(home), JSON.stringify({ ...read(settingsOf(home)), sandbox: { enabled: true } }));
   mkdirSync(join(repo, ".claude"));
   writeFileSync(join(repo, ".claude", "settings.local.json"), JSON.stringify({ sandbox: { enabled: false } }));
@@ -253,23 +254,23 @@ test("doctor reads the repo's own settings: hooks turned off there fail, a sandb
 });
 
 test("each settings file lathe created is remembered, so uninstalling any of them removes it", (t) => {
-  const { home, env, repo } = setup(t);
+  const { home, env } = setup(t);
   const a = join(home, "a");
   const b = join(home, "b");
 
-  lth(repo, { ...env, CLAUDE_CONFIG_DIR: a }, "install");
-  lth(repo, { ...env, CLAUDE_CONFIG_DIR: b }, "install");
-  lth(repo, { ...env, CLAUDE_CONFIG_DIR: a }, "uninstall");
+  installer({ ...env, CLAUDE_CONFIG_DIR: a }, "install");
+  installer({ ...env, CLAUDE_CONFIG_DIR: b }, "install");
+  installer({ ...env, CLAUDE_CONFIG_DIR: a }, "uninstall");
   assert.ok(!existsSync(join(a, "settings.json")));
 
-  lth(repo, { ...env, CLAUDE_CONFIG_DIR: b }, "uninstall");
+  installer({ ...env, CLAUDE_CONFIG_DIR: b }, "uninstall");
   assert.ok(!existsSync(join(b, "settings.json")));
 });
 
 test("the hook covers every tool that runs shell commands, and doctor asks for a reinstall when the entry is older", (t) => {
   const { home, env, repo } = setup(t);
 
-  lth(repo, env, "install");
+  installer(env, "install");
 
   const settings = read(settingsOf(home));
   const ours = settings.hooks.PreToolUse.at(-1);

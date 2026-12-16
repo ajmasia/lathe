@@ -3,9 +3,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { getValue, readRepoConfig, setValue, updateRepoConfig } from "../src/config.ts";
+import { repoIdentity } from "../src/identity.ts";
+import { done } from "../src/output.ts";
+import { call, useHome } from "./harness.ts";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 
-function setup(t: Parameters<typeof tempDir>[0], origin?: string) {
+type T = Parameters<typeof tempDir>[0];
+
+/** Through lth: a home of its own and a repo. */
+function setup(t: T, origin?: string) {
   const home = tempDir(t);
   const env = isolatedEnv(home);
   const repo = makeRepo(tempDir(t), env, origin);
@@ -13,13 +20,31 @@ function setup(t: Parameters<typeof tempDir>[0], origin?: string) {
   return { home, env, repo };
 }
 
-test("every answer is JSON with a typed exit code", (t) => {
-  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+/** In-process: the same, with the home set on process.env for the test; the repo's id and config read as lth does. */
+function inProcess(t: T, origin?: string) {
+  const { home, env } = useHome(t);
+  const repo = makeRepo(tempDir(t), env, origin);
+  const id = (cwd = repo) => call(() => done(repoIdentity(cwd)));
+  const get = (key: string, cwd = repo) => getValue(readRepoConfig(repoIdentity(cwd).id), key);
+  const set = (key: string, value: string, cwd = repo) =>
+    call(() => done(updateRepoConfig(repoIdentity(cwd).id, (doc) => setValue(doc, key, value))));
+
+  return { home, env, repo, id, get, set };
+}
+
+test("every answer is JSON with a typed exit code; lth repo gives the id from the normalised origin, never its token", (t) => {
+  const { home, env, repo } = setup(t, "https://user:token@github.com/owner/repo.git");
   const ok = lth(repo, env, "repo");
 
   assert.equal(ok.code, 0);
   assert.equal(ok.json.ok, true);
   assert.equal(ok.json.code, 0);
+  assert.deepEqual(
+    { id: ok.json.data.id, source: ok.json.data.source, root: ok.json.data.root },
+    { id: "github.com/owner/repo", source: "remote", root: repo },
+  );
+  assert.equal(ok.json.data.config, join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"));
+  assert.doesNotMatch(JSON.stringify(ok.json), /token/);
 
   const bad = lth(repo, env, "no-such-command");
 
@@ -45,27 +70,17 @@ test("help names the pull request shape as lathe's, not ai-rig's", (t) => {
   assert.doesNotMatch(pr.summary, /ai-rig/);
 });
 
-test("the repo id comes from the normalised origin", (t) => {
-  const { env, repo } = setup(t, "https://user:token@github.com/owner/repo.git");
-  const r = lth(repo, env, "repo");
-
-  assert.equal(r.json.data.id, "github.com/owner/repo");
-  assert.equal(r.json.data.source, "remote");
-  assert.equal(r.json.data.root, repo);
-  assert.doesNotMatch(JSON.stringify(r.json), /token/);
-});
-
 test("without a remote the root commit is the id", (t) => {
-  const { env, repo } = setup(t);
+  const { env, repo, id } = inProcess(t);
   const root = git(repo, env, "rev-list", "--max-parents=0", "HEAD");
-  const r = lth(repo, env, "repo");
+  const r = id();
 
-  assert.equal(r.json.data.id, `root/${root}`);
-  assert.equal(r.json.data.source, "root-commit");
+  assert.equal(r.data.id, `root/${root}`);
+  assert.equal(r.data.source, "root-commit");
 });
 
 test("subdirectories, linked worktrees and clones share the id", (t) => {
-  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const { env, repo, id } = inProcess(t, "git@github.com:owner/repo.git");
   const sub = join(repo, "a", "b");
 
   mkdirSync(sub, { recursive: true });
@@ -79,37 +94,36 @@ test("subdirectories, linked worktrees and clones share the id", (t) => {
   git(repo, env, "clone", "-q", repo, clone);
   git(clone, env, "remote", "set-url", "origin", "https://github.com/owner/repo");
 
-  const id = lth(repo, env, "repo").json.data.id;
+  const own = id().data.id;
 
-  assert.equal(lth(sub, env, "repo").json.data.id, id);
-  assert.equal(lth(wt, env, "repo").json.data.id, id);
-  assert.equal(lth(clone, env, "repo").json.data.id, id);
+  assert.equal(id(sub).data.id, own);
+  assert.equal(id(wt).data.id, own);
+  assert.equal(id(clone).data.id, own);
 });
 
 test("worktrees of a repo without a remote share the root-commit id", (t) => {
-  const { env, repo } = setup(t);
+  const { env, repo, id } = inProcess(t);
   const wt = join(tempDir(t), "wt");
 
   git(repo, env, "worktree", "add", "-q", wt, "-b", "other");
-  assert.equal(lth(wt, env, "repo").json.data.id, lth(repo, env, "repo").json.data.id);
+  assert.equal(id(wt).data.id, id().data.id);
 });
 
 test("outside a repo, or in one with no commit and no remote, it fails with a hint", (t) => {
-  const home = tempDir(t);
-  const env = isolatedEnv(home);
-  const outside = lth(tempDir(t), env, "repo");
+  const { env, id } = inProcess(t);
+  const outside = id(tempDir(t));
 
   assert.equal(outside.code, 1);
-  assert.ok(outside.json.hint);
+  assert.ok(outside.hint);
 
   const empty = tempDir(t);
 
   git(empty, env, "init", "-q");
 
-  const r = lth(empty, env, "repo");
+  const r = id(empty);
 
   assert.equal(r.code, 1);
-  assert.match(r.json.hint ?? "", /commit|remote/);
+  assert.match(r.hint ?? "", /commit|remote/);
 });
 
 test("config lives in the user's config directory and state in the state directory", (t) => {
@@ -133,11 +147,13 @@ test("config lives in the user's config directory and state in the state directo
 });
 
 test("config refuses keys that would reach the prototype", (t) => {
-  const { env, repo } = setup(t);
+  const { set } = inProcess(t);
 
   for (const key of ["__proto__.x", "a.constructor", "prototype", "a..b", ""]) {
-    assert.equal(lth(repo, env, "config", "set", key, "v").code, 1, key);
+    assert.equal(set(key, "v").code, 1, key);
   }
+
+  assert.equal(({} as Record<string, unknown>).x, undefined);
 });
 
 test("doctor tells health from readiness", (t) => {
@@ -191,7 +207,7 @@ test("review 1: a relative XDG directory is ignored, so nothing lands in the rep
 });
 
 test("review 1: a clone of a local clone shares the id of the repo it came from", (t) => {
-  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const { env, repo, id } = inProcess(t, "git@github.com:owner/repo.git");
   const b = join(tempDir(t), "b");
 
   git(repo, env, "clone", "-q", repo, b);
@@ -199,35 +215,35 @@ test("review 1: a clone of a local clone shares the id of the repo it came from"
   const c = join(tempDir(t), "c");
 
   git(b, env, "clone", "-q", b, c);
-  assert.equal(lth(b, env, "repo").json.data.id, "github.com/owner/repo");
-  assert.equal(lth(c, env, "repo").json.data.id, "github.com/owner/repo");
+  assert.equal(id(b).data.id, "github.com/owner/repo");
+  assert.equal(id(c).data.id, "github.com/owner/repo");
 });
 
 test("review 1: a local remote loop does not hang and falls back to the root commit", (t) => {
-  const { env, repo } = setup(t);
+  const { env, repo, id } = inProcess(t);
 
   git(repo, env, "remote", "add", "origin", repo);
-  assert.match(lth(repo, env, "repo").json.data.id, /^root\//);
+  assert.match(id().data.id, /^root\//);
 });
 
 test("review 1: a worktree on an orphan branch shares the root-commit id of the repo", (t) => {
-  const { env, repo } = setup(t);
+  const { env, repo, id } = inProcess(t);
   const wt = join(tempDir(t), "wt");
 
   git(repo, env, "worktree", "add", "-q", "--orphan", "-b", "pages", wt);
   git(wt, env, "commit", "-q", "--allow-empty", "-m", "orphan");
-  assert.equal(lth(wt, env, "repo").json.data.id, lth(repo, env, "repo").json.data.id);
+  assert.equal(id(wt).data.id, id().data.id);
 });
 
 test("review 1: config set keeps comments and leaves other values as written", (t) => {
-  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const { home, get, set } = inProcess(t, "git@github.com:owner/repo.git");
 
-  lth(repo, env, "config", "set", "tracker.kind", "github");
+  set("tracker.kind", "github");
 
   const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
 
   writeFileSync(file, "# my notes\ntracker:\n  kind: github # inline\nnode: 1.10\nzip: 0123\nflag: false\n");
-  assert.equal(lth(repo, env, "config", "set", "other", "x").code, 0);
+  assert.equal(set("other", "x").code, 0);
 
   const text = readFileSync(file, "utf8");
 
@@ -235,8 +251,8 @@ test("review 1: config set keeps comments and leaves other values as written", (
     assert.ok(text.includes(kept), `${kept} in:\n${text}`);
   }
 
-  assert.equal(lth(repo, env, "config", "get", "zip").json.data.value, "0123");
-  assert.equal(lth(repo, env, "config", "get", "flag").json.data.value, "false");
+  assert.equal(get("zip"), "0123");
+  assert.equal(get("flag"), "false");
 });
 
 test("review 1: a broken config file gets a fix-the-file hint, and doctor is not ready", (t) => {
@@ -261,7 +277,7 @@ test("review 1: a broken config file gets a fix-the-file hint, and doctor is not
 });
 
 test("review 2: a relative local remote resolves from the repo's top, also from a subdirectory", (t) => {
-  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const { env, repo, id } = inProcess(t, "git@github.com:owner/repo.git");
   const parent = tempDir(t);
   const a = join(parent, "A");
 
@@ -276,12 +292,12 @@ test("review 2: a relative local remote resolves from the repo's top, also from 
   const sub = join(b, "x", "y");
 
   mkdirSync(sub, { recursive: true });
-  assert.equal(lth(sub, env, "repo").json.data.id, "github.com/owner/repo");
+  assert.equal(id(sub).data.id, "github.com/owner/repo");
 });
 
 test("review 2: merging unrelated histories keeps the root-commit id", (t) => {
-  const { env, repo } = setup(t);
-  const id = lth(repo, env, "repo").json.data.id;
+  const { env, repo, id } = inProcess(t);
+  const before = id().data.id;
 
   for (let i = 0; i < 6; i++) {
     git(repo, env, "checkout", "-q", "--orphan", `imp${i}`);
@@ -290,7 +306,7 @@ test("review 2: merging unrelated histories keeps the root-commit id", (t) => {
     git(repo, env, "merge", "-q", "--allow-unrelated-histories", "--no-edit", `imp${i}`);
   }
 
-  assert.equal(lth(repo, env, "repo").json.data.id, id);
+  assert.equal(id().data.id, before);
 });
 
 test("review 2: an empty or relative HOME is refused, so nothing lands in the repo", (t) => {
@@ -328,7 +344,7 @@ test("review 2: an unreadable config file keeps doctor's report and gets a fix h
 });
 
 test("review 2: a file of comments only keeps them, a list on the way is refused, a symlink is written through", (t) => {
-  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const { home, set } = inProcess(t, "git@github.com:owner/repo.git");
   const dir = join(home, ".config", "lth", "repos", "github.com", "owner");
 
   mkdirSync(dir, { recursive: true });
@@ -338,7 +354,7 @@ test("review 2: a file of comments only keeps them, a list on the way is refused
   writeFileSync(target, "# notes for this repo\n# tracker: github\n");
   symlinkSync(target, join(dir, "repo.yaml"));
 
-  assert.equal(lth(repo, env, "config", "set", "k", "v").code, 0);
+  assert.equal(set("k", "v").code, 0);
   assert.ok(lstatSync(join(dir, "repo.yaml")).isSymbolicLink());
 
   const text = readFileSync(target, "utf8");
@@ -347,14 +363,12 @@ test("review 2: a file of comments only keeps them, a list on the way is refused
 
   writeFileSync(target, "labels:\n  - x\n  - y\n");
 
-  const r = lth(repo, env, "config", "set", "labels.extra", "z");
-
-  assert.equal(r.code, 1);
+  assert.equal(set("labels.extra", "z").code, 1);
   assert.match(readFileSync(target, "utf8"), /- x/);
 });
 
 test("review 3: a relative local remote resolves from the main worktree, also in a linked worktree", (t) => {
-  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const { env, repo, id } = inProcess(t, "git@github.com:owner/repo.git");
   const parent = tempDir(t);
   const a = join(parent, "A");
 
@@ -369,11 +383,11 @@ test("review 3: a relative local remote resolves from the main worktree, also in
   const wt = join(parent, "far", "deeper", "wt");
 
   git(b, env, "worktree", "add", "-q", wt, "-b", "w");
-  assert.equal(lth(wt, env, "repo").json.data.id, "github.com/owner/repo");
+  assert.equal(id(wt).data.id, "github.com/owner/repo");
 });
 
 test("review 3: a shallow clone without a remote id is refused with a hint", (t) => {
-  const { env, repo } = setup(t);
+  const { env, repo, id } = inProcess(t);
 
   git(repo, env, "commit", "-q", "--allow-empty", "-m", "second");
   git(repo, env, "commit", "-q", "--allow-empty", "-m", "third");
@@ -382,10 +396,10 @@ test("review 3: a shallow clone without a remote id is refused with a hint", (t)
 
   git(repo, env, "clone", "-q", "--depth", "1", `file://${repo}`, e);
 
-  const r = lth(e, env, "repo");
+  const r = id(e);
 
   assert.equal(r.code, 1);
-  assert.match(r.json.hint ?? "", /unshallow/);
+  assert.match(r.hint ?? "", /unshallow/);
 });
 
 test("review 3: parallel config set calls keep every key", async (t) => {
@@ -409,21 +423,18 @@ test("review 3: parallel config set calls keep every key", async (t) => {
 });
 
 test("review 3: YAML aliases resolve on get and are refused on the way of a set", (t) => {
-  const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
+  const { home, get, set } = inProcess(t, "git@github.com:owner/repo.git");
 
-  lth(repo, env, "config", "set", "a", "b");
+  set("a", "b");
 
   const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
 
   writeFileSync(file, "base: &b\n  kind: github\nother: *b\nscalar: &s hello\nref: *s\n");
-  assert.deepEqual(lth(repo, env, "config", "get", "other").json.data.value, { kind: "github" });
-  assert.equal(lth(repo, env, "config", "get", "ref").json.data.value, "hello");
-  assert.equal(lth(repo, env, "config", "get", "other.kind").json.data.value, "github");
-
-  const r = lth(repo, env, "config", "set", "other.y", "z");
-
-  assert.equal(r.code, 1);
-  assert.match(r.json.error ?? "", /alias/);
+  assert.deepEqual(get("other"), { kind: "github" });
+  assert.equal(get("ref"), "hello");
+  assert.equal(get("other.kind"), "github");
+  assert.equal(set("other.y", "z").code, 1);
+  assert.match(readFileSync(file, "utf8"), /^other: \*b$/m, "the alias is left as it was");
 });
 
 test("issue 3 review 1: config set takes values that start with a dash", (t) => {

@@ -9,14 +9,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Fixed
 
 - CI took 10 to 15 minutes per pull request: the runner of a private repo has 2 CPUs, where `node --test` runs one
-  file at a time. CI now runs the suite in eight jobs at once (`npm run test:ci` with `SHARD`, four files at once in
-  each), with one final `test` job, the check branch protection requires, that waits for all of them; four files at
-  once in a single job still took ten minutes on the runner. The local `npm test` keeps node's own level. A pull
-  request that changes documentation only reports `test` green without installing or running anything: lathe's tier
-  0 rule, less the skills and the agent's instructions, which the suite reads. A push to `main` always runs everything.
+  file at a time, and most tests ran `lth` as a process. With the suite in-process (below), CI is one job, `test`,
+  the check branch protection requires: install, type check, lint and the suite (`npm run test:ci`, four files at
+  once), on every pull request, documentation-only ones included. The local `npm test` keeps node's own level.
 
 ### Changed
 
+- The tests of `judge`, `review` and `deliver` call the commands' functions in-process, on a task state prepared
+  with an in-memory tracker and forge (`test/harness.ts`), instead of running `lth` for every step; each file keeps
+  one whole cycle through `lth`. Duplicated tests and assertions on a message's wording alone are gone, and the
+  three files take about 50 s instead of about 255 s. `docs/testing.md` says what deserves a test and at which
+  level, and the build skill points to it.
+- The other tests that ran `lth` for logic (worktrees, git facts, tasks, publishing, issue actions, repo ids and
+  config, the read and outbound hooks, commit messages, install) call it in-process the same way; `lth` stays for
+  one cycle per tracker and for what only a process shows (parsing, exit codes, the hook's protocol and failing
+  closed, the environment). The hook's answer to one call (`preTool`) and the screening of `lth issue`
+  (`screenedIssue`) became functions of their own for it, with no change of behaviour. `npm test` takes about 33 s
+  instead of about 54 s, and no test asks github.com over ssh any more.
 - CI's actions run on Node 24 (`actions/checkout` and `actions/setup-node` v7), so the jobs no longer warn that
   Node 20 is deprecated, and a new push to a pull request cancels the CI run it replaces; runs on `main` always
   finish.

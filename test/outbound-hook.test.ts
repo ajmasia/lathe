@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { claude } from "../src/agent/claude.ts";
+import { preTool } from "../src/hook.ts";
+import { withEnv } from "./harness.ts";
 import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
 
 const bin = join(import.meta.dirname, "..", "bin", "lth.js");
@@ -25,19 +28,34 @@ function setup(t: T) {
   return { home, env, repo };
 }
 
-/** Runs the hook for a Bash call in `repo`; `decision` is the deny, `warning` the message a let-through carries. */
-function bash(env: NodeJS.ProcessEnv, repo: string, command: string) {
-  const input = JSON.stringify({ hook_event_name: "PreToolUse", cwd: repo, tool_name: "Bash", tool_input: { command } });
-  const r = spawnSync(process.execPath, [bin, "hook", "pre-tool"], { input, env, encoding: "utf8" });
-  const out = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+const input = (repo: string, command: string) =>
+  JSON.stringify({ hook_event_name: "PreToolUse", cwd: repo, tool_name: "Bash", tool_input: { command } });
+
+/** The answer to a Bash call; `decision` is the deny, `warning` the message a let-through carries. */
+function answer(status: number | null, stdout: string) {
+  const out = stdout.trim() ? JSON.parse(stdout) : {};
 
   return {
-    status: r.status,
-    stdout: r.stdout,
+    status,
+    stdout,
     decision: out.hookSpecificOutput?.permissionDecision as string | undefined,
     reason: (out.hookSpecificOutput?.permissionDecisionReason ?? "") as string,
     warning: out.systemMessage as string | undefined,
   };
+}
+
+/** The hook as the agent runs it, for a Bash call in `repo`. */
+function bashProcess(env: NodeJS.ProcessEnv, repo: string, command: string) {
+  const r = spawnSync(process.execPath, [bin, "hook", "pre-tool"], { input: input(repo, command), env, encoding: "utf8" });
+
+  return answer(r.status, r.stdout);
+}
+
+/** The hook's answer in-process, with process.env exactly `env` meanwhile. */
+function bash(env: NodeJS.ProcessEnv, repo: string, command: string) {
+  const r = withEnv(env, () => preTool(claude, JSON.parse(input(repo, command))));
+
+  return answer(r.exitCode, r.stdout);
 }
 
 function stage(env: NodeJS.ProcessEnv, repo: string, file: string, text: string) {
@@ -57,12 +75,12 @@ function standIn(t: T, env: NodeJS.ProcessEnv, code: number): NodeJS.ProcessEnv 
   return { ...env, PATH: `${dir}:${env.PATH}` };
 }
 
-test("a commit whose staged content holds a token is denied, naming kind and place, never the value", (t) => {
+test("through lth, a commit whose staged content holds a token is denied, naming kind and place, never the value", (t) => {
   const { env, repo } = setup(t);
 
   stage(env, repo, "src/config.ts", "export const a = 1;\nconst t = '" + TOKEN + "';\n");
 
-  const r = bash(env, repo, "git commit -m 'add config'");
+  const r = bashProcess(env, repo, "git commit -m 'add config'");
 
   assert.equal(r.decision, "deny");
   assert.equal(r.status, 2);
@@ -71,13 +89,13 @@ test("a commit whose staged content holds a token is denied, naming kind and pla
   assert.ok(!r.stdout.includes(TOKEN));
 });
 
-test("a clean commit, and commands that are not commits or pushes, pass silently", (t) => {
+test("through lth, a clean commit, and commands that are not commits or pushes, pass silently", (t) => {
   const { env, repo } = setup(t);
 
   stage(env, repo, "README.md", "# repo\n\nSee github.com/owner/repo for more.\n");
 
   for (const command of ["git commit -m 'add readme'", "git status", "echo git commit", "git log --grep push"]) {
-    const r = bash(env, repo, command);
+    const r = bashProcess(env, repo, command);
 
     assert.equal(r.status, 0, command);
     assert.equal(r.stdout, "", command);

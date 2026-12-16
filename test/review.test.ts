@@ -1,11 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { git, lth, tempDir } from "./helpers.ts";
+import { specHash } from "../src/judge.ts";
+import { parseDeclined, reviewGate } from "../src/review.ts";
+import { git, lth } from "./helpers.ts";
 import { built } from "./cycle.ts";
+import { cycle } from "./harness.ts";
 
-type T = Parameters<typeof tempDir>[0];
+type T = Parameters<typeof cycle>[0];
 
 /** A finding on a.txt's first line ("hello world"), as the stand-in reviewer gives it; `extra` changes any field. */
 const finding = (extra: Record<string, unknown> = {}) => ({
@@ -18,120 +21,120 @@ const finding = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-/** Built, judged and with the reviewer answering `findings` for `lens`. */
+/** A task built and judged, ready for its review rounds. */
 function judged(t: T) {
-  const ctx = built(t);
+  const c = cycle(t);
 
-  lth(ctx.repo, ctx.env, "judge", "6");
+  c.built();
+  c.judge();
 
-  const review = (lens: string, findings: unknown[], extra: NodeJS.ProcessEnv = {}) =>
-    lth(
-      ctx.repo,
-      { ...ctx.env, FAKE_REVIEW_LENS: lens, FAKE_REVIEW_FINDINGS: JSON.stringify(findings), ...extra },
-      "review",
-      "6",
-      "--lens",
-      lens,
-    );
-  const sealed = (lens: string) => JSON.parse(readFileSync(join(ctx.taskDir, `review-${lens}.json`), "utf8"));
+  const sealed = (lens: string) => c.sealed(`review-${lens}.json`);
+  const ids = (lens: string) => sealed(lens).findings.map((f: { id: string }) => f.id);
+  const dropped = (lens: string) => sealed(lens).dropped.map((d: { why: string }) => d.why);
+  const gate = () => reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"));
 
-  return { ...ctx, reviewAs: review, sealed };
+  return { ...c, sealed, ids, dropped, gate };
 }
 
-test("a planted defect is kept, sealed with HEAD, and stops the pull request until it is fixed and reviewed again", (t) => {
-  const { env, repo, reviewAs, sealed, create } = judged(t);
-  const r = reviewAs("code", [finding()]);
+test("the whole cycle through lth: a planted defect is kept, sealed with HEAD, and stops the pull request", (t) => {
+  const { env, repo, taskDir, create, home } = built(t);
+  const log = join(home, "agent.log");
 
-  assert.equal(r.code, 3);
-  assert.match(r.json.error ?? "", /1 code findings to fix \(round 1 of 3\): C1-1 a\.txt greets the wrong world/);
-  assert.equal(sealed("code").head, git(repo, env, "rev-parse", "HEAD"));
-  assert.equal(sealed("code").findings[0].id, "C1-1");
+  lth(repo, env, "judge", "6");
 
-  reviewAs("security", []);
-
-  assert.match(create().json.error ?? "", /the review does not allow it yet: the code review has findings to fix: C1-1/);
-});
-
-test("a finding whose quote is not in the code, or that says nothing about how to confirm it, is dropped", (t) => {
-  const { reviewAs, sealed } = judged(t);
-  const r = reviewAs("code", [
-    finding({ quote: { path: "a.txt", line: 1, text: "goodbye" } }),
-    finding({ title: "no way to tell", confirm: "" }),
-  ]);
-
-  assert.equal(r.code, 0, JSON.stringify(r.json));
-  assert.deepEqual(
-    sealed("code").dropped.map((d: { why: string }) => d.why),
-    ["a.txt:1 does not hold that text", "it says nothing about how to confirm it"],
-  );
-});
-
-test("a finding still in the code stays open whatever the next round says; a settled one needs a new scenario to come back", (t) => {
-  const { env, repo, reviewAs, sealed, create } = judged(t);
-
-  reviewAs("code", [finding()]);
-
-  // Raised again: C1-1 is still in the code, so it stays open (the real review's S1-1); a round that
-  // does not mention it at all keeps it open too (the rounds test below).
-  const again = reviewAs("code", [finding()]);
-
-  assert.equal(again.code, 3);
-  assert.deepEqual(
-    sealed("code").dropped.map((d: { why: string }) => d.why),
-    ["the same as C1-1, still open"],
-  );
-  assert.deepEqual(
-    sealed("code").findings.map((f: { id: string }) => f.id),
-    ["C1-1"],
-  );
-
-  reviewAs("security", []);
-
-  assert.match(create().json.error ?? "", /the code review has findings to fix: C1-1/);
-
-  // Declined, it is settled: raised again with the same scenario it is dropped, with a new one it is kept.
-  const declined = lth(
+  const r = lth(
     repo,
     { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: JSON.stringify([finding()]) },
     "review",
     "6",
     "--lens",
     "code",
-    "--declined",
-    "C1-1=the product's wording",
+  );
+  const sealed = JSON.parse(readFileSync(join(taskDir, "review-code.json"), "utf8"));
+
+  assert.equal(r.code, 3);
+  assert.match(r.json.error ?? "", /C1-1 a\.txt greets the wrong world/, "the agent is told what to fix");
+  assert.equal(sealed.head, git(repo, env, "rev-parse", "HEAD"));
+  assert.equal(sealed.findings[0].id, "C1-1");
+
+  lth(repo, { ...env, FAKE_AGENT_LOG: log }, "review", "6", "--lens", "security");
+
+  // What the reviewer was started with, as the agent got it: it reads and runs nothing, no shell.
+  const args = JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!) as string[];
+
+  assert.ok(args.includes("--tools=Read,Grep,Glob"), JSON.stringify(args));
+  assert.ok(args.includes("--setting-sources="), JSON.stringify(args));
+  assert.equal(
+    // The settings name Bash only in the read hook's matcher; the prompt is the reviewer's instructions.
+    args.filter((a) => !/^--(settings|system-prompt)=/.test(a)).find((a) => /\bBash\b/.test(a)),
+    undefined,
+    "no shell, in any form",
   );
 
-  assert.equal(declined.code, 0, JSON.stringify(declined.json));
-  assert.deepEqual(
-    sealed("code").dropped.map((d: { why: string }) => d.why),
-    ["it repeats C1-1 with no new scenario"],
-  );
+  const refused = create();
 
-  const fresh = reviewAs("code", [finding({ scenario: "a screen reader reads it twice", repeats: "C1-1" })]);
+  assert.equal(refused.code, 3);
+  assert.equal(refused.json.data, undefined, "no preview");
+});
 
-  assert.equal(fresh.code, 3);
-  assert.equal(sealed("code").findings[0].repeats, "C1-1");
+test("a pull request needs both lenses, on this commit, with nothing technical left to fix", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()]);
+
+  assert.ok(c.gate().problem, "no security review");
+
+  c.review("security");
+
+  assert.ok(c.gate().problem, "C1-1 is still to fix");
+
+  c.review("code", [], {}, { "C1-1": "the product's wording" });
+
+  assert.equal(c.gate().problem, undefined);
+
+  c.commit("c.txt", "c\n");
+
+  assert.ok(c.gate().problem, "a commit after the review makes it stale");
+});
+
+test("a finding whose quote is not in the code, or that says nothing about how to confirm it, is dropped", (t) => {
+  const c = judged(t);
+  const r = c.review("code", [
+    finding({ quote: { path: "a.txt", line: 1, text: "goodbye" } }),
+    finding({ title: "no way to tell", confirm: "" }),
+  ]);
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(c.sealed("code").dropped.length, 2);
+  assert.deepEqual(c.ids("code"), []);
+});
+
+test("a finding still in the code stays open whatever the next round says; a settled one needs a new scenario to come back", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()]);
+
+  // Raised again: C1-1 is still in the code, so it stays open, and the repeat is dropped.
+  assert.equal(c.review("code", [finding()]).code, 3);
+  assert.deepEqual(c.dropped("code"), ["the same as C1-1, still open"]);
+  assert.deepEqual(c.ids("code"), ["C1-1"]);
+
+  // Declined, it is settled: raised again with the same scenario it is dropped, with a new one it is kept.
+  assert.equal(c.review("code", [finding()], {}, { "C1-1": "the product's wording" }).code, 0);
+  assert.deepEqual(c.dropped("code"), ["it repeats C1-1 with no new scenario"]);
+  assert.equal(c.review("code", [finding({ scenario: "a screen reader reads it twice", repeats: "C1-1" })]).code, 3);
+  assert.equal(c.sealed("code").findings[0].repeats, "C1-1");
 });
 
 test("the reviewer is told which earlier findings were fixed and which the author declined, and why", (t) => {
-  const { env, repo, reviewAs, inputs, sealed } = judged(t);
+  const c = judged(t);
 
-  reviewAs("code", [finding(), finding({ title: "second", quote: { path: "a.txt", line: 1, text: "hello" }, scenario: "other" })]);
-  writeFileSync(join(repo, "b.txt"), "b\n");
-  git(repo, env, "add", "b.txt");
-  git(repo, env, "commit", "-q", "-m", "feat(forge): b");
-  lth(
-    repo,
-    { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
-    "review",
-    "6",
-    "--lens",
-    "code",
-    "--declined",
-    "C1-2=greeting is the product's wording",
-  );
+  c.review("code", [finding(), finding({ title: "second", quote: { path: "a.txt", line: 1, text: "hello" }, scenario: "other" })]);
+  c.commit("b.txt", "b\n");
+  c.review("code", [], {}, { "C1-2": "greeting is the product's wording" });
 
-  const given = inputs()
+  const given = c
+    .inputs()
     .filter((i) => i.kind === "review")
     .at(-1);
 
@@ -144,316 +147,199 @@ test("the reviewer is told which earlier findings were fixed and which the autho
   );
 
   // The fix: only a reviewer's word, with a quote of the code that fixes it, closes it.
-  writeFileSync(join(repo, "a.txt"), "hello user\n");
-  git(repo, env, "commit", "-q", "-am", "fix(forge): greet the user");
-  reviewAs("code", [], {
+  writeFileSync(join(c.repo, "a.txt"), "hello user\n");
+  git(c.repo, c.env, "commit", "-q", "-am", "fix(forge): greet the user");
+  c.review("code", [], {
     FAKE_REVIEW_RESOLVED: JSON.stringify([
       { id: "C1-1", fixed: true, quote: { path: "a.txt", line: 1, text: "hello user" }, why: "it greets the user" },
     ]),
   });
 
-  const after = sealed("code");
+  const after = c.sealed("code");
 
   assert.equal(after.earlier.find((e: { id: string }) => e.id === "C1-1").status, "fixed: it greets the user");
   assert.equal(after.earlier.find((e: { id: string }) => e.id === "C1-2").status, "declined: greeting is the product's wording");
   assert.deepEqual(after.findings, []);
-  assert.match(lth(repo, env, "review", "6", "--lens", "code", "--declined", "C9-9=x").json.error ?? "", /no finding C9-9/);
-});
-
-test("a decision goes to the user: the preview shows it, and the user's OK on it is the answer", (t) => {
-  const { env, repo, reviewAs, create } = judged(t);
-
-  const r = reviewAs("security", [finding({ kind: "decision", title: "who may read the greeting" })]);
-
-  assert.equal(r.code, 3);
-  assert.match(r.json.error ?? "", /S1-1 need the user's decision/);
-
-  reviewAs("code", []);
-
-  const preview = create();
-
-  assert.equal(preview.code, 3);
-  assert.deepEqual(
-    preview.json.data.decisions.map((d: { id: string }) => d.id),
-    ["S1-1"],
-  );
-  assert.deepEqual(
-    preview.json.data.reviews.map((s: { lens: string; round: number }) => [s.lens, s.round]),
-    [
-      ["code", 1],
-      ["security", 1],
-    ],
-  );
-  assert.match(preview.json.error ?? "", /need their decision/);
-  assert.ok(repo && env);
-});
-
-test("a commit after the review makes it stale, and a pull request needs both lenses", (t) => {
-  const { env, repo, reviewAs, create } = judged(t);
-
-  reviewAs("code", []);
-
-  assert.match(create().json.error ?? "", /the task has no security review/);
-
-  reviewAs("security", []);
-  writeFileSync(join(repo, "c.txt"), "c\n");
-  git(repo, env, "add", "c.txt");
-  git(repo, env, "commit", "-q", "-m", "feat(forge): c");
-  lth(repo, env, "work", "push");
-  lth(repo, env, "judge", "6");
-
-  assert.match(create().json.error ?? "", /the code review looked at [0-9a-f]{7}, not this commit/);
-});
-
-test("after three rounds with findings to fix, the task is blocked and goes to the user; a clean round starts the count again", (t) => {
-  const { env, repo, reviewAs, taskDir } = judged(t);
-
-  assert.match(reviewAs("code", [finding()]).json.error ?? "", /round 1 of 3/);
-  assert.equal(
-    lth(
-      repo,
-      { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
-      "review",
-      "6",
-      "--lens",
-      "code",
-      "--declined",
-      "C1-1=wording",
-    ).code,
-    0,
-  );
-
-  // A new finding, then rounds that say nothing: it stays open, and each round counts.
-  assert.match(reviewAs("code", [finding({ scenario: "s2", repeats: "C1-1" })]).json.error ?? "", /round 1 of 3/);
-  assert.match(reviewAs("code", []).json.error ?? "", /round 2 of 3/);
-
-  const third = reviewAs("code", []);
-
-  assert.match(third.json.error ?? "", /after 3 code rounds[^]*blocked and goes to the user/);
-  assert.equal(JSON.parse(readFileSync(join(taskDir, "state.json"), "utf8")).state, "blocked");
-  assert.match(lth(repo, env, "review", "6", "--lens", "code").json.error ?? "", /the task is blocked/);
-});
-
-test("ids never repeat, even after a clean round", (t) => {
-  const { env, repo, reviewAs, sealed } = judged(t);
-
-  reviewAs("code", [finding()]);
-  lth(
-    repo,
-    { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
-    "review",
-    "6",
-    "--lens",
-    "code",
-    "--declined",
-    "C1-1=wording",
-  );
-  reviewAs("code", [finding({ title: "another", scenario: "other", repeats: "C1-1" })]);
-
-  assert.deepEqual(
-    sealed("code").findings.map((f: { id: string }) => f.id),
-    ["C3-1"],
-  );
+  assert.equal(c.review("code", [], {}, { "C9-9": "x" }).code, 3, "no such finding to decline");
 });
 
 test("an open finding stays open when its line only changes, or when the reviewer claims a fix it cannot quote", (t) => {
-  const { env, repo, reviewAs, sealed } = judged(t);
+  const c = judged(t);
 
-  reviewAs("code", [finding()]);
-  writeFileSync(join(repo, "a.txt"), "# greeting\n\nhello  world\n");
-  git(repo, env, "commit", "-q", "-am", "docs(forge): a heading");
+  c.review("code", [finding()]);
+  writeFileSync(join(c.repo, "a.txt"), "# greeting\n\nhello  world\n");
+  git(c.repo, c.env, "commit", "-q", "-am", "docs(forge): a heading");
 
   // A quote a few lines off is still the code's; a claimed fix with an invented quote is not a fix.
-  const r = reviewAs("code", [finding({ title: "off by two", quote: { path: "a.txt", line: 3, text: "# greeting" }, scenario: "new" })], {
+  const r = c.review("code", [finding({ title: "off by two", quote: { path: "a.txt", line: 3, text: "# greeting" }, scenario: "new" })], {
     FAKE_REVIEW_RESOLVED: JSON.stringify([{ id: "C1-1", fixed: true, quote: { path: "a.txt", line: 1, text: "no such fix" } }]),
   });
 
   assert.equal(r.code, 3);
-  assert.deepEqual(sealed("code").dropped, []);
-  assert.deepEqual(
-    sealed("code").findings.map((f: { id: string }) => f.id),
-    ["C2-1", "C1-1"],
-  );
-  assert.equal(sealed("code").earlier[0].status, "open");
+  assert.deepEqual(c.sealed("code").dropped, []);
+  assert.deepEqual(c.ids("code"), ["C2-1", "C1-1"]);
+  assert.equal(c.sealed("code").earlier[0].status, "open");
 });
 
-test("a decision is carried from round to round until the preview, and a finding quoted by absolute path is the same file", (t) => {
-  const { repo, reviewAs, sealed, create } = judged(t);
+test("after three rounds with findings to fix, the task is blocked and goes to the user; a clean round starts the count again", (t) => {
+  const c = judged(t);
 
-  reviewAs("security", [
-    finding({ kind: "decision", title: "who may read it", quote: { path: join(repo, "a.txt"), line: 1, text: "hello world" } }),
-  ]);
+  c.review("code", [finding()]);
 
-  assert.equal(sealed("security").findings[0].quote.path, "a.txt");
+  assert.equal(c.state().reviewRounds.code, 1);
+  assert.equal(c.review("code", [], {}, { "C1-1": "wording" }).code, 0);
+  assert.equal(c.state().reviewRounds, undefined, "a clean round");
 
-  // Rounds that do not mention it keep it.
-  reviewAs("security", []);
-  reviewAs("security", []);
-  reviewAs("code", []);
+  // A new finding, then rounds that say nothing: it stays open, and each round counts.
+  c.review("code", [finding({ scenario: "s2", repeats: "C1-1" })]);
+  c.review("code");
 
-  assert.deepEqual(
-    create().json.data.decisions.map((d: { id: string }) => d.id),
-    ["S1-1"],
-  );
+  assert.equal(c.state().reviewRounds.code, 2);
+  assert.equal(c.review("code").code, 3);
+  assert.equal(c.state().state, "blocked");
+  assert.equal(c.review("code").code, 3, "a blocked task is not reviewed");
+  assert.equal(c.sealed("code").round, 3);
+});
+
+test("ids never repeat, even after a clean round", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()]);
+  c.review("code", [], {}, { "C1-1": "wording" });
+  c.review("code", [finding({ title: "another", scenario: "other", repeats: "C1-1" })]);
+
+  assert.deepEqual(c.ids("code"), ["C3-1"]);
 });
 
 test("a decision cannot be declined, a decline needs a reason, and a different defect on the same line is its own finding", (t) => {
-  const { env, repo, reviewAs, sealed } = judged(t);
-  const decline = (lens: string, text: string) =>
-    lth(repo, { ...env, FAKE_REVIEW_LENS: lens, FAKE_REVIEW_FINDINGS: "[]" }, "review", "6", "--lens", lens, "--declined", text);
+  const c = judged(t);
 
-  reviewAs("security", [finding({ kind: "decision" })]);
+  c.review("security", [finding({ kind: "decision" })]);
 
-  assert.match(decline("security", "S1-1=not needed").json.error ?? "", /S1-1 is a decision: only the user answers it/);
+  assert.equal(c.review("security", [], {}, { "S1-1": "not needed" }).code, 3, "a decision is the user's");
+  assert.equal(c.sealed("security").round, 1, "nothing ran");
 
-  reviewAs("code", [finding()]);
+  c.review("code", [finding()]);
 
-  assert.match(decline("code", "C1-1=").json.error ?? "", /declining C1-1 needs a reason/);
-  assert.match(decline("code", "C1-1").json.error ?? "", /declining C1-1 needs a reason/);
+  assert.equal(c.review("code", [], {}, { "C1-1": "" }).code, 3, "no reason");
+  assert.equal(c.sealed("code").round, 1, "nothing ran");
 
   // Same line as the open C1-1, another scenario: a second defect, kept.
-  reviewAs("code", [finding({ title: "and it is never translated", scenario: "a Spanish reader sees English" })]);
+  c.review("code", [finding({ title: "and it is never translated", scenario: "a Spanish reader sees English" })]);
 
-  assert.deepEqual(
-    sealed("code").findings.map((f: { id: string }) => f.id),
-    ["C2-1", "C1-1"],
-  );
+  assert.deepEqual(c.ids("code"), ["C2-1", "C1-1"]);
 });
 
 test("a declined finding raised again with its own scenario is dropped, even when another finding shares its line", (t) => {
-  const { env, repo, reviewAs, sealed } = judged(t);
+  const c = judged(t);
 
-  reviewAs("code", [finding(), finding({ title: "second", scenario: "scenario B" })]);
-  lth(
-    repo,
-    { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
-    "review",
-    "6",
-    "--lens",
-    "code",
-    "--declined",
-    "C1-2=x; see the notes",
-  );
-  reviewAs("code", [finding({ title: "second again", scenario: "scenario B" })]);
+  c.review("code", [finding(), finding({ title: "second", scenario: "scenario B" })]);
+  c.review("code", [], {}, { "C1-2": "x; see the notes" });
+  c.review("code", [finding({ title: "second again", scenario: "scenario B" })]);
 
-  assert.deepEqual(
-    sealed("code").dropped.map((d: { why: string }) => d.why),
-    ["it repeats C1-2 with no new scenario"],
-  );
-  assert.equal(sealed("code").earlier.find((e: { id: string }) => e.id === "C1-2").status, "declined: x; see the notes");
-});
-
-test("a review does not undo a move made while it ran", (t) => {
-  const { reviewAs, taskDir } = judged(t);
-
-  reviewAs("code", [finding()], { FAKE_REVIEW_MOVES: "blocked" });
-
-  const state = JSON.parse(readFileSync(join(taskDir, "state.json"), "utf8"));
-
-  assert.equal(state.state, "blocked");
-  assert.equal(state.reviewRounds.code, 1);
+  assert.deepEqual(c.dropped("code"), ["it repeats C1-2 with no new scenario"]);
+  assert.equal(c.sealed("code").earlier.find((e: { id: string }) => e.id === "C1-2").status, "declined: x; see the notes");
 });
 
 test("a declined finding reworded by a new reviewer is still a repeat, unless it names it; a path is one spelling", (t) => {
-  const { env, repo, reviewAs, sealed } = judged(t);
+  const c = judged(t);
 
-  reviewAs("code", [finding()]);
-  lth(
-    repo,
-    { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
-    "review",
-    "6",
-    "--lens",
-    "code",
-    "--declined",
-    "C1-1=wording",
-  );
+  c.review("code", [finding()]);
+  c.review("code", [], {}, { "C1-1": "wording" });
 
   // Reworded, through ./a.txt: still C1-1, dropped.
-  reviewAs("code", [finding({ quote: { path: "./a.txt", line: 1, text: "hello world" }, scenario: "readers expect their own name" })]);
+  c.review("code", [finding({ quote: { path: "./a.txt", line: 1, text: "hello world" }, scenario: "readers expect their own name" })]);
 
-  assert.deepEqual(
-    sealed("code").dropped.map((d: { why: string }) => d.why),
-    ["it repeats C1-1 with no new scenario"],
-  );
+  assert.deepEqual(c.dropped("code"), ["it repeats C1-1 with no new scenario"]);
 
   // Named, with a new scenario: kept, on a.txt.
-  reviewAs("code", [
+  c.review("code", [
     finding({ quote: { path: "./a.txt", line: 1, text: "hello world" }, scenario: "it breaks the screen reader", repeats: "C1-1" }),
   ]);
 
-  assert.equal(sealed("code").findings[0].quote.path, "a.txt");
+  assert.equal(c.sealed("code").findings[0].quote.path, "a.txt");
 });
 
 test("of two settled findings on one line, the one named comes back; the same text far off is other code", (t) => {
-  const { env, repo, reviewAs, sealed } = judged(t);
+  const c = judged(t);
 
-  reviewAs("code", [finding(), finding({ title: "second", scenario: "scenario B" })]);
-  lth(
-    repo,
-    { ...env, FAKE_REVIEW_LENS: "code", FAKE_REVIEW_FINDINGS: "[]" },
-    "review",
-    "6",
-    "--lens",
-    "code",
-    "--declined",
-    "C1-1=a; C1-2=b",
-  );
-  reviewAs("code", [finding({ title: "second, again", scenario: "scenario C", repeats: "C1-2" })]);
+  c.review("code", [finding(), finding({ title: "second", scenario: "scenario B" })]);
+  c.review("code", [], {}, { "C1-1": "a", "C1-2": "b" });
+  c.review("code", [finding({ title: "second, again", scenario: "scenario C", repeats: "C1-2" })]);
 
-  assert.equal(sealed("code").findings[0]?.repeats, "C1-2");
+  assert.equal(c.sealed("code").findings[0]?.repeats, "C1-2");
 
   // The same text eleven lines down, unrelated: kept.
-  writeFileSync(join(repo, "a.txt"), "hello world\n" + "x\n".repeat(9) + "hello world\n");
-  git(repo, env, "commit", "-q", "-am", "feat(forge): another greeting");
-  reviewAs("code", [finding({ title: "far off", quote: { path: "a.txt", line: 11, text: "hello world" }, scenario: "unrelated" })]);
+  writeFileSync(join(c.repo, "a.txt"), "hello world\n" + "x\n".repeat(9) + "hello world\n");
+  git(c.repo, c.env, "commit", "-q", "-am", "feat(forge): another greeting");
+  c.review("code", [finding({ title: "far off", quote: { path: "a.txt", line: 11, text: "hello world" }, scenario: "unrelated" })]);
 
-  assert.deepEqual(sealed("code").findings.filter((f: { title: string }) => f.title === "far off").length, 1);
+  assert.equal(c.sealed("code").findings.filter((f: { title: string }) => f.title === "far off").length, 1);
 });
 
-test("a technical finding the author declined reaches the user in the preview, with the reason", (t) => {
-  const { env, repo, reviewAs, create } = judged(t);
+test("decisions and declined defects reach the user in the preview: a decision carried from round to round, a decline with its reason", (t) => {
+  const c = judged(t);
+  const decision = finding({
+    kind: "decision",
+    title: "who may read it",
+    quote: { path: join(c.repo, "a.txt"), line: 1, text: "hello world" },
+  });
 
-  reviewAs("security", [finding()]);
-  lth(
-    repo,
-    { ...env, FAKE_REVIEW_LENS: "security", FAKE_REVIEW_FINDINGS: "[]" },
-    "review",
-    "6",
-    "--lens",
-    "security",
-    "--declined",
-    "S1-1=only a test file",
-  );
-  reviewAs("code", []);
+  assert.equal(c.review("security", [decision]).code, 3);
+  assert.equal(c.sealed("security").findings[0].quote.path, "a.txt", "a quote by absolute path is the same file");
 
-  const preview = create();
+  // Rounds that do not mention it keep it; with nothing to fix, none of them counts.
+  c.review("security");
+  c.review("security");
+  c.review("code", [finding()]);
+  c.review("code", [], {}, { "C1-1": "only a test file" });
+  c.push();
 
-  assert.deepEqual(preview.json.data.decisions, [
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3);
+  assert.ok(preview.data.hash);
+  assert.deepEqual(preview.data.decisions, [
+    { id: "S1-1", title: "who may read it", scenario: "a reader expects a greeting to the user" },
     {
-      id: "S1-1",
+      id: "C1-1",
       title: "a.txt greets the wrong world",
       scenario: "a reader expects a greeting to the user",
       declined: "only a test file",
     },
   ]);
+  assert.deepEqual(
+    preview.data.reviews.map((s: { lens: string; round: number }) => [s.lens, s.round]),
+    [
+      ["code", 2],
+      ["security", 1],
+    ],
+  );
+});
+
+test("a review does not undo a move made while it ran", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()], { FAKE_REVIEW_MOVES: "blocked" });
+
+  assert.equal(c.state().state, "blocked");
+  assert.equal(c.state().reviewRounds.code, 1);
 });
 
 test("a reviewer that changes the checkout has its review thrown away", (t) => {
-  const { reviewAs, taskDir } = judged(t);
-  const r = reviewAs("code", [], { FAKE_JUDGE_WRITES: "file" });
+  const c = judged(t);
 
-  assert.match(r.json.error ?? "", /the code reviewer changed the checkout \(files: a\.txt\)/);
-  assert.throws(() => readFileSync(join(taskDir, "review-code.json")));
+  assert.equal(c.review("code", [], { FAKE_JUDGE_WRITES: "file" }).code, 3);
+  assert.ok(!existsSync(join(c.dir(), "review-code.json")));
+  assert.match(c.events(), /"event":"review-wrote","lens":"code","what":"files: a\.txt"/);
 });
 
 test("the reviewer reads and runs nothing: no shell, and the same subagent mechanics as the judge", (t) => {
-  const { env, repo, home } = judged(t);
-  const log = join(home, "agent.log");
+  const c = judged(t);
 
-  lth(repo, { ...env, FAKE_AGENT_LOG: log }, "review", "6", "--lens", "security");
+  c.review("security");
 
-  const args = JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!) as string[];
+  const args = c.asked.at(-1)!;
 
   assert.ok(args.includes("--tools=Read,Grep,Glob"));
   assert.ok(args.includes("--setting-sources="));
@@ -463,4 +349,12 @@ test("the reviewer reads and runs nothing: no shell, and the same subagent mecha
 
     assert.match(source, /import \{[^}]*\bquoteProblem\b[^}]*\bwatchedRun\b[^}]*\} from "\.\/inspect\.ts"/, file);
   }
+});
+
+test("--declined is read by id: a reason may hold a semicolon, and an id with no reason is kept so the review refuses it", () => {
+  assert.deepEqual(parseDeclined("C1-2=x; see the notes"), { "C1-2": "x; see the notes" });
+  assert.deepEqual(parseDeclined("C1-1=not needed; S2-1=out of scope"), { "C1-1": "not needed", "S2-1": "out of scope" });
+  assert.deepEqual(parseDeclined("C1-1"), { "C1-1": "" });
+  assert.deepEqual(parseDeclined("C1-1=; C1-2=why"), { "C1-1": "", "C1-2": "why" });
+  assert.deepEqual(parseDeclined(undefined), {});
 });

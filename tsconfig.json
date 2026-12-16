@@ -14,5 +14,5 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["bin", "src", "test", ".github/scripts"]
+  "include": ["bin", "src", "test"]
 }

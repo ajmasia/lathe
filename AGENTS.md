@@ -46,6 +46,8 @@ committed.
 
 - Install: `npm ci`.
 - Test: `npm test` (runs `node --test` on `test/*.test.ts`; `test/fixtures/` holds stand-ins, not tests); one file: `node --test test/<file>.test.ts`.
+- What deserves a test, and at which level (in-process first; the `lth` process for one cycle per tracker and
+  what only a process can show): [docs/testing.md](docs/testing.md).
 - Type check: `npm run typecheck`.
 - Lint and format check: `npm run lint`; fix both: `npm run format` (ADR 0015). Code goes in logical blocks
   separated by blank lines; the lint enforces it.

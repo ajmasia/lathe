@@ -1,15 +1,17 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { recordEvent as recordRepoEvent } from "./config.ts";
 import type { Tracker } from "./contract.ts";
 import { checkIssue } from "./contract.ts";
 import { recordEvent } from "./events.ts";
 import { repoIdentity } from "./identity.ts";
+import type { MarkedIssue } from "./others.ts";
 import { ownNames } from "./outbound.ts";
 import { repoStateDir } from "./paths.ts";
 import { act, done, LthError, NotSupported, type Result } from "./output.ts";
 import { gitleaks, privateOf, scanChunk, type Finding } from "./scanner.ts";
-import { reviewText, type Review } from "./screen.ts";
+import { reviewText, screenIssue, type Review } from "./screen.ts";
 import type { Ask } from "./subagent.ts";
 
 /** What the user approves: this exact text, on this issue, of this tracker, for this repo. */
@@ -108,6 +110,25 @@ export function secondReview(tracker: Pick<Tracker, "name" | "visibility">, text
   }
 
   return review;
+}
+
+/**
+ * `lth issue <id>`: the issue with what others wrote only as the security subagent's summary, its
+ * instructions flagged; a subagent that failed is logged in the repo's event log.
+ */
+export function screenedIssue(marked: MarkedIssue, cwd: string, ask: Ask): Result {
+  const { issue, failed } = screenIssue(marked, ask);
+
+  if (failed) {
+    try {
+      recordRepoEvent(repoIdentity(cwd).id, { command: "issue", event: "screen-failed", error: failed });
+    } catch (e) {
+      // The warning about the subagent matters more than the log: it still reaches the agent.
+      issue.warning += `; it could not be recorded either (${e instanceof Error ? e.message : String(e)})`;
+    }
+  }
+
+  return done(issue);
 }
 
 /**
