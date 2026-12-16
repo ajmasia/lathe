@@ -400,7 +400,8 @@ export function clickupTracker({
         ...labels.map((l) => `tags[]=${encodeURIComponent(l)}`),
         "order_by=created",
       ];
-      const lines: { line: IssueLine; created: number }[] = [];
+      // By id: a task created while the pages are read pushes one onto the next page, seen twice.
+      const lines = new Map<string, { line: IssueLine; created: number }>();
 
       for (let page = 0; page < 1000; page++) {
         const answer = call("GET", `list/${segment(theList())}/task?${[`page=${page}`, ...query].join("&")}`) as {
@@ -410,7 +411,7 @@ export function clickupTracker({
         const got = answer.tasks ?? [];
 
         for (const t of got) {
-          lines.push({
+          lines.set(String(t.custom_id ?? t.id), {
             line: {
               id: String(t.custom_id ?? t.id),
               title: String(t.name ?? ""),
@@ -428,7 +429,7 @@ export function clickupTracker({
 
       const want = labels.map((l) => l.toLowerCase());
 
-      return lines
+      return [...lines.values()]
         .filter(({ line }) => state === "all" || line.state === state)
         .filter(({ line }) => want.every((w) => line.labels.some((g) => g.toLowerCase() === w)))
         .sort((a, b) => b.created - a.created)

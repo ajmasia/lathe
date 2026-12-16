@@ -641,3 +641,17 @@ test("tags change only on a task in the repo's space: in another, ClickUp would 
   assert.deepEqual(writes(read), []);
   assert.deepEqual(tracker.changeLabels("PD-7", { add: ["backend"], remove: [] }), ["frontend", "backend"]);
 });
+
+test("a task seen on two pages, as when one is created while the list is read, is listed once", (t) => {
+  const state = clickupState(0);
+
+  state.shiftPages = true;
+  state.tasks = Array.from({ length: 150 }, (_, i) => ({ ...state.tasks[0]!, id: `86x${i}`, custom_id: `PD-${i}` }));
+
+  const ids = adapter(t, state)
+    .tracker.listIssues({ state: "all", labels: [] })
+    .map((l) => l.id);
+
+  assert.equal(ids.length, new Set(ids).size);
+  assert.ok(ids.includes("PD-50"));
+});

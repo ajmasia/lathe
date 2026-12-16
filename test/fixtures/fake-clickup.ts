@@ -46,6 +46,8 @@ export interface ClickUpState {
   authErr?: string;
   /** Leave `last_page` out of Get Tasks, which ClickUp documents but lathe must not depend on. */
   noLastPage?: boolean;
+  /** Start each page of Get Tasks one task early, as when a task is created between two page requests. */
+  shiftPages?: boolean;
   /** Answer every write with this status and no change, as a server that failed after or before taking it. */
   failWrites?: number;
 }
@@ -155,7 +157,8 @@ const server = createServer((req, res) => {
         .filter((t) => closed || t.status.type !== "closed")
         .filter((t) => tags.length === 0 || t.tags.some((g) => tags.includes(g.name)))
         .sort((a, b) => Number(b.date_created ?? 0) - Number(a.date_created ?? 0));
-      const slice = all.slice(page * 100, page * 100 + 100).map((t) => {
+      const from = Math.max(0, page * 100 - (state.shiftPages ? page : 0));
+      const slice = all.slice(from, from + 100).map((t) => {
         const shown: Partial<Task> = { ...t };
 
         delete shown.comments;
