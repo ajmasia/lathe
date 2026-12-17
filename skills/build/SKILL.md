@@ -66,9 +66,26 @@ When every criterion has its evidence: run the repo's whole test command, then
 - Blocked after three rounds: show the user what is open and stop. The unblock works as for the judge:
   it keeps the count until the user approves its hash.
 
-Done when the judge and both lenses pass on the same commit. In a task's own worktree (a task
-session, ADR 0017), end with `lth work report <id>`: the report the orchestrating session needs to
-deliver it; nothing that publishes runs from here. Next: the deliver skill.
+Done when the judge and both lenses pass on the same commit. Outside a task's own worktree, next is
+the deliver skill.
+
+## 5. In a task session: report and hand over
+
+In a task's own worktree (a task session, ADR 0017), the build stops at built and hands over to the
+orchestrating session, which delivers it; nothing that publishes runs from here.
+
+1. `lth work report <id>`: the report the orchestrating session needs to deliver it.
+2. `lth work wait <id>` in the background (it waits up to 30 minutes, `--timeout <s>`; exit 3 is
+   nothing yet: wait again). The session stays open until the task closes. What comes back:
+   - `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change
+     the decision's `[blocking]` to `[answered]` with the answer, then go on with it.
+   - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
+     `lth work move <id> built`, run the judge and both lenses again, and report again.
+
+A decision you cannot take while building goes to the work file's `## Decisions` as a line with
+`[blocking]`: the orchestrating session sees it and asks the user. Then `lth work wait <id>` for the
+answer. `lth resume <id>` in the task's worktree also gives, under `inbox`, anything sent that was not read yet,
+and marks it read: act on it there.
 
 ## Rules
 

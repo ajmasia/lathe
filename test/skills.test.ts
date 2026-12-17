@@ -21,7 +21,7 @@ function setup(t: T) {
 test("each skill stays under 120 lines and names itself as lathe's", () => {
   const names = readdirSync(skills);
 
-  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "setup"]);
+  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "orchestrate", "setup"]);
 
   for (const name of names) {
     const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
@@ -29,6 +29,36 @@ test("each skill stays under 120 lines and names itself as lathe's", () => {
     assert.ok(text.split("\n").length < 120, `${name}: ${text.split("\n").length} lines`);
     assert.match(text, new RegExp(`^---\\nname: lth-${name}\\ndescription: `));
   }
+});
+
+test("the orchestrate skill starts a task in its worktree and session, and the build skill stops at built and hands over", () => {
+  const orchestrate = readFileSync(join(skills, "orchestrate", "SKILL.md"), "utf8");
+  const build = readFileSync(join(skills, "build", "SKILL.md"), "utf8");
+  const order = (text: string, steps: string[]) => steps.map((s) => text.indexOf(s));
+
+  for (const at of [order(orchestrate, ["`lth work start <id> --worktree`", "`lth work open <id>`", "`lth status --wait`"])]) {
+    assert.ok(
+      at.every((i) => i >= 0),
+      "every step is named",
+    );
+    assert.deepEqual(
+      [...at].sort((a, b) => a - b),
+      at,
+      "in this order",
+    );
+  }
+
+  assert.match(orchestrate, /Only on the user's word/);
+
+  const handover = build.slice(build.indexOf("## 5. In a task session"));
+  const steps = order(handover, ["`lth work report <id>`", "`lth work wait <id>`"]);
+
+  assert.ok(
+    steps.every((i) => i >= 0),
+    "the build skill reports, then waits",
+  );
+  assert.ok(steps[0]! < steps[1]!);
+  assert.match(handover, /stops at built/);
 });
 
 test("through lth, install puts the skills in the agent's user folder, in a throwaway home, and uninstall takes them away", (t) => {

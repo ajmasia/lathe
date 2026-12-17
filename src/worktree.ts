@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
-import { getValue, readRepoConfig } from "./config.ts";
+import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
 import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
@@ -120,6 +120,27 @@ const shellWord = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.
 
 export type Launcher = "tmux" | "print" | "background";
 
+const LAUNCHERS: Launcher[] = ["tmux", "print", "background"];
+
+/**
+ * The launcher when none is given: `session.launcher` in the user's settings, tmux by default. tmux
+ * opens a window only inside tmux; outside it, the command is printed, as with `print`.
+ */
+function defaultLauncher(): Launcher {
+  const raw = getValue(readUserConfig(), "session.launcher") ?? "tmux";
+
+  if (typeof raw !== "string" || !(LAUNCHERS as string[]).includes(raw))
+    throw new LthError(
+      `session.launcher is ${String(raw)}, not a launcher`,
+      "set it to tmux, background or print: lth config --user set session.launcher <launcher>",
+      3,
+    );
+
+  if (raw !== "tmux") return raw as Launcher;
+
+  return process.env.TMUX && spawnSync("tmux", ["-V"]).status === 0 ? "tmux" : "print";
+}
+
 /**
  * Starts the agent in the task's worktree with `lth resume <issue>` as its first message, through a
  * swappable launcher (ADR 0007): a new tmux window when inside tmux, else the command printed; or a
@@ -142,7 +163,7 @@ export function openTask(
 
   const prompt = `lth resume ${issue}`;
   const env = task.port ? { PORT: String(task.port) } : {};
-  const launcher: Launcher = chosen ?? (process.env.TMUX && spawnSync("tmux", ["-V"]).status === 0 ? "tmux" : "print");
+  const launcher: Launcher = chosen ?? defaultLauncher();
   const session = adapter.sessionCommand({ prompt });
   const line = [...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...session].map(shellWord).join(" ");
 
@@ -181,7 +202,9 @@ export function openTask(
     stdio: ["ignore", fd, fd],
   });
 
-  // A command that cannot start has no pid, and its error would come after lth has answered.
+  // A command that cannot start has no pid, and its error would come after lth has answered: said here, not thrown again.
+  child.once("error", () => {});
+
   if (child.pid === undefined)
     throw new LthError(`${background[0]} could not be started`, `check that ${background[0]} is on PATH, then open the task again`);
 
@@ -257,7 +280,8 @@ const inFolder = (path: string, folder: string) => {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
 
-const alive = (pid: number) => {
+/** Whether a process runs: a zombie, ended but not reaped, does not. */
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
   } catch (e) {
@@ -386,24 +410,35 @@ function stopOne(pid: number, worktree: string): SessionEnd {
  * task's worktree. A window renamed, moved to another folder or on another server is left alone, and
  * so is the window lth itself runs in.
  */
-function closeWindow(issue: string, worktree: string): "closed" | "none" | "left: lth runs in it" {
-  const list = spawnSync("tmux", ["list-windows", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
+/** The task's tmux windows: named `lth-<issue>`, with any of their panes in its worktree; none when tmux does not answer. */
+export function taskWindows(issue: string, worktree: string): string[] {
+  const list = spawnSync("tmux", ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
     encoding: "utf8",
   });
 
-  if (list.status !== 0 || typeof list.stdout !== "string") return "none";
+  if (list.status !== 0 || typeof list.stdout !== "string") return [];
+
+  const ids = list.stdout
+    .split("\n")
+    .map((l) => l.split("\t"))
+    .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree))
+    .map(([id]) => id!);
+
+  return [...new Set(ids)];
+}
+
+function closeWindow(issue: string, worktree: string): "closed" | "none" | "left: lth runs in it" {
+  const mine = taskWindows(issue, worktree);
+
+  if (mine.length === 0) return "none";
 
   const own = process.env.TMUX_PANE
     ? spawnSync("tmux", ["display-message", "-p", "-t", process.env.TMUX_PANE, "#{window_id}"], { encoding: "utf8" }).stdout?.trim()
     : undefined;
-  const mine = list.stdout
-    .split("\n")
-    .map((l) => l.split("\t"))
-    .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree));
 
-  if (mine.some(([id]) => id === own)) return "left: lth runs in it";
+  if (mine.includes(own ?? "")) return "left: lth runs in it";
 
-  for (const [id] of mine) spawnSync("tmux", ["kill-window", "-t", id!]);
+  for (const id of mine) spawnSync("tmux", ["kill-window", "-t", id]);
 
-  return mine.length > 0 ? "closed" : "none";
+  return "closed";
 }

@@ -55,7 +55,9 @@ They refuse inside the task's worktree, and need the task session's fresh report
   4. Caused by this change: the fix loop below.
 
   The fix loop: for a task in its worktree, hand the failure back to its session, which is still
-  open: it fixes it there as below and ends with `lth work report <id>` again. Otherwise:
+  open: `lth work send <id> --ci --file <file>`, with what you read in the failing job in the file.
+  The task goes back to building; its session fixes it there as below and ends with
+  `lth work report <id>` again (the orchestrate skill waits for it). Otherwise:
   `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run the
   judge and both lenses again (the build skill). Then `lth work push <id>`,
   then the same `lth pr create` command: with the pull request open it checks the same gates and

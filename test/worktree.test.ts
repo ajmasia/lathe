@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
-import { setValue, updateRepoConfig } from "../src/config.ts";
+import { setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { checkCriteria } from "../src/judge.ts";
 import { done } from "../src/output.ts";
@@ -38,10 +38,10 @@ function fakeBin(t: T) {
   const tmuxLog = join(bin, "..", "tmux.log");
 
   mkdirSync(bin);
-  // `list-windows` answers the windows in FAKE_TMUX_WINDOWS, as tmux prints them, when the file is there.
+  // `list-panes` answers the panes in FAKE_TMUX_WINDOWS, as tmux prints them, when the file is there.
   writeFileSync(
     join(bin, "tmux"),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\n[ -n "$FAKE_TMUX_DOWN" ] && exit 1\nif [ "$1" = list-windows ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\nif [ "$1" = display-message ]; then echo "$FAKE_TMUX_SELF"; fi\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\n[ -n "$FAKE_TMUX_DOWN" ] && exit 1\nif [ "$1" = list-panes ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\nif [ "$1" = display-message ]; then echo "$FAKE_TMUX_SELF"; fi\n`,
     { mode: 0o755 },
   );
   writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGENT}" "$@"\n`, { mode: 0o755 });
@@ -194,6 +194,36 @@ test("outside tmux, opening a task prints the command", (t) => {
   assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- 'lth resume 6'`);
 });
 
+test("session.launcher in the user's settings chooses the launcher: tmux by default, background or print to go without it", (t) => {
+  const { tmuxLog, start, open } = setup(t);
+
+  start("6", { worktree: true });
+  process.env.TMUX = "/tmp/tmux-test/default,1,0";
+
+  // Inside tmux, tmux by default.
+  assert.equal(open("6").data.launcher, "tmux");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "print"));
+  assert.equal(open("6").data.launcher, "print", "tmux turned off");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "background"));
+
+  const bg = open("6");
+
+  assert.equal(bg.data.launcher, "background");
+  assert.equal(open("6", "print").data.launcher, "print", "--launcher wins over the setting");
+  assert.equal(
+    readFileSync(tmuxLog, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("new-window")).length,
+    1,
+  );
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "screen"));
+  start("8", { worktree: true });
+  assert.match(open("8").error ?? "", /session.launcher/);
+});
+
 test("the background launcher runs a session with no one attached and keeps its output with the task", (t) => {
   const { home, start, open } = setup(t);
 
@@ -308,6 +338,26 @@ test("lth work done closes the task's tmux window when it is in the worktree, an
     .filter((l) => l.startsWith("kill-window"));
 
   assert.deepEqual(kills, ["kill-window -t @1"], "only the window named lth-6 in the worktree");
+});
+
+test("lth work done closes the task's window when any of its panes is in the worktree, once", (t) => {
+  const { home, worktrees, tmuxLog, start, remove, toDone } = setup(t);
+  const path = join(worktrees, "feat", "6-task-6");
+  const windows = join(home, "windows.txt");
+
+  start("6", { worktree: true });
+  toDone("6");
+  process.env.FAKE_TMUX_WINDOWS = windows;
+  t.after(() => delete process.env.FAKE_TMUX_WINDOWS);
+  writeFileSync(windows, [`@1\tlth-6\t${home}`, `@1\tlth-6\t${path}`, `@1\tlth-6\t${join(path, "src")}`].join("\n") + "\n");
+
+  assert.equal(remove("6").data.window, "closed");
+
+  const kills = readFileSync(tmuxLog, "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("kill-window"));
+
+  assert.deepEqual(kills, ["kill-window -t @1"]);
 });
 
 test("lth work done with no window of the task, or no tmux server, closes nothing and says so", (t) => {

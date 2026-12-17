@@ -64,6 +64,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The orchestrating session (#63, ADR 0017): an `lth-orchestrate` skill that starts tasks in their own worktree and
+  session on the user's word, waits on them and delivers them. `lth status --wait [--timeout <s>]` returns once a task
+  is built (once its session reported on the branch's HEAD), is blocked, has an open decision (a `[blocking]` line in
+  its work file, or a review decision), waits for a preview raised in its session, or has a background session that
+  ended with an answer unread, each said once, and raises a system notification naming the task and its tmux window
+  or background session (`notify.command` in the user's settings, `none` to turn it off; `notify-send` or `osascript`
+  by default). `lth work send <issue> --file <f>` takes the user's answer to the task's session, and `--ci` a CI
+  failure caused by the change on the pushed commit, moving the task back to building; the session reads them with
+  `lth work wait <issue>`, or through `lth resume` in its worktree. A background session that has ended is opened
+  again. The build skill now stops at built in a task session, reports and waits for what comes back.
+  `lth work open` takes its launcher from `session.launcher` in the user's settings: `tmux` by default (a window
+  inside tmux, the command printed outside it), `background` or `print` to work without tmux; `--launcher` still
+  wins.
+
 - `lth pr checks` says, with a failure, where its base stands: how many commits the branch is behind it and which
   failing checks are red on the base's last commit too, and classifies it (`stale-base`, `red-on-base`,
   `red-after-rerun`, or `unknown` to read). `--rerun` starts a failure's failed jobs again, once per commit, recorded

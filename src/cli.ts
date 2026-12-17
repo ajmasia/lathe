@@ -18,6 +18,7 @@ import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
 import { isLens, parseDeclined, reviewTask } from "./review.ts";
 import { board } from "./status.ts";
+import { sendTo, waitFor, waitStatus } from "./orchestrate.ts";
 import { refuseInTaskSession, reportTask } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
@@ -228,17 +229,17 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
     summary:
-      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
-    values: ["after", "summary-file", "approve", "launcher"],
-    flags: ["force", "worktree", "apart"],
+      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
+    values: ["after", "summary-file", "approve", "launcher", "file", "timeout"],
+    flags: ["force", "worktree", "apart", "ci"],
     positional: 3,
     run: ([action, issue, state], options) => {
       const cwd = process.cwd();
       const home = process.env.HOME || homedir();
       const usage =
-        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push [<issue>] | lth work report [<issue>] | lth work close <issue> | lth work done <issue>";
+        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push [<issue>] | lth work report [<issue>] | lth work send <issue> | lth work wait <issue> | lth work close <issue> | lth work done <issue>";
 
       if (action === "start" && issue !== undefined && state === undefined)
         return startTask(trackerFor(cwd), issue, cwd, options.values.after, options.flags.worktree === true, options.flags.apart === true);
@@ -253,6 +254,17 @@ const commands: Command[] = [
       }
 
       if (action === "done" && issue !== undefined && state === undefined) return done(removeWorktree(cwd, repoIdentity(cwd).id, issue));
+
+      if (action === "send" && issue !== undefined && state === undefined)
+        return sendTo(() => forgeFor(cwd), adapterFor(), cwd, issue, { file: options.values.file, ci: options.flags.ci === true });
+
+      if (action === "wait" && issue !== undefined && state === undefined) {
+        const timeout = Number(options.values.timeout ?? 1800);
+
+        if (!Number.isFinite(timeout) || timeout < 0) return fail("--timeout takes seconds", `lth work wait ${issue} --timeout 1800`);
+
+        return waitFor(cwd, issue, timeout);
+      }
 
       if (action === "move" && issue !== undefined && state !== undefined)
         return moveCommand(issue, state, cwd, () => trackerFor(cwd), options.values.approve);
@@ -279,12 +291,22 @@ const commands: Command[] = [
   },
   {
     name: "status",
-    usage: "lth status [--local]",
-    summary: "every task at a glance: its state, worktree, pull request, CI and whether it waits for the user; --local skips the forge",
-    flags: ["local"],
+    usage: "lth status [--local] [--wait [--timeout <s>]]",
+    summary:
+      "every task at a glance: its state, worktree, pull request, CI and whether it waits for the user; --local skips the forge; --wait returns once a task waits for the user with something new (built, blocked, an open decision, a preview) and notifies them, naming its window or session",
+    flags: ["local", "wait"],
+    values: ["timeout"],
     run: (_args, options) => {
       const cwd = process.cwd();
       const { id } = repoIdentity(cwd);
+
+      if (options.flags.wait) {
+        const timeout = Number(options.values.timeout ?? 1800);
+
+        if (!Number.isFinite(timeout) || timeout < 0) return fail("--timeout takes seconds", "lth status --wait --timeout 1800");
+
+        return waitStatus(id, { timeout });
+      }
 
       return done(board(options.flags.local ? undefined : forgeFor(cwd), id));
     },

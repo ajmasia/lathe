@@ -13,7 +13,8 @@ What it aims for:
   checked for secrets and private details, and shown to you before they are published.
 - **Small.** Code only where an agent's instructions are not enough: guarantees, tested mechanics
   (git, tracker, forge) and state across sessions. Everything else is a skill.
-- **Parallel work in worktrees**, as a first step towards running several tasks at once.
+- **Parallel work in worktrees**: each task in its own worktree and session, followed from one orchestrating
+  session that tells you when a task waits for you.
 
 See [docs/prior-art.md](docs/prior-art.md) for where the ideas come from.
 The decisions taken so far are in [docs/decisions](docs/decisions/README.md).
