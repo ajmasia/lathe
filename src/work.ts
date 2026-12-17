@@ -26,6 +26,7 @@ import {
 } from "./task.ts";
 import { addWorktree, checkLimit, overlaps, pickPort, prepare } from "./worktree.ts";
 import { wikiIndex } from "./vault.ts";
+import { unread } from "./orchestrate.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -253,6 +254,9 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
   // Out of blocked with rounds counted: moved, but the count starts again only with the user's approval (#43).
   const preview = unblockPreview(dir, repo, issue, task);
 
+  // A preview raised in the task's session waits for the user: lth status --wait says so until it is approved.
+  appendEvent(dir, { event: "preview", what: `unblock to ${to}`, hash: preview.hash });
+
   return act(
     "moved, but the judge's and the review's round counts were kept: show the user what blocked it and this move; the counts start again only with their approval",
     `after the user's OK: lth work move ${issue} ${to} --approve ${preview.hash}`,
@@ -373,6 +377,7 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
 
   const files = taskFiles(dir);
   const wiki = wikiIndex(cwd);
+  const inbox = unread(dir);
   const work = existsSync(files.work) ? readFileSync(files.work, "utf8") : "";
   const criteria = section(work, "Criteria")
     .split("\n")
@@ -387,5 +392,7 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
     step: nextStep(state),
     // The project wiki's index, for the build and grill skills to read before working.
     ...(wiki ? { wiki } : {}),
+    // What the orchestrating session sent and the task's session has not read: lth work wait reads it.
+    ...(inbox.length > 0 ? { inbox } : {}),
   });
 }

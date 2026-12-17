@@ -257,7 +257,8 @@ const inFolder = (path: string, folder: string) => {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
 
-const alive = (pid: number) => {
+/** Whether a process runs: a zombie, ended but not reaped, does not. */
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
   } catch (e) {

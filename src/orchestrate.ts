@@ -1,0 +1,332 @@
+/**
+ * The orchestrating session's side of ADR 0017: what a task waits for, `lth status --wait` and its
+ * notification, and the channel that takes an answer or a CI failure back to a task's session
+ * (`lth work send`, `lth work wait`).
+ */
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentAdapter } from "./agent/adapter.ts";
+import { getValue, readUserConfig } from "./config.ts";
+import type { Forge } from "./contract.ts";
+import { prChecks } from "./deliver.ts";
+import { repoIdentity } from "./identity.ts";
+import { act, done, LthError, type Result } from "./output.ts";
+import { repoStateDir } from "./paths.ts";
+import { LENSES, readReview } from "./review.ts";
+import { moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
+import { alive, listTasks, openTask } from "./worktree.ts";
+
+type Reason = "built" | "blocked" | "decision" | "preview";
+
+/** Where the user finds a task's session: its tmux window, its background session and log, or neither. */
+interface Where {
+  window?: string;
+  session?: number;
+  log?: string;
+}
+
+export interface Waiting {
+  issue: string;
+  title: string;
+  reason: Reason;
+  detail: string;
+  where: Where;
+}
+
+type TaskEvent = { at: string; event: string; [key: string]: unknown };
+
+function eventsOf(dir: string): TaskEvent[] {
+  const file = taskFiles(dir).events;
+
+  if (!existsSync(file)) return [];
+
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((l) => {
+      try {
+        return [JSON.parse(l) as TaskEvent];
+      } catch {
+        return [];
+      }
+    });
+}
+
+const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+
+/** The task's session, from the last time it was opened. */
+function whereOf(dir: string, issue: string): Where {
+  const opened = eventsOf(dir).findLast((e) => e.event === "opened");
+
+  if (opened?.launcher === "tmux") return { window: `lth-${issue}` };
+
+  if (opened?.launcher === "background")
+    return { ...(typeof opened.pid === "number" ? { session: opened.pid } : {}), log: join(dir, "session.log") };
+
+  return {};
+}
+
+/**
+ * What the task waits for from the user, each with a key that changes only when it is new: an arrival
+ * at built or blocked (the move that brought it), an open decision (a `[blocking]` line in its work file
+ * or a review decision for the user) and a preview raised in its session and not approved yet.
+ */
+export function waitingOf(dir: string, task: TaskState): { reason: Reason; detail: string; key: string }[] {
+  const events = eventsOf(dir);
+  const found: { reason: Reason; detail: string; key: string }[] = [];
+
+  if (task.state === "built" || task.state === "blocked") {
+    const arrived = events.findLast((e) => e.event === "moved" && e.to === task.state);
+
+    found.push({
+      reason: task.state,
+      detail: task.state === "built" ? "built: ready to deliver" : `blocked, from ${task.before ?? "an earlier state"}`,
+      key: `${task.state}:${arrived?.at ?? task.updatedAt}`,
+    });
+  }
+
+  const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
+
+  for (const line of section(work, "Decisions").split("\n")) {
+    if (/\[blocking\]/.test(line)) {
+      const text = line.replace(/^\s*[-*]\s*/, "").trim();
+
+      found.push({ reason: "decision", detail: text, key: `decision:${digest(text)}` });
+    }
+  }
+
+  for (const lens of LENSES) {
+    for (const f of readReview(dir, lens)?.findings ?? []) {
+      if (f.kind === "decision") found.push({ reason: "decision", detail: `${lens} review: ${f.title}`, key: `decision:${f.id}` });
+    }
+  }
+
+  const approved = new Set(events.filter((e) => e.event === "rounds-reset").map((e) => e.hash));
+
+  for (const e of events) {
+    if (e.event === "preview" && typeof e.hash === "string" && !approved.has(e.hash))
+      found.push({ reason: "preview", detail: `${String(e.what ?? "a preview")}: approve hash ${e.hash}`, key: `preview:${e.hash}` });
+  }
+
+  return found;
+}
+
+const seenFile = (repoId: string) => join(repoStateDir(repoId), "orchestrator.json");
+
+function readSeen(repoId: string): Set<string> {
+  try {
+    return new Set((JSON.parse(readFileSync(seenFile(repoId), "utf8")) as { seen: string[] }).seen);
+  } catch {
+    return new Set();
+  }
+}
+
+/** What waits now that was not said before, every open task in order. */
+function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string })[] {
+  return listTasks(repoId)
+    .filter(({ task }) => task.state !== "done")
+    .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }))
+    .flatMap(({ dir, task }) =>
+      waitingOf(dir, task)
+        .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
+        .filter((w) => !seen.has(w.key))
+        .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), ...w })),
+    );
+}
+
+/** The user's notifier as a command: theirs in `notify.command`, else the system's own, or none. */
+function notifier(title: string, body: string): string[] | "none" | undefined {
+  const raw = getValue(readUserConfig(), "notify.command");
+
+  if (raw === "none") return "none";
+
+  if (typeof raw === "string" && raw.trim() !== "") return [...raw.trim().split(/\s+/), title, body];
+
+  if (process.platform === "linux") return ["notify-send", title, body];
+
+  if (process.platform === "darwin") {
+    const quote = (s: string) => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+
+    return ["osascript", "-e", `display notification ${quote(body)} with title ${quote(title)}`];
+  }
+
+  return undefined;
+}
+
+/** A system notification: whether it was shown, and why not when it was not. Never fails the command. */
+export function notify(title: string, body: string): { notified: boolean; reason?: string } {
+  const command = notifier(title, body);
+
+  if (command === "none") return { notified: false, reason: "notify.command is none" };
+
+  if (!command)
+    return { notified: false, reason: `no notifier for ${process.platform}: set one with lth config --user set notify.command <cmd>` };
+
+  const r = spawnSync(command[0]!, command.slice(1), { encoding: "utf8", timeout: 10_000 });
+
+  if (r.status === 0) return { notified: true };
+
+  return {
+    notified: false,
+    reason: `${command[0]} could not run (${(r.error?.message || r.stderr || `exit ${r.status}`).trim().split("\n")[0]}): set notify.command with lth config --user set`,
+  };
+}
+
+const whereText = (w: Where) =>
+  w.window ? `window ${w.window}` : w.log ? `background session${w.session ? ` ${w.session}` : ""}, log ${w.log}` : "no session opened";
+
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * `lth status --wait [--timeout <s>]`: returns once a task waits for the user with something not said
+ * before (built, blocked, an open decision, a preview), and raises a system notification naming each
+ * task and its window or session. Nothing new by the timeout: exit 3, to wait again.
+ */
+export function waitStatus(repoId: string, opts: { timeout: number }): Result {
+  const interval = Number(process.env.LTH_POLL_MS) || 2000;
+  const deadline = Date.now() + opts.timeout * 1000;
+
+  for (;;) {
+    const seen = readSeen(repoId);
+    const found = newWaits(repoId, seen);
+
+    if (found.length > 0) {
+      found.forEach((w) => seen.add(w.key));
+      writeFileSync(seenFile(repoId), JSON.stringify({ seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
+
+      const waits: Waiting[] = found.map((w) => ({ issue: w.issue, title: w.title, reason: w.reason, detail: w.detail, where: w.where }));
+      const body = waits.map((w) => `task ${w.issue} (${w.reason}: ${w.detail}) in ${whereText(w.where)}`).join("\n");
+      const shown = notify(`lathe: ${waits.length === 1 ? "a task waits" : `${waits.length} tasks wait`} for you`, body);
+
+      return done({ waits, ...shown });
+    }
+
+    if (Date.now() + interval > deadline) return act("no task waits for the user yet", "wait again: lth status --wait");
+
+    sleep(interval);
+  }
+}
+
+interface Message {
+  n: number;
+  at: string;
+  kind: "answer" | "ci";
+  text: string;
+  failing?: string[];
+  pr?: string;
+}
+
+const inboxFile = (dir: string) => join(dir, "inbox.jsonl");
+const readFile = (dir: string) => join(dir, "inbox.read");
+
+function messages(dir: string): Message[] {
+  if (!existsSync(inboxFile(dir))) return [];
+
+  return readFileSync(inboxFile(dir), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as Message);
+}
+
+const lastRead = (dir: string) => (existsSync(readFile(dir)) ? Number(readFileSync(readFile(dir), "utf8")) || 0 : 0);
+
+/** What was sent to the task and its session has not read yet. */
+export function unread(dir: string): Message[] {
+  const read = lastRead(dir);
+
+  return messages(dir).filter((m) => m.n > read);
+}
+
+function taskOf(cwd: string, issue: string): { dir: string; task: TaskState } {
+  const dir = taskDir(repoIdentity(cwd).id, issue);
+  const task = readState(dir);
+
+  if (!task) throw new LthError(`no task for ${issue}`, `start it with lth work start ${issue} --worktree`, 3);
+
+  return { dir, task };
+}
+
+/** The CI failure caused by the change, from the forge now; anything else is refused with its reason. */
+function ciFailure(forge: Forge, cwd: string, issue: string): { failing: string[]; pr: string } {
+  const r = prChecks(forge, cwd, { issue, wait: false, timeout: 1, missingAfter: 600, rerun: false });
+  const data = (r.data ?? {}) as { state?: string; cause?: string; checks?: { name: string; state: string }[]; pr?: { number: string } };
+
+  if (data.state !== "failing")
+    throw new LthError(`CI is ${data.state ?? "not known"}: no failure to send`, r.hint ?? "lth pr checks says where it stands", 3);
+
+  if (["stale-base", "red-on-base", "rerun-starting"].includes(data.cause ?? ""))
+    throw new LthError(`the failure is ${data.cause}, not the change's`, r.hint ?? "", 3);
+
+  return { failing: (data.checks ?? []).filter((c) => c.state === "failure").map((c) => c.name), pr: data.pr?.number ?? "" };
+}
+
+/**
+ * `lth work send <issue> --file <f> | --ci [--file <f>]`: from the orchestrating session to the task's
+ * own session: the user's answer, or a CI failure caused by the change (the task goes back to building).
+ * A background session that has ended is opened again, and finds it through `lth resume`.
+ */
+export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, issue: string, opts: { file?: string; ci: boolean }): Result {
+  const { dir, task } = taskOf(cwd, issue);
+
+  if (task.state === "done") return act(`task ${issue} is done: its session is gone`, "nothing to send");
+
+  if (!opts.ci && opts.file === undefined) throw new LthError("an answer needs its text", `lth work send ${issue} --file <f>`);
+
+  const text = opts.file !== undefined ? readFileSync(opts.file, "utf8") : "";
+  // The forge only for a CI failure: an answer reaches a task whatever its tracker.
+  const ci = opts.ci ? ciFailure(forge(), cwd, issue) : undefined;
+
+  if (ci && !["building", "built", "in_review"].includes(task.state))
+    return act(`task ${issue} is ${task.state}: a CI failure goes back to a task in review`, `lth resume ${issue}`);
+
+  const n = (messages(dir).at(-1)?.n ?? 0) + 1;
+  const message: Message = { n, at: new Date().toISOString(), kind: ci ? "ci" : "answer", text, ...(ci ?? {}) };
+
+  appendFileSync(inboxFile(dir), JSON.stringify(message) + "\n", { mode: 0o600 });
+
+  if (ci && task.state === "in_review") moveTask(dir, "building");
+
+  const opened = eventsOf(dir).findLast((e) => e.event === "opened");
+  let delivered = "queued: the task's session reads it with lth work wait";
+
+  if (opened?.launcher === "tmux") delivered = "waiting session";
+
+  if (opened?.launcher === "background") {
+    if (typeof opened.pid === "number" && alive(opened.pid)) delivered = "waiting session";
+    else {
+      openTask(agent, repoIdentity(cwd).id, issue, "background");
+      delivered = "reopened";
+    }
+  }
+
+  return done({ sent: message, delivered, task: readState(dir) });
+}
+
+/**
+ * `lth work wait <issue> [--timeout <s>]`: in the task's session, what the orchestrating session sent
+ * and it has not read yet, marked read; nothing by the timeout: exit 3, to wait again.
+ */
+export function waitFor(cwd: string, issue: string, timeout: number): Result {
+  const { dir } = taskOf(cwd, issue);
+  const interval = Number(process.env.LTH_POLL_MS) || 2000;
+  const deadline = Date.now() + timeout * 1000;
+
+  for (;;) {
+    const got = unread(dir);
+
+    if (got.length > 0) {
+      writeFileSync(readFile(dir), String(got.at(-1)!.n), { mode: 0o600 });
+
+      return done({
+        messages: got,
+        next: got.some((m) => m.kind === "ci") ? "fix the failure, then judge, review and report again" : "go on with the answer",
+      });
+    }
+
+    if (Date.now() + interval > deadline) return act(`nothing sent to task ${issue} yet`, `wait again: lth work wait ${issue}`);
+
+    sleep(interval);
+  }
+}

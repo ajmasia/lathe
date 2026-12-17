@@ -1,0 +1,437 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentAdapter } from "../src/agent/adapter.ts";
+import { claude } from "../src/agent/claude.ts";
+import { setValue, updateUserConfig } from "../src/config.ts";
+import type { RawIssue } from "../src/contract.ts";
+import { createPr, pushTask } from "../src/deliver.ts";
+import { notify, sendTo, waitFor, waitStatus } from "../src/orchestrate.ts";
+import { done } from "../src/output.ts";
+import { reportTask } from "../src/sessions.ts";
+import { appendEvent } from "../src/task.ts";
+import { openTask, removeWorktree, type Launcher } from "../src/worktree.ts";
+import { resumeTask, startTask } from "../src/work.ts";
+import { ask, call, cycle, issueOf, prBody, REPO_ID } from "./harness.ts";
+import { git, tempDir } from "./helpers.ts";
+
+type T = Parameters<typeof tempDir>[0];
+
+const second = (): RawIssue => ({
+  ...issueOf(),
+  id: "7",
+  title: "Second task",
+  url: "https://github.com/owner/repo/issues/7",
+  labels: ["type/feature", "area/core"],
+});
+
+/**
+ * The cycle's repo with two issues (6 and 7), a fake tmux and the agent's stand-in first on PATH, and a
+ * stand-in notifier as the user's `notify.command`: each call's arguments, one per line, in `notified`.
+ */
+function orchestrator(t: T) {
+  const c = cycle(t, [issueOf(), second()]);
+  const bin = join(tempDir(t), "bin");
+  const tmuxLog = join(bin, "..", "tmux.log");
+  const notified = join(bin, "..", "notified.log");
+
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "tmux"),
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\nif [ "$1" = list-windows ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\n`,
+    {
+      mode: 0o755,
+    },
+  );
+  writeFileSync(join(bin, "notify"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${notified}'\nprintf -- '--\\n' >> '${notified}'\n`, {
+    mode: 0o755,
+  });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  updateUserConfig((doc) => setValue(doc, "notify.command", join(bin, "notify")));
+
+  /** The agent's adapter, its background session a process that waits a minute in the worktree. */
+  const agent: AgentAdapter = { ...claude, backgroundCommand: () => [process.execPath, "-e", "setTimeout(() => {}, 60000)"] };
+
+  const start = (issue: string) => call(() => startTask(c.mem.hub, issue, c.repo, undefined, true));
+  const open = (issue: string, launcher: Launcher) => call(() => done(openTask(agent, REPO_ID, issue, launcher)));
+  const wt = (issue: string): string => c.state(issue).worktree;
+  const wait = (timeout = 0) => call(() => waitStatus(REPO_ID, { timeout }));
+
+  const send = (issue: string, opts: { text?: string; ci?: boolean } = {}) => {
+    const file = join(c.home, `send-${issue}.md`);
+
+    if (opts.text !== undefined) writeFileSync(file, opts.text);
+
+    return call(() =>
+      sendTo(() => c.mem.hub, agent, c.repo, issue, { file: opts.text !== undefined ? file : undefined, ci: opts.ci === true }),
+    );
+  };
+
+  const inbox = (issue: string, timeout = 0) => call(() => waitFor(wt(issue), issue, timeout));
+  const notes = () => (existsSync(notified) ? readFileSync(notified, "utf8") : "");
+
+  const commitIn = (issue: string, file: string) => {
+    writeFileSync(join(wt(issue), file), `${file}\n`);
+    git(wt(issue), c.env, "add", file);
+    git(wt(issue), c.env, "commit", "-q", "-m", `feat(forge): ${file}`);
+  };
+
+  /** Task `issue` built in its worktree: criteria checked, a commit, moved to built with evidence. */
+  const built = (issue: string) => {
+    c.criteria(issue);
+    commitIn(issue, `${issue}.txt`);
+    c.move(issue, "aligned", "building", "built");
+    writeFileSync(
+      join(c.dir(issue), "work.md"),
+      `# ${issue}\n\n## Criteria\n\n- [x] It ships.\n- [x] It says so.\n\n## Evidence\n\nnode --test passed.\n\n## Decisions\n\nnone\n`,
+    );
+  };
+
+  /** Judged and reviewed clean on its worktree's HEAD, then reported by its session. */
+  const reported = (issue: string) => {
+    assert.equal(c.judge({}, issue, wt(issue)).code, 0);
+    assert.equal(c.review("code", [], {}, {}, issue, wt(issue)).code, 0);
+    assert.equal(c.review("security", [], {}, {}, issue, wt(issue)).code, 0);
+    assert.equal(call(() => reportTask(wt(issue))).code, 0);
+  };
+
+  return { ...c, tmuxLog, agent, start, open, wt, wait, send, inbox, notes, commitIn, built, reported };
+}
+
+test("lth status --wait returns a task that reached built or blocked, once, and times out when nothing new waits", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.start("7");
+
+  assert.equal(o.wait().code, 3, "nothing waits yet");
+
+  o.built("6");
+
+  const first = o.wait();
+
+  assert.equal(first.code, 0, JSON.stringify(first));
+  assert.deepEqual(
+    first.data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
+    [["6", "built"]],
+  );
+  assert.equal(o.wait().code, 3, "the same thing is not said twice");
+
+  o.criteria("7");
+  o.move("7", "aligned", "blocked");
+
+  assert.deepEqual(
+    o.wait().data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
+    [["7", "blocked"]],
+  );
+
+  // Back to building and built again: a new arrival, said again.
+  o.move("6", "building", "built");
+  assert.deepEqual(
+    o.wait().data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
+    [["6", "built"]],
+  );
+});
+
+test("lth status --wait returns an open decision: a blocking line in the work file or a review decision for the user", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [blocking] Ship to everyone or to the team first?\n");
+
+  const r = o.wait();
+
+  assert.equal(r.data.waits[0].reason, "decision");
+  assert.match(r.data.waits[0].detail, /everyone or to the team/);
+  assert.equal(o.wait().code, 3);
+
+  o.commitIn("6", "a.txt");
+  o.move("6", "built");
+  o.wait();
+
+  const decision = {
+    title: "Should the flag default on?",
+    severity: "P2",
+    kind: "decision",
+    quote: { path: "a.txt", line: 1, text: "a.txt" },
+    confirm: "read a.txt",
+    scenario: "a user upgrades",
+  };
+
+  o.review("code", [decision], {}, {}, "6", o.wt("6"));
+
+  const found = o.wait();
+
+  assert.equal(found.code, 0, JSON.stringify(found));
+  assert.equal(found.data.waits[0].reason, "decision");
+  assert.match(found.data.waits[0].detail, /flag default on/);
+});
+
+test("lth status --wait returns a preview raised in a task's session until the user approves it", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  appendEvent(o.dir("6"), { event: "judged", round: 3 });
+  writeFileSync(join(o.dir("6"), "state.json"), JSON.stringify({ ...o.state("6"), judgeRounds: 3 }));
+  o.move("6", "blocked");
+  o.wait();
+
+  const unblock = o.move("6", "building");
+
+  assert.equal(unblock.code, 3);
+
+  const r = o.wait();
+
+  assert.equal(r.data.waits[0].reason, "preview");
+  assert.match(r.data.waits[0].detail, new RegExp(unblock.data.hash));
+
+  assert.equal(o.move("6", "building", { approve: unblock.data.hash }).code, 0);
+  assert.equal(o.wait().code, 3, "an approved preview no longer waits");
+});
+
+test("the notification names the task and its tmux window, or its background session and log", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.start("7");
+  o.open("6", "tmux");
+  o.open("7", "background");
+  o.built("6");
+
+  const r = o.wait();
+
+  assert.equal(r.data.waits[0].where.window, "lth-6");
+  assert.equal(r.data.notified, true);
+  assert.match(o.notes(), /task 6/);
+  assert.match(o.notes(), /window lth-6/);
+
+  o.criteria("7");
+  o.move("7", "aligned", "blocked");
+
+  const bg = o.wait();
+
+  assert.match(o.notes(), /task 7/);
+  assert.match(o.notes(), new RegExp(`background session.*${bg.data.waits[0].where.log.replaceAll("/", "\\/")}`));
+});
+
+test("the notification is skipped with notify.command none, and a command that cannot run is a warning", (t) => {
+  const o = orchestrator(t);
+
+  updateUserConfig((doc) => setValue(doc, "notify.command", "none"));
+  assert.deepEqual(notify("lathe", "task 6 is built"), { notified: false, reason: "notify.command is none" });
+
+  updateUserConfig((doc) => setValue(doc, "notify.command", join(o.home, "no-such-notifier")));
+
+  const r = notify("lathe", "task 6 is built");
+
+  assert.equal(r.notified, false);
+  assert.match(r.reason!, /could not run/);
+  assert.equal(o.notes(), "");
+});
+
+test("an answer sent from the orchestrating session reaches the task's session once, and lth resume shows it until read", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.open("6", "tmux");
+
+  assert.equal(o.inbox("6").code, 3, "nothing sent yet");
+
+  const sent = o.send("6", { text: "Ship to the team first.\n" });
+
+  assert.equal(sent.code, 0, JSON.stringify(sent));
+  assert.match(call(() => resumeTask("6", o.wt("6"))).data.inbox[0].text, /team first/);
+
+  const got = o.inbox("6");
+
+  assert.equal(got.code, 0);
+  assert.equal(got.data.messages[0].kind, "answer");
+  assert.match(got.data.messages[0].text, /team first/);
+  assert.equal(o.inbox("6").code, 3, "read once");
+  assert.equal(call(() => resumeTask("6", o.wt("6"))).data.inbox, undefined);
+  assert.equal(o.send("6").code, 1, "an answer needs its text");
+});
+
+test("an answer to a background session that has ended opens it again; one still running is not opened twice", (t) => {
+  const o = orchestrator(t);
+  const opened = () =>
+    o
+      .events("6")
+      .split("\n")
+      .filter((l) => l.includes('"opened"')).length;
+
+  o.start("6");
+  o.open("6", "background");
+  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+  assert.equal(opened(), 1);
+
+  // Its session ended: a pid that runs no more.
+  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
+
+  const r = o.send("6", { text: "no" });
+
+  assert.equal(r.data.delivered, "reopened");
+  assert.equal(opened(), 3);
+  call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
+});
+
+test("a CI failure caused by the change goes back to the task's session and moves it back to building", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.open("6", "tmux");
+  o.built("6");
+  o.reported("6");
+  assert.equal(call(() => pushTask(o.repo, o.home, false, "6")).code, 0);
+
+  const file = join(o.home, "pr.md");
+
+  writeFileSync(file, prBody());
+
+  const pr = (approve?: string) =>
+    call(() =>
+      createPr(
+        o.mem.hub,
+        o.mem.hub,
+        { title: "feat(forge): ship", file, draft: false, approve, attribution: claude.attribution, issue: "6" },
+        o.repo,
+        o.home,
+        ask,
+      ),
+    );
+
+  assert.equal(pr(pr().data.hash).code, 0);
+
+  const sha = git(o.wt("6"), o.env, "rev-parse", "HEAD");
+
+  o.mem.pulls[0]!.headSha = sha;
+  o.mem.checks[sha] = [{ name: "test", state: "success" }];
+  assert.equal(o.send("6", { ci: true }).code, 3, "green: nothing to send");
+
+  o.mem.checks[sha] = [{ name: "test", state: "failure", url: "https://ci.example/1" }];
+
+  const r = o.send("6", { ci: true, text: "The new test fails on Node 24.\n" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(o.state("6").state, "building");
+
+  const got = o.inbox("6");
+
+  assert.equal(got.data.messages[0].kind, "ci");
+  assert.deepEqual(got.data.messages[0].failing, ["test"]);
+  assert.match(got.data.messages[0].text, /Node 24/);
+});
+
+test("a CI failure that is not the change's is not sent: red on the base too", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.built("6");
+  o.reported("6");
+  call(() => pushTask(o.repo, o.home, false, "6"));
+
+  const file = join(o.home, "pr.md");
+
+  writeFileSync(file, prBody());
+
+  const pr = (approve?: string) =>
+    call(() =>
+      createPr(
+        o.mem.hub,
+        o.mem.hub,
+        { title: "feat(forge): ship", file, draft: false, approve, attribution: claude.attribution, issue: "6" },
+        o.repo,
+        o.home,
+        ask,
+      ),
+    );
+
+  pr(pr().data.hash);
+
+  const sha = git(o.wt("6"), o.env, "rev-parse", "HEAD");
+  const base = git(o.repo, o.env, "rev-parse", "main");
+
+  o.mem.pulls[0]!.headSha = sha;
+  o.mem.checks[sha] = [{ name: "test", state: "failure" }];
+  o.mem.checks[base] = [{ name: "test", state: "failure" }];
+  o.mem.bases.main = { baseSha: base, behindBy: 0 };
+
+  const r = o.send("6", { ci: true });
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /red-on-base/);
+  assert.equal(o.state("6").state, "in_review");
+});
+
+test("end to end: two tasks from the orchestrator, one built and delivered, one blocked on a decision answered through it", (t) => {
+  const o = orchestrator(t);
+  const windows = join(o.home, "windows.txt");
+
+  process.env.FAKE_TMUX_WINDOWS = windows;
+  t.after(() => delete process.env.FAKE_TMUX_WINDOWS);
+
+  // The orchestrator starts both, on the user's word, each in its own worktree and window.
+  for (const issue of ["6", "7"]) {
+    assert.equal(o.start(issue).code, 0);
+    assert.equal(o.open(issue, "tmux").data.launcher, "tmux");
+  }
+
+  writeFileSync(windows, `@1\tlth-6\t${o.wt("6")}\n@2\tlth-7\t${o.wt("7")}\n`);
+
+  // Task 7's session records a decision it cannot take; task 6's builds and reports.
+  o.criteria("7");
+  o.move("7", "aligned", "building");
+  writeFileSync(join(o.dir("7"), "work.md"), "# 7\n\n## Decisions\n\n- [blocking] Keep the old flag?\n");
+  o.built("6");
+  o.reported("6");
+
+  const waits = o
+    .wait()
+    .data.waits.map((w: { issue: string; reason: string; where: { window?: string } }) => [w.issue, w.reason, w.where.window]);
+
+  assert.deepEqual(waits, [
+    ["6", "built", "lth-6"],
+    ["7", "decision", "lth-7"],
+  ]);
+  assert.match(o.notes(), /task 6.*built.*window lth-6/s);
+  assert.match(o.notes(), /task 7.*decision.*window lth-7/s);
+
+  // The user's answer goes back to task 7's session.
+  assert.equal(o.send("7", { text: "Drop it.\n" }).code, 0);
+  assert.match(o.inbox("7").data.messages[0].text, /Drop it/);
+
+  // The orchestrator delivers task 6 from the main checkout.
+  assert.equal(call(() => pushTask(o.repo, o.home, false, "6")).code, 0);
+
+  const file = join(o.home, "pr.md");
+
+  writeFileSync(file, prBody());
+
+  const pr = (approve?: string) =>
+    call(() =>
+      createPr(
+        o.mem.hub,
+        o.mem.hub,
+        { title: "feat(forge): ship", file, draft: false, approve, attribution: claude.attribution, issue: "6" },
+        o.repo,
+        o.home,
+        ask,
+      ),
+    );
+
+  assert.equal(pr(pr().data.hash).code, 0);
+  assert.equal(o.state("6").state, "in_review");
+
+  // Merged by the user: the task closes and lth work done closes its window.
+  o.move("6", "done");
+
+  const removed = call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
+
+  assert.equal(removed.data.window, "closed");
+  assert.match(readFileSync(o.tmuxLog, "utf8"), /kill-window -t @1/);
+});
