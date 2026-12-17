@@ -4,7 +4,7 @@
  * load then no longer blocks every agent session; the hook still fails closed on its own copy (ADR 0003).
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter, InstallReport } from "./agent/adapter.ts";
 import { git } from "./git.ts";
@@ -180,23 +180,80 @@ export function runtimeNote(root: string = latheRoot): { name: string; ok: boole
   return { name, ok: true, detail: `the read hook runs lathe at ${current.slice(0, 7)}` };
 }
 
+/** Whether the process `pid` still runs: one that ended cannot hold the lock. */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Runs `fn` as the only install or uninstall on the machine: two at once could each prune the copy the other's settings
+ * point at, leaving a hook that cannot start. A lock left by a process that ended is taken.
+ */
+function alone<R>(fn: () => R): R {
+  const lock = join(runtimesDir(), ".install.lock");
+
+  mkdirSync(runtimesDir(), { recursive: true });
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+
+      const pidFile = join(lock, "pid");
+      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : 0;
+      // A lock with no process yet may be one just taken: it is left only once it is old.
+      const ended = pid > 0 ? !running(pid) : Date.now() - statSync(lock).mtimeMs > 10_000;
+
+      if (attempt === 0 && ended) {
+        rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+
+      throw new LthError(
+        `another lth install is running${pid > 0 ? ` (process ${pid})` : ""}`,
+        "wait for it to finish, then run lth install again",
+      );
+    }
+  }
+
+  writeFileSync(join(lock, "pid"), String(process.pid), { mode: 0o600 });
+
+  try {
+    return fn();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
 /** `lth install`: the stable copy, the agent's integration pointing its hook at it, then the copy recorded. */
 export function install(adapter: AgentAdapter): InstallReport & { hook: { commit: string; runs: string; warning?: string } } {
-  const runtime = installRuntime(adapter);
-  const report = adapter.install({ hookBin: runtime.bin });
+  return alone(() => {
+    const runtime = installRuntime(adapter);
+    const report = adapter.install({ hookBin: runtime.bin });
 
-  recordRuntime(runtime);
+    recordRuntime(runtime);
 
-  const dirty = runtime.dirty ? { warning: "this checkout has changes not committed: the hook runs its last commit without them" } : {};
+    const dirty = runtime.dirty ? { warning: "this checkout has changes not committed: the hook runs its last commit without them" } : {};
 
-  return { ...report, hook: { commit: runtime.commit, runs: runtime.bin, ...dirty } };
+    return { ...report, hook: { commit: runtime.commit, runs: runtime.bin, ...dirty } };
+  });
 }
 
 /** `lth uninstall`: the agent's integration, then every copy. */
 export function uninstall(adapter: AgentAdapter): InstallReport {
-  const report = adapter.uninstall();
+  return alone(() => {
+    const report = adapter.uninstall();
 
-  removeRuntimes();
+    removeRuntimes();
 
-  return report;
+    return report;
+  });
 }

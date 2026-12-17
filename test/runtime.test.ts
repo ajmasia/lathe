@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
-import { installRuntime, latheRoot, recordRuntime, removeRuntimes, runtimeNote } from "../src/runtime.ts";
+import { install, installRuntime, latheRoot, recordRuntime, removeRuntimes, runtimeNote } from "../src/runtime.ts";
 import { useHome, withEnv } from "./harness.ts";
 import { lth, makeRepo, tempDir } from "./helpers.ts";
 
@@ -210,4 +210,26 @@ test("review 1: pruning leaves another install's scratch folder alone", (t) => {
     recordRuntime(runtime);
     assert.ok(existsSync(scratch));
   });
+});
+
+test("review 3: one install at a time: a second one is refused while the first holds the lock, and a lock left by a process that ended is taken", (t) => {
+  const { home, env } = useHome(t);
+  const runtimes = join(home, ".local", "share", "lth", "runtime");
+  const lock = join(runtimes, ".install.lock");
+  const settings = join(home, ".claude", "settings.json");
+
+  const hold = (pid: number) => {
+    mkdirSync(lock, { recursive: true });
+    writeFileSync(join(lock, "pid"), String(pid));
+  };
+
+  hold(process.pid);
+  assert.throws(() => withEnv(env, () => install(claude)), /another lth install is running/);
+  assert.ok(!existsSync(settings), "the settings were not touched");
+
+  const ended = spawnSync(process.execPath, ["-e", ""]).pid!;
+
+  hold(ended);
+  assert.equal(withEnv(env, () => install(claude)).changed, true);
+  assert.ok(!existsSync(lock), "released once done");
 });
