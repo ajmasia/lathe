@@ -96,6 +96,33 @@ test("a CI wait counts from the push to the first time CI settled on that commit
   assert.equal(m.fixLoops, 0);
 });
 
+test("a commit pushed again keeps the CI wait of its first push", () => {
+  const events = [
+    at(0, "pushed", { sha: "a" }),
+    at(10, "pushed", { sha: "a" }),
+    at(60, "ci", { sha: "a", state: "failing" }),
+    at(100, "pushed", { sha: "a" }),
+    at(300, "ci", { sha: "a", state: "green" }),
+  ];
+  const m = taskMetrics(events, new Date(Date.UTC(2026, 11, 1, 11)));
+
+  assert.deepEqual(m.ciWaits, [{ sha: "a", seconds: 60, state: "failing" }]);
+  assert.equal(m.fixLoops, 0);
+});
+
+test("a CI wait ends when CI settled on the forge, when it says so, not when lathe saw it", () => {
+  const events = [at(0, "pushed", { sha: "a" }), at(3600, "ci", { sha: "a", state: "green", settledAt: at(180, "x").at })];
+
+  assert.deepEqual(taskMetrics(events, new Date(Date.UTC(2026, 11, 1, 11))).ciWaits, [{ sha: "a", seconds: 180, state: "green" }]);
+});
+
+test("a task never pushed has no CI to measure: its CI figures are not recorded, not zero", () => {
+  const m = taskMetrics([at(0, "started"), moved(10, "new", "done")], new Date(Date.UTC(2026, 11, 1, 11)));
+
+  assert.equal(m.ciWait, null);
+  assert.equal(m.fixLoops, null);
+});
+
 /** A task folder written by hand: its state and its recorded log. */
 function recorded(issue: string, state: string, events: Event[]) {
   const dir = taskDir(REPO_ID, issue);
@@ -181,16 +208,16 @@ test("a push records its commit, and lth pr checks records CI settling on it onc
   c.mem.checks[sha] = [{ name: "test", state: "failure" }];
   c.checks();
   c.checks();
-  c.mem.checks[sha] = [{ name: "test", state: "success" }];
+  c.mem.checks[sha] = [{ name: "test", state: "success", completedAt: "2026-12-01T10:05:00.000Z" }];
   c.checks();
 
   assert.deepEqual(
     log()
       .filter((e) => e.event === "ci")
-      .map((e) => [e.sha, e.state]),
+      .map((e) => [e.sha, e.state, e.settledAt]),
     [
-      [sha, "failing"],
-      [sha, "green"],
+      [sha, "failing", undefined],
+      [sha, "green", "2026-12-01T10:05:00.000Z"],
     ],
   );
 });

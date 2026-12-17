@@ -377,9 +377,26 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       const fromStatus = (s: Record<string, unknown>): CheckRun["state"] =>
         s.state === "success" ? "success" : s.state === "pending" ? "pending" : "failure";
 
+      /** An ISO time from the API's, when it holds one. */
+      const when = (value: unknown, settled: boolean) => {
+        const t = settled && typeof value === "string" ? Date.parse(value) : NaN;
+
+        return Number.isNaN(t) ? {} : { completedAt: new Date(t).toISOString() };
+      };
+
       return [
-        ...runs.map((r) => ({ name: String(r.name), state: fromRun(r), ...(r.html_url ? { url: String(r.html_url) } : {}) })),
-        ...statuses.map((s) => ({ name: String(s.context), state: fromStatus(s), ...(s.target_url ? { url: String(s.target_url) } : {}) })),
+        ...runs.map((r) => ({
+          name: String(r.name),
+          state: fromRun(r),
+          ...(r.html_url ? { url: String(r.html_url) } : {}),
+          ...when(r.completed_at, r.status === "completed"),
+        })),
+        ...statuses.map((s) => ({
+          name: String(s.context),
+          state: fromStatus(s),
+          ...(s.target_url ? { url: String(s.target_url) } : {}),
+          ...when(s.updated_at, fromStatus(s) !== "pending"),
+        })),
       ];
     },
 

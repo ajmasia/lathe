@@ -109,6 +109,8 @@ export interface CheckRun {
   name: string;
   state: "success" | "failure" | "pending" | "skipped";
   url?: string;
+  /** When it settled, as an ISO time, when the forge says so. */
+  completedAt?: string;
 }
 
 export interface Forge {

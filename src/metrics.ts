@@ -69,31 +69,37 @@ function timeInStates(events: Event[], now: Date): Partial<Record<State, number>
   return states;
 }
 
-/** Each pushed commit's first settling of CI, and the pushes that followed a red one. */
+/**
+ * Each pushed commit's first settling of CI, from its first push, and the pushes that followed a red
+ * one. A commit pushed again counts once. CI settles when the forge says it did, else when lth saw it.
+ * A task never pushed, or whose log predates recording the commit, has none: null.
+ */
 function ci(events: Event[]): { waits: CiWait[]; fixLoops: number } | null {
-  const pushes = events.filter((e) => e.event === "pushed");
+  const pushes = events
+    .filter((e) => e.event === "pushed" && typeof e.sha === "string")
+    .filter((e, i, all) => all.findIndex((p) => p.sha === e.sha) === i);
 
-  if (pushes.length > 0 && !pushes.some((e) => typeof e.sha === "string")) return null;
+  if (pushes.length === 0) return null;
 
   const settled = events.filter((e) => e.event === "ci");
   const waits: CiWait[] = [];
   let fixLoops = 0;
-  let previous: Event | undefined;
 
-  for (const push of pushes) {
+  pushes.forEach((push, i) => {
     const pushedAt = Date.parse(push.at);
     const first = settled.find((e) => e.sha === push.sha && Date.parse(e.at) >= pushedAt);
 
-    if (first) waits.push({ sha: String(push.sha), seconds: seconds(push.at, Date.parse(first.at)), state: String(first.state) });
+    if (first) {
+      const end = typeof first.settledAt === "string" ? Date.parse(first.settledAt) : Date.parse(first.at);
 
-    if (previous && previous.sha !== push.sha) {
-      const last = settled.filter((e) => e.sha === previous!.sha && Date.parse(e.at) <= pushedAt).at(-1);
-
-      if (last?.state === "failing") fixLoops++;
+      waits.push({ sha: String(push.sha), seconds: seconds(push.at, Math.max(end, pushedAt)), state: String(first.state) });
     }
 
-    previous = push;
-  }
+    const before = pushes[i - 1];
+    const last = before && settled.filter((e) => e.sha === before.sha && Date.parse(e.at) <= pushedAt).at(-1);
+
+    if (last?.state === "failing") fixLoops++;
+  });
 
   return { waits, fixLoops };
 }

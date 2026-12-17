@@ -612,8 +612,12 @@ export function prChecks(
 
     if (settled || !opts.wait || Date.now() + interval > deadline) {
       // The first time CI settles each way on a commit, for lth metrics' CI waits and fix loops.
-      if (state === "green" || (state === "failing" && !rerunStarting)) {
-        if (!logged(dir, { event: "ci", sha: pr.headSha, state })) appendEvent(dir, { event: "ci", sha: pr.headSha, state });
+      if ((state === "green" || (state === "failing" && !rerunStarting)) && !logged(dir, { event: "ci", sha: pr.headSha, state })) {
+        // When CI itself settled, the last check to finish, when the forge says; lth may see it much later.
+        const times = checks.map((c) => Date.parse(c.completedAt ?? "")).filter((t) => !Number.isNaN(t));
+        const settledAt = times.length > 0 ? { settledAt: new Date(Math.max(...times)).toISOString() } : {};
+
+        appendEvent(dir, { event: "ci", sha: pr.headSha, state, ...settledAt });
       }
 
       if (state === "green") return done(data);
