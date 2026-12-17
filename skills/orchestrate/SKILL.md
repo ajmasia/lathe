@@ -30,7 +30,7 @@ its window or session. Never read another session's window or log to find out.
 
 - Exit 3: nothing new by the timeout. Wait again.
 - Exit 0: `waits` lists each task, why and where. Act on each:
-  - `built`: deliver it (section 4).
+  - `built`: its session reported on the branch's HEAD; deliver it (section 4).
   - `decision`: show the user the decision, from `lth resume <id>` and the task's work file; take the
     answer back (section 3).
   - `preview`: the task's session raised a preview (an unblock): show it to the user and take their OK

@@ -38,10 +38,10 @@ function fakeBin(t: T) {
   const tmuxLog = join(bin, "..", "tmux.log");
 
   mkdirSync(bin);
-  // `list-windows` answers the windows in FAKE_TMUX_WINDOWS, as tmux prints them, when the file is there.
+  // `list-panes` answers the panes in FAKE_TMUX_WINDOWS, as tmux prints them, when the file is there.
   writeFileSync(
     join(bin, "tmux"),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\n[ -n "$FAKE_TMUX_DOWN" ] && exit 1\nif [ "$1" = list-windows ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\nif [ "$1" = display-message ]; then echo "$FAKE_TMUX_SELF"; fi\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\n[ -n "$FAKE_TMUX_DOWN" ] && exit 1\nif [ "$1" = list-panes ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\nif [ "$1" = display-message ]; then echo "$FAKE_TMUX_SELF"; fi\n`,
     { mode: 0o755 },
   );
   writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGENT}" "$@"\n`, { mode: 0o755 });
@@ -308,6 +308,26 @@ test("lth work done closes the task's tmux window when it is in the worktree, an
     .filter((l) => l.startsWith("kill-window"));
 
   assert.deepEqual(kills, ["kill-window -t @1"], "only the window named lth-6 in the worktree");
+});
+
+test("lth work done closes the task's window when any of its panes is in the worktree, once", (t) => {
+  const { home, worktrees, tmuxLog, start, remove, toDone } = setup(t);
+  const path = join(worktrees, "feat", "6-task-6");
+  const windows = join(home, "windows.txt");
+
+  start("6", { worktree: true });
+  toDone("6");
+  process.env.FAKE_TMUX_WINDOWS = windows;
+  t.after(() => delete process.env.FAKE_TMUX_WINDOWS);
+  writeFileSync(windows, [`@1\tlth-6\t${home}`, `@1\tlth-6\t${path}`, `@1\tlth-6\t${join(path, "src")}`].join("\n") + "\n");
+
+  assert.equal(remove("6").data.window, "closed");
+
+  const kills = readFileSync(tmuxLog, "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("kill-window"));
+
+  assert.deepEqual(kills, ["kill-window -t @1"]);
 });
 
 test("lth work done with no window of the task, or no tmux server, closes nothing and says so", (t) => {

@@ -11,10 +11,12 @@ import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
 import type { Forge } from "./contract.ts";
 import { prChecks } from "./deliver.ts";
+import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
 import { LENSES, readReview } from "./review.ts";
+import { readReport } from "./sessions.ts";
 import { moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
 import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
@@ -54,6 +56,19 @@ function eventsOf(dir: string): TaskEvent[] {
     });
 }
 
+/**
+ * When a built task is ready to deliver: a task in its own worktree once its session reported on the
+ * branch's HEAD (the judge and the review ran after the move to built); one without, on the move itself.
+ */
+function builtKey(dir: string, task: TaskState, events: TaskEvent[]): string | undefined {
+  if (!task.worktree) return `built:${events.findLast((e) => e.event === "moved" && e.to === "built")?.at ?? task.updatedAt}`;
+
+  const report = readReport(dir);
+  const head = existsSync(task.worktree) ? git(task.worktree, "rev-parse", "--verify", "--quiet", `refs/heads/${task.branch}`).out : "";
+
+  return report && head && report.head === head ? `built:${report.head}:${report.at}` : undefined;
+}
+
 const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 
 /** The task's session, from the last time it was opened. */
@@ -77,14 +92,20 @@ export function waitingOf(dir: string, task: TaskState): { reason: Reason; detai
   const events = eventsOf(dir);
   const found: { reason: Reason; detail: string; key: string }[] = [];
 
-  if (task.state === "built" || task.state === "blocked") {
-    const arrived = events.findLast((e) => e.event === "moved" && e.to === task.state);
+  if (task.state === "blocked") {
+    const arrived = events.findLast((e) => e.event === "moved" && e.to === "blocked");
 
     found.push({
-      reason: task.state,
-      detail: task.state === "built" ? "built: ready to deliver" : `blocked, from ${task.before ?? "an earlier state"}`,
-      key: `${task.state}:${arrived?.at ?? task.updatedAt}`,
+      reason: "blocked",
+      detail: `blocked, from ${task.before ?? "an earlier state"}`,
+      key: `blocked:${arrived?.at ?? task.updatedAt}`,
     });
+  }
+
+  if (task.state === "built") {
+    const ready = builtKey(dir, task, events);
+
+    if (ready) found.push({ reason: "built", detail: "built: ready to deliver", key: ready });
   }
 
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
@@ -254,9 +275,25 @@ function taskOf(cwd: string, issue: string): { dir: string; task: TaskState } {
 }
 
 /** The CI failure caused by the change, from the forge now; anything else is refused with its reason. */
-function ciFailure(forge: Forge, cwd: string, issue: string): { failing: string[]; pr: string } {
+function ciFailure(forge: Forge, cwd: string, task: TaskState): { failing: string[]; pr: string } {
+  const issue = task.issue;
   const r = prChecks(forge, cwd, { issue, wait: false, timeout: 1, missingAfter: 600, rerun: false });
-  const data = (r.data ?? {}) as { state?: string; cause?: string; checks?: { name: string; state: string }[]; pr?: { number: string } };
+  const data = (r.data ?? {}) as {
+    state?: string;
+    cause?: string;
+    checks?: { name: string; state: string }[];
+    pr?: { number: string; headSha?: string };
+  };
+  const checkout = task.worktree && existsSync(task.worktree) ? task.worktree : cwd;
+  const head = git(checkout, "rev-parse", "--verify", "--quiet", `refs/heads/${task.branch}`).out;
+
+  // A failure on a commit the branch has moved past may be fixed already: it is the pushed commit's to say.
+  if (data.pr?.headSha && head && data.pr.headSha !== head)
+    throw new LthError(
+      `the pull request carries ${data.pr.headSha.slice(0, 7)}, and the branch is at ${head.slice(0, 7)}`,
+      `push the branch first (lth work push ${issue}), then wait for its CI: lth pr checks ${issue} --wait`,
+      3,
+    );
 
   if (data.state !== "failing")
     throw new LthError(`CI is ${data.state ?? "not known"}: no failure to send`, r.hint ?? "lth pr checks says where it stands", 3);
@@ -281,7 +318,7 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
 
   const text = opts.file !== undefined ? readFileSync(opts.file, "utf8") : "";
   // The forge only for a CI failure: an answer reaches a task whatever its tracker.
-  const ci = opts.ci ? ciFailure(forge(), cwd, issue) : undefined;
+  const ci = opts.ci ? ciFailure(forge(), cwd, task) : undefined;
 
   if (ci && !["building", "built", "in_review"].includes(task.state))
     return act(`task ${issue} is ${task.state}: a CI failure goes back to a task in review`, `lth resume ${issue}`);

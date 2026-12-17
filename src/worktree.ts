@@ -389,19 +389,21 @@ function stopOne(pid: number, worktree: string): SessionEnd {
  * task's worktree. A window renamed, moved to another folder or on another server is left alone, and
  * so is the window lth itself runs in.
  */
-/** The task's tmux windows: named `lth-<issue>`, in its worktree; none when tmux does not answer. */
+/** The task's tmux windows: named `lth-<issue>`, with any of their panes in its worktree; none when tmux does not answer. */
 export function taskWindows(issue: string, worktree: string): string[] {
-  const list = spawnSync("tmux", ["list-windows", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
+  const list = spawnSync("tmux", ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
     encoding: "utf8",
   });
 
   if (list.status !== 0 || typeof list.stdout !== "string") return [];
 
-  return list.stdout
+  const ids = list.stdout
     .split("\n")
     .map((l) => l.split("\t"))
     .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree))
     .map(([id]) => id!);
+
+  return [...new Set(ids)];
 }
 
 function closeWindow(issue: string, worktree: string): "closed" | "none" | "left: lth runs in it" {

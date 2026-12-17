@@ -66,7 +66,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - The orchestrating session (#63, ADR 0017): an `lth-orchestrate` skill that starts tasks in their own worktree and
   session on the user's word, waits on them and delivers them. `lth status --wait [--timeout <s>]` returns once a task
-  is built or blocked, has an open decision (a `[blocking]` line in its work file, or a review decision) or waits for
+  is built (in its own worktree, once its session reported on the branch's HEAD) or blocked, has an open decision (a `[blocking]` line in its work file, or a review decision) or waits for
   a preview raised in its session, each said once, and raises a system notification naming the task and its tmux
   window or background session (`notify.command` in the user's settings, `none` to turn it off; `notify-send` or
   `osascript` by default). `lth work send <issue> --file <f>` takes the user's answer to the task's session, and

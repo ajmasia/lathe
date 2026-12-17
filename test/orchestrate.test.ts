@@ -39,7 +39,7 @@ function orchestrator(t: T) {
   mkdirSync(bin);
   writeFileSync(
     join(bin, "tmux"),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\nif [ "$1" = list-windows ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\nif [ "$1" = list-panes ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\n`,
     {
       mode: 0o755,
     },
@@ -107,7 +107,10 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
 
   assert.equal(o.wait().code, 3, "nothing waits yet");
 
+  // Built, but its session has not judged, reviewed and reported yet: nothing to deliver.
   o.built("6");
+  assert.equal(o.wait().code, 3, "built without a report does not wait for the user");
+  o.reported("6");
 
   const first = o.wait();
 
@@ -126,8 +129,12 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
     [["7", "blocked"]],
   );
 
-  // Back to building and built again: a new arrival, said again.
-  o.move("6", "building", "built");
+  // Back to building and built again on a new commit: a stale report is not said; a new one is.
+  o.move("6", "building");
+  o.commitIn("6", "b.txt");
+  o.move("6", "built");
+  assert.equal(o.wait().code, 3, "the report is for the commit before");
+  o.reported("6");
   assert.deepEqual(
     o.wait().data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
     [["6", "built"]],
@@ -202,6 +209,7 @@ test("the notification names the task and its tmux window, or its background ses
   o.open("6", "tmux");
   o.open("7", "background");
   o.built("6");
+  o.reported("6");
 
   const r = o.wait();
 
@@ -420,6 +428,45 @@ test("a CI failure that is not the change's is not sent: red on the base too", (
   assert.equal(o.state("6").state, "in_review");
 });
 
+test("a CI failure on a commit older than the task's branch is not sent: push the fix first", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.built("6");
+  o.reported("6");
+  call(() => pushTask(o.repo, o.home, false, "6"));
+
+  const file = join(o.home, "pr.md");
+
+  writeFileSync(file, prBody());
+
+  const pr = (approve?: string) =>
+    call(() =>
+      createPr(
+        o.mem.hub,
+        o.mem.hub,
+        { title: "feat(forge): ship", file, draft: false, approve, attribution: claude.attribution, issue: "6" },
+        o.repo,
+        o.home,
+        ask,
+      ),
+    );
+
+  pr(pr().data.hash);
+
+  const sha = git(o.wt("6"), o.env, "rev-parse", "HEAD");
+
+  o.mem.pulls[0]!.headSha = sha;
+  o.mem.checks[sha] = [{ name: "test", state: "failure" }];
+  o.move("6", "building");
+  o.commitIn("6", "fix.txt");
+
+  const r = o.send("6", { ci: true });
+
+  assert.equal(r.code, 3);
+  assert.match(r.hint!, /push/);
+});
+
 test("end to end: two tasks from the orchestrator, one built and delivered, one blocked on a decision answered through it", (t) => {
   const o = orchestrator(t);
   const windows = join(o.home, "windows.txt");
@@ -440,16 +487,19 @@ test("end to end: two tasks from the orchestrator, one built and delivered, one 
   o.move("7", "aligned", "building");
   writeFileSync(join(o.dir("7"), "work.md"), "# 7\n\n## Decisions\n\n- [blocking] Keep the old flag?\n");
   o.built("6");
+
+  // Only the decision waits while task 6's session judges and reviews; then its report.
+  assert.deepEqual(
+    o.wait().data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
+    [["7", "decision"]],
+  );
   o.reported("6");
 
   const waits = o
     .wait()
     .data.waits.map((w: { issue: string; reason: string; where: { window?: string } }) => [w.issue, w.reason, w.where.window]);
 
-  assert.deepEqual(waits, [
-    ["6", "built", "lth-6"],
-    ["7", "decision", "lth-7"],
-  ]);
+  assert.deepEqual(waits, [["6", "built", "lth-6"]]);
   assert.match(o.notes(), /task 6.*built.*window lth-6/s);
   assert.match(o.notes(), /task 7.*decision.*window lth-7/s);
 
