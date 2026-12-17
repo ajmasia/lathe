@@ -20,7 +20,7 @@ import { readReport } from "./sessions.ts";
 import { moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
 import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
-type Reason = "built" | "blocked" | "decision" | "preview";
+type Reason = "built" | "blocked" | "decision" | "preview" | "unread";
 
 /** Where the user finds a task's session: its tmux window, its background session and log, or neither. */
 interface Where {
@@ -57,11 +57,12 @@ function eventsOf(dir: string): TaskEvent[] {
 }
 
 /**
- * When a built task is ready to deliver: a task in its own worktree once its session reported on the
- * branch's HEAD (the judge and the review ran after the move to built); one without, on the move itself.
+ * When a built task is ready to deliver: once its session reported on the branch's HEAD (the judge and
+ * the review ran after the move to built). A task without its own worktree has no task session to hand
+ * over from: it is delivered where it was built.
  */
-function builtKey(dir: string, task: TaskState, events: TaskEvent[]): string | undefined {
-  if (!task.worktree) return `built:${events.findLast((e) => e.event === "moved" && e.to === "built")?.at ?? task.updatedAt}`;
+function builtKey(dir: string, task: TaskState): string | undefined {
+  if (!task.worktree) return undefined;
 
   const report = readReport(dir);
   const head = existsSync(task.worktree) ? git(task.worktree, "rev-parse", "--verify", "--quiet", `refs/heads/${task.branch}`).out : "";
@@ -103,7 +104,7 @@ export function waitingOf(dir: string, task: TaskState): { reason: Reason; detai
   }
 
   if (task.state === "built") {
-    const ready = builtKey(dir, task, events);
+    const ready = builtKey(dir, task);
 
     if (ready) found.push({ reason: "built", detail: "built: ready to deliver", key: ready });
   }
@@ -123,6 +124,17 @@ export function waitingOf(dir: string, task: TaskState): { reason: Reason; detai
       if (f.kind === "decision") found.push({ reason: "decision", detail: `${lens} review: ${f.title}`, key: `decision:${f.id}` });
     }
   }
+
+  // A background session that ended before it read what was sent: nothing reads it until it is opened again.
+  const opened = events.findLast((e) => e.event === "opened");
+  const pending = unread(dir);
+
+  if (opened?.launcher === "background" && pending.length > 0 && !(typeof opened.pid === "number" && alive(opened.pid)))
+    found.push({
+      reason: "unread",
+      detail: `its session ended with ${pending.length} message(s) unread: lth work open ${task.issue} --launcher background`,
+      key: `unread:${pending.at(-1)!.n}:${String(opened.pid)}`,
+    });
 
   const approved = new Set(events.filter((e) => e.event === "rounds-reset").map((e) => e.hash));
 

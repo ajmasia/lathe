@@ -36,6 +36,8 @@ its window or session. Never read another session's window or log to find out.
   - `preview`: the task's session raised a preview (an unblock): show it to the user and take their OK
     back with its hash.
   - `blocked`: show the user what blocks it, from `lth resume <id>`; take what they decide back.
+  - `unread`: a background session ended before it read what you sent: open it again with
+    `lth work open <id> --launcher background`.
 
 `lth status` shows every task at once: its state, worktree, pull request, CI and what it waits for.
 

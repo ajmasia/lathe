@@ -291,6 +291,35 @@ test("an answer to a tmux task whose window is gone is queued and says so", (t) 
   assert.match(r.data.delivered, /lth work open 6/);
 });
 
+test("a background session that ended with an answer unread waits for the orchestrator to open it again", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.open("6", "background");
+  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+  assert.equal(o.wait().code, 3, "its session still runs");
+
+  // Its turn ended before it read the answer.
+  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
+
+  const r = o.wait();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.waits[0].reason, "unread");
+  assert.match(r.data.waits[0].detail, /lth work open 6 --launcher background/);
+  call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
+});
+
+test("a built task without its own worktree is not reported: it has no task session to hand over from", (t) => {
+  const o = orchestrator(t);
+
+  call(() => startTask(o.mem.hub, "6", o.repo));
+  o.criteria("6");
+  o.commit("a.txt", "hello\n");
+  o.move("6", "aligned", "building", "built");
+  assert.equal(o.wait().code, 3);
+});
+
 test("a background session that cannot be opened again leaves the answer queued once, with a warning", (t) => {
   const o = orchestrator(t);
 

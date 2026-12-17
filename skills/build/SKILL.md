@@ -77,7 +77,8 @@ orchestrating session, which delivers it; nothing that publishes runs from here.
 1. `lth work report <id>`: the report the orchestrating session needs to deliver it.
 2. `lth work wait <id>` in the background (it waits up to 30 minutes, `--timeout <s>`; exit 3 is
    nothing yet: wait again). The session stays open until the task closes. What comes back:
-   - `answer`: the user's answer to a decision or a preview of this task. Go on with it.
+   - `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change
+     the decision's `[blocking]` to `[answered]` with the answer, then go on with it.
    - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
      `lth work move <id> built`, run the judge and both lenses again, and report again.
 
