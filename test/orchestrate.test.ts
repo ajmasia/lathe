@@ -234,7 +234,7 @@ test("the notification is skipped with notify.command none, and a command that c
   assert.equal(o.notes(), "");
 });
 
-test("an answer sent from the orchestrating session reaches the task's session once, and lth resume shows it until read", (t) => {
+test("an answer sent from the orchestrating session reaches the task's session once, through lth work wait or lth resume", (t) => {
   const o = orchestrator(t);
 
   o.start("6");
@@ -245,7 +245,9 @@ test("an answer sent from the orchestrating session reaches the task's session o
   const sent = o.send("6", { text: "Ship to the team first.\n" });
 
   assert.equal(sent.code, 0, JSON.stringify(sent));
-  assert.match(call(() => resumeTask("6", o.wt("6"))).data.inbox[0].text, /team first/);
+
+  // Read from the orchestrating session, it stays for the task's session.
+  assert.match(call(() => resumeTask("6", o.repo)).data.inbox[0].text, /team first/);
 
   const got = o.inbox("6");
 
@@ -254,7 +256,52 @@ test("an answer sent from the orchestrating session reaches the task's session o
   assert.match(got.data.messages[0].text, /team first/);
   assert.equal(o.inbox("6").code, 3, "read once");
   assert.equal(call(() => resumeTask("6", o.wt("6"))).data.inbox, undefined);
+
+  // A session opened again reads it through lth resume, once: lth work wait does not give it again.
+  o.send("6", { text: "And then everyone.\n" });
+  assert.match(call(() => resumeTask("6", o.wt("6"))).data.inbox[0].text, /everyone/);
+  assert.equal(o.inbox("6").code, 3, "lth resume in the task's session read it");
   assert.equal(o.send("6").code, 1, "an answer needs its text");
+});
+
+test("an answer to a tmux task whose window is gone is queued and says so", (t) => {
+  const o = orchestrator(t);
+  const windows = join(o.home, "windows.txt");
+
+  process.env.FAKE_TMUX_WINDOWS = windows;
+  t.after(() => delete process.env.FAKE_TMUX_WINDOWS);
+  o.start("6");
+  o.open("6", "tmux");
+  writeFileSync(windows, `@1\tlth-6\t${o.wt("6")}\n`);
+  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+
+  writeFileSync(windows, "");
+
+  const r = o.send("6", { text: "no" });
+
+  assert.match(r.data.delivered, /^queued/);
+  assert.match(r.data.delivered, /lth work open 6/);
+});
+
+test("a background session that cannot be opened again leaves the answer queued once, with a warning", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.open("6", "background");
+  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
+
+  const broken: AgentAdapter = { ...o.agent, backgroundCommand: () => [join(o.home, "no-such-agent")] };
+  const file = join(o.home, "answer.md");
+
+  writeFileSync(file, "yes");
+
+  const r = call(() => sendTo(() => o.mem.hub, broken, o.repo, "6", { file, ci: false }));
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.match(r.data.delivered, /^queued/);
+  assert.match(r.data.warning, /no-such-agent/);
+  assert.equal(o.inbox("6").data.messages.length, 1);
+  call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
 });
 
 test("an answer to a background session that has ended opens it again; one still running is not opened twice", (t) => {
@@ -325,6 +372,11 @@ test("a CI failure caused by the change goes back to the task's session and move
   assert.equal(got.data.messages[0].kind, "ci");
   assert.deepEqual(got.data.messages[0].failing, ["test"]);
   assert.match(got.data.messages[0].text, /Node 24/);
+
+  // Built again in its session while the pull request still carries the red commit: sent again, back to building.
+  o.move("6", "built");
+  assert.equal(o.send("6", { ci: true }).code, 0);
+  assert.equal(o.state("6").state, "building");
 });
 
 test("a CI failure that is not the change's is not sent: red on the base too", (t) => {

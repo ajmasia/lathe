@@ -26,7 +26,8 @@ import {
 } from "./task.ts";
 import { addWorktree, checkLimit, overlaps, pickPort, prepare } from "./worktree.ts";
 import { wikiIndex } from "./vault.ts";
-import { unread } from "./orchestrate.ts";
+import { markRead, unread } from "./orchestrate.ts";
+import { taskSessionOf } from "./sessions.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -378,6 +379,10 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
   const files = taskFiles(dir);
   const wiki = wikiIndex(cwd);
   const inbox = unread(dir);
+
+  // Read in the task's own session (one opened again to read it), it is read: lth work wait does not give it again.
+  if (inbox.length > 0 && taskSessionOf(cwd) === id) markRead(dir, inbox.at(-1)!.n);
+
   const work = existsSync(files.work) ? readFileSync(files.work, "utf8") : "";
   const criteria = section(work, "Criteria")
     .split("\n")

@@ -181,7 +181,9 @@ export function openTask(
     stdio: ["ignore", fd, fd],
   });
 
-  // A command that cannot start has no pid, and its error would come after lth has answered.
+  // A command that cannot start has no pid, and its error would come after lth has answered: said here, not thrown again.
+  child.once("error", () => {});
+
   if (child.pid === undefined)
     throw new LthError(`${background[0]} could not be started`, `check that ${background[0]} is on PATH, then open the task again`);
 
@@ -387,24 +389,33 @@ function stopOne(pid: number, worktree: string): SessionEnd {
  * task's worktree. A window renamed, moved to another folder or on another server is left alone, and
  * so is the window lth itself runs in.
  */
-function closeWindow(issue: string, worktree: string): "closed" | "none" | "left: lth runs in it" {
+/** The task's tmux windows: named `lth-<issue>`, in its worktree; none when tmux does not answer. */
+export function taskWindows(issue: string, worktree: string): string[] {
   const list = spawnSync("tmux", ["list-windows", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
     encoding: "utf8",
   });
 
-  if (list.status !== 0 || typeof list.stdout !== "string") return "none";
+  if (list.status !== 0 || typeof list.stdout !== "string") return [];
+
+  return list.stdout
+    .split("\n")
+    .map((l) => l.split("\t"))
+    .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree))
+    .map(([id]) => id!);
+}
+
+function closeWindow(issue: string, worktree: string): "closed" | "none" | "left: lth runs in it" {
+  const mine = taskWindows(issue, worktree);
+
+  if (mine.length === 0) return "none";
 
   const own = process.env.TMUX_PANE
     ? spawnSync("tmux", ["display-message", "-p", "-t", process.env.TMUX_PANE, "#{window_id}"], { encoding: "utf8" }).stdout?.trim()
     : undefined;
-  const mine = list.stdout
-    .split("\n")
-    .map((l) => l.split("\t"))
-    .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree));
 
-  if (mine.some(([id]) => id === own)) return "left: lth runs in it";
+  if (mine.includes(own ?? "")) return "left: lth runs in it";
 
-  for (const [id] of mine) spawnSync("tmux", ["kill-window", "-t", id!]);
+  for (const id of mine) spawnSync("tmux", ["kill-window", "-t", id]);
 
-  return mine.length > 0 ? "closed" : "none";
+  return "closed";
 }

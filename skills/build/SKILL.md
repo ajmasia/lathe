@@ -83,7 +83,8 @@ orchestrating session, which delivers it; nothing that publishes runs from here.
 
 A decision you cannot take while building goes to the work file's `## Decisions` as a line with
 `[blocking]`: the orchestrating session sees it and asks the user. Then `lth work wait <id>` for the
-answer. `lth resume <id>` also shows, under `inbox`, anything sent that was not read yet.
+answer. `lth resume <id>` in the task's worktree also gives, under `inbox`, anything sent that was not read yet,
+and marks it read: act on it there.
 
 ## Rules
 

@@ -16,7 +16,7 @@ import { act, done, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
 import { LENSES, readReview } from "./review.ts";
 import { moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
-import { alive, listTasks, openTask } from "./worktree.ts";
+import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
 type Reason = "built" | "blocked" | "decision" | "preview";
 
@@ -232,6 +232,11 @@ function messages(dir: string): Message[] {
 
 const lastRead = (dir: string) => (existsSync(readFile(dir)) ? Number(readFileSync(readFile(dir), "utf8")) || 0 : 0);
 
+/** Marks what was sent to the task read, up to `n`. */
+export function markRead(dir: string, n: number): void {
+  writeFileSync(readFile(dir), String(n), { mode: 0o600 });
+}
+
 /** What was sent to the task and its session has not read yet. */
 export function unread(dir: string): Message[] {
   const read = lastRead(dir);
@@ -286,22 +291,35 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
 
   appendFileSync(inboxFile(dir), JSON.stringify(message) + "\n", { mode: 0o600 });
 
-  if (ci && task.state === "in_review") moveTask(dir, "building");
+  // Back to building from built too: a failure sent again before the fix was pushed finds it built.
+  if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
 
+  // The message is queued from here: what follows only says, or makes sure, that a session reads it.
   const opened = eventsOf(dir).findLast((e) => e.event === "opened");
-  let delivered = "queued: the task's session reads it with lth work wait";
+  const queued = `queued: the task's session reads it with lth work wait ${issue}`;
+  let delivered = queued;
+  let warning: string | undefined;
 
-  if (opened?.launcher === "tmux") delivered = "waiting session";
+  if (opened?.launcher === "tmux")
+    delivered =
+      task.worktree && taskWindows(issue, task.worktree).length > 0
+        ? "waiting session"
+        : `${queued}; its window lth-${issue} is gone: open it again with lth work open ${issue}`;
 
   if (opened?.launcher === "background") {
     if (typeof opened.pid === "number" && alive(opened.pid)) delivered = "waiting session";
     else {
-      openTask(agent, repoIdentity(cwd).id, issue, "background");
-      delivered = "reopened";
+      try {
+        openTask(agent, repoIdentity(cwd).id, issue, "background");
+        delivered = "reopened";
+      } catch (e) {
+        warning = `its session could not be opened again (${e instanceof Error ? e.message : String(e)})`;
+        delivered = `${queued}; open it again with lth work open ${issue} --launcher background`;
+      }
     }
   }
 
-  return done({ sent: message, delivered, task: readState(dir) });
+  return done({ sent: message, delivered, ...(warning ? { warning } : {}), task: readState(dir) });
 }
 
 /**
@@ -317,7 +335,7 @@ export function waitFor(cwd: string, issue: string, timeout: number): Result {
     const got = unread(dir);
 
     if (got.length > 0) {
-      writeFileSync(readFile(dir), String(got.at(-1)!.n), { mode: 0o600 });
+      markRead(dir, got.at(-1)!.n);
 
       return done({
         messages: got,
