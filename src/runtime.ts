@@ -125,7 +125,12 @@ export function installRuntime(adapter: AgentAdapter, root: string = latheRoot):
       copyDependencies(root, scratch);
       loads(adapter, scratch);
 
-      renameSync(scratch, dir);
+      try {
+        renameSync(scratch, dir);
+      } catch (e) {
+        // Another install of the same commit put its copy in place first: that one is used.
+        if (!existsSync(join(dir, "bin", "lth.js"))) throw e;
+      }
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
