@@ -4,6 +4,8 @@ A personal harness for coding agents, run as `lth`. Claude Code first; built to 
 
 Status: in daily use. lathe takes an issue from GitHub or ClickUp through grill, build and deliver with Claude
 Code; v0.1 is still open ([#1](https://github.com/ajmasia/lathe/issues/1)).
+`lth metrics [<issue>]` gives a task's numbers from its event log (time in each state, judge and review
+rounds, CI waits, fix loops) or their totals over the closed tasks; tokens and cost are not measured yet.
 
 What it aims for:
 

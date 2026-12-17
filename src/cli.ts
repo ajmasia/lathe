@@ -17,6 +17,7 @@ import { parseOptions, type Parsed } from "./text.ts";
 import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
 import { isLens, parseDeclined, reviewTask } from "./review.ts";
+import { metricsCommand } from "./metrics.ts";
 import { board } from "./status.ts";
 import { sendTo, waitFor, waitStatus } from "./orchestrate.ts";
 import { refuseInTaskSession, reportTask } from "./sessions.ts";
@@ -310,6 +311,14 @@ const commands: Command[] = [
 
       return done(board(options.flags.local ? undefined : forgeFor(cwd), id));
     },
+  },
+  {
+    name: "metrics",
+    usage: "lth metrics [<issue>]",
+    summary:
+      "a task's time in each state, judge and review rounds, CI waits and fix loops, from its event log; with no issue, their totals over the repo's closed tasks (no tokens or cost yet)",
+    positional: 1,
+    run: ([issue]) => metricsCommand(repoIdentity(process.cwd()).id, issue),
   },
   {
     name: "judge",

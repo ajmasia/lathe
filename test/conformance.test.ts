@@ -428,18 +428,23 @@ test("github: checks come from check runs and commit statuses, typed", (t) => {
   const { forge } = ghForge(t, {
     checkRuns: {
       [sha]: [
-        { name: "test", status: "completed", conclusion: "success" },
+        { name: "test", status: "completed", conclusion: "success", completed_at: "2026-12-01T10:05:00Z" },
         { name: "lint", status: "in_progress", conclusion: null },
         { name: "e2e", status: "completed", conclusion: "timed_out" },
         { name: "docs", status: "completed", conclusion: "skipped" },
       ],
     },
-    statuses: { [sha]: [{ context: "ci/legacy", state: "error" }] },
+    statuses: { [sha]: [{ context: "ci/legacy", state: "error", updated_at: "2026-12-01T10:07:00Z" }] },
   });
 
   assert.deepEqual(
     forge.checks(sha).map((c) => `${c.name}:${c.state}`),
     ["test:success", "lint:pending", "e2e:failure", "docs:skipped", "ci/legacy:failure"],
+  );
+  // When each settled, for lth metrics' CI waits: a finished run's completion, a settled status's last update.
+  assert.deepEqual(
+    forge.checks(sha).map((c) => c.completedAt),
+    ["2026-12-01T10:05:00.000Z", undefined, undefined, undefined, "2026-12-01T10:07:00.000Z"],
   );
 });
 

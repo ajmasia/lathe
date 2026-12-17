@@ -142,7 +142,9 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
   const moved = task.state === "built" ? moveTask(dir, "delivering") : task;
   const behind = behindBase(cwd, task.base);
 
-  appendEvent(dir, { event: "pushed", branch: task.branch, force, behind });
+  const sha = git(cwd, "rev-parse", task.branch).out;
+
+  appendEvent(dir, { event: "pushed", branch: task.branch, sha, force, behind });
 
   return done({
     task: moved,
@@ -609,7 +611,11 @@ export function prChecks(
     const settled = state === "green" || (state === "failing" && !rerunStarting) || given || (state === "none" && !opts.wait);
 
     if (settled || !opts.wait || Date.now() + interval > deadline) {
-      if (state === "green") return done(data);
+      if (state === "green") {
+        settledCi(dir, pr.headSha, state, checks);
+
+        return done(data);
+      }
 
       if (state === "failing") {
         const failing = checks.filter((c) => c.state === "failure").map((c) => c.name);
@@ -622,6 +628,8 @@ export function prChecks(
               hint: `ran again moments ago, the forge may still show the old failure: lth pr checks ${task.issue} --wait`,
             }
           : classify(base, failing, rerunDone, task.issue);
+
+        if (!starting) settledCi(dir, pr.headSha, state, checks, cause);
 
         return act("CI is failing", hint, { ...data, base, rerun: rerunDone, cause });
       }
@@ -639,6 +647,24 @@ export function prChecks(
 
     sleep(interval);
   }
+}
+
+/**
+ * The first time CI settles each way on a commit, for lth metrics' CI waits and fix loops (#64): when
+ * the forge says it settled (red at the first failure, green at the last check to finish), since lth
+ * may see it much later, and a failure's cause, so a push that only catches up with its base is no fix.
+ */
+function settledCi(dir: string, sha: string, state: "green" | "failing", checks: CheckRun[], cause?: string): void {
+  if (logged(dir, { event: "ci", sha, state })) return;
+
+  const times = checks
+    .filter((c) => state === "green" || c.state === "failure")
+    .map((c) => Date.parse(c.completedAt ?? ""))
+    .filter((t) => !Number.isNaN(t));
+  const settledAt =
+    times.length > 0 ? { settledAt: new Date(state === "green" ? Math.max(...times) : Math.min(...times)).toISOString() } : {};
+
+  appendEvent(dir, { event: "ci", sha, state, ...settledAt, ...(cause ? { cause } : {}) });
 }
 
 /** How long a wait after a rerun reads a failure as the old one, not yet replaced by the rerun. */
