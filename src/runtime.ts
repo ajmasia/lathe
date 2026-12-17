@@ -191,9 +191,54 @@ function running(pid: number): boolean {
   }
 }
 
+/** A lock folder older than this with no process in it, or a takeover guard this old, was left by a crash. */
+const LEFT = 10_000;
+
+const age = (path: string) => Date.now() - statSync(path).mtimeMs;
+
+/** Whether the lock at `lock` was left by a process that ended (or, with no process yet, long ago). */
+function abandoned(lock: string): boolean {
+  try {
+    const pidFile = join(lock, "pid");
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : 0;
+
+    // A lock with no process yet may be one just taken: it is left only once it is old.
+    return pid > 0 ? !running(pid) : age(lock) > LEFT;
+  } catch {
+    // Gone meanwhile: nothing to take over.
+    return false;
+  }
+}
+
+/**
+ * Removes an abandoned lock under a takeover guard of its own, checking again under it: two installs that both found
+ * it abandoned cannot both remove it, nor one remove the lock the other has just taken. Whether it took it over.
+ */
+function takeOver(lock: string): boolean {
+  const guard = `${lock}.takeover`;
+
+  try {
+    if (existsSync(guard) && age(guard) > LEFT) rmSync(guard, { recursive: true, force: true });
+
+    mkdirSync(guard);
+  } catch {
+    return false;
+  }
+
+  try {
+    if (!abandoned(lock)) return false;
+
+    rmSync(lock, { recursive: true, force: true });
+
+    return true;
+  } finally {
+    rmSync(guard, { recursive: true, force: true });
+  }
+}
+
 /**
  * Runs `fn` as the only install or uninstall on the machine: two at once could each prune the copy the other's settings
- * point at, leaving a hook that cannot start. A lock left by a process that ended is taken.
+ * point at, leaving a hook that cannot start. A lock left by a process that ended is taken over.
  */
 function alone<R>(fn: () => R): R {
   const lock = join(runtimesDir(), ".install.lock");
@@ -207,20 +252,9 @@ function alone<R>(fn: () => R): R {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
 
-      const pidFile = join(lock, "pid");
-      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : 0;
-      // A lock with no process yet may be one just taken: it is left only once it is old.
-      const ended = pid > 0 ? !running(pid) : Date.now() - statSync(lock).mtimeMs > 10_000;
+      if (attempt === 0 && abandoned(lock) && takeOver(lock)) continue;
 
-      if (attempt === 0 && ended) {
-        rmSync(lock, { recursive: true, force: true });
-        continue;
-      }
-
-      throw new LthError(
-        `another lth install is running${pid > 0 ? ` (process ${pid})` : ""}`,
-        "wait for it to finish, then run lth install again",
-      );
+      throw new LthError("another lth install is running", "wait for it to finish, then run lth install again");
     }
   }
 

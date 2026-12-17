@@ -233,3 +233,15 @@ test("review 3: one install at a time: a second one is refused while the first h
   assert.equal(withEnv(env, () => install(claude)).changed, true);
   assert.ok(!existsSync(lock), "released once done");
 });
+
+test("review 4: a lock left by a process that ended is not taken while another install is taking it over", (t) => {
+  const { home, env } = useHome(t);
+  const lock = join(home, ".local", "share", "lth", "runtime", ".install.lock");
+
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "pid"), String(spawnSync(process.execPath, ["-e", ""]).pid));
+  mkdirSync(`${lock}.takeover`);
+
+  assert.throws(() => withEnv(env, () => install(claude)), /another lth install is running/);
+  assert.ok(!existsSync(join(home, ".claude", "settings.json")), "the settings were not touched");
+});
