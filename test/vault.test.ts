@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { TaskState } from "../src/task.ts";
-import { fileName, notePath } from "../src/vault.ts";
+import { fileName, notePath, vaultSetProblem, vaultSettingProblem } from "../src/vault.ts";
 import { resumeTask } from "../src/work.ts";
 import { call, cycle } from "./harness.ts";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
@@ -105,11 +105,53 @@ test("lth config --user keeps this machine's vault apart from any repo", (t) => 
   assert.ok(!existsSync(join(c.repo, "lth")));
 });
 
-test("a relative vault folder or a project that is a path is not used: nothing is written, in the repo or elsewhere", (t) => {
-  for (const [vault, project] of [
-    ["notes", "lathe"],
-    [null, ".."],
-    [null, "a/b"],
+test("a vault setting lathe cannot use is refused with its reason; one it can use is not", () => {
+  for (const value of ["", "  ", "notes", "./notes", "~notes"]) assert.ok(vaultSettingProblem("vault", value), `vault ${value}`);
+
+  for (const value of ["/abs/vault", "~", "~/Obsidian"]) assert.equal(vaultSettingProblem("vault", value), undefined, value);
+
+  for (const value of ["", " ", ".", "..", "a/b", "a\\b", "../up"])
+    assert.ok(vaultSettingProblem("vault.project", value), `project ${value}`);
+
+  assert.equal(vaultSettingProblem("vault.project", "lathe"), undefined);
+  assert.equal(vaultSettingProblem("tracker.kind", "anything"), undefined, "other keys are not the vault's");
+});
+
+test("a key below or above the vault or its project is refused, as it would turn the setting into a map or drop it; a value that is not text is named as such", () => {
+  assert.ok(vaultSetProblem(true, "vault.x", "y"));
+  assert.ok(vaultSetProblem(false, "vault.project.name", "foo"));
+  assert.equal(vaultSetProblem(false, "vault.x", "y"), undefined, "the repo's vault.x is not read");
+  assert.ok(vaultSetProblem(false, "vault", "foo"), "in the repo, vault holds the project: setting it would drop vault.project");
+  assert.ok(vaultSetProblem(true, "vault.project", "lathe"), "on this machine it would turn vault into a map too");
+  assert.ok(vaultSetProblem(true, "vault", "notes"));
+  assert.equal(vaultSetProblem(false, "vault.project", "lathe"), undefined);
+  assert.doesNotMatch(vaultSettingProblem("vault.project", { name: "foo" })!, /empty/);
+  assert.doesNotMatch(vaultSettingProblem("vault", { x: "y" })!, /empty/);
+});
+
+test("lth config set refuses a vault or a vault project lathe cannot use, saying why, and keeps what was there", (t) => {
+  const c = cycle(t);
+
+  assert.equal(lth(c.repo, c.env, "config", "--user", "set", "vault", "/tmp/vault").code, 0);
+
+  const vault = lth(c.repo, c.env, "config", "--user", "set", "vault", "notes");
+
+  assert.equal(vault.code, 1);
+  assert.match(vault.json.error ?? "", /vault "notes"/);
+  assert.equal(lth(c.repo, c.env, "config", "--user", "get", "vault").json.data.value, "/tmp/vault");
+
+  const project = lth(c.repo, c.env, "config", "set", "vault.project", "a/b");
+
+  assert.equal(project.code, 1);
+  assert.match(project.json.error ?? "", /vault.project "a\/b"/);
+  assert.equal(lth(c.repo, c.env, "config", "get", "vault.project").code, 3, "not written");
+});
+
+test("a vault setting already in a file that lathe cannot use is named with its reason at close and in resume; nothing is written", (t) => {
+  for (const [vault, project, named] of [
+    ["notes", "lathe", /vault "notes"/],
+    [null, "..", /vault.project "\.\."/],
+    [null, "a/b", /vault.project "a\/b"/],
   ] as const) {
     const c = merged(t, true);
 
@@ -117,13 +159,28 @@ test("a relative vault folder or a project that is a path is not used: nothing i
 
     c.config("vault.project", project);
 
+    const resumed = call(() => resumeTask("6", c.repo));
+
+    assert.match(resumed.data.vault, named);
+    assert.equal(resumed.data.wiki, undefined);
+
     const r = c.close();
 
     assert.equal(r.code, 0);
-    assert.deepEqual(r.data.note, { note: "none" }, `${vault} ${project}`);
+    assert.equal(r.data.note.note, "not written", `${vault} ${project}`);
+    assert.match(r.data.note.findings.join(" "), named);
     assert.equal(c.files().length, 0);
     assert.ok(!existsSync(join(c.repo, "notes")));
   }
+});
+
+test("a missing vault setting is no vault, silently: no reason at close or in resume", (t) => {
+  const c = merged(t, false);
+
+  c.config("vault.project", "a/b");
+
+  assert.equal(call(() => resumeTask("6", c.repo)).data.vault, undefined);
+  assert.deepEqual(c.close().data.note, { note: "none" });
 });
 
 test("a note ai-rig already wrote for the task, in any category or in a task folder, is not written again", (t) => {

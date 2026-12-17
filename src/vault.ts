@@ -15,22 +15,85 @@ import { scan } from "./publish.ts";
 import { LENSES, readReview } from "./review.ts";
 import { section, taskFiles, type TaskState } from "./task.ts";
 
-/** The vault's project folder for the repo at `cwd`, or nothing when either setting is missing or unusable. */
-export function vaultProject(cwd: string): string | undefined {
-  const set = getValue(readUserConfig(), "vault");
-  // `~/…` as ai-rig takes it: the user's home, never a folder named `~`.
-  const root = typeof set === "string" && /^~(\/|$)/.test(set) ? join(homedir(), set.slice(1)) : set;
+/** The vault's folder as lathe takes it: `~/…` as ai-rig takes it, the user's home, never a folder named `~`. */
+const expand = (value: string) => (/^~(\/|$)/.test(value) ? join(homedir(), value.slice(1)) : value);
+
+/**
+ * Why lathe cannot use a value of `vault` or `vault.project`, or nothing when it can (or the key is neither):
+ * the one rule for what `lth config set` accepts and what lathe reads.
+ */
+export function vaultSettingProblem(key: string, value: unknown): string | undefined {
+  if ((key === "vault" || key === "vault.project") && value !== undefined && value !== null && typeof value !== "string")
+    return `${key} ${JSON.stringify(value)} is not text: set it to ${key === "vault" ? "the vault's absolute folder" : "one folder name inside the vault"}`;
+
+  if (key === "vault") {
+    if (typeof value !== "string" || value.trim() === "") return `vault ${JSON.stringify(value)} is empty: set the vault's absolute folder`;
+
+    // A relative folder would resolve against wherever lth runs: the repo itself (ADR 0002).
+    if (!isAbsolute(expand(value)))
+      return `vault ${JSON.stringify(value)} is not an absolute path (after ~ is expanded): lathe would resolve it against wherever it runs`;
+  }
+
+  if (key === "vault.project") {
+    if (typeof value !== "string" || value.trim() === "")
+      return `vault.project ${JSON.stringify(value)} is empty: set one folder name inside the vault`;
+
+    // The project is one folder name: never a path that leaves the vault.
+    if (/[/\\]/.test(value) || value === "." || value === "..")
+      return `vault.project ${JSON.stringify(value)} is not one folder name inside the vault`;
+  }
+
+  return undefined;
+}
+
+/**
+ * Why `lth config set` refuses a key and value for the vault, or nothing: the vault's folder is this machine's
+ * (`user`) and its project the repo's, each checked where lathe reads it; a key below either would turn it into a map,
+ * one above it would drop it.
+ */
+export function vaultSetProblem(user: boolean, key: string, value: string): string | undefined {
+  const setting = user ? "vault" : "vault.project";
+
+  if (key.startsWith(`${setting}.`)) return `${key} would turn ${setting} into a map lathe cannot use: set ${setting} itself`;
+
+  if (setting.startsWith(`${key}.`)) return `${key} holds ${setting}: setting it would drop ${setting}`;
+
+  return key === setting ? vaultSettingProblem(key, value) : undefined;
+}
+
+/**
+ * The repo's vault: its project folder, why a setting there cannot be used, or neither when either setting is
+ * missing (a repo may not use a vault).
+ */
+export function vault(cwd: string): { project: string } | { problem: string } | Record<string, never> {
+  const root = getValue(readUserConfig(), "vault");
   const project = getValue(readRepoConfig(repoIdentity(cwd).id), "vault.project");
 
-  if (typeof root !== "string" || root.trim() === "" || typeof project !== "string" || project.trim() === "") return undefined;
+  if (root === undefined || root === null || project === undefined || project === null) return {};
 
-  // A relative folder would resolve against wherever lth runs: the repo itself (ADR 0002).
-  if (!isAbsolute(root)) return undefined;
+  const problem = vaultSettingProblem("vault", root) ?? vaultSettingProblem("vault.project", project);
 
-  // The project is one folder name: never a path that leaves the vault.
-  if (/[/\\]/.test(project) || project === "." || project === "..") return undefined;
+  if (problem) return { problem };
 
-  return join(root, project);
+  return { project: join(expand(String(root)), String(project)) };
+}
+
+/** The vault's project folder for the repo at `cwd`, or nothing when either setting is missing or unusable. */
+export function vaultProject(cwd: string): string | undefined {
+  const found = vault(cwd);
+
+  return "project" in found ? found.project : undefined;
+}
+
+/** Why a vault setting of the repo at `cwd` cannot be used, if one cannot; a settings file that cannot be read names none. */
+export function vaultProblem(cwd: string): string | undefined {
+  try {
+    const found = vault(cwd);
+
+    return "problem" in found ? found.problem : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The project wiki's index, when the vault has one; a settings file that cannot be read names none. */
@@ -163,9 +226,13 @@ export function writeNote(
   prUrl?: string,
 ): { note: string; written: boolean; warning?: string } | { note: "none" } | { note: "not written"; findings: string[] } {
   try {
-    const project = vaultProject(cwd);
+    const settings = vault(cwd);
 
-    if (!project) return { note: "none" };
+    if ("problem" in settings) return { note: "not written", findings: [settings.problem] };
+
+    if (!("project" in settings)) return { note: "none" };
+
+    const { project } = settings;
 
     // The vault's folder must be there: a typo or a disk not mounted gets no note made up for it.
     if (!isDir(join(project, ".."))) return { note: "not written", findings: [`the vault folder ${join(project, "..")} does not exist`] };
