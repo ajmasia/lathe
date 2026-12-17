@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
-import { setValue, updateRepoConfig } from "../src/config.ts";
+import { setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { checkCriteria } from "../src/judge.ts";
 import { done } from "../src/output.ts";
@@ -192,6 +192,36 @@ test("outside tmux, opening a task prints the command", (t) => {
 
   assert.equal(r.data.launcher, "print");
   assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- 'lth resume 6'`);
+});
+
+test("session.launcher in the user's settings chooses the launcher: tmux by default, background or print to go without it", (t) => {
+  const { tmuxLog, start, open } = setup(t);
+
+  start("6", { worktree: true });
+  process.env.TMUX = "/tmp/tmux-test/default,1,0";
+
+  // Inside tmux, tmux by default.
+  assert.equal(open("6").data.launcher, "tmux");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "print"));
+  assert.equal(open("6").data.launcher, "print", "tmux turned off");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "background"));
+
+  const bg = open("6");
+
+  assert.equal(bg.data.launcher, "background");
+  assert.equal(open("6", "print").data.launcher, "print", "--launcher wins over the setting");
+  assert.equal(
+    readFileSync(tmuxLog, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("new-window")).length,
+    1,
+  );
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "screen"));
+  start("8", { worktree: true });
+  assert.match(open("8").error ?? "", /session.launcher/);
 });
 
 test("the background launcher runs a session with no one attached and keeps its output with the task", (t) => {

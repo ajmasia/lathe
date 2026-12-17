@@ -16,9 +16,10 @@ Only on the user's word, one task at a time: never start one they did not name.
 1. `lth work start <id> --worktree`. Past the limit (three tasks with a worktree, `tasks.max`), it is
    refused naming them: tell the user which to finish first. A warning that another open task shares
    an area: tell the user before going on.
-2. `lth work open <id>`: in tmux a new window `lth-<id>` with the agent, ready to resume; outside it,
-   the command to run (`--launcher print`), or a session with no one attached
-   (`--launcher background`) when the user asks for one.
+2. `lth work open <id>`: with the user's `session.launcher` (tmux by default), inside tmux a new
+   window `lth-<id>` with the agent, ready to resume; outside it, the command to run. Without tmux
+   (`session.launcher` set to `background` or `print`, or `--launcher` for one task), a session with
+   no one attached, or the command to run.
 3. Tell the user where it runs. The grill happens there, in the task's window: the user aligns it with
    that session, not with this one.
 

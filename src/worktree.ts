@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
-import { getValue, readRepoConfig } from "./config.ts";
+import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
 import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
@@ -120,6 +120,27 @@ const shellWord = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.
 
 export type Launcher = "tmux" | "print" | "background";
 
+const LAUNCHERS: Launcher[] = ["tmux", "print", "background"];
+
+/**
+ * The launcher when none is given: `session.launcher` in the user's settings, tmux by default. tmux
+ * opens a window only inside tmux; outside it, the command is printed, as with `print`.
+ */
+function defaultLauncher(): Launcher {
+  const raw = getValue(readUserConfig(), "session.launcher") ?? "tmux";
+
+  if (typeof raw !== "string" || !(LAUNCHERS as string[]).includes(raw))
+    throw new LthError(
+      `session.launcher is ${String(raw)}, not a launcher`,
+      "set it to tmux, background or print: lth config --user set session.launcher <launcher>",
+      3,
+    );
+
+  if (raw !== "tmux") return raw as Launcher;
+
+  return process.env.TMUX && spawnSync("tmux", ["-V"]).status === 0 ? "tmux" : "print";
+}
+
 /**
  * Starts the agent in the task's worktree with `lth resume <issue>` as its first message, through a
  * swappable launcher (ADR 0007): a new tmux window when inside tmux, else the command printed; or a
@@ -142,7 +163,7 @@ export function openTask(
 
   const prompt = `lth resume ${issue}`;
   const env = task.port ? { PORT: String(task.port) } : {};
-  const launcher: Launcher = chosen ?? (process.env.TMUX && spawnSync("tmux", ["-V"]).status === 0 ? "tmux" : "print");
+  const launcher: Launcher = chosen ?? defaultLauncher();
   const session = adapter.sessionCommand({ prompt });
   const line = [...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...session].map(shellWord).join(" ");
 
