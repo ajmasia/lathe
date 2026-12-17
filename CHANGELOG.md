@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- A vault setting lathe cannot use read as no vault, and the close answered a bare `note: none` (#107). Now
+  `lth config --user set vault` refuses an empty folder or one that is not absolute after `~` is expanded, and
+  `lth config set vault.project` refuses an empty name, `.`, `..`, or one with `/` or `\`, each saying why; one rule
+  decides what is set and what is read. Such a value already in a settings file is named with its reason in
+  `lth work close`'s note (`not written`) and as `vault` in `lth resume`; a setting that is missing is still no vault,
+  silently.
 - A `.claude/` folder a judge or review run created was removed whole and only named, whatever it held: a planted
   `.claude/settings.json` next to the sandbox's scratch went unnoticed. Now only the sandbox's own scratch
   (`.cc-writes/`, named by the agent's adapter) is its; anything else in a folder the run created counts as a write

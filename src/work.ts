@@ -25,7 +25,7 @@ import {
   writeState,
 } from "./task.ts";
 import { addWorktree, checkLimit, overlaps, pickPort, prepare } from "./worktree.ts";
-import { wikiIndex } from "./vault.ts";
+import { vaultProblem, wikiIndex } from "./vault.ts";
 import { markRead, unread } from "./orchestrate.ts";
 import { taskSessionOf } from "./sessions.ts";
 
@@ -378,6 +378,7 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
 
   const files = taskFiles(dir);
   const wiki = wikiIndex(cwd);
+  const vaultUnusable = vaultProblem(cwd);
   const inbox = unread(dir);
 
   // Read in the task's own session (one opened again to read it), it is read: lth work wait does not give it again.
@@ -397,6 +398,8 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
     step: nextStep(state),
     // The project wiki's index, for the build and grill skills to read before working.
     ...(wiki ? { wiki } : {}),
+    // A vault setting lathe cannot use, and why: without it the wiki would just be missing.
+    ...(vaultUnusable ? { vault: vaultUnusable } : {}),
     // What the orchestrating session sent and the task's session has not read: lth work wait reads it.
     ...(inbox.length > 0 ? { inbox } : {}),
   });
