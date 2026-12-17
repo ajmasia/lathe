@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { install, uninstall } from "../src/runtime.ts";
 import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
@@ -452,7 +453,7 @@ export function cycle(t: T, issues?: RawIssue[]) {
 
 /** `lth install` or `lth uninstall` in-process, with process.env exactly `env`: the answer as lth gives it. */
 export function installer(env: NodeJS.ProcessEnv, action: "install" | "uninstall"): { code: number; json: Answer } {
-  const json = withEnv(env, () => call(() => done(action === "install" ? claude.install() : claude.uninstall())));
+  const json = withEnv(env, () => call(() => done(action === "install" ? install(claude) : uninstall(claude))));
 
   return { code: json.code, json };
 }

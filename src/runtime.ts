@@ -1,0 +1,310 @@
+/**
+ * The stable copy of lathe the read hook runs (#111): `lth install` copies the checkout's committed HEAD outside any
+ * repo, so a change in the checkout reaches the hook only when it is installed again. A checkout whose code does not
+ * load then no longer blocks every agent session; the hook still fails closed on its own copy (ADR 0003).
+ */
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentAdapter, InstallReport } from "./agent/adapter.ts";
+import { git } from "./git.ts";
+import { LthError } from "./output.ts";
+import { dataHome } from "./paths.ts";
+
+/** The lathe checkout this code runs from. */
+export const latheRoot = join(import.meta.dirname, "..");
+
+/** What the copy holds: what `bin/lth.js` needs to run. */
+const PARTS = ["bin", "src", "package.json"];
+
+export interface Runtime {
+  /** The copy's folder, named by its commit. */
+  dir: string;
+  /** The entry point the hook runs. */
+  bin: string;
+  commit: string;
+  /** The checkout had changes not committed: they are not in the copy. */
+  dirty: boolean;
+  /** The copy installed before this one, kept to go back to. */
+  previous?: string;
+}
+
+const runtimesDir = () => join(dataHome(), "lth", "runtime");
+const recordFile = () => join(runtimesDir(), "installed.json");
+
+function readRecord(): { current?: string; previous?: string } {
+  try {
+    return JSON.parse(readFileSync(recordFile(), "utf8")) as { current?: string; previous?: string };
+  } catch {
+    return {};
+  }
+}
+
+/** A package's declared dependencies, from its package.json. */
+const dependenciesOf = (folder: string): Record<string, string> =>
+  (JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies ?? {};
+
+/**
+ * Copies the runtime dependencies the copied HEAD declares from the checkout's node_modules, with their own (hoisted
+ * there by npm). One pinned at another version than installed is refused: the copy would run code HEAD did not test.
+ */
+function copyDependencies(root: string, scratch: string): void {
+  const declared = dependenciesOf(scratch);
+  const queue = Object.keys(declared);
+  const seen = new Set<string>();
+
+  for (const name of queue) {
+    if (seen.has(name)) continue;
+
+    seen.add(name);
+
+    const from = join(root, "node_modules", name);
+
+    if (!existsSync(join(from, "package.json")))
+      throw new LthError(`${name} is not installed in ${root}`, `run npm ci in ${root}, then lth install again`);
+
+    const version = (JSON.parse(readFileSync(join(from, "package.json"), "utf8")) as { version?: string }).version;
+    const wanted = declared[name];
+
+    if (wanted && /^\d+\.\d+\.\d+$/.test(wanted) && version !== wanted)
+      throw new LthError(
+        `${name} ${version} is installed in ${root}, but HEAD declares ${wanted}`,
+        `run npm ci in ${root}, then lth install again`,
+      );
+
+    cpSync(from, join(scratch, "node_modules", name), { recursive: true, dereference: true });
+
+    // A dependency of its own nested under it came with it; one npm hoisted is copied from the top.
+    for (const own of Object.keys(dependenciesOf(from))) if (!existsSync(join(from, "node_modules", own))) queue.push(own);
+  }
+}
+
+/** Runs the copy's hook on a harmless call: a copy that does not load is never what the hook runs. */
+function loads(adapter: AgentAdapter, dir: string): void {
+  const input = adapter.hookProbe(dir, join(dir, "package.json"));
+  const r = spawnSync(process.execPath, [join(dir, "bin", "lth.js"), "hook", "pre-tool"], { input, encoding: "utf8", timeout: 10_000 });
+
+  if (r.status !== 0) {
+    const why = (r.stderr || r.stdout || r.error?.message || "").trim().split("\n").slice(0, 3).join(" ");
+
+    throw new LthError(
+      `this checkout's last commit does not load, so the hook would block every call: ${why}`,
+      "fix it and commit, then run lth install again; the hook keeps the copy it runs now",
+    );
+  }
+}
+
+/** Copies the committed HEAD of the checkout at `root`, with its runtime dependencies; a copy already there is kept. */
+export function installRuntime(adapter: AgentAdapter, root: string = latheRoot): Runtime {
+  const head = git(root, "rev-parse", "HEAD");
+
+  if (!head.ok) throw new LthError(`${root} is not a git checkout: ${head.out}`, "run lth install from a lathe checkout");
+
+  const commit = head.out;
+  const dirty = git(root, "status", "--porcelain").out !== "";
+  const dir = join(runtimesDir(), commit);
+  const record = readRecord();
+  const previous = record.current && record.current !== commit ? record.current : record.previous;
+
+  if (!existsSync(dir)) {
+    const scratch = `${dir}.part-${process.pid}`;
+
+    rmSync(scratch, { recursive: true, force: true });
+    mkdirSync(scratch, { recursive: true, mode: 0o700 });
+
+    try {
+      const archive = spawnSync("git", ["-C", root, "archive", "--format=tar", commit, ...PARTS], { maxBuffer: 256 * 1024 * 1024 });
+
+      if (archive.status !== 0) throw new LthError(`git archive failed: ${String(archive.stderr).trim()}`, "this is a bug in lth");
+
+      const tar = spawnSync("tar", ["-x", "-C", scratch], { input: archive.stdout });
+
+      if (tar.status !== 0)
+        throw new LthError(`tar failed: ${String(tar.stderr).trim()}`, "check that tar is installed, then run lth install again");
+
+      copyDependencies(root, scratch);
+      loads(adapter, scratch);
+
+      try {
+        renameSync(scratch, dir);
+      } catch (e) {
+        // Another install of the same commit put its copy in place first: that one is used.
+        if (!existsSync(join(dir, "bin", "lth.js"))) throw e;
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+
+  return { dir, bin: join(dir, "bin", "lth.js"), commit, dirty, ...(previous && previous !== commit ? { previous } : {}) };
+}
+
+/** Records `runtime` as the copy the hook runs, once the hook points at it, and removes copies older than the one before. */
+export function recordRuntime(runtime: Runtime): void {
+  const keep = new Set([runtime.commit, ...(runtime.previous ? [runtime.previous] : [])]);
+  const record = { current: runtime.commit, ...(runtime.previous ? { previous: runtime.previous } : {}) };
+
+  writeFileSync(recordFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
+
+  for (const entry of readdirSync(runtimesDir(), { withFileTypes: true })) {
+    // Only copies, named by their commit: another install's scratch folder is left to it.
+    if (entry.isDirectory() && /^[0-9a-f]{40,64}$/.test(entry.name) && !keep.has(entry.name))
+      rmSync(join(runtimesDir(), entry.name), { recursive: true, force: true });
+  }
+}
+
+/** The install lock and its takeover guard: never removed with the copies, only by whoever holds them. */
+const isLock = (name: string) => name.startsWith(".install.lock");
+
+/** Removes every copy and the record of them, and their folder once nothing else is in it. */
+export function removeRuntimes(): void {
+  if (!existsSync(runtimesDir())) return;
+
+  for (const entry of readdirSync(runtimesDir())) if (!isLock(entry)) rmSync(join(runtimesDir(), entry), { recursive: true, force: true });
+
+  if (readdirSync(runtimesDir()).length === 0) rmSync(runtimesDir(), { recursive: true, force: true });
+}
+
+/** For lth doctor: the commit the hook runs, and whether the checkout at `root` has moved on from it. */
+export function runtimeNote(root: string = latheRoot): { name: string; ok: boolean; detail: string } {
+  const name = "hook copy";
+  const { current } = readRecord();
+
+  if (!current || !existsSync(join(runtimesDir(), current))) {
+    return { name, ok: false, detail: "the read hook runs no stable copy of lathe: run lth install" };
+  }
+
+  const head = git(root, "rev-parse", "HEAD");
+
+  if (head.ok && head.out !== current) {
+    return {
+      name,
+      ok: false,
+      detail: `the read hook runs lathe at ${current.slice(0, 7)}, this checkout is at ${head.out.slice(0, 7)}: run lth install to update it`,
+    };
+  }
+
+  return { name, ok: true, detail: `the read hook runs lathe at ${current.slice(0, 7)}` };
+}
+
+/** Whether the process `pid` still runs: one that ended cannot hold the lock. */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** A lock folder older than this with no process in it, or a takeover guard this old, was left by a crash. */
+const LEFT = 10_000;
+
+const age = (path: string) => Date.now() - statSync(path).mtimeMs;
+
+/** Whether the lock at `lock` was left by a process that ended (or, with no process yet, long ago). */
+function abandoned(lock: string): boolean {
+  try {
+    const pidFile = join(lock, "pid");
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : 0;
+
+    // A lock with no process yet may be one just taken: it is left only once it is old.
+    return pid > 0 ? !running(pid) : age(lock) > LEFT;
+  } catch {
+    // Gone meanwhile: nothing to take over.
+    return false;
+  }
+}
+
+/**
+ * Removes an abandoned lock under a takeover guard of its own, checking again under it: two installs that both found
+ * it abandoned cannot both remove it, nor one remove the lock the other has just taken. Whether it took it over.
+ */
+function takeOver(lock: string): boolean {
+  const guard = `${lock}.takeover`;
+
+  try {
+    if (existsSync(guard) && age(guard) > LEFT) rmSync(guard, { recursive: true, force: true });
+
+    mkdirSync(guard);
+  } catch {
+    return false;
+  }
+
+  try {
+    if (!abandoned(lock)) return false;
+
+    rmSync(lock, { recursive: true, force: true });
+
+    return true;
+  } finally {
+    rmSync(guard, { recursive: true, force: true });
+  }
+}
+
+/** Whether the lock at `lock` holds this process. */
+function ownLock(lock: string): boolean {
+  try {
+    return readFileSync(join(lock, "pid"), "utf8").trim() === String(process.pid);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Runs `fn` as the only install or uninstall on the machine: two at once could each prune the copy the other's settings
+ * point at, leaving a hook that cannot start. A lock left by a process that ended is taken over.
+ */
+function alone<R>(fn: () => R): R {
+  const lock = join(runtimesDir(), ".install.lock");
+
+  mkdirSync(runtimesDir(), { recursive: true });
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+
+      if (attempt === 0 && abandoned(lock) && takeOver(lock)) continue;
+
+      throw new LthError("another lth install is running", "wait for it to finish, then run lth install again");
+    }
+  }
+
+  writeFileSync(join(lock, "pid"), String(process.pid), { mode: 0o600 });
+
+  try {
+    return fn();
+  } finally {
+    // Only this process's own lock: one taken over meanwhile is another install's.
+    if (ownLock(lock)) rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+/** `lth install`: the stable copy, the agent's integration pointing its hook at it, then the copy recorded. */
+export function install(adapter: AgentAdapter): InstallReport & { hook: { commit: string; runs: string; warning?: string } } {
+  return alone(() => {
+    const runtime = installRuntime(adapter);
+    const report = adapter.install({ hookBin: runtime.bin });
+
+    recordRuntime(runtime);
+
+    const dirty = runtime.dirty ? { warning: "this checkout has changes not committed: the hook runs its last commit without them" } : {};
+
+    return { ...report, hook: { commit: runtime.commit, runs: runtime.bin, ...dirty } };
+  });
+}
+
+/** `lth uninstall`: the agent's integration, then every copy. */
+export function uninstall(adapter: AgentAdapter): InstallReport {
+  return alone(() => {
+    const report = adapter.uninstall();
+
+    removeRuntimes();
+
+    return report;
+  });
+}

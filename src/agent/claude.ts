@@ -326,7 +326,7 @@ const shellCommand = (value: unknown): ReadRequest => {
 const WRITERS: Record<string, string> = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 
 /** The command that runs lathe's read hook, as the agent's settings name it. */
-const hookCommand = () => `${quote(process.execPath)} ${quote(bin)} ${MARK}`;
+const hookCommand = (entry: string = bin) => `${quote(process.execPath)} ${quote(entry)} ${MARK}`;
 
 /** Claude Code's own words when it did not run a command: a permission it lacked, or a hook that denied it. */
 const REFUSAL =
@@ -359,12 +359,12 @@ export const claude: AgentAdapter = {
     ];
   },
 
-  install(): InstallReport {
+  install(options?: { hookBin?: string }): InstallReport {
     // Read first: a settings file lathe cannot read stops the install before anything changes.
     const { text, json } = readSettings();
     const skills = installSkills();
     const saved = skills.backups.length > 0 ? { skillBackups: skills.backups } : {};
-    const command = hookCommand();
+    const command = hookCommand(options?.hookBin);
     const entry: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command, timeout: 10, onFailure: "block" }] };
     const next = withoutOurs(json);
 
@@ -401,6 +401,10 @@ export const claude: AgentAdapter = {
     if (ours) setCreated(created().filter((f) => f !== settingsFile()));
 
     return { settings: settingsFile(), backup: saved, changed: true, ...kept };
+  },
+
+  hookProbe(cwd: string, file: string): string {
+    return JSON.stringify({ hook_event_name: "PreToolUse", cwd, tool_name: "Read", tool_input: { file_path: file } });
   },
 
   hookStatus(cwd?: string): Status {

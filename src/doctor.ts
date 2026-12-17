@@ -5,6 +5,7 @@ import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
 import { configHome, repoConfigFile } from "./paths.ts";
+import { runtimeNote } from "./runtime.ts";
 
 export interface Check {
   name: string;
@@ -42,11 +43,11 @@ function readHook(cwd: string): Check {
   return { name: "read hook", ok: status.ok, detail: status.detail };
 }
 
-/** What doctor tells without failing on it: whether a network sandbox contains the agent. */
+/** What doctor tells without failing on it: whether a network sandbox contains the agent, and the commit the hook runs. */
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
-  return [{ name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail }];
+  return [{ name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail }, runtimeNote()];
 }
 
 /** Whether the repo in `cwd` is ready for lathe to work in. */

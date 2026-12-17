@@ -45,3 +45,7 @@ become test cases.
   sandbox with restricted network stops that; `lth doctor` says where there is none.
 - No token of lathe's own, no approvals in the terminal, no registry of hashes, no blocking of the
   agent's connectors: each was a mechanism against a model that escapes, which is not the threat.
+- The read hook runs a stable copy of lathe, the committed HEAD `lth install` copied outside any repo
+  (#111), not the checkout lathe is built in: a change there that does not load would otherwise block
+  every session on the machine. It fails closed on its own copy; `lth doctor` says when the copy and
+  the checkout differ.
