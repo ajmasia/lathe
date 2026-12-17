@@ -24,7 +24,7 @@ import { refuseInTaskSession, reportTask } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { moveCommand, resumeTask, startTask } from "./work.ts";
-import { vaultSettingProblem, wikiIndex } from "./vault.ts";
+import { vaultSetProblem, wikiIndex } from "./vault.ts";
 
 interface Command {
   name: string;
@@ -79,8 +79,7 @@ const commands: Command[] = [
       }
 
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
-        // The vault's folder is this machine's and its project the repo's: each is checked where lathe reads it.
-        const unusable = (user ? key === "vault" : key === "vault.project") ? vaultSettingProblem(key, value) : undefined;
+        const unusable = vaultSetProblem(user, key, value);
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 

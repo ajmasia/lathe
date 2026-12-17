@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { TaskState } from "../src/task.ts";
-import { fileName, notePath, vaultSettingProblem } from "../src/vault.ts";
+import { fileName, notePath, vaultSetProblem, vaultSettingProblem } from "../src/vault.ts";
 import { resumeTask } from "../src/work.ts";
 import { call, cycle } from "./harness.ts";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
@@ -110,10 +110,22 @@ test("a vault setting lathe cannot use is refused with its reason; one it can us
 
   for (const value of ["/abs/vault", "~", "~/Obsidian"]) assert.equal(vaultSettingProblem("vault", value), undefined, value);
 
-  for (const value of ["", " ", ".", "..", "a/b", "a\\b", "../up"]) assert.ok(vaultSettingProblem("vault.project", value), `project ${value}`);
+  for (const value of ["", " ", ".", "..", "a/b", "a\\b", "../up"])
+    assert.ok(vaultSettingProblem("vault.project", value), `project ${value}`);
 
   assert.equal(vaultSettingProblem("vault.project", "lathe"), undefined);
   assert.equal(vaultSettingProblem("tracker.kind", "anything"), undefined, "other keys are not the vault's");
+});
+
+test("a key below the vault or its project is refused, as it would turn the setting into a map; a value that is not text is named as such", () => {
+  assert.ok(vaultSetProblem(true, "vault.x", "y"));
+  assert.ok(vaultSetProblem(false, "vault.project.name", "foo"));
+  assert.equal(vaultSetProblem(false, "vault.x", "y"), undefined, "the repo's vault.x is not read");
+  assert.ok(vaultSetProblem(true, "vault.project", "lathe"), "on this machine it would turn vault into a map too");
+  assert.ok(vaultSetProblem(true, "vault", "notes"));
+  assert.equal(vaultSetProblem(false, "vault.project", "lathe"), undefined);
+  assert.doesNotMatch(vaultSettingProblem("vault.project", { name: "foo" })!, /empty/);
+  assert.doesNotMatch(vaultSettingProblem("vault", { x: "y" })!, /empty/);
 });
 
 test("lth config set refuses a vault or a vault project lathe cannot use, saying why, and keeps what was there", (t) => {

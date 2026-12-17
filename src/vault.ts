@@ -23,6 +23,9 @@ const expand = (value: string) => (/^~(\/|$)/.test(value) ? join(homedir(), valu
  * the one rule for what `lth config set` accepts and what lathe reads.
  */
 export function vaultSettingProblem(key: string, value: unknown): string | undefined {
+  if ((key === "vault" || key === "vault.project") && value !== undefined && value !== null && typeof value !== "string")
+    return `${key} ${JSON.stringify(value)} is not text: set it to ${key === "vault" ? "the vault's absolute folder" : "one folder name inside the vault"}`;
+
   if (key === "vault") {
     if (typeof value !== "string" || value.trim() === "") return `vault ${JSON.stringify(value)} is empty: set the vault's absolute folder`;
 
@@ -41,6 +44,18 @@ export function vaultSettingProblem(key: string, value: unknown): string | undef
   }
 
   return undefined;
+}
+
+/**
+ * Why `lth config set` refuses a key and value for the vault, or nothing: the vault's folder is this machine's
+ * (`user`) and its project the repo's, each checked where lathe reads it; a key below either would turn it into a map.
+ */
+export function vaultSetProblem(user: boolean, key: string, value: string): string | undefined {
+  const setting = user ? "vault" : "vault.project";
+
+  if (key.startsWith(`${setting}.`)) return `${key} would turn ${setting} into a map lathe cannot use: set ${setting} itself`;
+
+  return key === setting ? vaultSettingProblem(key, value) : undefined;
 }
 
 /**
