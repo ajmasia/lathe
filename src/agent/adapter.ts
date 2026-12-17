@@ -62,6 +62,8 @@ export interface AgentAdapter {
   uninstall(): InstallReport;
   /** Whether the read hook is installed and will run (an organisation, or the repo of `cwd`, may turn hooks off). */
   hookStatus(cwd?: string): Status;
+  /** The hook's input for a harmless call that reads `file` in `cwd`: what checks a copy of lathe loads (#111). */
+  hookProbe(cwd: string, file: string): string;
   /** Whether a network sandbox contains the agent (in the repo of `cwd`, when given). */
   sandboxStatus(cwd?: string): Status;
   /** The agent's hook input as a read request; throws on input it cannot read. */

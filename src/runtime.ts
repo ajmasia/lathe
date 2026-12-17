@@ -40,8 +40,62 @@ function readRecord(): { current?: string; previous?: string } {
   }
 }
 
+/** A package's declared dependencies, from its package.json. */
+const dependenciesOf = (folder: string): Record<string, string> =>
+  (JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies ?? {};
+
+/**
+ * Copies the runtime dependencies the copied HEAD declares from the checkout's node_modules, with their own (hoisted
+ * there by npm). One pinned at another version than installed is refused: the copy would run code HEAD did not test.
+ */
+function copyDependencies(root: string, scratch: string): void {
+  const declared = dependenciesOf(scratch);
+  const queue = Object.keys(declared);
+  const seen = new Set<string>();
+
+  for (const name of queue) {
+    if (seen.has(name)) continue;
+
+    seen.add(name);
+
+    const from = join(root, "node_modules", name);
+
+    if (!existsSync(join(from, "package.json")))
+      throw new LthError(`${name} is not installed in ${root}`, `run npm ci in ${root}, then lth install again`);
+
+    const version = (JSON.parse(readFileSync(join(from, "package.json"), "utf8")) as { version?: string }).version;
+    const wanted = declared[name];
+
+    if (wanted && /^\d+\.\d+\.\d+$/.test(wanted) && version !== wanted)
+      throw new LthError(
+        `${name} ${version} is installed in ${root}, but HEAD declares ${wanted}`,
+        `run npm ci in ${root}, then lth install again`,
+      );
+
+    cpSync(from, join(scratch, "node_modules", name), { recursive: true, dereference: true });
+
+    // A dependency of its own nested under it came with it; one npm hoisted is copied from the top.
+    for (const own of Object.keys(dependenciesOf(from))) if (!existsSync(join(from, "node_modules", own))) queue.push(own);
+  }
+}
+
+/** Runs the copy's hook on a harmless call: a copy that does not load is never what the hook runs. */
+function loads(adapter: AgentAdapter, dir: string): void {
+  const input = adapter.hookProbe(dir, join(dir, "package.json"));
+  const r = spawnSync(process.execPath, [join(dir, "bin", "lth.js"), "hook", "pre-tool"], { input, encoding: "utf8", timeout: 10_000 });
+
+  if (r.status !== 0) {
+    const why = (r.stderr || r.stdout || r.error?.message || "").trim().split("\n").slice(0, 3).join(" ");
+
+    throw new LthError(
+      `this checkout's last commit does not load, so the hook would block every call: ${why}`,
+      "fix it and commit, then run lth install again; the hook keeps the copy it runs now",
+    );
+  }
+}
+
 /** Copies the committed HEAD of the checkout at `root`, with its runtime dependencies; a copy already there is kept. */
-export function installRuntime(root: string = latheRoot): Runtime {
+export function installRuntime(adapter: AgentAdapter, root: string = latheRoot): Runtime {
   const head = git(root, "rev-parse", "HEAD");
 
   if (!head.ok) throw new LthError(`${root} is not a git checkout: ${head.out}`, "run lth install from a lathe checkout");
@@ -68,15 +122,8 @@ export function installRuntime(root: string = latheRoot): Runtime {
       if (tar.status !== 0)
         throw new LthError(`tar failed: ${String(tar.stderr).trim()}`, "check that tar is installed, then run lth install again");
 
-      const pkg = JSON.parse(readFileSync(join(scratch, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
-
-      for (const name of Object.keys(pkg.dependencies ?? {})) {
-        const from = join(root, "node_modules", name);
-
-        if (!existsSync(from)) throw new LthError(`${name} is not installed in ${root}`, `run npm ci in ${root}, then lth install again`);
-
-        cpSync(from, join(scratch, "node_modules", name), { recursive: true, dereference: true });
-      }
+      copyDependencies(root, scratch);
+      loads(adapter, scratch);
 
       renameSync(scratch, dir);
     } finally {
@@ -95,7 +142,9 @@ export function recordRuntime(runtime: Runtime): void {
   writeFileSync(recordFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
 
   for (const entry of readdirSync(runtimesDir(), { withFileTypes: true })) {
-    if (entry.isDirectory() && !keep.has(entry.name)) rmSync(join(runtimesDir(), entry.name), { recursive: true, force: true });
+    // Only copies, named by their commit: another install's scratch folder is left to it.
+    if (entry.isDirectory() && /^[0-9a-f]{40,64}$/.test(entry.name) && !keep.has(entry.name))
+      rmSync(join(runtimesDir(), entry.name), { recursive: true, force: true });
   }
 }
 
@@ -128,7 +177,7 @@ export function runtimeNote(root: string = latheRoot): { name: string; ok: boole
 
 /** `lth install`: the stable copy, the agent's integration pointing its hook at it, then the copy recorded. */
 export function install(adapter: AgentAdapter): InstallReport & { hook: { commit: string; runs: string; warning?: string } } {
-  const runtime = installRuntime();
+  const runtime = installRuntime(adapter);
   const report = adapter.install({ hookBin: runtime.bin });
 
   recordRuntime(runtime);

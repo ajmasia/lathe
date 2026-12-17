@@ -403,6 +403,10 @@ export const claude: AgentAdapter = {
     return { settings: settingsFile(), backup: saved, changed: true, ...kept };
   },
 
+  hookProbe(cwd: string, file: string): string {
+    return JSON.stringify({ hook_event_name: "PreToolUse", cwd, tool_name: "Read", tool_input: { file_path: file } });
+  },
+
   hookStatus(cwd?: string): Status {
     let json: Json;
 

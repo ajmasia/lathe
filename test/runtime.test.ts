@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { claude } from "../src/agent/claude.ts";
 import { installRuntime, latheRoot, recordRuntime, removeRuntimes, runtimeNote } from "../src/runtime.ts";
 import { useHome, withEnv } from "./harness.ts";
 import { lth, makeRepo, tempDir } from "./helpers.ts";
@@ -44,7 +45,7 @@ const hookCommand = (bin: string) => `'${process.execPath}' '${bin}' hook pre-to
 
 test("the hook runs a copy of the checkout's committed HEAD that a broken checkout does not touch", (t) => {
   const c = checkout(t);
-  const runtime = withEnv(c.env, () => installRuntime(c.root));
+  const runtime = withEnv(c.env, () => installRuntime(claude, c.root));
 
   assert.equal(runtime.commit, c.head());
   assert.ok(!runtime.bin.startsWith(c.root), "outside the checkout");
@@ -67,7 +68,7 @@ test("uncommitted edits never reach the copy: a dirty checkout is said, and its 
 
   writeFileSync(join(c.root, "src", "vault.ts"), "// an edit not committed\n");
 
-  const runtime = withEnv(c.env, () => installRuntime(c.root));
+  const runtime = withEnv(c.env, () => installRuntime(claude, c.root));
 
   assert.equal(runtime.dirty, true);
   assert.equal(runtime.commit, c.head());
@@ -76,7 +77,7 @@ test("uncommitted edits never reach the copy: a dirty checkout is said, and its 
 
 test("an installed copy that cannot load still blocks: the hook fails closed", (t) => {
   const c = checkout(t);
-  const runtime = withEnv(c.env, () => installRuntime(c.root));
+  const runtime = withEnv(c.env, () => installRuntime(claude, c.root));
 
   writeFileSync(join(runtime.dir, "src", "hook.ts"), "this is not TypeScript (\n");
 
@@ -92,7 +93,7 @@ test("doctor's note says the commit the hook runs, and to install again when the
   withEnv(c.env, () => {
     assert.equal(runtimeNote(c.root).ok, false, "nothing installed yet");
 
-    recordRuntime(installRuntime(c.root));
+    recordRuntime(installRuntime(claude, c.root));
     assert.equal(runtimeNote(c.root).ok, true);
     assert.match(runtimeNote(c.root).detail, new RegExp(c.head().slice(0, 7)));
   });
@@ -112,14 +113,14 @@ test("the current copy and the one before it are kept, older ones removed; unins
   const copies = () => (existsSync(runtimes) ? readdirSync(runtimes, { withFileTypes: true }).filter((e) => e.isDirectory()) : []);
 
   withEnv(c.env, () => {
-    const first = installRuntime(c.root);
+    const first = installRuntime(claude, c.root);
 
     recordRuntime(first);
     commit();
-    recordRuntime(installRuntime(c.root));
+    recordRuntime(installRuntime(claude, c.root));
     commit();
 
-    const third = installRuntime(c.root);
+    const third = installRuntime(claude, c.root);
 
     recordRuntime(third);
     assert.deepEqual(
@@ -150,4 +151,63 @@ test("lth install points the hook at the copy and says which commit it runs", (t
   assert.match(hook.commit, /^[0-9a-f]{40}$/);
   assert.ok(command.includes(join(home, ".local", "share", "lth", "runtime", hook.commit, "bin", "lth.js")));
   assert.ok(!command.includes(latheRoot));
+});
+
+test("review 1: a committed HEAD that does not load is refused before the hook points at it, and the copy in use stays", (t) => {
+  const c = checkout(t);
+  const commit = (msg: string) => c.git("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qam", msg);
+
+  withEnv(c.env, () => {
+    const good = installRuntime(claude, c.root);
+
+    recordRuntime(good);
+    writeFileSync(join(c.root, "src", "vault.ts"), "const found = 1;\nconst found = 2;\n");
+    commit("broken");
+
+    assert.throws(() => installRuntime(claude, c.root), /does not load/);
+    assert.ok(!existsSync(join(c.home, ".local", "share", "lth", "runtime", c.head())), "no broken copy left");
+    assert.equal(runtimeNote(c.root).detail.includes(good.commit.slice(0, 7)), true, "the good copy is still the one in use");
+  });
+});
+
+test("review 1: a dependency at another version than HEAD declares is refused, and one's own dependencies are copied too", (t) => {
+  const c = checkout(t);
+  const modules = join(c.root, "node_modules");
+  const pkgFile = join(c.root, "package.json");
+  const pkg = JSON.parse(readFileSync(pkgFile, "utf8"));
+
+  const write = (name: string, version: string, deps: Record<string, string> = {}) => {
+    mkdirSync(join(modules, name), { recursive: true });
+    writeFileSync(join(modules, name, "package.json"), JSON.stringify({ name, version, dependencies: deps }));
+  };
+
+  rmSync(modules);
+  mkdirSync(modules);
+  symlinkSync(join(latheRoot, "node_modules", "yaml"), join(modules, "yaml"));
+  write("a", "1.0.0", { b: "^2.0.0" });
+  write("b", "2.1.0");
+  writeFileSync(pkgFile, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, a: "1.0.0" } }));
+  c.git("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qam", "a dependency with its own");
+
+  const runtime = withEnv(c.env, () => installRuntime(claude, c.root));
+
+  assert.ok(existsSync(join(runtime.dir, "node_modules", "b", "package.json")), "a's own dependency");
+
+  writeFileSync(pkgFile, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, a: "1.1.0" } }));
+  c.git("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qam", "a bumped, not installed");
+
+  assert.throws(() => withEnv(c.env, () => installRuntime(claude, c.root)), /HEAD declares 1\.1\.0/);
+});
+
+test("review 1: pruning leaves another install's scratch folder alone", (t) => {
+  const c = checkout(t);
+
+  withEnv(c.env, () => {
+    const runtime = installRuntime(claude, c.root);
+    const scratch = join(c.home, ".local", "share", "lth", "runtime", `${"a".repeat(40)}.part-999`);
+
+    mkdirSync(scratch);
+    recordRuntime(runtime);
+    assert.ok(existsSync(scratch));
+  });
 });
