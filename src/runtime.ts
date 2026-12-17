@@ -153,9 +153,16 @@ export function recordRuntime(runtime: Runtime): void {
   }
 }
 
-/** Removes every copy and the record of them. */
+/** The install lock and its takeover guard: never removed with the copies, only by whoever holds them. */
+const isLock = (name: string) => name.startsWith(".install.lock");
+
+/** Removes every copy and the record of them, and their folder once nothing else is in it. */
 export function removeRuntimes(): void {
-  rmSync(runtimesDir(), { recursive: true, force: true });
+  if (!existsSync(runtimesDir())) return;
+
+  for (const entry of readdirSync(runtimesDir())) if (!isLock(entry)) rmSync(join(runtimesDir(), entry), { recursive: true, force: true });
+
+  if (readdirSync(runtimesDir()).length === 0) rmSync(runtimesDir(), { recursive: true, force: true });
 }
 
 /** For lth doctor: the commit the hook runs, and whether the checkout at `root` has moved on from it. */
@@ -236,6 +243,15 @@ function takeOver(lock: string): boolean {
   }
 }
 
+/** Whether the lock at `lock` holds this process. */
+function ownLock(lock: string): boolean {
+  try {
+    return readFileSync(join(lock, "pid"), "utf8").trim() === String(process.pid);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Runs `fn` as the only install or uninstall on the machine: two at once could each prune the copy the other's settings
  * point at, leaving a hook that cannot start. A lock left by a process that ended is taken over.
@@ -263,7 +279,8 @@ function alone<R>(fn: () => R): R {
   try {
     return fn();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    // Only this process's own lock: one taken over meanwhile is another install's.
+    if (ownLock(lock)) rmSync(lock, { recursive: true, force: true });
   }
 }
 

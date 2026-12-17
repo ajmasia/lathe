@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
-import { install, installRuntime, latheRoot, recordRuntime, removeRuntimes, runtimeNote } from "../src/runtime.ts";
+import { install, installRuntime, latheRoot, recordRuntime, removeRuntimes, runtimeNote, uninstall } from "../src/runtime.ts";
 import { useHome, withEnv } from "./harness.ts";
 import { lth, makeRepo, tempDir } from "./helpers.ts";
 
@@ -244,4 +244,24 @@ test("review 4: a lock left by a process that ended is not taken while another i
 
   assert.throws(() => withEnv(env, () => install(claude)), /another lth install is running/);
   assert.ok(!existsSync(join(home, ".claude", "settings.json")), "the settings were not touched");
+});
+
+test("review 5: removing the copies leaves the install lock in place, and uninstall leaves no copy and no lock", (t) => {
+  const { home, env } = useHome(t);
+  const runtimes = join(home, ".local", "share", "lth", "runtime");
+  const lock = join(runtimes, ".install.lock");
+
+  withEnv(env, () => {
+    install(claude);
+    mkdirSync(lock);
+    writeFileSync(join(lock, "pid"), String(process.pid));
+    removeRuntimes();
+    assert.ok(existsSync(lock), "another install's lock is not removed with the copies");
+    rmSync(lock, { recursive: true });
+
+    install(claude);
+    uninstall(claude);
+  });
+
+  assert.deepEqual(existsSync(runtimes) ? readdirSync(runtimes) : [], [], "no copy and no lock left");
 });
