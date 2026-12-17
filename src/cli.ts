@@ -229,7 +229,7 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> --file <f> | lth work send <issue> --ci [--file <f>] | lth work wait <issue> [--timeout <s>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
     summary:
       "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
     values: ["after", "summary-file", "approve", "launcher", "file", "timeout"],
@@ -291,7 +291,7 @@ const commands: Command[] = [
   },
   {
     name: "status",
-    usage: "lth status [--local] | lth status --wait [--timeout <s>]",
+    usage: "lth status [--local] [--wait [--timeout <s>]]",
     summary:
       "every task at a glance: its state, worktree, pull request, CI and whether it waits for the user; --local skips the forge; --wait returns once a task waits for the user with something new (built, blocked, an open decision, a preview) and notifies them, naming its window or session",
     flags: ["local", "wait"],
