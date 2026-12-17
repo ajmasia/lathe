@@ -142,7 +142,9 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
   const moved = task.state === "built" ? moveTask(dir, "delivering") : task;
   const behind = behindBase(cwd, task.base);
 
-  appendEvent(dir, { event: "pushed", branch: task.branch, force, behind });
+  const sha = git(cwd, "rev-parse", task.branch).out;
+
+  appendEvent(dir, { event: "pushed", branch: task.branch, sha, force, behind });
 
   return done({
     task: moved,
@@ -609,6 +611,11 @@ export function prChecks(
     const settled = state === "green" || (state === "failing" && !rerunStarting) || given || (state === "none" && !opts.wait);
 
     if (settled || !opts.wait || Date.now() + interval > deadline) {
+      // The first time CI settles each way on a commit, for lth metrics' CI waits and fix loops.
+      if (state === "green" || (state === "failing" && !rerunStarting)) {
+        if (!logged(dir, { event: "ci", sha: pr.headSha, state })) appendEvent(dir, { event: "ci", sha: pr.headSha, state });
+      }
+
       if (state === "green") return done(data);
 
       if (state === "failing") {

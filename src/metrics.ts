@@ -1,0 +1,183 @@
+import { existsSync, readFileSync } from "node:fs";
+import { done, LthError, type Result } from "./output.ts";
+import { readState, taskDir, taskFiles, type State } from "./task.ts";
+import { listTasks } from "./worktree.ts";
+
+/**
+ * `lth metrics` (#64): a task's numbers, read from its event log (ADR 0006), and their totals over
+ * the repo's closed tasks. Times are wall-clock seconds. Tokens and cost need the agent's transcripts
+ * and are left for later (ADR 0016).
+ */
+
+export type Event = { at: string; event: string; [field: string]: unknown };
+
+export interface CiWait {
+  sha: string;
+  seconds: number;
+  state: string;
+}
+
+export interface TaskMetrics {
+  /** Seconds spent in each state the task went through. */
+  states: Partial<Record<State, number>>;
+  judgeRounds: number;
+  reviewRounds: Record<string, number>;
+  /** Each pushed commit's wait for CI to settle on it; null when the log predates recording CI. */
+  ciWaits: CiWait[] | null;
+  ciWait: number | null;
+  /** Pushes that followed a red CI on the commit before; null when the log predates recording CI. */
+  fixLoops: number | null;
+  reruns: number;
+}
+
+export interface Total {
+  sum: number;
+  mean: number;
+}
+
+const NOT_MEASURED = {
+  tokens: "needs the agent's transcripts: left for later",
+  cost: "needs the agent's transcripts: left for later",
+};
+
+const TIMES = "wall-clock seconds, not active time";
+
+const seconds = (from: string, to: number) => Math.round((to - Date.parse(from)) / 1000);
+
+/** The time in each state: from `started` in new, through each move; the current state runs until `now`. */
+function timeInStates(events: Event[], now: Date): Partial<Record<State, number>> {
+  const states: Partial<Record<State, number>> = {};
+  let current: { state: State; since: string } | undefined;
+
+  const close = (until: number) => {
+    if (current) states[current.state] = (states[current.state] ?? 0) + seconds(current.since, until);
+  };
+
+  for (const e of events) {
+    if (e.event === "started" && !current) current = { state: "new", since: e.at };
+
+    if (e.event === "moved") {
+      close(Date.parse(e.at));
+      current = e.to === "done" ? undefined : { state: e.to as State, since: e.at };
+
+      if (e.to === "done") break;
+    }
+  }
+
+  close(now.getTime());
+
+  return states;
+}
+
+/** Each pushed commit's first settling of CI, and the pushes that followed a red one. */
+function ci(events: Event[]): { waits: CiWait[]; fixLoops: number } | null {
+  const pushes = events.filter((e) => e.event === "pushed");
+
+  if (pushes.length > 0 && !pushes.some((e) => typeof e.sha === "string")) return null;
+
+  const settled = events.filter((e) => e.event === "ci");
+  const waits: CiWait[] = [];
+  let fixLoops = 0;
+  let previous: Event | undefined;
+
+  for (const push of pushes) {
+    const pushedAt = Date.parse(push.at);
+    const first = settled.find((e) => e.sha === push.sha && Date.parse(e.at) >= pushedAt);
+
+    if (first) waits.push({ sha: String(push.sha), seconds: seconds(push.at, Date.parse(first.at)), state: String(first.state) });
+
+    if (previous && previous.sha !== push.sha) {
+      const last = settled.filter((e) => e.sha === previous!.sha && Date.parse(e.at) <= pushedAt).at(-1);
+
+      if (last?.state === "failing") fixLoops++;
+    }
+
+    previous = push;
+  }
+
+  return { waits, fixLoops };
+}
+
+export function taskMetrics(events: Event[], now: Date): TaskMetrics {
+  const reviewRounds: Record<string, number> = {};
+
+  for (const e of events) if (e.event === "reviewed") reviewRounds[String(e.lens)] = (reviewRounds[String(e.lens)] ?? 0) + 1;
+
+  const waits = ci(events);
+
+  return {
+    states: timeInStates(events, now),
+    judgeRounds: events.filter((e) => e.event === "judged").length,
+    reviewRounds,
+    ciWaits: waits?.waits ?? null,
+    ciWait: waits ? waits.waits.reduce((s, w) => s + w.seconds, 0) : null,
+    fixLoops: waits?.fixLoops ?? null,
+    reruns: events.filter((e) => e.event === "ci-rerun").length,
+  };
+}
+
+function readEvents(dir: string): Event[] {
+  const file = taskFiles(dir).events;
+
+  if (!existsSync(file)) return [];
+
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line) as Event];
+      } catch {
+        return [];
+      }
+    });
+}
+
+const total = (values: number[], over = values.length): Total => {
+  const sum = values.reduce((s, v) => s + v, 0);
+
+  return { sum, mean: over === 0 ? 0 : Math.round((sum / over) * 10) / 10 };
+};
+
+/** `lth metrics [<issue>]`: one task's numbers, or their totals over the repo's closed tasks. */
+export function metricsCommand(repoId: string, issue: string | undefined, now = new Date()): Result {
+  if (issue !== undefined) {
+    const dir = taskDir(repoId, issue);
+    const task = readState(dir);
+
+    if (!task) throw new LthError(`no task for ${issue}`, "lth status lists the repo's tasks");
+
+    return done({ issue, state: task.state, metrics: taskMetrics(readEvents(dir), now), times: TIMES, notMeasured: NOT_MEASURED });
+  }
+
+  const closed = listTasks(repoId)
+    .filter(({ task }) => task.state === "done")
+    .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }));
+  const all = closed.map(({ dir }) => taskMetrics(readEvents(dir), now));
+  const n = all.length;
+  const recorded = all.filter((m) => m.ciWait !== null);
+  const states = [...new Set(all.flatMap((m) => Object.keys(m.states) as State[]))];
+  const lenses = [...new Set(all.flatMap((m) => Object.keys(m.reviewRounds)))];
+
+  return done({
+    issues: closed.map(({ task }) => task.issue),
+    tasks: n,
+    states: Object.fromEntries(
+      states.map((s) => [
+        s,
+        total(
+          all.map((m) => m.states[s] ?? 0),
+          n,
+        ),
+      ]),
+    ),
+    judgeRounds: total(all.map((m) => m.judgeRounds)),
+    reviewRounds: Object.fromEntries(lenses.map((l) => [l, total(all.map((m) => m.reviewRounds[l] ?? 0))])),
+    ciWait: { ...total(recorded.map((m) => m.ciWait!)), tasks: recorded.length },
+    fixLoops: { ...total(recorded.map((m) => m.fixLoops!)), tasks: recorded.length },
+    reruns: total(all.map((m) => m.reruns)),
+    unrecorded: n - recorded.length,
+    times: TIMES,
+    notMeasured: NOT_MEASURED,
+  });
+}
