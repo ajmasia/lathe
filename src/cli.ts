@@ -25,6 +25,7 @@ import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { moveCommand, resumeTask, startTask } from "./work.ts";
 import { vaultSetProblem, wikiIndex } from "./vault.ts";
+import { install, uninstall } from "./runtime.ts";
 
 interface Command {
   name: string;
@@ -433,16 +434,17 @@ const commands: Command[] = [
   {
     name: "install",
     usage: "lth install [--agent <name>]",
-    summary: "install lathe's agent integration at user level (the read hook and the skills), backing up the agent's settings first",
+    summary:
+      "install lathe's agent integration at user level (the read hook, run from a stable copy of this checkout's last commit, and the skills), backing up the agent's settings first",
     values: ["agent"],
-    run: (_args, options) => done(adapterFor(options.values.agent).install()),
+    run: (_args, options) => done(install(adapterFor(options.values.agent))),
   },
   {
     name: "uninstall",
     usage: "lth uninstall [--agent <name>]",
     summary: "remove lathe's agent integration, leaving the agent's settings as they were",
     values: ["agent"],
-    run: (_args, options) => done(adapterFor(options.values.agent).uninstall()),
+    run: (_args, options) => done(uninstall(adapterFor(options.values.agent))),
   },
   {
     name: "doctor",

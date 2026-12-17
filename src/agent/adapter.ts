@@ -57,7 +57,8 @@ export interface AgentAdapter {
    * put in a folder it created counts as a write, even though the folder is removed (#95).
    */
   runScratch: string[];
-  install(): InstallReport;
+  /** `hookBin`: the lth entry point the read hook runs, a stable copy (#111); this checkout's own when not given. */
+  install(options?: { hookBin?: string }): InstallReport;
   uninstall(): InstallReport;
   /** Whether the read hook is installed and will run (an organisation, or the repo of `cwd`, may turn hooks off). */
   hookStatus(cwd?: string): Status;

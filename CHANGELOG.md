@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- The read hook ran the `bin/lth.js` of the checkout `lth install` ran from, so a change there that did not load
+  (a syntax error in any module) blocked every agent session on the machine, in every repo, until it was fixed by
+  hand (#111). `lth install` now copies the checkout's committed HEAD (`bin/`, `src/`, `package.json` and the runtime
+  dependency) to `~/.local/share/lth/runtime/<commit>/` and points the hook there; uncommitted edits never reach it,
+  and a dirty checkout is said. Its answer names the commit (`hook`); `lth doctor` notes when it differs from the
+  checkout's HEAD and to run `lth install` again. The current and the previous copy are kept, `lth uninstall` removes
+  them. The hook still fails closed on its own copy (ADR 0003).
 - A vault setting lathe cannot use read as no vault, and the close answered a bare `note: none` (#107). Now
   `lth config --user set vault` refuses an empty folder or one that is not absolute after `~` is expanded, and
   `lth config set vault.project` refuses an empty name, `.`, `..`, or one with `/` or `\`, each saying why; one rule

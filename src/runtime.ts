@@ -1,0 +1,148 @@
+/**
+ * The stable copy of lathe the read hook runs (#111): `lth install` copies the checkout's committed HEAD outside any
+ * repo, so a change in the checkout reaches the hook only when it is installed again. A checkout whose code does not
+ * load then no longer blocks every agent session; the hook still fails closed on its own copy (ADR 0003).
+ */
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentAdapter, InstallReport } from "./agent/adapter.ts";
+import { git } from "./git.ts";
+import { LthError } from "./output.ts";
+import { dataHome } from "./paths.ts";
+
+/** The lathe checkout this code runs from. */
+export const latheRoot = join(import.meta.dirname, "..");
+
+/** What the copy holds: what `bin/lth.js` needs to run. */
+const PARTS = ["bin", "src", "package.json"];
+
+export interface Runtime {
+  /** The copy's folder, named by its commit. */
+  dir: string;
+  /** The entry point the hook runs. */
+  bin: string;
+  commit: string;
+  /** The checkout had changes not committed: they are not in the copy. */
+  dirty: boolean;
+  /** The copy installed before this one, kept to go back to. */
+  previous?: string;
+}
+
+const runtimesDir = () => join(dataHome(), "lth", "runtime");
+const recordFile = () => join(runtimesDir(), "installed.json");
+
+function readRecord(): { current?: string; previous?: string } {
+  try {
+    return JSON.parse(readFileSync(recordFile(), "utf8")) as { current?: string; previous?: string };
+  } catch {
+    return {};
+  }
+}
+
+/** Copies the committed HEAD of the checkout at `root`, with its runtime dependencies; a copy already there is kept. */
+export function installRuntime(root: string = latheRoot): Runtime {
+  const head = git(root, "rev-parse", "HEAD");
+
+  if (!head.ok) throw new LthError(`${root} is not a git checkout: ${head.out}`, "run lth install from a lathe checkout");
+
+  const commit = head.out;
+  const dirty = git(root, "status", "--porcelain").out !== "";
+  const dir = join(runtimesDir(), commit);
+  const record = readRecord();
+  const previous = record.current && record.current !== commit ? record.current : record.previous;
+
+  if (!existsSync(dir)) {
+    const scratch = `${dir}.part-${process.pid}`;
+
+    rmSync(scratch, { recursive: true, force: true });
+    mkdirSync(scratch, { recursive: true, mode: 0o700 });
+
+    try {
+      const archive = spawnSync("git", ["-C", root, "archive", "--format=tar", commit, ...PARTS], { maxBuffer: 256 * 1024 * 1024 });
+
+      if (archive.status !== 0) throw new LthError(`git archive failed: ${String(archive.stderr).trim()}`, "this is a bug in lth");
+
+      const tar = spawnSync("tar", ["-x", "-C", scratch], { input: archive.stdout });
+
+      if (tar.status !== 0)
+        throw new LthError(`tar failed: ${String(tar.stderr).trim()}`, "check that tar is installed, then run lth install again");
+
+      const pkg = JSON.parse(readFileSync(join(scratch, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
+
+      for (const name of Object.keys(pkg.dependencies ?? {})) {
+        const from = join(root, "node_modules", name);
+
+        if (!existsSync(from)) throw new LthError(`${name} is not installed in ${root}`, `run npm ci in ${root}, then lth install again`);
+
+        cpSync(from, join(scratch, "node_modules", name), { recursive: true, dereference: true });
+      }
+
+      renameSync(scratch, dir);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+
+  return { dir, bin: join(dir, "bin", "lth.js"), commit, dirty, ...(previous && previous !== commit ? { previous } : {}) };
+}
+
+/** Records `runtime` as the copy the hook runs, once the hook points at it, and removes copies older than the one before. */
+export function recordRuntime(runtime: Runtime): void {
+  const keep = new Set([runtime.commit, ...(runtime.previous ? [runtime.previous] : [])]);
+  const record = { current: runtime.commit, ...(runtime.previous ? { previous: runtime.previous } : {}) };
+
+  writeFileSync(recordFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
+
+  for (const entry of readdirSync(runtimesDir(), { withFileTypes: true })) {
+    if (entry.isDirectory() && !keep.has(entry.name)) rmSync(join(runtimesDir(), entry.name), { recursive: true, force: true });
+  }
+}
+
+/** Removes every copy and the record of them. */
+export function removeRuntimes(): void {
+  rmSync(runtimesDir(), { recursive: true, force: true });
+}
+
+/** For lth doctor: the commit the hook runs, and whether the checkout at `root` has moved on from it. */
+export function runtimeNote(root: string = latheRoot): { name: string; ok: boolean; detail: string } {
+  const name = "hook copy";
+  const { current } = readRecord();
+
+  if (!current || !existsSync(join(runtimesDir(), current))) {
+    return { name, ok: false, detail: "the read hook runs no stable copy of lathe: run lth install" };
+  }
+
+  const head = git(root, "rev-parse", "HEAD");
+
+  if (head.ok && head.out !== current) {
+    return {
+      name,
+      ok: false,
+      detail: `the read hook runs lathe at ${current.slice(0, 7)}, this checkout is at ${head.out.slice(0, 7)}: run lth install to update it`,
+    };
+  }
+
+  return { name, ok: true, detail: `the read hook runs lathe at ${current.slice(0, 7)}` };
+}
+
+/** `lth install`: the stable copy, the agent's integration pointing its hook at it, then the copy recorded. */
+export function install(adapter: AgentAdapter): InstallReport & { hook: { commit: string; runs: string; warning?: string } } {
+  const runtime = installRuntime();
+  const report = adapter.install({ hookBin: runtime.bin });
+
+  recordRuntime(runtime);
+
+  const dirty = runtime.dirty ? { warning: "this checkout has changes not committed: the hook runs its last commit without them" } : {};
+
+  return { ...report, hook: { commit: runtime.commit, runs: runtime.bin, ...dirty } };
+}
+
+/** `lth uninstall`: the agent's integration, then every copy. */
+export function uninstall(adapter: AgentAdapter): InstallReport {
+  const report = adapter.uninstall();
+
+  removeRuntimes();
+
+  return report;
+}
