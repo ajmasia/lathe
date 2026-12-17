@@ -48,12 +48,15 @@ export function vaultSettingProblem(key: string, value: unknown): string | undef
 
 /**
  * Why `lth config set` refuses a key and value for the vault, or nothing: the vault's folder is this machine's
- * (`user`) and its project the repo's, each checked where lathe reads it; a key below either would turn it into a map.
+ * (`user`) and its project the repo's, each checked where lathe reads it; a key below either would turn it into a map,
+ * one above it would drop it.
  */
 export function vaultSetProblem(user: boolean, key: string, value: string): string | undefined {
   const setting = user ? "vault" : "vault.project";
 
   if (key.startsWith(`${setting}.`)) return `${key} would turn ${setting} into a map lathe cannot use: set ${setting} itself`;
+
+  if (setting.startsWith(`${key}.`)) return `${key} holds ${setting}: setting it would drop ${setting}`;
 
   return key === setting ? vaultSettingProblem(key, value) : undefined;
 }

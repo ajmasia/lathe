@@ -117,10 +117,11 @@ test("a vault setting lathe cannot use is refused with its reason; one it can us
   assert.equal(vaultSettingProblem("tracker.kind", "anything"), undefined, "other keys are not the vault's");
 });
 
-test("a key below the vault or its project is refused, as it would turn the setting into a map; a value that is not text is named as such", () => {
+test("a key below or above the vault or its project is refused, as it would turn the setting into a map or drop it; a value that is not text is named as such", () => {
   assert.ok(vaultSetProblem(true, "vault.x", "y"));
   assert.ok(vaultSetProblem(false, "vault.project.name", "foo"));
   assert.equal(vaultSetProblem(false, "vault.x", "y"), undefined, "the repo's vault.x is not read");
+  assert.ok(vaultSetProblem(false, "vault", "foo"), "in the repo, vault holds the project: setting it would drop vault.project");
   assert.ok(vaultSetProblem(true, "vault.project", "lathe"), "on this machine it would turn vault into a map too");
   assert.ok(vaultSetProblem(true, "vault", "notes"));
   assert.equal(vaultSetProblem(false, "vault.project", "lathe"), undefined);
