@@ -66,10 +66,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - `lth metrics [<issue>]` (#64): a task's time in each state (wall-clock), its judge rounds, its review rounds per
   lens, the CI wait of each pushed commit (from its push to CI first settling on it), its fix loops (pushes after a red
-  CI) and its CI reruns, from its event log; with no issue, the sum and the mean per task over the repo's closed tasks.
+  CI, but not one that only caught up with a stale base or a base red too) and its CI reruns, from its event log; with no issue, the sum and the mean per task over the repo's closed tasks.
   To measure CI, `pushed` now records its commit and `lth pr checks` records CI settling green or red on a commit,
-  once each way, with when it settled on the forge (GitHub's checks now carry it); a commit pushed again counts once,
-  and a task never pushed or logged before this gives those figures as not recorded (`null`). Tokens and cost are
+  once each way, with when it settled on the forge (red at the first failure, green at the last check; GitHub's
+  checks now carry it) and a failure's cause; a commit pushed again counts once, and a task never pushed, never seen
+  settling, or logged before this gives those figures as not recorded (`null`). Tokens and cost are
   left for later.
 - The orchestrating session (#63, ADR 0017): an `lth-orchestrate` skill that starts tasks in their own worktree and
   session on the user's word, waits on them and delivers them. `lth status --wait [--timeout <s>]` returns once a task

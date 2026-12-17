@@ -123,6 +123,27 @@ test("a task never pushed has no CI to measure: its CI figures are not recorded,
   assert.equal(m.fixLoops, null);
 });
 
+test("a task pushed whose CI was never seen settling has its CI figures not recorded, not zero", () => {
+  const m = taskMetrics([at(0, "pushed", { sha: "a" }), at(100, "pushed", { sha: "b" })], new Date(Date.UTC(2026, 11, 1, 11)));
+
+  assert.equal(m.ciWait, null);
+  assert.equal(m.fixLoops, null);
+});
+
+test("a push that only catches up with the base after a red CI is no fix loop", () => {
+  for (const cause of ["stale-base", "red-on-base"]) {
+    const events = [
+      at(0, "pushed", { sha: "a" }),
+      at(60, "ci", { sha: "a", state: "failing", cause }),
+      at(100, "pushed", { sha: "b" }),
+      at(160, "ci", { sha: "b", state: "failing", cause: "unknown" }),
+      at(200, "pushed", { sha: "c" }),
+    ];
+
+    assert.equal(taskMetrics(events, new Date(Date.UTC(2026, 11, 1, 11))).fixLoops, 1, cause);
+  }
+});
+
 /** A task folder written by hand: its state and its recorded log. */
 function recorded(issue: string, state: string, events: Event[]) {
   const dir = taskDir(REPO_ID, issue);
@@ -205,19 +226,26 @@ test("a push records its commit, and lth pr checks records CI settling on it onc
 
   c.mem.checks[sha] = [{ name: "test", state: "pending" }];
   c.checks();
-  c.mem.checks[sha] = [{ name: "test", state: "failure" }];
+  // Red settles at the first failure, whatever passed after it; green at the last check to finish.
+  c.mem.checks[sha] = [
+    { name: "test", state: "failure", completedAt: "2026-12-01T10:02:00.000Z" },
+    { name: "e2e", state: "success", completedAt: "2026-12-01T10:20:00.000Z" },
+  ];
   c.checks();
   c.checks();
-  c.mem.checks[sha] = [{ name: "test", state: "success", completedAt: "2026-12-01T10:05:00.000Z" }];
+  c.mem.checks[sha] = [
+    { name: "test", state: "success", completedAt: "2026-12-01T10:25:00.000Z" },
+    { name: "e2e", state: "success", completedAt: "2026-12-01T10:20:00.000Z" },
+  ];
   c.checks();
 
   assert.deepEqual(
     log()
       .filter((e) => e.event === "ci")
-      .map((e) => [e.sha, e.state, e.settledAt]),
+      .map((e) => [e.sha, e.state, e.settledAt, e.cause]),
     [
-      [sha, "failing", undefined],
-      [sha, "green", "2026-12-01T10:05:00.000Z"],
+      [sha, "failing", "2026-12-01T10:02:00.000Z", "unknown"],
+      [sha, "green", "2026-12-01T10:25:00.000Z", undefined],
     ],
   );
 });

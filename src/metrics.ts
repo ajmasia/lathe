@@ -69,19 +69,23 @@ function timeInStates(events: Event[], now: Date): Partial<Record<State, number>
   return states;
 }
 
+/** The causes of a red CI that a push answers by catching up with the base, not by fixing the change. */
+const CATCHING_UP = ["stale-base", "red-on-base"];
+
 /**
  * Each pushed commit's first settling of CI, from its first push, and the pushes that followed a red
  * one. A commit pushed again counts once. CI settles when the forge says it did, else when lth saw it.
- * A task never pushed, or whose log predates recording the commit, has none: null.
+ * A task never pushed, never seen settling, or whose log predates recording the commit, has none: null.
  */
 function ci(events: Event[]): { waits: CiWait[]; fixLoops: number } | null {
   const pushes = events
     .filter((e) => e.event === "pushed" && typeof e.sha === "string")
     .filter((e, i, all) => all.findIndex((p) => p.sha === e.sha) === i);
 
-  if (pushes.length === 0) return null;
-
   const settled = events.filter((e) => e.event === "ci");
+
+  if (pushes.length === 0 || settled.length === 0) return null;
+
   const waits: CiWait[] = [];
   let fixLoops = 0;
 
@@ -98,7 +102,8 @@ function ci(events: Event[]): { waits: CiWait[]; fixLoops: number } | null {
     const before = pushes[i - 1];
     const last = before && settled.filter((e) => e.sha === before.sha && Date.parse(e.at) <= pushedAt).at(-1);
 
-    if (last?.state === "failing") fixLoops++;
+    // A push after a stale base or a base red too only catches up: nothing of the change was fixed.
+    if (last?.state === "failing" && !CATCHING_UP.includes(String(last.cause))) fixLoops++;
   });
 
   return { waits, fixLoops };
