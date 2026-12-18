@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
 import type { Forge } from "./contract.ts";
-import { prChecks } from "./deliver.ts";
+import { CI_ATTEMPTS, prChecks } from "./deliver.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
@@ -293,6 +293,7 @@ function ciFailure(forge: Forge, cwd: string, task: TaskState): { failing: strin
   const data = (r.data ?? {}) as {
     state?: string;
     cause?: string;
+    attempts?: number;
     checks?: { name: string; state: string }[];
     pr?: { number: string; headSha?: string };
   };
@@ -312,6 +313,9 @@ function ciFailure(forge: Forge, cwd: string, task: TaskState): { failing: strin
 
   if (["stale-base", "red-on-base", "rerun-starting"].includes(data.cause ?? ""))
     throw new LthError(`the failure is ${data.cause}, not the change's`, r.hint ?? "", 3);
+
+  // Past the CI loop's limit, prChecks's hint already hands the task to the user (#106).
+  if ((data.attempts ?? 0) >= CI_ATTEMPTS) throw new LthError(`CI is still failing after ${data.attempts} attempts`, r.hint ?? "", 3);
 
   return { failing: (data.checks ?? []).filter((c) => c.state === "failure").map((c) => c.name), pr: data.pr?.number ?? "" };
 }

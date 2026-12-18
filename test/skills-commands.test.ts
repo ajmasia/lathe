@@ -102,3 +102,10 @@ test("the deliver skill classifies a CI failure before fixing it: stale base, re
     "in this order",
   );
 });
+
+test("the deliver skill counts a stale-base rebase toward the CI loop's limit", () => {
+  const deliver = readFileSync(join(skills, "deliver", "SKILL.md"), "utf8");
+  const limit = deliver.split("\n").find((l) => /Stop after three/.test(l)) ?? "";
+
+  assert.match(limit, /`stale-base`/, "the limit names the rebase");
+});

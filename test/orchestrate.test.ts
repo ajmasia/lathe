@@ -457,6 +457,47 @@ test("a CI failure that is not the change's is not sent: red on the base too", (
   assert.equal(o.state("6").state, "in_review");
 });
 
+test("a CI failure of the change is not sent after three attempts that did not turn CI green", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.built("6");
+  o.reported("6");
+  call(() => pushTask(o.repo, o.home, false, "6"));
+
+  const file = join(o.home, "pr.md");
+
+  writeFileSync(file, prBody());
+
+  const pr = (approve?: string) =>
+    call(() =>
+      createPr(
+        o.mem.hub,
+        o.mem.hub,
+        { title: "feat(forge): ship", file, draft: false, approve, attribution: claude.attribution, issue: "6" },
+        o.repo,
+        o.home,
+        ask,
+      ),
+    );
+
+  pr(pr().data.hash);
+
+  const sha = git(o.wt("6"), o.env, "rev-parse", "HEAD");
+
+  o.mem.pulls[0]!.headSha = sha;
+  o.mem.checks[sha] = [{ name: "test", state: "failure" }];
+
+  // Three rebases recorded, the last on the commit the pull request carries.
+  for (const attempt of [1, 2, 3]) appendEvent(o.dir("6"), { event: "pushed", sha, attempt, answers: "stale-base" });
+
+  const r = o.send("6", { ci: true });
+
+  assert.equal(r.code, 3);
+  assert.match(r.hint!, /hand it to the user/);
+  assert.equal(o.state("6").state, "in_review");
+});
+
 test("a CI failure on a commit older than the task's branch is not sent: push the fix first", (t) => {
   const o = orchestrator(t);
 

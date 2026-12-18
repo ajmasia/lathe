@@ -84,6 +84,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- A rebase for a `stale-base` CI failure now counts toward the deliver loop's limit of three attempts, as a fix does
+  (#106): when the base moved during every CI run, every failure read `stale-base` and the loop never reached it. A
+  push that answers a red CI of cause `stale-base` or of the change itself records `attempt` and `answers` in its
+  `pushed` event; the pull request's first commit, a rerun and a failure that is not the change's do not count, and a
+  green CI starts the count again. After three, `lth pr checks` keeps the cause, gives `attempts` and says to hand the
+  task to the user, and `lth work send --ci` refuses with the same hint. The deliver skill says so.
 - `lth metrics [<issue>]` (#64): a task's time in each state (wall-clock), its judge rounds, its review rounds per
   lens, the CI wait of each pushed commit (from its push to CI first settling on it), its fix loops (pushes after a red
   CI, but not one that only caught up with a stale base or a base red too) and its CI reruns, from its event log; with no issue, the sum and the mean per task over the repo's closed tasks.
