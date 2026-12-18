@@ -122,6 +122,11 @@ test("the user talks only to the orchestrating session: the grill runs there, an
   assert.match(orchestrate, /only session the user talks to/);
   assert.match(orchestrate, /`delivered: false`/, "what a message left in the inbox means");
   assert.match(orchestrate, /`pullRequest`/, "delivered from the hand-over");
+  assert.match(
+    orchestrate,
+    /- `stalled`:[^\n]*\n(?: {4}.*\n)*? {4}.*`lth work send <id>`/,
+    "a stalled task goes to the user, and back (#121)",
+  );
   assert.match(read("grill"), /Never in a task's own worktree/);
   assert.match(read("build"), /never asks\s+the user anything/);
   assert.match(read("build"), /## Pull request/);

@@ -194,7 +194,7 @@ export function sessionNote(): { name: string; ok: boolean; detail: string } {
 }
 
 /**
- * Starts the agent in the task's worktree with `lth resume <issue>` as its first message, through a
+ * Starts the agent in the task's worktree with the adapter's task message first, through a
  * swappable launcher (ADR 0007): a new tmux window when inside tmux, else the command printed; or a
  * session with no one attached, its output kept with the task.
  */
@@ -213,7 +213,7 @@ export function openTask(
     throw new LthError(`task ${issue} has no worktree`, `start it in one: lth work start ${issue} --worktree`, 3);
   }
 
-  const prompt = `lth resume ${issue}`;
+  const prompt = adapter.taskPrompt(issue);
   const env = task.port ? { PORT: String(task.port) } : {};
   const launcher: Launcher = chosen ?? defaultLauncher();
   // Watched or not, a task's session asks the user nothing (ADR 0018): tmux runs it with the same mode.

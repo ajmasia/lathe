@@ -84,6 +84,11 @@ export interface AgentAdapter {
   judgeCommand(spec: { system: string; tests: string[]; model?: string }): string[];
   /** The judge's final answer and the commands it ran, with their output, from what its command printed. */
   judgeRun(stdout: string): JudgeRun;
+  /**
+   * The first message of a task's session (ADR 0018): it resumes the task, builds it with lathe's build
+   * skill, and says no one is attached, so it asks nothing and hands over as the skill says (#121).
+   */
+  taskPrompt(issue: string): string;
   /** The command that starts an interactive session with a first message, and a permission mode for a task's session. */
   sessionCommand(spec: { prompt: string; permissions?: string }): string[];
   /** Whether a session left a conversation in `folder` that a new one can continue (ADR 0018). */

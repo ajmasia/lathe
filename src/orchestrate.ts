@@ -25,7 +25,7 @@ import type { Tracker } from "./contract.ts";
 import { appendEvent, moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
 import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
-type Reason = "built" | "blocked" | "decision" | "preview" | "unread";
+type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled";
 
 /** Where the user finds a task's session: its tmux window, its background session and log, or neither. */
 interface Where {
@@ -145,17 +145,21 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
     }
   }
 
-  for (const lens of LENSES) {
-    for (const f of readReview(dir, lens)?.findings ?? []) {
-      if (f.kind === "decision") found.push({ reason: "decision", detail: `${lens} review: ${f.title}`, key: `decision:${f.id}` });
-    }
-  }
+  // A review's decision is left for the preview: its session goes on building, so it hands nothing over.
+  const reviewDecisions: Found[] = LENSES.flatMap((lens) =>
+    (readReview(dir, lens)?.findings ?? [])
+      .filter((f) => f.kind === "decision")
+      .map((f) => ({ reason: "decision" as const, detail: `${lens} review: ${f.title}`, key: `decision:${f.id}` })),
+  );
+
+  found.push(...reviewDecisions);
 
   // A background session that ended before it read what was sent: nothing reads it until it is opened again.
   const opened = events.findLast((e) => e.event === "opened");
+  const ended = opened?.launcher === "background" && !(typeof opened.pid === "number" && alive(opened.pid));
   const pending = unread(dir);
 
-  if (opened?.launcher === "background" && pending.length > 0 && !(typeof opened.pid === "number" && alive(opened.pid)))
+  if (ended && pending.length > 0)
     found.push({
       reason: "unread",
       detail: `its session ended with ${pending.length} message(s) unread: lth work open ${task.issue} --launcher background`,
@@ -177,7 +181,34 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       publication: shown(p),
     });
 
+  // A background session that ended handing nothing over (no fresh report, no block, nothing to answer
+  // or read): nothing goes on until the user decides (#121). Said once per session.
+  if (ended && found.length === reviewDecisions.length && stalls(events, task.state))
+    found.push({
+      reason: "stalled",
+      detail: `its session ended with the task ${task.state} and nothing handed over: read its log ${join(dir, "session.log")}`,
+      key: `stalled:${String(opened.pid)}:${opened.at}`,
+    });
+
   return found;
+}
+
+/** The states a task's session works in: one that ends in them without handing anything over has stalled. */
+const STALLS = ["new", "aligned", "building", "built"];
+
+/**
+ * Whether a session that ended in this state stalled. Once delivered, only a session opened again after
+ * the task moved into its state (`lth work send` after delivery) counts: the first one ended long ago.
+ */
+function stalls(events: TaskEvent[], state: string): boolean {
+  if (STALLS.includes(state)) return true;
+
+  if (state !== "delivering" && state !== "in_review") return false;
+
+  const moved = events.findLastIndex((e) => e.event === "moved" && e.to === state);
+  const opened = events.findLastIndex((e) => e.event === "opened");
+
+  return moved >= 0 && opened > moved;
 }
 
 const seenFile = (repoId: string) => join(repoStateDir(repoId), "orchestrator.json");

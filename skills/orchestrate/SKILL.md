@@ -31,7 +31,8 @@ Only on the user's word, one task at a time: never start one they did not name.
 `lth status --wait`, in the background (it waits up to 30 minutes, `--timeout <s>`). It returns once
 a task has something new: a milestone, or something that waits for the user, and only the latter
 raises a system notification naming the task and its window or session. Never read another session's
-window or log to find out, and never send the user to it: what a task needs, the user answers here.
+window or log to find out, and never send the user to it (but for the log of a `stalled` task): what
+a task needs, the user answers here.
 
 - Exit 3: nothing new by the timeout. Wait again.
 - Exit 0: `progress` lists each task's new milestones (aligned, building, a judge or review round
@@ -53,6 +54,10 @@ window or log to find out, and never send the user to it: what a task needs, the
   - `blocked`: show the user what blocks it, from `lth resume <id>`; take what they decide back.
   - `unread`: a background session ended before it read what you sent: open it again with
     `lth work open <id> --launcher background`.
+  - `stalled`: its background session ended with nothing handed over (no fresh report, block,
+    decision or preview). Tell the user, with the log its `detail` names, and ask how to go on; take
+    what they decide back with `lth work send <id>` (section 3), which opens the session again
+    continuing its conversation.
 
 `lth status` shows every task at once: its state, worktree, pull request, CI and what it waits for.
 
