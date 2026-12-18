@@ -946,7 +946,7 @@ test("opened as a subagent, a task starts nothing: lth gives the adapter's brief
 });
 
 test(
-  "lth work done stops what the agent's session started inside the worktree, orphaned too, and leaves and names what anyone else runs there",
+  "lth work done lists what still runs in the worktree and keeps it; --stop stops only what this agent session started, orphaned too",
   { skip: !existsSync("/proc/self") },
   (t) => {
     const { home, worktrees, start, open, toDone, repo } = setup(t);
@@ -994,25 +994,47 @@ test(
     t.after(() => (before === undefined ? delete process.env.CLAUDE_PID : (process.env.CLAUDE_PID = before)));
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
 
-    const r = call(() => done(removeWorktree(repo, REPO_ID, "6", claude)));
+    // Without --stop: nothing is stopped, the worktree stays, and what runs there is named.
+    const kept = call(() => done(removeWorktree(repo, REPO_ID, "6", claude)));
 
-    assert.equal(r.code, 0, JSON.stringify(r));
-    assert.equal(r.data.processes, `stopped 1; left 1 not started by this session (${user})`);
-    assert.equal(alive(left), false, "the session's orphaned leftover, even ignoring SIGTERM");
-    assert.equal(alive(user), true, "the user's program in the worktree");
+    assert.equal(kept.code, 3, JSON.stringify(kept));
+    assert.match(kept.error!, /still run/);
+    assert.match(kept.hint!, /lth work done 6 --stop/);
+    assert.deepEqual(
+      (kept.data as { running: { pid: number; ours: boolean }[] }).running.map((r) => [r.pid, r.ours]).sort(),
+      [
+        [left, true],
+        [user, false],
+      ].sort(),
+    );
+    assert.equal(existsSync(wt), true, "the worktree is kept");
+    assert.equal(alive(left) && alive(user), true, "nothing stopped");
+
+    // --stop stops what this session started; the user's program still keeps the worktree.
+    const stopped = call(() => done(removeWorktree(repo, REPO_ID, "6", claude, true)));
+
+    assert.equal(stopped.code, 3, JSON.stringify(stopped));
+    assert.equal(alive(left), false, "this session's orphaned leftover, even ignoring SIGTERM");
+    assert.equal(alive(user), true, "the user's program is never stopped by lth");
+    assert.deepEqual(
+      (stopped.data as { running: { pid: number }[] }).running.map((r) => r.pid),
+      [user],
+    );
     assert.equal(alive(elsewhere), true, "the one elsewhere");
 
-    const closed = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
-      .split("\n")
-      .filter((l) => l.includes('"session-closed"'))
-      .map((l) => JSON.parse(l))[0];
+    // Once the user's program has ended, the worktree goes.
+    process.kill(user, "SIGKILL");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
 
-    assert.deepEqual(closed.left, [left]);
+    const removed = call(() => done(removeWorktree(repo, REPO_ID, "6", claude, true)));
+
+    assert.equal(removed.code, 0, JSON.stringify(removed));
+    assert.equal(existsSync(wt), false);
   },
 );
 
 test(
-  "run outside an agent's session, lth work done stops nothing left in the worktree, and names it",
+  "lth work done --stop from outside an agent's session stops nothing, and names what runs",
   { skip: !existsSync("/proc/self") },
   (t) => {
     const { worktrees, start, open, toDone, repo } = setup(t);
@@ -1034,9 +1056,13 @@ test(
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
 
     const agent: AgentAdapter = { ...claude, agentSession: () => undefined };
-    const r = call(() => done(removeWorktree(repo, REPO_ID, "6", agent)));
+    const r = call(() => done(removeWorktree(repo, REPO_ID, "6", agent, true)));
 
-    assert.equal(r.data.processes, `left 1 not started by this session (${left.pid})`);
+    assert.equal(r.code, 3);
+    assert.deepEqual(
+      (r.data as { running: { pid: number; ours: boolean }[] }).running.map((p) => [p.pid, p.ours]),
+      [[left.pid, false]],
+    );
     assert.equal(alive(left.pid!), true);
   },
 );

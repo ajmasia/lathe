@@ -212,7 +212,8 @@ export function call(run: () => Result): Answer {
   try {
     return run();
   } catch (e) {
-    if (e instanceof LthError) return { ok: false, code: e.code, error: e.message, hint: e.hint };
+    if (e instanceof LthError)
+      return { ok: false, code: e.code, error: e.message, hint: e.hint, ...(e.data !== undefined ? { data: e.data } : {}) };
 
     throw e;
   }

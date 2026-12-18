@@ -298,6 +298,7 @@ export function removeWorktree(
   repoId: string,
   issue: string,
   agent: AgentAdapter = adapterFor(),
+  stop = false,
 ): { removed: string; branch: "deleted" | "kept"; session: string; window: string; processes: string } {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
@@ -321,7 +322,7 @@ export function removeWorktree(
   // What `lth work open` started there goes first: nothing is left running in a folder that is gone.
   const { session, stopped } = stopSession(dir, task.worktree);
   const window = closeWindow(issue, task.worktree);
-  const left = stopLeftInside(task.worktree, agent);
+  const left = leftInside(task.worktree, agent, stop);
 
   // Recorded now: a removal that fails next still leaves what was stopped in the task's log.
   appendEvent(dir, {
@@ -332,6 +333,20 @@ export function removeWorktree(
     ...(stopped.length > 0 ? { stopped } : {}),
     ...(left.stopped.length > 0 ? { left: left.stopped } : {}),
   });
+
+  // Nothing is removed from under what still runs there: it is named, and only the user stops what is not this session's.
+  if (left.running.length > 0) {
+    const ours = left.running.some((r) => r.ours);
+
+    throw new LthError(
+      `${left.running.length} process(es) still run in the worktree of ${issue}: ${left.running.map((r) => `${r.pid} ${r.command}`).join("; ")}`,
+      ours && !stop
+        ? `stop what this session started there with lth work done ${issue} --stop; anything else is the user's to stop`
+        : "they were not started by this session: the user stops them, then lth work done again",
+      3,
+      { running: left.running, processes: left.processes },
+    );
+  }
 
   // From the repo's own checkout: run from inside the worktree, removing it would leave no folder to run in.
   const main = mainWorktree(cwd) ?? cwd;
@@ -592,20 +607,43 @@ function ancestors(pid: number): number[] {
   return chain;
 }
 
-/**
- * What the agent's session that runs lth started inside the worktree and still runs, whatever launcher
- * opened the task (ADR 0019): a subagent's leftovers carry that session, even once orphaned, and no
- * group lathe recorded holds them. On Linux they are stopped, SIGTERM then SIGKILL, except lth and its
- * ancestors. Anything else running there (the user's shell, a tmux server, an editor's helpers) is left
- * and named; so is everything when lth runs outside an agent's session. Elsewhere nothing is checked.
- */
-function stopLeftInside(worktree: string, agent: AgentAdapter): { processes: string; stopped: number[]; kept: number[] } {
-  if (!existsSync("/proc/self")) return { processes: `not checked on ${process.platform}`, stopped: [], kept: [] };
+/** A process still running inside a task's worktree: whether the agent's session running lth started it. */
+type Running = { pid: number; command: string; ours: boolean };
 
+/** What still runs inside the worktree, but lth and its ancestors; nothing is looked at outside Linux. */
+function runningInside(worktree: string, agent: AgentAdapter): Running[] {
   const session = agent.agentSession();
-  const found = membersIn(undefined, worktree).filter((pid) => !isLthOrAncestor(pid));
-  const targets = session === undefined ? [] : found.filter((pid) => agent.agentSession(pid) === session);
-  const kept = found.filter((pid) => !targets.includes(pid));
+
+  return membersIn(undefined, worktree)
+    .filter((pid) => !isLthOrAncestor(pid))
+    .map((pid) => {
+      let command = "";
+
+      try {
+        command = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean).join(" ").slice(0, 200);
+      } catch {
+        // Gone, or not readable: its pid still says what it was.
+      }
+
+      return { pid, command, ours: session !== undefined && agent.agentSession(pid) === session };
+    });
+}
+
+/**
+ * What still runs inside the worktree after its session was stopped, whatever launcher opened the task
+ * (ADR 0019). Nothing is stopped unless asked: with `stop`, what the agent's session running lth started
+ * there (a subagent's leftovers, which carry that session even once orphaned) goes, SIGTERM then SIGKILL.
+ * What still runs then is said, and the worktree stays. Anything else (the user's shell, a tmux server,
+ * an editor) is only ever stopped by the user. Outside Linux nothing is checked, and that is said.
+ */
+function leftInside(worktree: string, agent: AgentAdapter, stop: boolean): { processes: string; stopped: number[]; running: Running[] } {
+  if (!existsSync("/proc/self")) return { processes: `not checked on ${process.platform}`, stopped: [], running: [] };
+
+  const targets = stop
+    ? runningInside(worktree, agent)
+        .filter((r) => r.ours)
+        .map((r) => r.pid)
+    : [];
 
   for (const pid of targets) signal(pid, "SIGTERM");
 
@@ -619,12 +657,8 @@ function stopLeftInside(worktree: string, agent: AgentAdapter): { processes: str
   waitEnded(targets.filter((pid) => still.includes(pid)));
 
   const stopped = targets.filter((pid) => !alive(pid));
-  const said = [
-    stopped.length > 0 && `stopped ${stopped.length}`,
-    kept.length > 0 && `left ${kept.length} not started by this session (${kept.join(", ")})`,
-  ].filter(Boolean);
 
-  return { processes: said.length > 0 ? said.join("; ") : "none", stopped, kept };
+  return { processes: stopped.length > 0 ? `stopped ${stopped.length}` : "none", stopped, running: runningInside(worktree, agent) };
 }
 
 /**

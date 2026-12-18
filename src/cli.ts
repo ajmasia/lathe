@@ -230,11 +230,11 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue> [--stop]",
     summary:
       "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
     values: ["after", "summary-file", "approve", "launcher", "file", "timeout"],
-    flags: ["force", "worktree", "apart", "ci", "reject"],
+    flags: ["force", "worktree", "apart", "ci", "reject", "stop"],
     positional: 3,
     run: ([action, issue, state], options) => {
       const cwd = process.cwd();
@@ -254,7 +254,8 @@ const commands: Command[] = [
         return done(openTask(adapterFor(), repoIdentity(cwd).id, issue, launcher as Launcher | undefined));
       }
 
-      if (action === "done" && issue !== undefined && state === undefined) return done(removeWorktree(cwd, repoIdentity(cwd).id, issue));
+      if (action === "done" && issue !== undefined && state === undefined)
+        return done(removeWorktree(cwd, repoIdentity(cwd).id, issue, adapterFor(), options.flags.stop === true));
 
       if (action === "send" && issue !== undefined && state === undefined)
         return sendTo(() => forgeFor(cwd), adapterFor(), cwd, issue, { file: options.values.file, ci: options.flags.ci === true });
@@ -488,7 +489,8 @@ function main(argv: string[]): Result {
 
     return command.run(options.positional, options);
   } catch (e) {
-    if (e instanceof LthError) return { ok: false, code: e.code, error: e.message, hint: e.hint };
+    if (e instanceof LthError)
+      return { ok: false, code: e.code, error: e.message, hint: e.hint, ...(e.data !== undefined ? { data: e.data } : {}) };
 
     return fail(e instanceof Error ? e.message : String(e), "this is a bug in lth: report it with the command you ran");
   }

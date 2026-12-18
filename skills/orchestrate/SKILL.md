@@ -41,8 +41,7 @@ the way; lathe's state decides. Before acting on it, check it with `lth resume <
   context, and wait for its next hand-back.
 - A rebase or a stale report: continue it with a message saying what changed and what to run again.
 - A subagent this session no longer has (it ended with an earlier session): `lth status` shows the
-  task's launcher; open it again with `lth work open <id>` and start a new subagent with the brief. It
-  resumes from lathe's state.
+  launcher; `lth work open <id>` again and start a new subagent with the brief, from lathe's state.
 
 ## 2. Wait on events
 
@@ -106,8 +105,9 @@ or a rerun just started are not sent: they are refused.
 ## 5. After the merge
 
 Only once the user says it is merged: `lth work close <id>` as the deliver skill says, then
-`lth work done <id>`, which closes the task's window or background session, stops what still runs
-inside its worktree (a subagent's leftovers included), and removes it.
+`lth work done <id>`, which closes the task's window or background session and removes its worktree.
+If it says processes still run there, `--stop` stops this session's (a subagent's leftovers); show the
+user any other, which only they stop.
 That frees a place for the next task the user names.
 
 ## Rules
