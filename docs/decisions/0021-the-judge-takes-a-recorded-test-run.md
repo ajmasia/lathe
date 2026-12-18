@@ -20,9 +20,10 @@ passed on that same commit.
   verdict, and runs itself only the tests a criterion needs. A run on another `HEAD`, of another
   command, or red, is not used.
 - With none for that `HEAD`, the judge runs the suite itself, as ADR 0012 says, within its timeout.
-- A quote of a command counts when the command the judge ran starts with it, word for word
-  (`npm test 2>&1 | tail -15` holds a quote of `npm test`); the recorded run's summary can be quoted as
-  that command's output. A quote of a command neither ran is still dropped.
+- A quote of a command counts when the command the judge ran, or any command of a `;` or `&&` chain it
+  ran, starts with it, word for word (`npm test 2>&1 | tail -15` and `git status; npm test` hold a quote
+  of `npm test`); the judge is asked to quote a command as it ran it. The recorded run's summary can be
+  quoted as that command's output. A quote of a command neither ran is still dropped.
 - The rest of ADR 0012 stands: the judge still reads the code and checks the evidence, and its
   verdict is still sealed with the `HEAD` it judged.
 

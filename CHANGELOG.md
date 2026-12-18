@@ -131,7 +131,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   moves HEAD or changes tracked files); given a green run recorded on the HEAD it
   judges, of the current test command, the judge counts the suite as passing, says so in its verdict (`recorded`) and
   runs only the tests a criterion needs. A run on another HEAD, or a red one, is not used. A quote of a command now
-  counts when the command the judge ran starts with it, word for word (`npm test 2>&1 | tail -15` holds `npm test`).
+  counts when the command the judge ran, or any command of a `;` or `&&` chain it ran, starts with it, word for word
+  (`npm test 2>&1 | tail -15` and `git status; npm test` hold `npm test`); the judge is asked to quote a command as it
+  ran it.
   The build skill runs the suite through `lth test` before the judge. ADR 0021 amends ADR 0012.
 - The grill tells apart a criterion whose behaviour is settled from one that is still a design question with risks
   (what may be stopped, deleted, published or overwritten, and whose it is), and for the second kind proposes to the

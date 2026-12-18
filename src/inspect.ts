@@ -81,11 +81,46 @@ export function repoPath(cwd: string, path: string): string | undefined {
 
 export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** Whether a command run starts with the quoted one, word for word: `npm test 2>&1 | tail -15` runs `npm test`. */
-export function startsWithCommand(ran: string, quoted: string): boolean {
-  const [r, q] = [squash(ran), squash(quoted)];
+/** The commands of a `;` or `&&` chain, split outside quotes: `a; b && c` is a, b and c. */
+export function chainOf(command: string): string[] {
+  const parts: string[] = [];
+  let quote: string | undefined;
+  let part = "";
 
-  return q !== "" && (r === q || r.startsWith(`${q} `));
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+
+    // An escaped character is taken as it is: \; or \" ends nothing.
+    if (ch === "\\" && quote !== "'") {
+      part += ch + (command[++i] ?? "");
+      continue;
+    }
+
+    if (quote) {
+      if (ch === quote) quote = undefined;
+    } else if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === ";" || ch === "\n" || (ch === "&" && command[i + 1] === "&")) {
+      if (ch === "&") i++;
+
+      parts.push(part);
+      part = "";
+      continue;
+    }
+
+    part += ch;
+  }
+
+  return [...parts, part].map(squash).filter((p) => p !== "");
+}
+
+/**
+ * Whether a command run starts with the quoted one, word for word, or one of its `;` or `&&` chain does:
+ * `npm test 2>&1 | tail -15` runs `npm test`, and so does `git status; npm test`.
+ */
+export function startsWithCommand(ran: string, quoted: string): boolean {
+  const q = squash(quoted);
+
+  return q !== "" && [squash(ran), ...chainOf(ran)].some((r) => r === q || r.startsWith(`${q} `));
 }
 
 /** Why a quote does not hold, or undefined when it does: the text at that line of HEAD, or in a command's real output. */

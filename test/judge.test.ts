@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specHash, specOf, verdictGate } from "../src/judge.ts";
 import { git, lth, tempDir } from "./helpers.ts";
-import { quoteProblem, removeLeftovers } from "../src/inspect.ts";
+import { chainOf, quoteProblem, removeLeftovers } from "../src/inspect.ts";
 import { built, setup } from "./cycle.ts";
 import { cycle, issueOf } from "./harness.ts";
 
@@ -957,6 +957,21 @@ test("a quote of a command counts when the command the judge ran starts with it;
   assert.match(String(quoteProblem({ command: "npm tes", output: "pass 3" }, repo, run)), /did not run/);
   assert.match(String(quoteProblem({ command: " ", output: "pass 3" }, repo, run)), /did not run/);
   assert.match(String(quoteProblem({ command: "npm test", output: "pass 99" }, repo, run)), /did not print that/);
+
+  // Any command of a ; or && chain the judge ran counts; one inside quotes is no command of the chain.
+  const chain = {
+    answer: "",
+    commands: [
+      { command: 'git status; node --test a.test.ts && node --test b.test.ts 2>&1 | tail -3; echo "x; npm run lint"', output: "ℹ pass 3" },
+    ],
+  };
+
+  for (const command of ["git status", "node --test a.test.ts", "node --test b.test.ts", "node --test b.test.ts 2>&1 | tail -3"])
+    assert.equal(quoteProblem({ command, output: "pass 3" }, repo, chain), undefined, command);
+
+  assert.match(String(quoteProblem({ command: "npm run lint", output: "pass 3" }, repo, chain)), /did not run/);
+  assert.match(String(quoteProblem({ command: "node --test c.test.ts", output: "pass 3" }, repo, chain)), /did not run/);
+  assert.deepEqual(chainOf('a \\; b && c "d && e" \\"; f'), ["a \\; b", 'c "d && e" \\"', "f"]);
 });
 
 test("a green run lth recorded on the judged HEAD counts as the suite passing; one on another HEAD, or a red one, is not used", (t) => {
