@@ -5,7 +5,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
@@ -15,7 +16,7 @@ import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
-import { bodyFileOf, publicationOf, publications, writePublication, type Publication } from "./publications.ts";
+import { publicationOf, publications, writePublication, type Publication } from "./publications.ts";
 import { publishComment, publishIssue, readBody } from "./publish.ts";
 import { LENSES, readReview } from "./review.ts";
 import { readReport, refuseInTaskSession } from "./sessions.ts";
@@ -628,9 +629,11 @@ export function publishPending(
 
   // From the text the user sees, through the same checks as any publication, run here: the scanner, and
   // the second review on the preview.
-  const body = bodyFileOf(dir, p.n);
+  // In a folder of its own, made now: nothing the task's session left in its folder is written through.
+  const scratch = mkdtempSync(join(tmpdir(), "lth-publish-"));
+  const body = join(scratch, "body.md");
 
-  writeFileSync(body, p.text, { mode: 0o600 });
+  writeFileSync(body, p.text, { mode: 0o600, flag: "wx" });
 
   let r: Result;
 
@@ -647,7 +650,7 @@ export function publishPending(
             ask,
           );
   } finally {
-    rmSync(body, { force: true });
+    rmSync(scratch, { recursive: true, force: true });
   }
 
   // Not published, or stopped before its preview: its way out is here, never the command and file it ran with.

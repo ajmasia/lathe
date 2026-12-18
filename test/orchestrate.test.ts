@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
@@ -1031,4 +1031,36 @@ test("a pending publication whose stored number is not its own is refused, and w
     [],
     "not shown as a publication either",
   );
+});
+
+test("a link planted in a task's publications folder is never written through", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: ["jroe"] }));
+
+  const folder = join(o.dir("6"), "publications");
+  const body = join(o.home, "victim");
+  const record = join(o.home, "record.json");
+
+  writeFileSync(body, "the user's own file\n");
+  symlinkSync(body, join(folder, "1.md"));
+
+  // The second's record moved out and linked back: what lth wrote is still read, and never written through.
+  renameSync(join(folder, "2.json"), record);
+  symlinkSync(record, join(folder, "2.json"));
+
+  const before = readFileSync(record, "utf8");
+
+  assert.equal(call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {})).code, 3);
+  assert.equal(readFileSync(body, "utf8"), "the user's own file\n", "the preview wrote nothing through the link");
+
+  const r = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "2", { reject: comment }));
+
+  assert.equal(readFileSync(record, "utf8"), before, `turning it down wrote nothing through the link: ${JSON.stringify(r)}`);
 });

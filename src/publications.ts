@@ -4,7 +4,7 @@
  * pending in the task's folder instead of handing the hash back. The orchestrating session shows it
  * to the user and publishes it, or turns it down, with `lth work publish` (ADR 0017, ADR 0018).
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Tracker } from "./contract.ts";
 import { repoIdentity } from "./identity.ts";
@@ -101,13 +101,22 @@ export function readPublication(dir: string, n: string): Publication | undefined
   return p;
 }
 
+/**
+ * Writes a publication's record: into a new file, then renamed over its place, so a link the task's
+ * session left there is replaced, never written through; a linked folder is refused.
+ */
 export function writePublication(dir: string, p: Publication): void {
   mkdirSync(folder(dir), { recursive: true, mode: 0o700 });
-  writeFileSync(fileOf(dir, p.n), JSON.stringify(p, null, 2) + "\n", { mode: 0o600 });
-}
 
-/** Where the body of an approved publication is written, so it is published from the text the user saw. */
-export const bodyFileOf = (dir: string, n: number) => join(folder(dir), `${named(n)}.md`);
+  if (lstatSync(folder(dir)).isSymbolicLink())
+    throw new LthError(`${folder(dir)} is a link, not lth's folder`, "remove it; its session asks again", 3);
+
+  const fresh = `${fileOf(dir, p.n)}.${process.pid}.tmp`;
+
+  rmSync(fresh, { force: true });
+  writeFileSync(fresh, JSON.stringify(p, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  renameSync(fresh, fileOf(dir, p.n));
+}
 
 type Request =
   { kind: "comment"; issue: string; mentions: string[] } | { kind: "issue"; title: string; labels: string[]; assignees: string[] };
@@ -126,8 +135,8 @@ function hold(cwd: string, issue: string, request: Request, preview: Result): Re
   const all = publications(dir);
   const same = all.find((p) => p.hash === data.hash && p.status === "pending");
   // Beside the text: what else the preview said, without what the publication already names.
-  const named = ["text", "hash", "tracker", "repo", "issue", "title", "labels"];
-  const rest = Object.fromEntries(Object.entries(data).filter(([key]) => !named.includes(key)));
+  const said = ["text", "hash", "tracker", "repo", "issue", "title", "labels"];
+  const rest = Object.fromEntries(Object.entries(data).filter(([key]) => !said.includes(key)));
   const p: Publication = same ?? {
     n: (all.at(-1)?.n ?? 0) + 1,
     at: new Date().toISOString(),
