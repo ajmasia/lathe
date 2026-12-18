@@ -185,6 +185,12 @@ export function reportTask(cwd: string, issue?: string): Result {
 
     if (!report) return act(`task ${name} has no report from its session yet`, `its session ends at built with lth work report ${name}`);
 
+    // A report the branch moved past is said, as the commands that deliver from it refuse it.
+    const head = existsSync(task.worktree) ? git(task.worktree, "rev-parse", "--verify", "--quiet", `refs/heads/${task.branch}`).out : "";
+    const problem = reportProblem(dir, task, head);
+
+    if (problem) return { ok: false, code: 3, error: problem.error, hint: problem.hint, data: { report, file: reportFile(dir) } };
+
     return done({ report, file: reportFile(dir) });
   }
 

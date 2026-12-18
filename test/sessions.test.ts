@@ -269,6 +269,15 @@ test("lth work report <issue> from the main checkout reads the task's report, wi
   assert.equal(read.data.report.summary, "It ships, and says so.");
   assert.equal(read.data.report.head, git(c.wt, c.env, "rev-parse", "HEAD"));
   assert.equal(events(), before);
+
+  // The branch moved past it: read, and said to be stale, as delivering from it is refused.
+  c.commit("b.txt");
+
+  const stale = call(() => reportTask(c.repo, "6"));
+
+  assert.equal(stale.code, 3);
+  assert.match(stale.error!, /report of task 6 is for/);
+  assert.equal(stale.data.report.summary, "It ships, and says so.");
 });
 
 test("the pull request's draft keeps its own headings and ends at the work file's next section", () => {

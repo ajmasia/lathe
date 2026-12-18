@@ -5,7 +5,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
@@ -267,16 +267,25 @@ interface Message {
 const inboxFile = (dir: string) => join(dir, "inbox.jsonl");
 const readFile = (dir: string) => join(dir, "inbox.read");
 
-/** While `lth work wait` runs in the task's session: its pid, so a sender knows someone reads what it sends. */
-export const waitingFile = (dir: string) => join(dir, "inbox.waiting");
+/**
+ * While `lth work wait` runs in the task's session: one file per waiting process, its pid and when its
+ * wait ends, so a sender knows someone reads what it sends.
+ */
+export const waitingDir = (dir: string) => join(dir, "inbox.waiting");
 
-/** Whether the task's session is in `lth work wait` now. */
+/** Whether a `lth work wait` of the task's session runs now: a live pid whose wait has not ended. */
 function waiting(dir: string): boolean {
-  if (!existsSync(waitingFile(dir))) return false;
+  if (!existsSync(waitingDir(dir))) return false;
 
-  const pid = Number(readFileSync(waitingFile(dir), "utf8"));
+  return readdirSync(waitingDir(dir)).some((name) => {
+    try {
+      const { pid, until } = JSON.parse(readFileSync(join(waitingDir(dir), name), "utf8")) as { pid?: unknown; until?: unknown };
 
-  return Number.isInteger(pid) && pid > 0 && alive(pid);
+      return typeof pid === "number" && pid > 0 && typeof until === "number" && Date.now() < until && alive(pid);
+    } catch {
+      return false;
+    }
+  });
 }
 
 function messages(dir: string): Message[] {
@@ -416,12 +425,16 @@ export function waitFor(cwd: string, issue: string, timeout: number): Result {
   const interval = Number(process.env.LTH_POLL_MS) || 2000;
   const deadline = Date.now() + timeout * 1000;
 
-  writeFileSync(waitingFile(dir), String(process.pid), { mode: 0o600 });
+  // Its own file: another wait of the same task neither overwrites nor removes it.
+  const mine = join(waitingDir(dir), String(process.pid));
+
+  mkdirSync(waitingDir(dir), { recursive: true, mode: 0o700 });
+  writeFileSync(mine, JSON.stringify({ pid: process.pid, until: deadline + interval }), { mode: 0o600 });
 
   try {
     return waitLoop(dir, issue, interval, deadline);
   } finally {
-    rmSync(waitingFile(dir), { force: true });
+    rmSync(mine, { force: true });
   }
 }
 

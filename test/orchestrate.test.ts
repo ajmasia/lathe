@@ -1,20 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { createPr, pushTask } from "../src/deliver.ts";
-import { notify, sendTo, waitFor, waitingFile, waitStatus } from "../src/orchestrate.ts";
+import { notify, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
 import { done } from "../src/output.ts";
 import { reportTask } from "../src/sessions.ts";
 import { appendEvent } from "../src/task.ts";
 import { openTask, removeWorktree, type Launcher } from "../src/worktree.ts";
 import { resumeTask, startTask } from "../src/work.ts";
 import { ask, call, cycle, issueOf, prBody, REPO_ID } from "./harness.ts";
-import { git, tempDir } from "./helpers.ts";
+import { git, lthAsync, tempDir } from "./helpers.ts";
 
 type T = Parameters<typeof tempDir>[0];
 
@@ -291,11 +291,11 @@ test("an answer is delivered only while the task's session waits for it; otherwi
   assert.match(open.data.detail, /^left in the inbox/);
   assert.match(open.data.detail, /not waiting/);
 
-  // lth work wait runs in its session: it says so while it waits, and stops saying it when it returns.
-  writeFileSync(waitingFile(o.dir("6")), String(process.pid));
-  assert.equal(o.send("6", { text: "and this" }).data.delivered, true);
-  o.inbox("6");
-  assert.equal(existsSync(waitingFile(o.dir("6"))), false);
+  // A marker left by a wait that ended, or whose process is gone, says nobody waits.
+  mkdirSync(waitingDir(o.dir("6")), { recursive: true });
+  writeFileSync(join(waitingDir(o.dir("6")), "1"), JSON.stringify({ pid: process.pid, until: Date.now() - 1000 }));
+  writeFileSync(join(waitingDir(o.dir("6")), "2"), JSON.stringify({ pid: 2 ** 22 + 7, until: Date.now() + 60000 }));
+  assert.equal(o.send("6", { text: "stale" }).data.delivered, false);
 
   writeFileSync(windows, "");
 
@@ -303,6 +303,35 @@ test("an answer is delivered only while the task's session waits for it; otherwi
 
   assert.equal(gone.data.delivered, false);
   assert.match(gone.data.detail, /lth work open 6/);
+});
+
+test("lth work wait in the task's session is seen while it waits: what is sent then is delivered, and two waits keep their own marks", async (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.open("6", "tmux");
+
+  const env = { ...o.env, LTH_POLL_MS: "100" };
+  const first = lthAsync(o.wt("6"), env, "work", "wait", "6", "--timeout", "30");
+  const second = lthAsync(o.wt("6"), env, "work", "wait", "6", "--timeout", "1");
+  const marks = () => (existsSync(waitingDir(o.dir("6"))) ? readdirSync(waitingDir(o.dir("6"))).length : 0);
+  const until = Date.now() + 10000;
+
+  while (marks() < 2 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(marks(), 2, "each wait marks itself");
+
+  // The short one times out: the other still waits.
+  assert.equal((await second).code, 3);
+  assert.equal(marks(), 1);
+
+  const r = o.send("6", { text: "yes" });
+
+  assert.equal(r.data.delivered, true, JSON.stringify(r.data));
+
+  const got = await first;
+
+  assert.equal(got.json.data.messages[0].text, "yes");
+  assert.equal(marks(), 0, "a wait that returned is no longer seen");
 });
 
 test("a background session that ended with an answer unread waits for the orchestrator to open it again", (t) => {
