@@ -182,3 +182,10 @@ test("only the template's own placeholders are dropped; the agent's links and HT
   assert.equal(section(work, "Evidence"), "<https://github.com/o/r/actions/runs/123>\n<details>");
   assert.equal(section(work, "Next"), "<!-- not run: no browser -->");
 });
+
+test("a ## line inside a fenced block of a section is not a heading", () => {
+  const work = "## Decisions\n\n- [blocking] file this issue?\n\n```markdown\n## What\nA bug.\n```\n\n## Summary\n\nDone.\n";
+
+  assert.match(section(work, "Decisions"), /## What\nA bug\.\n```$/);
+  assert.equal(section(work, "Summary"), "Done.");
+});

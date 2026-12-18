@@ -66,8 +66,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The user talks only to the orchestrating session (#117, ADR 0018, which amends ADR 0017). The grill runs there,
   before a task's session is opened, and a task's session asks the user nothing: questions, blocks and what it wants
   published go to its work file's `## Decisions`. `lth work open` uses the background launcher by default (tmux stays
-  an option for watching a task), run with the permission mode of the new user setting `session.permissions` (`auto`
-  when unset), which `lth doctor` notes. `lth work send` reopens a background session that has ended continuing its
+  an option for watching a task), run, in the background or in tmux, with the permission mode of the new user setting
+  `session.permissions` (`auto` when unset), which `lth doctor` notes. `lth work send` reopens a background session that has ended continuing its
   conversation, and says `delivered: true` only when a session waits for the message or was opened again to read it;
   otherwise `delivered: false` with why it was left in the inbox (`lth work wait` marks its session as waiting). At
   built, the report carries the work file's `## Summary` and `## Pull request` draft (it is refused without them),

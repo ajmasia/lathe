@@ -173,17 +173,20 @@ export function sessionNote(): { name: string; ok: boolean; detail: string } {
   const name = "task sessions";
 
   try {
-    if (settingLauncher() !== "background")
-      return { name, ok: true, detail: `opened with ${settingLauncher()}: someone can answer their permissions` };
+    const launcher = settingLauncher();
+
+    // Printed, the command is the user's to run as they choose.
+    if (launcher === "print") return { name, ok: true, detail: "printed for the user to run" };
 
     const { mode, set } = sessionPermissions();
+    const where = launcher === "background" ? "in the background" : "in a tmux window";
 
     return set
-      ? { name, ok: true, detail: `in the background, with the permission mode ${mode}` }
+      ? { name, ok: true, detail: `${where}, with the permission mode ${mode}` }
       : {
           name,
           ok: false,
-          detail: `in the background, with the permission mode ${mode}, as no mode is set: lth config --user set session.permissions <mode>`,
+          detail: `${where}, with the permission mode ${mode}, as no mode is set: lth config --user set session.permissions <mode>`,
         };
   } catch (e) {
     return { name, ok: false, detail: e instanceof LthError ? `${e.message}: ${e.hint}` : String(e) };
@@ -213,7 +216,8 @@ export function openTask(
   const prompt = `lth resume ${issue}`;
   const env = task.port ? { PORT: String(task.port) } : {};
   const launcher: Launcher = chosen ?? defaultLauncher();
-  const session = adapter.sessionCommand({ prompt });
+  // Watched or not, a task's session asks the user nothing (ADR 0018): tmux runs it with the same mode.
+  const session = adapter.sessionCommand({ prompt, ...(launcher === "tmux" ? { permissions: sessionPermissions().mode } : {}) });
   const line = [...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...session].map(shellWord).join(" ");
 
   if (launcher === "print") return { launcher, command: `cd ${shellWord(task.worktree)} && ${line}` };

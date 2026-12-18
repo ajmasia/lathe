@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
@@ -181,7 +181,7 @@ test("opening a task inside tmux starts the agent in a new window in the worktre
 
   assert.equal(r.data.launcher, "tmux");
   assert.match(log, new RegExp(`new-window -c ${join(worktrees, "feat", "6-task-6")} -n lth-6 -e PORT=4001`));
-  assert.match(log, /claude -- 'lth resume 6'/);
+  assert.match(log, /claude --permission-mode auto -- 'lth resume 6'/, "watched, it asks nothing either (ADR 0018)");
 });
 
 test("outside tmux, opening a task prints the command", (t) => {
@@ -267,14 +267,17 @@ test("a background session runs with the permission mode of session.permissions,
   assert.match(open("6", "background").error ?? "", /session.permissions/, "one word, the agent's own mode");
 });
 
-test("doctor notes the permission mode a background session runs with, and warns while none is set", (t) => {
+test("doctor notes the permission mode a task session runs with, and warns while none is set", (t) => {
   setup(t);
 
   assert.equal(sessionNote().ok, false, "background by default, no mode set");
   assert.match(sessionNote().detail, /auto/);
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
-  assert.equal(sessionNote().ok, true, "a session someone watches asks for its permissions");
+  assert.equal(sessionNote().ok, false, "watched in tmux, it asks nothing either: the same mode");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "print"));
+  assert.equal(sessionNote().ok, true, "a printed command is the user's to run");
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "background"));
   updateUserConfig((doc) => setValue(doc, "session.permissions", "acceptEdits"));
@@ -709,4 +712,21 @@ test("Claude Code can continue a folder's session only when it left a conversati
 
   writeFileSync(join(projects, "a1b2.jsonl"), "{}\n");
   assert.equal(claude.canContinue(folder), true);
+});
+
+test("Claude Code finds a folder's conversation through the folder's real path", (t) => {
+  const config = tempDir(t);
+  const real = join(tempDir(t), "wt");
+  const link = join(tempDir(t), "link");
+
+  mkdirSync(real);
+  symlinkSync(real, link);
+  process.env.CLAUDE_CONFIG_DIR = config;
+  t.after(() => delete process.env.CLAUDE_CONFIG_DIR);
+
+  const projects = join(config, "projects", realpathSync(real).replace(/[^A-Za-z0-9]/g, "-"));
+
+  mkdirSync(projects, { recursive: true });
+  writeFileSync(join(projects, "a1b2.jsonl"), "{}\n");
+  assert.equal(claude.canContinue(link), true);
 });

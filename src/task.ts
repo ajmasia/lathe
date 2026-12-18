@@ -266,7 +266,15 @@ export function section(work: string, name: string): string {
 
   if (at < 0) return "";
 
-  const end = lines.findIndex((l, i) => i > at && /^##\s/.test(l));
+  // A `##` line inside a fenced block (a text to publish, kept in the work file) is not a heading.
+  let fenced = false;
+  const end = lines.findIndex((l, i) => {
+    if (i <= at) return false;
+
+    if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
+
+    return !fenced && /^##\s/.test(l);
+  });
 
   // The template's placeholder lines say nothing yet; any other line is the agent's.
   return lines
