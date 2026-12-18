@@ -14,6 +14,7 @@ import {
   appendEvent,
   branchFor,
   criteriaOf,
+  withCriteria,
   moveTask,
   nextStep,
   readState,
@@ -246,9 +247,24 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
   if (approve !== undefined) return approveUnblock(dir, repo, issue, to, approve);
 
   // ADR 0012: a task is aligned only once its criteria can be checked. A blocked task going back is not a new alignment.
-  if (to === "aligned" && current?.state === "new") alignedGate(dir, issue, tracker());
+  const aligned = to === "aligned" && current?.state === "new" ? alignedGate(dir, issue, tracker()) : undefined;
 
   const task = moveTask(dir, to);
+
+  // The work file takes the criteria as last agreed (#113): nothing is built or checked off yet.
+  if (aligned) {
+    const { work } = taskFiles(dir);
+
+    if (existsSync(work))
+      writeFileSync(
+        work,
+        withCriteria(
+          readFileSync(work, "utf8"),
+          aligned.criteria.map((c) => `- [ ] ${c}`),
+        ),
+        { mode: 0o600 },
+      );
+  }
 
   if (current?.state !== "blocked" || !hasRounds(task)) return done({ task, next: nextStep(task) });
 

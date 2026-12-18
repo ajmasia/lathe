@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- A criterion wrapped over several lines reached the work file, the judge and the light pass cut at its first line,
+  and criteria the user reworded in their agreement were not used: the user's own issues took them from the issue's
+  body only (#113). A line that continues a criterion is now part of it (an empty line, a list item or a heading ends
+  it), for GitHub and ClickUp; the user's latest agreement comment with a `## Criteria` section wins over the issue's
+  body, as it already did for issues written by others; and `lth work move <id> aligned` writes those criteria into
+  the work file.
 - The read hook ran the `bin/lth.js` of the checkout `lth install` ran from, so a change there that did not load
   (a syntax error in any module) blocked every agent session on the machine, in every repo, until it was fixed by
   hand (#111). `lth install` now copies the checkout's committed HEAD (`bin/`, `src/`, `package.json` and the runtime

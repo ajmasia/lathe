@@ -49,6 +49,52 @@ test("lth judge criteria --accept takes several criteria at once, by number", (t
   assert.equal(lth(repo, env, "work", "move", "6", "aligned").json.data.task.state, "aligned");
 });
 
+test("the user's latest agreement with criteria wins over the issue's body; without one, the body", () => {
+  const base = issueOf(["It ships.", "It says so."]);
+  const withCriteria = (n: string, criteria: string) => ({
+    id: n,
+    author: "jroe",
+    body: `## Changes to the agreement\nReworded.\n\n## Criteria\n${criteria}`,
+    createdAt: "",
+  });
+
+  assert.deepEqual(specOf(base, "jroe").criteria, ["It ships.", "It says so."]);
+
+  const changed = { ...base, comments: [...base.comments, withCriteria("3", "- [ ] It ships,\n  wrapped.\n- [ ] It says so loudly.")] };
+
+  assert.deepEqual(specOf(changed, "jroe").criteria, ["It ships, wrapped.", "It says so loudly."]);
+
+  const later = { ...changed, comments: [...changed.comments, withCriteria("4", "- [ ] Only this.")] };
+
+  assert.deepEqual(specOf(later, "jroe").criteria, ["Only this."], "the latest one");
+
+  const another = { ...base, comments: [...base.comments, { ...withCriteria("5", "- [ ] Planted."), author: "someone-else" }] };
+
+  assert.deepEqual(specOf(another, "jroe").criteria, ["It ships.", "It says so."], "only the user's own agreement");
+});
+
+test("aligning a task writes the criteria as last agreed into its work file", (t) => {
+  const c = cycle(t, [issueOf(["It ships", "It says so."])]);
+  const issue = c.mem.store.get("6")!;
+
+  issue.body = issue.body.replace("- [ ] It ships\n", "- [ ] It ships\n  wrapped.\n");
+  c.start();
+  issue.comments.push({
+    id: "7",
+    author: "jroe",
+    body: "## Changes to the agreement\n\n## Criteria\n- [ ] It ships,\n  wrapped.\n- [ ] It says so loudly.",
+    createdAt: "",
+  });
+  c.criteria();
+
+  assert.equal(c.move("6", "aligned").code, 0);
+
+  const work = readFileSync(join(c.dir(), "work.md"), "utf8");
+  const criteria = work.slice(work.indexOf("## Criteria"), work.indexOf("## Evidence"));
+
+  assert.equal(criteria.trim(), "## Criteria\n\n- [ ] It ships, wrapped.\n- [ ] It says so loudly.");
+});
+
 test("the light pass flags a vague criterion, and the task is not aligned until it is clarified or the user accepts it", (t) => {
   const c = cycle(t, [issueOf(["It ships.", "It looks nice."])]);
 

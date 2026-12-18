@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
-import { checkoutOf, config, diffOf, hashOf, quoteProblem, specHash, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
+import { checkoutOf, config, diffOf, hashOf, quoteProblem, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { answerObject, reason, type Ask } from "./subagent.ts";
 import { appendEvent, moveTask, readState, section, taskFiles, writeState, type TaskState } from "./task.ts";
@@ -155,12 +155,14 @@ function readCheck(dir: string): CriteriaCheck | undefined {
 }
 
 /** Refuses a move to aligned until the light pass found every criterion checkable, or the user accepted the rest. */
-export function alignedGate(dir: string, issue: string, tracker: Tracker): void {
+export function alignedGate(dir: string, issue: string, tracker: Tracker): ReturnType<typeof specOf> {
   const check = readCheck(dir);
 
   if (!check) throw new LthError("the criteria were not checked yet", `run the light pass first: lth judge criteria ${issue}`, 3);
 
-  if (check.hash !== specHash(tracker, issue)) {
+  const spec = specOf(tracker.fetchIssue(issue), tracker.viewer());
+
+  if (check.hash !== hashOf(spec)) {
     throw new LthError("the criteria or the agreement changed since the light pass", `check them again: lth judge criteria ${issue}`, 3);
   }
 
@@ -173,6 +175,8 @@ export function alignedGate(dir: string, issue: string, tracker: Tracker): void 
       3,
     );
   }
+
+  return spec;
 }
 
 // ---------------------------------------------------------------------------------------------
