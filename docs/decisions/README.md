@@ -18,7 +18,7 @@ consequences.
 | [0008](0008-typescript-on-node.md) | TypeScript on Node, without a build step |
 | [0009](0009-agent-adapter.md) | A thin agent adapter from day one |
 | [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory (first milestone superseded by 0016) |
-| [0011](0011-repository-conventions.md) | Repository conventions: git and language |
+| [0011](0011-repository-conventions.md) | Repository conventions: git and language (changelog amended by 0022) |
 | [0012](0012-judge.md) | A judge decides whether each criterion is met (amended by 0021) |
 | [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010) |
 | [0014](0014-yaml-dependency.md) | `yaml` is the one runtime dependency |
@@ -29,3 +29,4 @@ consequences.
 | [0019](0019-subagents-build-tasks-in-parallel.md) | Subagents build tasks in parallel (amends 0018; tasks in parallel superseded by 0020) |
 | [0020](0020-run-work-in-three-ways.md) | Three ways to run work: one task, a split feature, tasks in parallel (supersedes part of 0019) |
 | [0021](0021-the-judge-takes-a-recorded-test-run.md) | The judge takes a test run lathe recorded on the same commit (amends 0012) |
+| [0022](0022-changelog-fragments.md) | Changelog entries are fragments, gathered at a release (amends 0011) |
