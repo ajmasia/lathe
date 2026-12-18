@@ -362,12 +362,12 @@ test("an open pull request lth did not open becomes the task's under the same ga
   const refused = c.pr();
 
   assert.equal(refused.code, 3);
-  assert.match(refused.error ?? "", /the judge does not allow it yet/);
+  assert.match(refused.error ?? "", /the review does not allow it yet/);
   assert.notEqual(c.state().state, "in_review");
 
-  c.judge();
   c.review("code");
   c.review("security");
+  c.judge();
 
   const r = c.pr();
 
@@ -414,14 +414,14 @@ function ciFix(t: T) {
   return c;
 }
 
-test("after a CI fix, the open pull request goes back to review only once the judge and both lenses ran on the new commit", (t) => {
+test("after a CI fix, the open pull request goes back to review only once both lenses and then the judge ran on the new commit", (t) => {
   const c = ciFix(t);
 
-  assert.match(c.pr().error ?? "", /the judge does not allow it yet/);
-  c.judge();
   assert.match(c.pr().error ?? "", /the review does not allow it yet/);
   c.review("code");
   c.review("security");
+  assert.match(c.pr().error ?? "", /the judge does not allow it yet/);
+  c.judge();
 
   // Nothing new for the user since the pull request opened: taken as it is.
   const r = c.pr();
@@ -508,7 +508,7 @@ test("answers given on an earlier pull request do not count for a new one opened
   );
 });
 
-test("a task in review with a new commit is not taken back without the judge and both lenses", (t) => {
+test("a task in review with a new commit is not taken back without both lenses and the judge", (t) => {
   const c = inReview(t);
 
   c.commit("b.txt", "b\n", "fix(forge): pushed while in review");
@@ -517,7 +517,7 @@ test("a task in review with a new commit is not taken back without the judge and
   const r = c.pr();
 
   assert.equal(r.code, 3, JSON.stringify(r));
-  assert.match(r.error ?? "", /the judge does not allow it yet/);
+  assert.match(r.error ?? "", /the review does not allow it yet/);
   assert.match(r.hint ?? "", /lth work move 6 building/);
 });
 

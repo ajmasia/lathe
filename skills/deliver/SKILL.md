@@ -5,7 +5,7 @@ description: Takes a built lathe task to a pull request with green CI - pushes t
 
 # Deliver
 
-A built task, judged and reviewed, taken to a pull request with green CI. The user merges; you never
+A built task, reviewed and judged, taken to a pull request with green CI. The user merges; you never
 do.
 
 A task in its own worktree is delivered from the orchestrating session, the repo's main checkout,
@@ -19,7 +19,7 @@ They refuse inside the task's worktree, and need the task session's fresh report
 
 - A finding stops it: take the text out of the commit that added it (amend it, or rewrite the unpushed
   commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD
-  changed: run the judge and both lenses again first. For a task in its worktree this is its session's
+  changed: run both lenses, then the judge, first. For a task in its worktree this is its session's
   to do, ending with its report again. Never add to the scanner's allow list yourself.
 - Behind its base: tell the user; rebase only with their yes.
 - A rewritten branch needs `--force`, and only with the user's yes.
@@ -58,8 +58,8 @@ They refuse inside the task's worktree, and need the task session's fresh report
   open: `lth work send <id> --ci --file <file>`, with what you read in the failing job in the file.
   The task goes back to building; its session fixes it there as below and ends with
   `lth work report <id>` again (the orchestrate skill waits for it). Otherwise:
-  `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run the
-  judge and both lenses again (the build skill). Then `lth work push <id>`,
+  `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run
+  both lenses, then the judge (the build skill). Then `lth work push <id>`,
   then the same `lth pr create` command: with the pull request open it checks the same gates and
   moves the task back to in review. Anything new the judge or the review gave since it opened (a
   criterion it could not verify, a decision, a declined finding) comes as a preview with a hash:

@@ -417,7 +417,7 @@ export function createPr(
   }
 
   // The judge and the review run on a built task: one in review goes back there first.
-  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run the judge and both lenses on it` : hint);
+  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run both lenses and then the judge on it` : hint);
 
   const head = git(cwd, "rev-parse", "HEAD").out;
   const remote = git(cwd, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.branch}`).out;
@@ -425,15 +425,17 @@ export function createPr(
   if (head !== remote)
     return act(`${task.branch} on the remote is not this commit`, back(`push it first: lth work push ${quoted(task.issue)}`));
 
+  // Both lenses first, then the judge, in the build skill's order.
   const spec = specHash(tracker, task.issue);
+  const reviewed = reviewGate(dir, task.issue, head, spec);
+
+  if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
+
   const gate = verdictGate(dir, task.issue, head, spec);
 
   if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, back(gate.hint!));
 
   const unverifiable = gate.unverifiable.map((c) => ({ n: c.n, criterion: c.criterion, ...(c.why ? { why: c.why } : {}) }));
-  const reviewed = reviewGate(dir, task.issue, head, spec);
-
-  if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
@@ -444,7 +446,7 @@ export function createPr(
   if (existing && adopting && existing.headSha && existing.headSha !== head) {
     return act(
       `the pull request #${existing.number} carries ${existing.headSha.slice(0, 7)}, not this commit (${head.slice(0, 7)})`,
-      back("fetch the branch and look at what it carries with the user; the judge and both lenses run on the commit it carries"),
+      back("fetch the branch and look at what it carries with the user; both lenses and then the judge run on the commit it carries"),
     );
   }
 

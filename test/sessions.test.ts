@@ -147,8 +147,9 @@ test("a report the branch moved past is refused, and one written before the judg
 
   const again = c.report();
 
-  assert.equal(again.code, 3, "the judge has not seen the new commit");
-  assert.match(again.hint!, /lth judge 6/);
+  // Both lenses first, then the judge: the report asks for them in that order.
+  assert.equal(again.code, 3, "the review has not seen the new commit");
+  assert.match(again.hint!, /lth review 6 --lens code/);
 });
 
 test("from the main checkout, the hints name the task, so the next command runs as written", (t) => {

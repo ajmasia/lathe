@@ -99,7 +99,7 @@ report: a stale one is the task session's to renew (send it what changed and let
 A CI failure caused by the change (the deliver skill's classification) goes back to the task's own
 session: `lth work send <id> --ci`, with a file of what you read in the failing job
 (`--file <file>`). It moves the task back to building; for a subagent, continue it with that text
-too. The session fixes it, judges, reviews and reports again, and it comes back built. A stale base, a failure red on the base too
+too. The session fixes it, reviews, judges and reports again, and it comes back built. A stale base, a failure red on the base too
 or a rerun just started are not sent: they are refused.
 
 ## 5. After the merge

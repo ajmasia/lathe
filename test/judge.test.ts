@@ -206,8 +206,18 @@ test("a pull request needs a verdict, on this commit, with every criterion met",
 
   assert.equal(notMet.code, 3);
   assert.equal(notMet.data.criteria[0].verdict, "not met");
+  assert.match(
+    notMet.hint ?? "",
+    /lth review 6 --lens code, lth review 6 --lens security, then lth judge 6/,
+    "the fix's commit goes through both lenses first",
+  );
   assert.equal(c.state().judgeRounds, 1);
   assert.ok(gate(c).problem, "a criterion not met");
+  assert.match(
+    gate(c).hint ?? "",
+    /lth review 6 --lens code, lth review 6 --lens security, then lth judge 6/,
+    "the pull request's gate keeps the same order",
+  );
 
   // The review is clean and the branch pushed, so only the judge's gate can refuse the pull request.
   const reviewedAndPushed = () => {

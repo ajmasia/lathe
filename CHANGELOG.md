@@ -76,6 +76,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- The build skill ran the judge before the review, so every commit a review finding asked for made its verdict stale
+  and the judge ran again (#133). It now runs both lenses until they pass on the same commit, then the judge once,
+  on the commit that goes to the pull request; a criterion not met is fixed, then both lenses and the judge run
+  again. The hint `lth review` gives after findings, the judge's hints for a criterion not met, the CI fix loops of
+  the build and deliver skills, the orchestrate skill and the task session's brief say the same order, and
+  `lth pr create` and `lth work report` check the lenses before the judge, so they ask for them in that order.
 - Tasks in parallel are built by subagents of the orchestrating session, and one task alone in that session
   without a worktree (#128, ADR 0019, which amends ADR 0018). `lth work open <id> --launcher subagent`, now the
   default launcher, starts nothing: it gives the brief the agent's adapter writes (the task's worktree, running
