@@ -45,7 +45,7 @@ They refuse inside the task's worktree, and need the task session's fresh report
 - `failing`: classify it before fixing anything, in this order; the answer's `base` and `cause` say
   where it stands:
   1. `stale-base` (the branch is behind its base): update it onto the base (a rebase, with the
-     user's yes as in Push), push, and wait again. Fix nothing.
+     user's yes as in Push), push, and wait again. Fix nothing. The rebase is an attempt (below).
   2. `red-on-base` (every failing check is red on the base's last commit too): not this change's.
      Tell the user and change nothing.
   3. `unknown`: read the failing job. Flaky (a timeout, the network, the runner, nothing this change
@@ -68,7 +68,9 @@ They refuse inside the task's worktree, and need the task session's fresh report
   (`--missing-after <s>` changes the wait); it may never run. Tell the user which one.
 - `pending` at the timeout: tell the user what it waits for.
 - `none`: no check ran on the pull request; tell the user (the repo may have no CI).
-- Stop after three fixes that do not turn it green: hand it to the user.
+- Stop after three attempts that do not turn it green: hand it to the user. A `stale-base` rebase counts
+  as one, as a fix does; a rerun and a failure that is not this change's do not. A green CI starts the
+  count again. `lth pr checks` keeps it from the task's log and, at the limit, its hint says so.
 
 ## 4. After the merge
 
