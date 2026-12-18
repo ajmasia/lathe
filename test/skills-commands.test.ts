@@ -164,7 +164,11 @@ test("the orchestrate skill builds one task alone itself and starts tasks in par
   assert.match(handBack, /`pending`[\s\S]*`lth work publish <id> <n>`/, "what it left to publish is shown to the user");
   assert.match(handBack, /rebase/);
   assert.match(handBack, /stale/);
-  assert.match(handBack, /no longer has: `lth work open <id>`/, "a lost subagent opened again from lathe's state");
+  assert.match(
+    handBack,
+    /no longer has: `lth work open <id> --launcher subagent`/,
+    "a lost subagent gets a new brief, not a session of its own",
+  );
   assert.match(
     orchestrate,
     /show the user the list; `--stop` stops this session's, and is\s+run only with their OK/,

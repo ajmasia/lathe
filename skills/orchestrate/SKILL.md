@@ -41,7 +41,7 @@ the way; lathe's state decides. Before acting on it, check it with `lth resume <
   with your proposal; take the answer back by continuing that subagent with a message, which keeps its
   context, and wait for its next hand-back.
 - A rebase or a stale report: continue it with a message saying what changed and what to run again.
-- A subagent this session no longer has: `lth work open <id>` again for a new brief, from lathe's state.
+- A subagent this session no longer has: `lth work open <id> --launcher subagent` for a new brief.
 
 ## 2. Wait on events
 
