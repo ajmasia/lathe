@@ -1141,3 +1141,29 @@ test("a publication of a task that is done is neither published nor turned down"
   assert.equal(o.mem.posted.length, 0);
   assert.equal(existsSync(join(o.dir("6"), "inbox.jsonl")), false, "nothing sent to a closed task's session");
 });
+
+test("a pending issue lth created before says so in its preview, and its session hears that nothing new was created", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const report = join(o.home, "issue.md");
+
+  writeFileSync(report, "Steps.\n");
+
+  const opts = { title: "Flaky test in sync", file: report, labels: [], assignees: [] };
+  const earlier = call(() => issueCreateFrom(o.mem.hub, o.repo, o.home, ask, opts));
+
+  assert.equal(call(() => issueCreateFrom(o.mem.hub, o.repo, o.home, ask, { ...opts, approve: earlier.data.hash })).code, 0);
+
+  const size = o.mem.store.size;
+
+  call(() => issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, opts));
+
+  const shown = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {}));
+
+  assert.match(shown.error!, /already created/);
+  assert.equal(call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: shown.data.hash })).code, 0);
+  assert.equal(o.mem.store.size, size, "nothing new created");
+  assert.match(o.inbox("6").data.messages[0].text, /already existed/);
+});

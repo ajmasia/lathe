@@ -722,7 +722,11 @@ function published(
 
   const sent = post(agent, cwd, dir, task, {
     kind: "publication",
-    text: `Publication ${p.n}, ${what}, was published: ${url}`,
+    // An issue lth created before with the same title, labels and text: its preview said so, and nothing new was made.
+    text:
+      data.created === false
+        ? `Publication ${p.n}, ${what}, already existed, created earlier by lth: ${url}; nothing new was created`
+        : `Publication ${p.n}, ${what}, was published: ${url}`,
     publication: p.n,
     url,
   });
