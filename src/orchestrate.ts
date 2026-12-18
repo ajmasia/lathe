@@ -41,8 +41,11 @@ export interface Waiting {
   where: Where;
   /** With `built`: what its session handed over (ADR 0018). */
   report?: { summary: string; pullRequest: string; decisions: string };
-  /** With a pending publication: its exact text and hash, and what its preview said (#119). */
-  publication?: Publication;
+  /**
+   * With a pending publication: what it is and its exact text (#119). Never its hash or what the task's
+   * session said beside it: those come from its preview in the main checkout, `lth work publish <id> <n>`.
+   */
+  publication?: Shown;
 }
 
 type TaskEvent = { at: string; event: string; [key: string]: unknown };
@@ -92,7 +95,19 @@ function whereOf(dir: string, issue: string): Where {
   return {};
 }
 
-type Found = { reason: Reason; detail: string; key: string; publication?: Publication };
+type Shown = Omit<Publication, "hash" | "preview">;
+
+type Found = { reason: Reason; detail: string; key: string; publication?: Shown };
+
+/** A publication as `lth status --wait` gives it. */
+const shown = (p: Publication): Shown => {
+  const rest: Partial<Publication> = { ...p };
+
+  delete rest.hash;
+  delete rest.preview;
+
+  return rest as Shown;
+};
 
 /**
  * What the task waits for from the user, each with a key that changes only when it is new: an arrival
@@ -156,9 +171,9 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
   for (const p of publications(dir).filter((x) => x.status === "pending"))
     found.push({
       reason: "preview",
-      detail: `${p.kind === "comment" ? `a comment on ${p.issue}` : `a new issue, ${p.title}`}: show it with lth work publish ${task.issue} ${p.n}, then --approve ${p.hash} or --reject --file <why>`,
+      detail: `${p.kind === "comment" ? `a comment on ${p.issue}` : `a new issue, ${p.title}`}: show it with lth work publish ${task.issue} ${p.n}`,
       key: `publication:${p.n}:${p.hash}`,
-      publication: p,
+      publication: shown(p),
     });
 
   return found;
@@ -601,8 +616,14 @@ export function publishPending(
     return done({ publication: p.n, refused: reason, ...sent });
   }
 
-  if (opts.approve !== undefined && opts.approve !== p.hash)
-    return act(`that is not the hash of publication ${n}`, `show its preview again: lth work publish ${issue} ${n}`, { publication: p });
+  // Only a hash its preview gave here: the scanner and the second review ran in this checkout before the user's OK.
+  const previewed = eventsOf(dir).some((e) => e.event === "publication-previewed" && e.n === p.n && e.hash === opts.approve);
+
+  if (opts.approve !== undefined && (opts.approve !== p.hash || !previewed))
+    return act(
+      `that is not a hash the preview of publication ${n} gave in this checkout`,
+      `show it to the user first: lth work publish ${issue} ${n}`,
+    );
 
   // From the text the user sees, through the same checks as any publication, run here: the scanner, and
   // the second review on the preview.
@@ -643,6 +664,8 @@ export function publishPending(
         `turn it down with lth work publish ${issue} ${n} --reject --file <why>, and its session asks again`,
         r.data,
       );
+
+    appendEvent(dir, { event: "publication-previewed", n: p.n, hash });
 
     return act(
       `${r.error ?? "preview"} (publication ${n} of task ${issue})`,

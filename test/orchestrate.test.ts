@@ -733,13 +733,27 @@ test("a task's session leaves a comment and an issue pending; the orchestrating 
   assert.equal(previews[1].publication.kind, "issue");
   assert.equal(previews[1].publication.title, "The flag is read twice");
   assert.equal(previews[1].publication.text, "Steps: run it twice.\n");
-  assert.match(previews[0].detail, new RegExp(`lth work publish 6 1, then --approve ${previews[0].publication.hash}`));
+  assert.match(previews[0].detail, /show it with lth work publish 6 1/);
+  assert.equal(previews[0].publication.hash, undefined, "no hash before the preview from the main checkout");
+  assert.equal(previews[0].publication.preview, undefined, "nor what the task's session said beside the text");
   assert.match(o.notes(), /task 6.*preview/s, "a pending publication waits for the user");
 
+  // The hash the task's session got is not approved before its preview from the main checkout.
+  const stored = JSON.parse(readFileSync(join(o.dir("6"), "publications", "1.json"), "utf8")).hash;
+  const early = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: stored }));
+
+  assert.equal(early.code, 3);
+  assert.match(early.hint!, /lth work publish 6 1$|lth work publish 6 1;/);
+  assert.equal(o.mem.posted.length, 0);
+
+  const shown = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {}));
+
+  assert.equal(shown.data.text, "Found while building: the flag is read twice.\n");
+
+  const hash: string = shown.data.hash;
+
   // Approving it from the task's own session is refused: it runs from the orchestrating session.
-  const fromTask = call(() =>
-    publishPending(() => o.mem.hub, o.agent, o.wt("6"), o.home, ask, "6", "1", { approve: previews[0].publication.hash }),
-  );
+  const fromTask = call(() => publishPending(() => o.mem.hub, o.agent, o.wt("6"), o.home, ask, "6", "1", { approve: hash }));
 
   assert.equal(fromTask.code, 3);
   assert.match(fromTask.error!, /orchestrating session/);
@@ -750,9 +764,7 @@ test("a task's session leaves a comment and an issue pending; the orchestrating 
   assert.equal(wrong.code, 3);
   assert.equal(o.mem.posted.length, 0);
 
-  const published = call(() =>
-    publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: previews[0].publication.hash }),
-  );
+  const published = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
 
   assert.equal(published.code, 0, JSON.stringify(published));
   assert.equal(o.mem.posted.length, 1);
@@ -768,10 +780,7 @@ test("a task's session leaves a comment and an issue pending; the orchestrating 
   assert.equal(o.mem.store.size, 2, "a turned-down issue is not created");
 
   // Done once: neither is published or turned down again, and neither waits any more.
-  assert.equal(
-    call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: previews[0].publication.hash })).code,
-    3,
-  );
+  assert.equal(call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash })).code, 3);
   assert.equal(o.mem.posted.length, 1);
   assert.deepEqual(
     (o.wait().data?.waits ?? []).filter((w: { reason: string }) => w.reason === "preview"),
@@ -960,14 +969,13 @@ test("a pending publication that cannot be published as approved says to preview
   call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
   call(() => issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, { title: "A bug", file: report, labels: ["bug"], assignees: [] }));
 
-  const hashes = o
-    .waits()
-    .filter((w: { reason: string }) => w.reason === "preview")
-    .map((w: { publication: { hash: string } }) => w.publication.hash);
+  o.waits();
+
+  const hash: string = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {})).data.hash;
 
   // Another tracker now: the approved hash no longer matches what would be published.
   const other = { ...o.mem.hub, name: "elsewhere" };
-  const approved = call(() => publishPending(() => other, o.agent, o.repo, o.home, ask, "6", "1", { approve: hashes[0] }));
+  const approved = call(() => publishPending(() => other, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
 
   assert.equal(approved.code, 3);
   assert.match(approved.hint!, /lth work publish 6 1/);

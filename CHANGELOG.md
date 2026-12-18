@@ -96,8 +96,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - A task's session hands publications and milestones to the orchestrating session (#119). Inside a task's worktree,
   `lth comment` and `lth issue create` no longer refuse: they run the scanner and the preview and leave the
   publication pending in the task's folder (an `--approve` there is still refused). `lth status --wait` returns it as
-  a `preview` with its exact text and hash. From the main checkout, `lth work publish <id> <n>` previews it again (the
-  scanner and the second review run there), `--approve <hash>` publishes it and `--reject --file <why>` turns it
+  a `preview` with its exact text. From the main checkout, `lth work publish <id> <n>` previews it again (the scanner
+  and the second review run there) and gives its hash, and only then `--approve <hash>` publishes it and `--reject --file <why>` turns it
   down; either result reaches the task's session as a `publication` message in its inbox. `lth status --wait` also
   returns each task's new milestones (moves to aligned, building, blocked and built, each judge round with how many
   criteria are met, each review round) in `progress`, apart from `waits`, from its first wait on (what came before
