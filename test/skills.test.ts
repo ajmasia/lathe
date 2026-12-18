@@ -96,6 +96,10 @@ test("the build skill runs both lenses until they pass, then the judge once, and
   // The judge never comes before the lenses in a fix loop.
   for (const text of [build, deliver]) assert.doesNotMatch(text, /the judge and both lenses/);
 
+  const agents = readFileSync(join(skills, "..", "AGENTS.md"), "utf8");
+
+  assert.match(agents, /`lth-build` builds it tests first, with evidence per criterion, then runs both review lenses and the judge/);
+
   // Read as prose: a phrase may wrap over two lines.
   const prose = (text: string) => text.replace(/\s+/g, " ");
 
