@@ -181,7 +181,34 @@ test("opening a task inside tmux starts the agent in a new window in the worktre
 
   assert.equal(r.data.launcher, "tmux");
   assert.match(log, new RegExp(`new-window -c ${join(worktrees, "feat", "6-task-6")} -n lth-6 -e PORT=4001`));
-  assert.match(log, /claude --permission-mode auto -- 'lth resume 6'/, "watched, it asks nothing either (ADR 0018)");
+  assert.ok(log.includes(`claude --permission-mode auto -- '${claude.taskPrompt("6")}'`), "watched, it asks nothing either (ADR 0018)");
+});
+
+test("a task's session starts with the message its agent's adapter builds, in tmux and in the background (#121)", (t) => {
+  const { home, tmuxLog, start } = setup(t);
+  const agent = { ...claude, taskPrompt: (n: string) => `build ${n} alone` };
+  const log = join(home, "agent.log");
+
+  start("6", { worktree: true });
+  process.env.TMUX = "/tmp/fake,1,0";
+  call(() => done(openTask(agent, REPO_ID, "6", "tmux")));
+  assert.match(readFileSync(tmuxLog, "utf8"), /-- 'build 6 alone'/);
+
+  call(() => done(openTask(agent, REPO_ID, "6", "background")));
+
+  const until = Date.now() + 5000;
+
+  while (!existsSync(log) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+
+  assert.equal(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!).at(-1), "build 6 alone");
+});
+
+test("Claude's task message resumes the task, builds it with the build skill and says no one is attached (#121)", () => {
+  const message = claude.taskPrompt("6");
+
+  assert.match(message, /`lth resume 6`/);
+  assert.match(message, /lth-build skill/);
+  assert.match(message, /no one is attached/i);
 });
 
 test("outside tmux, opening a task prints the command", (t) => {
@@ -193,7 +220,7 @@ test("outside tmux, opening a task prints the command", (t) => {
   const r = open("6");
 
   assert.equal(r.data.launcher, "print");
-  assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- 'lth resume 6'`);
+  assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- '${claude.taskPrompt("6")}'`);
 });
 
 test("session.launcher in the user's settings chooses the launcher: background by default, tmux or print to watch it", (t) => {
@@ -242,7 +269,13 @@ test("the background launcher runs a session with no one attached and keeps its 
 
   assert.equal(r.data.launcher, "background");
   assert.equal(r.data.log, join(taskDir(REPO_ID, "6"), "session.log"));
-  assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!), ["-p", "--permission-mode", "auto", "--", "lth resume 6"]);
+  assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!), [
+    "-p",
+    "--permission-mode",
+    "auto",
+    "--",
+    claude.taskPrompt("6"),
+  ]);
 });
 
 test("a background session runs with the permission mode of session.permissions, auto by default", (t) => {
@@ -261,7 +294,7 @@ test("a background session runs with the permission mode of session.permissions,
   updateUserConfig((doc) => setValue(doc, "session.permissions", "acceptEdits"));
   open("6", "background");
 
-  assert.deepEqual(first(), ["-p", "--permission-mode", "acceptEdits", "--", "lth resume 6"]);
+  assert.deepEqual(first(), ["-p", "--permission-mode", "acceptEdits", "--", claude.taskPrompt("6")]);
 
   updateUserConfig((doc) => setValue(doc, "session.permissions", "accept edits"));
   assert.match(open("6", "background").error ?? "", /session.permissions/, "one word, the agent's own mode");

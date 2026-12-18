@@ -629,6 +629,13 @@ export const claude: AgentAdapter = {
     return { answer, commands };
   },
 
+  taskPrompt(issue) {
+    return (
+      `Run \`lth resume ${issue}\`, then build the task with the lth-build skill. ` +
+      "No one is attached to this session: ask nothing, and hand over as the skill says."
+    );
+  },
+
   sessionCommand({ prompt, permissions }) {
     return ["claude", ...(permissions ? ["--permission-mode", permissions] : []), "--", prompt];
   },
