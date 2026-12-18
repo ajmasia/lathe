@@ -241,13 +241,8 @@ export function openTask(
     return { launcher, command: `tmux ${args.map(shellWord).join(" ")}` };
   }
 
-  // A session opened before is continued, so it keeps its context (ADR 0018).
-  const events = taskFiles(dir).events;
-  const before =
-    existsSync(events) &&
-    readFileSync(events, "utf8")
-      .split("\n")
-      .some((l) => l.includes('"event":"opened"'));
+  // A session that left a conversation in the worktree is continued, so it keeps its context (ADR 0018).
+  const before = adapter.canContinue(task.worktree);
   const background = adapter.backgroundCommand({ prompt, permissions: sessionPermissions().mode, ...(before ? { resume: true } : {}) });
   const log = join(dir, "session.log");
   const fd = openSync(log, "a", 0o600);

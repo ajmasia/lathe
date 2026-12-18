@@ -86,6 +86,8 @@ export interface AgentAdapter {
   judgeRun(stdout: string): JudgeRun;
   /** The command that starts an interactive session with a first message. */
   sessionCommand(spec: { prompt: string }): string[];
+  /** Whether a session left a conversation in `folder` that a new one can continue (ADR 0018). */
+  canContinue(folder: string): boolean;
   /**
    * The command that runs a session with no one attached, to its end, with this first message and
    * permission mode (ADR 0018); with `resume`, continuing the last conversation in its folder.

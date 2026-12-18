@@ -633,6 +633,18 @@ export const claude: AgentAdapter = {
     return ["claude", "--", prompt];
   },
 
+  canContinue(folder) {
+    // Claude Code keeps a folder's conversations in its projects folder, named by the path with every other character a dash.
+    const config = process.env.CLAUDE_CONFIG_DIR || join(home(), ".claude");
+    const projects = join(config, "projects", folder.replace(/[^A-Za-z0-9]/g, "-"));
+
+    try {
+      return readdirSync(projects).some((f) => f.endsWith(".jsonl"));
+    } catch {
+      return false;
+    }
+  },
+
   backgroundCommand({ prompt, permissions, resume }) {
     return ["claude", "-p", ...(resume ? ["--continue"] : []), "--permission-mode", permissions, "--", prompt];
   },

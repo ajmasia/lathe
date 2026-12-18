@@ -694,3 +694,19 @@ test("the background launcher fails when the agent cannot be started", (t) => {
   assert.equal(r.code, 1, JSON.stringify(r.json));
   assert.match(r.json.error ?? "", /could not be started/);
 });
+
+test("Claude Code can continue a folder's session only when it left a conversation there", (t) => {
+  const config = tempDir(t);
+  const folder = "/home/someone/wt/feat/6-task-6";
+  const projects = join(config, "projects", "-home-someone-wt-feat-6-task-6");
+
+  process.env.CLAUDE_CONFIG_DIR = config;
+  t.after(() => delete process.env.CLAUDE_CONFIG_DIR);
+  assert.equal(claude.canContinue(folder), false);
+
+  mkdirSync(projects, { recursive: true });
+  assert.equal(claude.canContinue(folder), false, "an empty folder holds no conversation");
+
+  writeFileSync(join(projects, "a1b2.jsonl"), "{}\n");
+  assert.equal(claude.canContinue(folder), true);
+});

@@ -392,8 +392,11 @@ test("a background session that cannot be opened again leaves the answer queued 
 test("an answer to a background session that has ended opens it again continuing its conversation; one still running is not opened twice", (t) => {
   const o = orchestrator(t);
   const specs: { resume?: boolean }[] = [];
+  let left = false;
   const agent: AgentAdapter = {
     ...o.agent,
+    // Its first session leaves a conversation in the worktree once it runs.
+    canContinue: () => left,
     backgroundCommand: (spec) => {
       specs.push(spec);
 
@@ -417,6 +420,7 @@ test("an answer to a background session that has ended opens it again continuing
 
   o.start("6");
   call(() => done(openTask(agent, REPO_ID, "6", "background")));
+  left = true;
   assert.equal(send("yes").data.delivered, false);
   assert.equal(opened(), 1);
 
@@ -433,6 +437,12 @@ test("an answer to a background session that has ended opens it again continuing
     [false, true],
     "the first session starts fresh, the one opened again continues it",
   );
+
+  // A session that left no conversation is not continued: --continue would find nothing.
+  left = false;
+  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 9 });
+  send("again");
+  assert.equal(specs.at(-1)!.resume === true, false);
   call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
 });
 
