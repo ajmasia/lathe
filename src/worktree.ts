@@ -531,6 +531,9 @@ function stopMembers(pgrp: number, worktree: string): Stop {
 
   if (members.length === 0) return { end: "not running", stopped: [] };
 
+  // lth started by a member, even in a group of its own: the group is left, as for a leader that runs.
+  if (members.some(runsInside)) return { end: "left: lth runs in it", stopped: [] };
+
   for (const m of members) signal(m, "SIGTERM");
 
   waitEnded(members);

@@ -627,6 +627,60 @@ test(
   },
 );
 
+test(
+  "lth work done run by what an ended session left in its group leaves that group, and says so",
+  { skip: !existsSync("/proc/self") || spawnSync("setsid", ["true"]).status !== 0 },
+  (t) => {
+    const { home, start, open, toDone } = setup(t);
+    const go = join(home, "go");
+    const out = join(home, "done.json");
+    const member = join(home, "member.pid");
+    const cli = join(import.meta.dirname, "..", "bin", "lth.js");
+
+    // An agent that ends at once, leaving a process in the worktree that runs `lth work done` in a group of its own.
+    writeFileSync(
+      join(process.env.PATH!.split(":")[0]!, "claude"),
+      `#!/bin/sh\n(while [ ! -e '${go}' ]; do sleep 0.1; done; setsid '${process.execPath}' '${cli}' work done 6 > '${out}'; exec sleep 60) &\necho $! > '${member}'\n`,
+      { mode: 0o755 },
+    );
+    start("6", { worktree: true });
+    open("6", "background");
+    toDone("6");
+
+    const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    let until = Date.now() + 5000;
+
+    while (!existsSync(member) && Date.now() < until) pause();
+
+    const caller = Number(readFileSync(member, "utf8"));
+
+    t.after(() => {
+      try {
+        process.kill(caller, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    });
+    writeFileSync(go, "");
+    until = Date.now() + 15000;
+
+    const answer = () => {
+      try {
+        return JSON.parse(readFileSync(out, "utf8"));
+      } catch {
+        return undefined;
+      }
+    };
+
+    while (!answer() && Date.now() < until) pause();
+
+    const r = answer();
+
+    assert.equal(r.data.session, "left: lth runs in it", JSON.stringify(r));
+    assert.doesNotThrow(() => process.kill(caller, 0), "the process that ran lth");
+  },
+);
+
 test("a recorded session pid now held by a process running elsewhere is left alone", { skip: !existsSync("/proc/self") }, (t) => {
   const { home, start, remove, toDone } = setup(t);
   const other = spawn("sleep", ["30"], { cwd: home, stdio: "ignore" });
