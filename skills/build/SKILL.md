@@ -78,8 +78,8 @@ the deliver skill.
 ## 5. In a task session: report and hand over
 
 In a task's own worktree (a task session, ADR 0017 and ADR 0018), the build stops at built and hands
-over to the orchestrating session, which delivers it; nothing that publishes runs from here, and the
-user is never asked here.
+over to the orchestrating session, which delivers it; nothing is published from here (a comment or an
+issue is left pending for it), and the user is never asked here.
 
 1. In the work file, `## Summary`: what was done, in a few lines. `## Pull request`: its draft, the
    title (`<type>(<scope>): <summary>`) on the first line, then `## Problem` with `Closes #<id>`,
@@ -98,12 +98,18 @@ What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from
   decision's `[blocking]` to `[answered]` with the answer, then go on with it.
 - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
   `lth work move <id> built`, run the judge and both lenses again, and report again.
+- `publication`: what became of something you asked to publish: its URL, or the user's reason for
+  turning it down. Go on with it.
 
-A decision you cannot take while building, a block, or anything you want published (an issue for a
-bug you found, a comment) goes to the work file's `## Decisions` as a line with `[blocking]`. The text
-to publish goes right under that line, in a fenced block (```markdown) in the work file itself, never
-in a file of its own. The orchestrating session sees it, asks the user, and publishes it. Then hand
-over as in step 3 and wait for the answer.
+Anything you want published (an issue for a bug you found, a comment) goes through
+`lth comment <n> --body-file <f>` or `lth issue create --title <t> --body-file <f>`, with the text in
+a temporary file of your own (`mktemp`). Here they publish nothing: the scanner runs, and the text is
+left pending for the orchestrating session, which shows it to the user. A finding stops it: fix the
+text and run it again. Never pass `--approve` here. Then go on, or hand over as in step 3 if you need
+the result.
+
+A decision you cannot take while building or a block goes to the work file's `## Decisions` as a
+line with `[blocking]`; then hand over as in step 3 and wait for the answer.
 
 ## Rules
 

@@ -29,22 +29,26 @@ Only on the user's word, one task at a time: never start one they did not name.
 ## 2. Wait on events
 
 `lth status --wait`, in the background (it waits up to 30 minutes, `--timeout <s>`). It returns once
-a task waits for the user with something new, and raises a system notification naming the task and
-its window or session. Never read another session's window or log to find out, and never send the
-user to it: what a task needs, the user answers here.
+a task has something new: a milestone, or something that waits for the user, and only the latter
+raises a system notification naming the task and its window or session. Never read another session's
+window or log to find out, and never send the user to it: what a task needs, the user answers here.
 
 - Exit 3: nothing new by the timeout. Wait again.
-- Exit 0: `waits` lists each task, why and where. Act on each:
+- Exit 0: `progress` lists each task's new milestones (aligned, building, a judge or review round
+  and what it found, blocked, built): sum them up for the user in a line per task, then wait again.
+  `waits` lists each task that waits for the user, why and where. Act on each:
   - `built`: its session reported on the branch's HEAD, and `report` holds what it handed over: what
     was done (`summary`), the pull request's draft (`pullRequest`, its title on the first line) and
     the open decisions. Tell the user what was done, then deliver it from that draft (section 4).
   - `decision`: show the user the decision, from `lth resume <id>` and the task's work file; take the
-    answer back (section 3). Anything the task's session wants published (an issue it found, a
-    comment) also comes as a decision, its text in a fenced block under that line in the work file: copy the text into
-    a new temporary file of your own (`mktemp`), publish it from here with its preview, then send the
-    result. Never read or publish a path the task's session names.
-  - `preview`: the task's session raised a preview (an unblock): show it to the user and take their OK
-    back with its hash.
+    answer back (section 3).
+  - `preview` with a `publication`: a comment or an issue the task's session wants published, already
+    through the scanner. Show the user its exact `text` (and an issue's title and labels, who it
+    notifies, the second review), then on their OK `lth work publish <id> <n> --approve <hash>`; if
+    they turn it down, their reason in a temporary file and
+    `lth work publish <id> <n> --reject --file <file>`. Either way the result goes back to the session.
+  - `preview` without one: the task's session raised a preview (an unblock): show it to the user and
+    take their OK back with its hash.
   - `blocked`: show the user what blocks it, from `lth resume <id>`; take what they decide back.
   - `unread`: a background session ended before it read what you sent: open it again with
     `lth work open <id> --launcher background`.
