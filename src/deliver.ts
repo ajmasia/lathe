@@ -425,15 +425,17 @@ export function createPr(
   if (head !== remote)
     return act(`${task.branch} on the remote is not this commit`, back(`push it first: lth work push ${quoted(task.issue)}`));
 
+  // Both lenses first, then the judge, in the build skill's order.
   const spec = specHash(tracker, task.issue);
+  const reviewed = reviewGate(dir, task.issue, head, spec);
+
+  if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
+
   const gate = verdictGate(dir, task.issue, head, spec);
 
   if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, back(gate.hint!));
 
   const unverifiable = gate.unverifiable.map((c) => ({ n: c.n, criterion: c.criterion, ...(c.why ? { why: c.why } : {}) }));
-  const reviewed = reviewGate(dir, task.issue, head, spec);
-
-  if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),

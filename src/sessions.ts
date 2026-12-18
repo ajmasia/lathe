@@ -205,13 +205,15 @@ export function reportTask(cwd: string, issue?: string): Result {
   const head = git(cwd, "rev-parse", "HEAD").out;
   const verdict = readVerdict(dir);
 
-  if (!verdict || verdict.head !== head) return act("the judge has not judged this commit", `judge it first: lth judge ${name}`);
-
+  // Both lenses first, then the judge (the build skill's order): a fix a lens asks for would make the verdict stale.
   const review = LENSES.map((lens) => ({ lens, sealed: readReview(dir, lens) }));
   const stale = review.find((r) => !r.sealed || r.sealed.head !== head);
 
   if (stale)
     return act(`the ${stale.lens} review has not looked at this commit`, `review it first: lth review ${name} --lens ${stale.lens}`);
+
+  if (!verdict || verdict.head !== head)
+    return act("the judge has not judged this commit", `once both lenses pass on it, judge it: lth judge ${name}`);
 
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
   const summary = section(work, "Summary");
