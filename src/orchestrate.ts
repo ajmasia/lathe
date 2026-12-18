@@ -196,6 +196,7 @@ function readSeen(repoId: string): { seen: Set<string>; milestones: boolean } {
 }
 
 function writeSeen(repoId: string, seen: Set<string>): void {
+  mkdirSync(repoStateDir(repoId), { recursive: true, mode: 0o700 });
   writeFileSync(seenFile(repoId), JSON.stringify({ milestones: true, seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
 }
 

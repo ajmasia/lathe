@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
@@ -992,4 +992,12 @@ test("a pending publication that cannot be published as approved says to preview
   assert.match(stopped.hint!, /lth work publish 6 2 --reject --file/);
   assert.equal(o.mem.posted.length, 0);
   assert.equal(o.waits().length, 0, "said once, still pending");
+});
+
+test("the first lth status --wait in a repo with no task yet waits instead of failing", (t) => {
+  const o = orchestrator(t);
+
+  rmSync(repoStateDir(REPO_ID), { recursive: true, force: true });
+  assert.deepEqual(o.waits(), []);
+  assert.equal(o.wait().code, 3);
 });
