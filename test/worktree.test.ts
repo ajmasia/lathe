@@ -1008,6 +1008,11 @@ test(
       ].sort(),
     );
     assert.equal(existsSync(wt), true, "the worktree is kept");
+    assert.ok(
+      (kept.data as { running: { command: string }[] }).running.every((r) => r.command === "node"),
+      "each named by its program, never its arguments",
+    );
+    assert.doesNotMatch(JSON.stringify(kept), /setInterval/, "no argument reaches the answer");
     assert.equal(alive(left) && alive(user), true, "nothing stopped");
 
     // --stop stops what this session started; the user's program still keeps the worktree.

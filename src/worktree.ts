@@ -616,7 +616,7 @@ export function leftHint(issue: string, running: { pid: number; ours: boolean }[
   return `they were not started by this session: the user stops them, then lth work done ${issue} again`;
 }
 
-/** A process still running inside a task's worktree: whether the agent's session running lth started it. */
+/** A process still running inside a task's worktree: its program's name, and whether the agent's session running lth started it. */
 type Running = { pid: number; command: string; ours: boolean };
 
 /** What still runs inside the worktree, but lth and its ancestors; nothing is looked at outside Linux. */
@@ -628,10 +628,15 @@ function runningInside(worktree: string, agent: AgentAdapter): Running[] {
     .map((pid) => {
       let command = "";
 
+      // Its program's name only, never its arguments: one may hold a secret (a token, a password in a URL).
       try {
-        command = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean).join(" ").slice(0, 200);
+        command = readlinkSync(`/proc/${pid}/exe`).split("/").pop() ?? "";
       } catch {
-        // Gone, or not readable: its pid still says what it was.
+        try {
+          command = readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+        } catch {
+          // Gone, or not readable: its pid still says what it was.
+        }
       }
 
       return { pid, command, ours: session !== undefined && agent.agentSession(pid) === session };
