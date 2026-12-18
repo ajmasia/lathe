@@ -5,7 +5,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
@@ -15,9 +16,13 @@ import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
+import { publicationOf, publications, writePublication, type Publication } from "./publications.ts";
+import { publishComment, publishedBefore, publishIssue, readBody } from "./publish.ts";
 import { LENSES, readReview } from "./review.ts";
-import { readReport } from "./sessions.ts";
-import { moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
+import { readReport, refuseInTaskSession } from "./sessions.ts";
+import type { Ask } from "./subagent.ts";
+import type { Tracker } from "./contract.ts";
+import { appendEvent, moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
 import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
 type Reason = "built" | "blocked" | "decision" | "preview" | "unread";
@@ -37,6 +42,11 @@ export interface Waiting {
   where: Where;
   /** With `built`: what its session handed over (ADR 0018). */
   report?: { summary: string; pullRequest: string; decisions: string };
+  /**
+   * With a pending publication: what it is and its exact text (#119). Never its hash or what the task's
+   * session said beside it: those come from its preview in the main checkout, `lth work publish <id> <n>`.
+   */
+  publication?: Shown;
 }
 
 type TaskEvent = { at: string; event: string; [key: string]: unknown };
@@ -86,14 +96,28 @@ function whereOf(dir: string, issue: string): Where {
   return {};
 }
 
+type Shown = Omit<Publication, "hash" | "preview">;
+
+type Found = { reason: Reason; detail: string; key: string; publication?: Shown };
+
+/** A publication as `lth status --wait` gives it. */
+const shown = (p: Publication): Shown => {
+  const rest: Partial<Publication> = { ...p };
+
+  delete rest.hash;
+  delete rest.preview;
+
+  return rest as Shown;
+};
+
 /**
  * What the task waits for from the user, each with a key that changes only when it is new: an arrival
  * at built or blocked (the move that brought it), an open decision (a `[blocking]` line in its work file
  * or a review decision for the user) and a preview raised in its session and not approved yet.
  */
-export function waitingOf(dir: string, task: TaskState): { reason: Reason; detail: string; key: string }[] {
+export function waitingOf(dir: string, task: TaskState): Found[] {
   const events = eventsOf(dir);
-  const found: { reason: Reason; detail: string; key: string }[] = [];
+  const found: Found[] = [];
 
   if (task.state === "blocked") {
     const arrived = events.findLast((e) => e.event === "moved" && e.to === "blocked");
@@ -145,30 +169,117 @@ export function waitingOf(dir: string, task: TaskState): { reason: Reason; detai
       found.push({ reason: "preview", detail: `${String(e.what ?? "a preview")}: approve hash ${e.hash}`, key: `preview:${e.hash}` });
   }
 
+  for (const p of publications(dir).filter((x) => x.status === "pending"))
+    found.push({
+      reason: "preview",
+      detail: `${p.kind === "comment" ? `a comment on ${p.issue}` : `a new issue, ${p.title}`}: show it with lth work publish ${task.issue} ${p.n}`,
+      key: `publication:${p.n}:${p.hash}`,
+      publication: shown(p),
+    });
+
   return found;
 }
 
 const seenFile = (repoId: string) => join(repoStateDir(repoId), "orchestrator.json");
 
-function readSeen(repoId: string): Set<string> {
+/**
+ * What was said before, and whether milestones were said already: a file from before them (or none)
+ * makes the next wait take the milestones there are as history, not as news.
+ */
+function readSeen(repoId: string): { seen: Set<string>; milestones: boolean } {
   try {
-    return new Set((JSON.parse(readFileSync(seenFile(repoId), "utf8")) as { seen: string[] }).seen);
+    const saved = JSON.parse(readFileSync(seenFile(repoId), "utf8")) as { seen: string[]; milestones?: boolean };
+
+    return { seen: new Set(saved.seen), milestones: saved.milestones === true };
   } catch {
-    return new Set();
+    return { seen: new Set(), milestones: false };
   }
 }
 
+function writeSeen(repoId: string, seen: Set<string>): void {
+  mkdirSync(repoStateDir(repoId), { recursive: true, mode: 0o700 });
+  writeFileSync(seenFile(repoId), JSON.stringify({ milestones: true, seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
+}
+
 /** What waits now that was not said before, every open task in order. */
-function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string; dir: string })[] {
-  return listTasks(repoId)
+const openTasks = (repoId: string) =>
+  listTasks(repoId)
     .filter(({ task }) => task.state !== "done")
-    .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }))
-    .flatMap(({ dir, task }) =>
-      waitingOf(dir, task)
-        .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
-        .filter((w) => !seen.has(w.key))
-        .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), dir, ...w })),
-    );
+    .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }));
+
+function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string; dir: string })[] {
+  return openTasks(repoId).flatMap(({ dir, task }) =>
+    waitingOf(dir, task)
+      .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
+      .filter((w) => !seen.has(w.key))
+      .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), dir, ...w })),
+  );
+}
+
+/** A step of a task the user hears about without being asked anything (#119). */
+export interface Milestone {
+  issue: string;
+  title: string;
+  at: string;
+  milestone: string;
+  detail: string;
+}
+
+/** The moves the user hears about; the rest (delivering, in review, done) come from the orchestrating session itself. */
+const MILESTONES = ["aligned", "building", "blocked", "built"];
+
+const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+
+/**
+ * The task's milestones, from its event log: its moves to aligned, building, blocked and built, and each
+ * judge and review round with what it found. Keyed by their place in the log, which only grows.
+ */
+export function milestonesOf(dir: string): { at: string; milestone: string; detail: string; key: string }[] {
+  return eventsOf(dir).flatMap((e, i) => {
+    const key = `progress:${i}:${e.at}`;
+
+    if (e.event === "moved" && MILESTONES.includes(String(e.to)))
+      return [{ at: e.at, milestone: String(e.to), detail: `moved to ${String(e.to)} from ${String(e.from)}`, key }];
+
+    if (e.event === "judged") {
+      const open = [
+        typeof e.criteria === "number" && `${e.criteria - count(e.notMet) - count(e.unverifiable)} of ${e.criteria} criteria met`,
+        count(e.notMet) > 0 && `${count(e.notMet)} not met`,
+        count(e.unverifiable) > 0 && `${count(e.unverifiable)} unverifiable`,
+      ].filter(Boolean);
+
+      return [
+        {
+          at: e.at,
+          milestone: "judge",
+          detail: `judge round ${String(e.round)}: ${open.length > 0 ? open.join(", ") : "every criterion met"}`,
+          key,
+        },
+      ];
+    }
+
+    if (e.event === "reviewed")
+      return [
+        {
+          at: e.at,
+          milestone: "review",
+          detail: `${String(e.lens)} review round ${String(e.round)}: ${count(e.technical)} technical finding(s), ${count(e.decisions)} decision(s)`,
+          key,
+        },
+      ];
+
+    return [];
+  });
+}
+
+/** The milestones not said before, every open task in order. */
+function newMilestones(repoId: string, seen: Set<string>): (Milestone & { key: string })[] {
+  return openTasks(repoId).flatMap(({ dir, task }) =>
+    milestonesOf(dir)
+      .map((m) => ({ ...m, key: `${task.issue}:${m.key}` }))
+      .filter((m) => !seen.has(m.key))
+      .map((m) => ({ issue: task.issue, title: task.title, ...m })),
+  );
 }
 
 /** The user's notifier as a command: theirs in `notify.command`, else the system's own, or none. */
@@ -224,12 +335,20 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
   const deadline = Date.now() + opts.timeout * 1000;
 
   for (;;) {
-    const seen = readSeen(repoId);
-    const found = newWaits(repoId, seen);
+    const { seen, milestones } = readSeen(repoId);
 
-    if (found.length > 0) {
-      found.forEach((w) => seen.add(w.key));
-      writeFileSync(seenFile(repoId), JSON.stringify({ seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
+    // The first wait: the milestones of tasks open before it (or before lathe said milestones) are history, not news.
+    if (!milestones) {
+      newMilestones(repoId, seen).forEach((m) => seen.add(m.key));
+      writeSeen(repoId, seen);
+    }
+
+    const found = newWaits(repoId, seen);
+    const steps = newMilestones(repoId, seen);
+
+    if (found.length > 0 || steps.length > 0) {
+      [...found, ...steps].forEach((w) => seen.add(w.key));
+      writeSeen(repoId, seen);
 
       const waits: Waiting[] = found.map((w) => {
         const report = w.reason === "built" ? readReport(w.dir) : undefined;
@@ -241,12 +360,24 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
           detail: w.detail,
           where: w.where,
           ...(report ? { report: { summary: report.summary, pullRequest: report.pullRequest, decisions: report.decisions } } : {}),
+          ...(w.publication ? { publication: w.publication } : {}),
         };
       });
+      const progress: Milestone[] = steps.map((m) => ({
+        issue: m.issue,
+        title: m.title,
+        at: m.at,
+        milestone: m.milestone,
+        detail: m.detail,
+      }));
+
+      // Only what waits for the user interrupts them; milestones are for the orchestrating session to sum up.
+      if (waits.length === 0) return done({ waits, progress, notified: false, reason: "nothing waits for the user" });
+
       const body = waits.map((w) => `task ${w.issue} (${w.reason}: ${w.detail}) in ${whereText(w.where)}`).join("\n");
       const shown = notify(`lathe: ${waits.length === 1 ? "a task waits" : `${waits.length} tasks wait`} for you`, body);
 
-      return done({ waits, ...shown });
+      return done({ waits, progress, ...shown });
     }
 
     if (Date.now() + interval > deadline) return act("no task waits for the user yet", "wait again: lth status --wait");
@@ -258,10 +389,13 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
 interface Message {
   n: number;
   at: string;
-  kind: "answer" | "ci";
+  kind: "answer" | "ci" | "publication";
   text: string;
   failing?: string[];
   pr?: string;
+  /** With a publication's result: its number, and its URL once published. */
+  publication?: number;
+  url?: string;
 }
 
 const inboxFile = (dir: string) => join(dir, "inbox.jsonl");
@@ -375,13 +509,33 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
   if (ci && !["building", "built", "in_review"].includes(task.state))
     return act(`task ${issue} is ${task.state}: a CI failure goes back to a task in review`, `lth resume ${issue}`);
 
+  // Back to building from built too: a failure sent again before the fix was pushed finds it built.
+  const sent = post(agent, cwd, dir, task, { kind: ci ? "ci" : "answer", text, ...(ci ?? {}) }, () => {
+    if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
+  });
+
+  return done({ ...sent, task: readState(dir) });
+}
+
+/**
+ * A message for the task's session, queued in its inbox before anything else (`then` runs once it is
+ * there), then delivered: at once to a session waiting for it, by opening again a background session
+ * that has ended, or left in the inbox, saying where it stands.
+ */
+function post(
+  agent: AgentAdapter,
+  cwd: string,
+  dir: string,
+  task: TaskState,
+  body: Omit<Message, "n" | "at">,
+  then: () => void = () => {},
+): { sent: Message; delivered: boolean; detail: string; warning?: string } {
+  const issue = task.issue;
   const n = (messages(dir).at(-1)?.n ?? 0) + 1;
-  const message: Message = { n, at: new Date().toISOString(), kind: ci ? "ci" : "answer", text, ...(ci ?? {}) };
+  const message = { n, at: new Date().toISOString(), ...body } as Message;
 
   appendFileSync(inboxFile(dir), JSON.stringify(message) + "\n", { mode: 0o600 });
-
-  // Back to building from built too: a failure sent again before the fix was pushed finds it built.
-  if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
+  then();
 
   // The message is in the inbox from here: what follows only says whether a session reads it now, or makes sure one does.
   const opened = eventsOf(dir).findLast((e) => e.event === "opened");
@@ -413,7 +567,176 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
     }
   }
 
-  return done({ sent: message, delivered, detail, ...(warning ? { warning } : {}), task: readState(dir) });
+  return { sent: message, delivered, detail, ...(warning ? { warning } : {}) };
+}
+
+/**
+ * `lth work publish <issue> <n> [--approve <hash> | --reject --file <why>]`: from the orchestrating
+ * session, a publication the task's session left pending. Bare, its preview again; with the hash the
+ * user approved, published from the exact text they saw; turned down with the user's reason. Either
+ * result goes back to the task's session as a message.
+ */
+export function publishPending(
+  tracker: () => Tracker,
+  agent: AgentAdapter,
+  cwd: string,
+  home: string,
+  ask: Ask,
+  issue: string,
+  n: string,
+  opts: { approve?: string; reject?: string },
+): Result {
+  refuseInTaskSession(cwd, "lth work publish");
+
+  const { dir, task } = taskOf(cwd, issue);
+
+  // A closed task's session is gone: what it left pending goes with it.
+  if (task.state === "done") return act(`task ${issue} is done: its publications went with its session`, "nothing to publish");
+
+  const p = publicationOf(dir, issue, n);
+  const what = p.kind === "comment" ? `the comment on ${p.issue}` : `the issue "${p.title}"`;
+
+  if (p.status !== "pending")
+    return act(`publication ${n} of task ${issue} was ${p.status} already${p.url ? `: ${p.url}` : ""}`, "nothing to do", {
+      publication: p,
+    });
+
+  if (opts.approve !== undefined && opts.reject !== undefined)
+    throw new LthError("approve or reject, not both", `lth work publish ${issue} ${n} --approve <hash> | --reject --file <why>`);
+
+  if (opts.reject === "")
+    throw new LthError("turning it down needs the user's reason", `lth work publish ${issue} ${n} --reject --file <why>`);
+
+  if (opts.reject !== undefined) {
+    const reason = readBody(opts.reject, "the reason").trim();
+
+    writePublication(dir, { ...p, status: "refused", reason });
+    appendEvent(dir, { event: "publication-refused", n: p.n, hash: p.hash });
+
+    const sent = post(agent, cwd, dir, task, {
+      kind: "publication",
+      text: `The user turned down publication ${p.n}, ${what}: ${reason}`,
+      publication: p.n,
+    });
+
+    return done({ publication: p.n, refused: reason, ...sent });
+  }
+
+  // Only a hash its preview gave here: the scanner and the second review ran in this checkout before the user's OK.
+  const previewed = eventsOf(dir).some((e) => e.event === "publication-previewed" && e.n === p.n && e.hash === opts.approve);
+
+  if (opts.approve !== undefined && (opts.approve !== p.hash || !previewed))
+    return act(
+      `that is not a hash the preview of publication ${n} gave in this checkout`,
+      `show it to the user first: lth work publish ${issue} ${n}`,
+    );
+
+  // From the text the user sees, through the same checks as any publication, run here: the scanner, and
+  // the second review on the preview.
+  // A comment this publication posted before, whose record could not be written then: said again, not posted
+  // twice. Only once an approval of it started: the same text posted earlier by anyone else is not it.
+  const approving = eventsOf(dir).find((e) => e.event === "publication-approving" && e.n === p.n && e.hash === p.hash);
+  const before =
+    opts.approve !== undefined && p.kind === "comment" && approving
+      ? publishedBefore(repoIdentity(cwd).id, "comment", p.hash, approving.at)
+      : undefined;
+
+  if (before) return published(agent, cwd, dir, task, p, what, { url: before.url, hash: p.hash, posted: false });
+
+  if (opts.approve !== undefined) appendEvent(dir, { event: "publication-approving", n: p.n, hash: p.hash });
+
+  // In a folder of its own, made now: nothing the task's session left in its folder is written through.
+  const scratch = mkdtempSync(join(tmpdir(), "lth-publish-"));
+  const body = join(scratch, "body.md");
+
+  writeFileSync(body, p.text, { mode: 0o600, flag: "wx" });
+
+  let r: Result;
+
+  try {
+    r =
+      p.kind === "comment"
+        ? publishComment(tracker(), p.issue!, body, opts.approve, cwd, home, ask, p.mentions ?? [])
+        : publishIssue(
+            tracker(),
+            { title: p.title!, file: body, labels: p.labels ?? [], assignees: p.assignees ?? [] },
+            opts.approve,
+            cwd,
+            home,
+            ask,
+          );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+
+  // Not published, or stopped before its preview: its way out is here, never the command and file it ran with.
+  const out = `preview it again: lth work publish ${issue} ${n}; or turn it down: lth work publish ${issue} ${n} --reject --file <why>`;
+
+  if (opts.approve === undefined) {
+    const hash = (r.data as { hash?: unknown } | undefined)?.hash;
+
+    // A preview that stopped (a finding, a label gone): the task's session writes it again once it is turned down.
+    if (typeof hash !== "string") return { ...r, hint: out };
+
+    if (hash !== p.hash)
+      return act(
+        `publication ${n} would publish to another tracker or repo than its session asked for: its hash changed`,
+        `turn it down with lth work publish ${issue} ${n} --reject --file <why>, and its session asks again`,
+        r.data,
+      );
+
+    appendEvent(dir, { event: "publication-previewed", n: p.n, hash });
+
+    return act(
+      `${r.error ?? "preview"} (publication ${n} of task ${issue})`,
+      `after the user's OK: lth work publish ${issue} ${n} --approve ${p.hash}; or turn it down: lth work publish ${issue} ${n} --reject --file <why>`,
+      r.data,
+    );
+  }
+
+  if (r.code !== 0) return { ...r, hint: out };
+
+  return published(agent, cwd, dir, task, p, what, r.data as Record<string, unknown>);
+}
+
+/** Once published: its record, and the result sent to the task's session, even when the record cannot be written. */
+function published(
+  agent: AgentAdapter,
+  cwd: string,
+  dir: string,
+  task: TaskState,
+  p: Publication,
+  what: string,
+  data: Record<string, unknown>,
+): Result {
+  const url = String(data.url ?? "");
+  const warnings = typeof data.warning === "string" ? [data.warning] : [];
+
+  try {
+    writePublication(dir, { ...p, status: "published", url });
+    appendEvent(dir, { event: "publication-published", n: p.n, hash: p.hash, url });
+  } catch (e) {
+    // Published is published: approving it again finds it in the repo's event log and posts nothing.
+    warnings.push(`published, but not recorded as publication ${p.n} (${e instanceof Error ? e.message : String(e)})`);
+  }
+
+  const sent = post(agent, cwd, dir, task, {
+    kind: "publication",
+    // An issue lth created before with the same title, labels and text: its preview said so, and nothing new was made.
+    text:
+      data.created === false
+        ? `Publication ${p.n}, ${what}, already existed, created earlier by lth: ${url}; nothing new was created`
+        : `Publication ${p.n}, ${what}, was published: ${url}`,
+    publication: p.n,
+    url,
+  });
+
+  return done({
+    ...data,
+    publication: p.n,
+    ...sent,
+    ...(warnings.length > 0 ? { warning: [...warnings, sent.warning].filter(Boolean).join(" ") } : {}),
+  });
 }
 
 /**

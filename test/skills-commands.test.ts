@@ -125,9 +125,20 @@ test("the user talks only to the orchestrating session: the grill runs there, an
   assert.match(read("grill"), /Never in a task's own worktree/);
   assert.match(read("build"), /never asks\s+the user anything/);
   assert.match(read("build"), /## Pull request/);
-  assert.match(
-    read("orchestrate"),
-    /Never read or publish a path the task's session names/,
-    "what a task session wants published comes as text",
-  );
+});
+
+test("a task session publishes through lth comment and lth issue create; the orchestrate skill shows its publications and sums up milestones", () => {
+  const read = (name: string) => readFileSync(join(skills, name, "SKILL.md"), "utf8");
+  const build = read("build");
+  const handover = build.slice(build.indexOf("## 5. In a task session"));
+  const orchestrate = read("orchestrate");
+
+  assert.match(handover, /`lth comment <n>/);
+  assert.match(handover, /`lth issue create/);
+  assert.match(handover, /`publication`/, "the result comes back to the session");
+  assert.doesNotMatch(build, /fenced block/, "no text to publish is carried in the work file any more");
+  assert.match(orchestrate, /`lth work publish <id> <n> --approve <hash>`/);
+  assert.match(orchestrate, /`lth work publish <id> <n> --reject --file <file>`/);
+  assert.match(orchestrate, /`progress`/, "milestones, apart from what waits");
+  assert.match(orchestrate, /where it goes/, "the user sees a comment's issue, tracker and repo before approving it");
 });

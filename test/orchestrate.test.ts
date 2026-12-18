@@ -1,14 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { createPr, pushTask } from "../src/deliver.ts";
-import { notify, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
+import { notify, publishPending, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
+import { commentFrom, issueCreateFrom } from "../src/publications.ts";
 import { done } from "../src/output.ts";
+import { repoStateDir } from "../src/paths.ts";
 import { reportTask } from "../src/sessions.ts";
 import { appendEvent } from "../src/task.ts";
 import { openTask, removeWorktree, type Launcher } from "../src/worktree.ts";
@@ -57,6 +59,8 @@ function orchestrator(t: T) {
   const open = (issue: string, launcher: Launcher) => call(() => done(openTask(agent, REPO_ID, issue, launcher)));
   const wt = (issue: string): string => c.state(issue).worktree;
   const wait = (timeout = 0) => call(() => waitStatus(REPO_ID, { timeout }));
+  /** What waits for the user, whatever milestones come with it. */
+  const waits = (timeout = 0) => wait(timeout).data?.waits ?? [];
 
   const send = (issue: string, opts: { text?: string; ci?: boolean } = {}) => {
     const file = join(c.home, `send-${issue}.md`);
@@ -96,7 +100,7 @@ function orchestrator(t: T) {
     assert.equal(call(() => reportTask(wt(issue))).code, 0);
   };
 
-  return { ...c, tmuxLog, agent, start, open, wt, wait, send, inbox, notes, commitIn, built, reported };
+  return { ...c, tmuxLog, agent, start, open, wt, wait, waits, send, inbox, notes, commitIn, built, reported };
 }
 
 test("lth status --wait returns a task that reached built or blocked, once, and times out when nothing new waits", (t) => {
@@ -105,11 +109,11 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
   o.start("6");
   o.start("7");
 
-  assert.equal(o.wait().code, 3, "nothing waits yet");
+  assert.deepEqual(o.waits(), [], "nothing waits yet");
 
   // Built, but its session has not judged, reviewed and reported yet: nothing to deliver.
   o.built("6");
-  assert.equal(o.wait().code, 3, "built without a report does not wait for the user");
+  assert.deepEqual(o.waits(), [], "built without a report does not wait for the user");
   o.reported("6");
 
   const first = o.wait();
@@ -121,7 +125,7 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
   );
   assert.equal(first.data.waits[0].report.summary, "It ships, and says so.", "the hand-over comes with the wait");
   assert.match(first.data.waits[0].report.pullRequest, /^feat\(forge\): ship it/);
-  assert.equal(o.wait().code, 3, "the same thing is not said twice");
+  assert.deepEqual(o.waits(), [], "the same thing is not said twice");
 
   o.criteria("7");
   o.move("7", "aligned", "blocked");
@@ -135,7 +139,7 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
   o.move("6", "building");
   o.commitIn("6", "b.txt");
   o.move("6", "built");
-  assert.equal(o.wait().code, 3, "the report is for the commit before");
+  assert.deepEqual(o.waits(), [], "the report is for the commit before");
   o.reported("6");
   assert.deepEqual(
     o.wait().data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
@@ -155,7 +159,7 @@ test("lth status --wait returns an open decision: a blocking line in the work fi
 
   assert.equal(r.data.waits[0].reason, "decision");
   assert.match(r.data.waits[0].detail, /everyone or to the team/);
-  assert.equal(o.wait().code, 3);
+  assert.deepEqual(o.waits(), []);
 
   o.commitIn("6", "a.txt");
   o.move("6", "built");
@@ -200,7 +204,7 @@ test("lth status --wait returns a preview raised in a task's session until the u
   assert.match(r.data.waits[0].detail, new RegExp(unblock.data.hash));
 
   assert.equal(o.move("6", "building", { approve: unblock.data.hash }).code, 0);
-  assert.equal(o.wait().code, 3, "an approved preview no longer waits");
+  assert.deepEqual(o.waits(), [], "an approved preview no longer waits");
 });
 
 test("the notification names the task and its tmux window, or its background session and log", (t) => {
@@ -344,7 +348,7 @@ test("a background session that ended with an answer unread waits for the orches
 
   assert.equal(busy.data.delivered, false, "its session is at work, not waiting");
   assert.match(busy.data.detail, /still at work/);
-  assert.equal(o.wait().code, 3, "its session still runs");
+  assert.deepEqual(o.waits(), [], "its session still runs");
 
   // Its turn ended before it read the answer.
   appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
@@ -364,7 +368,7 @@ test("a built task without its own worktree is not reported: it has no task sess
   o.criteria("6");
   o.commit("a.txt", "hello\n");
   o.move("6", "aligned", "building", "built");
-  assert.equal(o.wait().code, 3);
+  assert.deepEqual(o.waits(), []);
 });
 
 test("a background session that cannot be opened again leaves the answer queued once, with a warning", (t) => {
@@ -689,4 +693,477 @@ test("end to end: two tasks from the orchestrator, one built and delivered, one 
 
   assert.equal(removed.data.window, "closed");
   assert.match(readFileSync(o.tmuxLog, "utf8"), /kill-window -t @1/);
+});
+
+test("a task's session leaves a comment and an issue pending; the orchestrating session publishes or turns them down, and the result reaches the session", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+
+  const comment = join(o.home, "comment.md");
+  const report = join(o.home, "issue.md");
+
+  writeFileSync(comment, "Found while building: the flag is read twice.\n");
+  writeFileSync(report, "Steps: run it twice.\n");
+
+  const held = call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  assert.equal(held.code, 3, JSON.stringify(held));
+  assert.match(held.error!, /pending/);
+  assert.match(held.hint!, /lth work wait 6/);
+  assert.equal(held.data.hash, undefined, "the task's session never holds the hash");
+  assert.doesNotMatch(JSON.stringify(held), /[0-9a-f]{64}/, "nor anything that spells it");
+
+  const heldIssue = call(() =>
+    issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, { title: "The flag is read twice", file: report, labels: [], assignees: [] }),
+  );
+
+  assert.equal(heldIssue.code, 3, JSON.stringify(heldIssue));
+  assert.doesNotMatch(JSON.stringify(heldIssue), /[0-9a-f]{64}/, "an issue's hash is not handed back either");
+  assert.equal(o.mem.posted.length, 0, "nothing is posted from the task's session");
+  assert.equal(o.mem.store.size, 2, "nothing is created from the task's session");
+
+  // The same publication asked twice is pending once.
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  const previews = o.wait().data.waits.filter((w: { reason: string }) => w.reason === "preview");
+
+  assert.equal(previews.length, 2, JSON.stringify(previews));
+  assert.equal(previews[0].publication.kind, "comment");
+  assert.equal(previews[0].publication.text, "Found while building: the flag is read twice.\n", "its exact text");
+  assert.equal(previews[1].publication.kind, "issue");
+  assert.equal(previews[1].publication.title, "The flag is read twice");
+  assert.equal(previews[1].publication.text, "Steps: run it twice.\n");
+  assert.match(previews[0].detail, /show it with lth work publish 6 1/);
+  assert.equal(previews[0].publication.hash, undefined, "no hash before the preview from the main checkout");
+  assert.equal(previews[0].publication.preview, undefined, "nor what the task's session said beside the text");
+  assert.match(o.notes(), /task 6.*preview/s, "a pending publication waits for the user");
+
+  // The hash the task's session got is not approved before its preview from the main checkout.
+  const stored = JSON.parse(readFileSync(join(o.dir("6"), "publications", "1.json"), "utf8")).hash;
+  const early = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: stored }));
+
+  assert.equal(early.code, 3);
+  assert.match(early.hint!, /lth work publish 6 1$|lth work publish 6 1;/);
+  assert.equal(o.mem.posted.length, 0);
+
+  const shown = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {}));
+
+  assert.equal(shown.data.text, "Found while building: the flag is read twice.\n");
+
+  const hash: string = shown.data.hash;
+
+  // Approving it from the task's own session is refused: it runs from the orchestrating session.
+  const fromTask = call(() => publishPending(() => o.mem.hub, o.agent, o.wt("6"), o.home, ask, "6", "1", { approve: hash }));
+
+  assert.equal(fromTask.code, 3);
+  assert.match(fromTask.error!, /orchestrating session/);
+
+  // A hash that is not the one shown publishes nothing.
+  const wrong = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: "0".repeat(64) }));
+
+  assert.equal(wrong.code, 3);
+  assert.equal(o.mem.posted.length, 0);
+
+  const published = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
+
+  assert.equal(published.code, 0, JSON.stringify(published));
+  assert.equal(o.mem.posted.length, 1);
+  assert.equal(o.mem.posted[0]!.body, "Found while building: the flag is read twice.\n");
+
+  const why = join(o.home, "why.md");
+
+  writeFileSync(why, "It is a duplicate of #5.\n");
+
+  const refused = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "2", { reject: why }));
+
+  assert.equal(refused.code, 0, JSON.stringify(refused));
+  assert.equal(o.mem.store.size, 2, "a turned-down issue is not created");
+
+  // Done once: neither is published or turned down again, and neither waits any more.
+  assert.equal(call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash })).code, 3);
+  assert.equal(o.mem.posted.length, 1);
+  assert.deepEqual(
+    (o.wait().data?.waits ?? []).filter((w: { reason: string }) => w.reason === "preview"),
+    [],
+  );
+
+  // The result reaches the task's session.
+  const got = o.inbox("6").data.messages;
+
+  assert.deepEqual(
+    got.map((m: { kind: string }) => m.kind),
+    ["publication", "publication"],
+  );
+  assert.match(got[0].text, /issuecomment-9001/);
+  assert.match(got[1].text, /turned down/);
+  assert.match(got[1].text, /duplicate of #5/);
+});
+
+test("a publication with a finding is stopped in the task's session and is not left pending", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, `See ${o.home}/notes.md\n`);
+
+  const r = call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /home path/);
+  assert.equal(o.wait().code, 3, "nothing pending");
+});
+
+test("outside a task's worktree, lth comment and lth issue create preview as before", (t) => {
+  const o = orchestrator(t);
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "A note.\n");
+
+  const r = call(() => commentFrom(o.mem.hub, o.repo, o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /^preview/);
+  assert.equal(
+    call(() => commentFrom(o.mem.hub, o.repo, o.home, ask, { issue: "6", file: comment, mentions: [], approve: r.data.hash })).code,
+    0,
+  );
+  assert.equal(o.mem.posted.length, 1);
+});
+
+test("lth status --wait returns a task's milestones in progress, apart from waits, and notifies only when something waits", (t) => {
+  const o = orchestrator(t);
+  const milestones = (r: { data?: { progress?: { issue: string; milestone: string }[] } }) =>
+    (r.data?.progress ?? []).map((p) => [p.issue, p.milestone]);
+
+  o.start("6");
+  assert.equal(o.wait().code, 3, "a task started is no milestone yet");
+
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+
+  const moved = o.wait();
+
+  assert.equal(moved.code, 0, JSON.stringify(moved));
+  assert.deepEqual(moved.data.waits, []);
+  assert.deepEqual(milestones(moved), [
+    ["6", "aligned"],
+    ["6", "building"],
+  ]);
+  assert.equal(moved.data.notified, false);
+  assert.equal(o.notes(), "", "no notification while nothing waits for the user");
+  assert.equal(o.wait().code, 3, "a milestone is said once");
+
+  o.commitIn("6", "a.txt");
+  o.move("6", "built");
+  assert.equal(o.judge({}, "6", o.wt("6")).code, 0);
+  assert.equal(o.review("code", [], {}, {}, "6", o.wt("6")).code, 0);
+
+  const rounds = o.wait();
+
+  assert.deepEqual(milestones(rounds), [
+    ["6", "built"],
+    ["6", "judge"],
+    ["6", "review"],
+  ]);
+  assert.match(rounds.data.progress[1].detail, /round 1/);
+  assert.match(rounds.data.progress[2].detail, /code.*round 1/);
+  assert.equal(o.notes(), "");
+
+  o.move("6", "building", "blocked");
+
+  const blocked = o.wait();
+
+  assert.deepEqual(milestones(blocked), [
+    ["6", "building"],
+    ["6", "blocked"],
+  ]);
+  assert.deepEqual(
+    blocked.data.waits.map((w: { reason: string }) => w.reason),
+    ["blocked"],
+  );
+  assert.match(o.notes(), /task 6.*blocked/s, "notified: something waits for the user");
+});
+
+test("a pending publication shown from the main checkout runs the scanner and the second review there again", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  // The repo turned public since: the second review is the orchestrating session's own.
+  const reviewed: string[] = [];
+
+  const recording = (system: string, input: string) => {
+    reviewed.push(input);
+
+    return ask(system, input);
+  };
+
+  o.mem.hub.visibility = () => "public";
+
+  const shown = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, recording, "6", "1", {}));
+
+  assert.equal(shown.code, 3, JSON.stringify(shown));
+  assert.equal(reviewed.length, 1, "the second review ran from the main checkout");
+  assert.equal(shown.data.text, "Found while building.\n");
+  assert.ok(shown.data.review, "its review is in the preview");
+  assert.match(shown.hint!, new RegExp(`lth work publish 6 1 --approve ${shown.data.hash}`));
+});
+
+test("milestones from before the orchestrating session first waited are not said as new, after an upgrade too", (t) => {
+  const o = orchestrator(t);
+
+  // What an orchestrating session wrote before milestones were said.
+  mkdirSync(repoStateDir(REPO_ID), { recursive: true });
+  writeFileSync(join(repoStateDir(REPO_ID), "orchestrator.json"), JSON.stringify({ seen: [] }));
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+
+  const first = o.wait();
+
+  assert.deepEqual(first.data?.progress ?? [], [], "the history before the first wait is not new");
+
+  o.commitIn("6", "a.txt");
+  o.move("6", "built");
+  assert.deepEqual(
+    o.wait().data.progress.map((p: { milestone: string }) => p.milestone),
+    ["built"],
+  );
+});
+
+test("a judge round's milestone says how many criteria are met", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.wait();
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  o.commitIn("6", "a.txt");
+  o.move("6", "built");
+  assert.equal(o.judge({}, "6", o.wt("6")).code, 0);
+
+  const judged = o.wait().data.progress.find((p: { milestone: string }) => p.milestone === "judge");
+
+  assert.match(judged.detail, /round 1: 2 of 2 criteria met/);
+});
+
+test("a pending publication that cannot be published as approved says to preview it or turn it down, and stays pending", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+  const report = join(o.home, "issue.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  writeFileSync(report, "Steps.\n");
+  o.mem.hub.labels = () => ["bug"];
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+  call(() => issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, { title: "A bug", file: report, labels: ["bug"], assignees: [] }));
+
+  o.waits();
+
+  const hash: string = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {})).data.hash;
+
+  // Another tracker now: the approved hash no longer matches what would be published.
+  const other = { ...o.mem.hub, name: "elsewhere" };
+  const approved = call(() => publishPending(() => other, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
+
+  assert.equal(approved.code, 3);
+  assert.match(approved.hint!, /lth work publish 6 1/);
+  assert.match(approved.hint!, /--reject --file/);
+  assert.doesNotMatch(approved.hint!, /lth comment/);
+
+  // The label is gone from the repo: the preview stops, and the way out is to turn it down.
+  o.mem.hub.labels = () => [];
+
+  const stopped = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "2", {}));
+
+  assert.equal(stopped.code, 3);
+  assert.match(stopped.error!, /no label bug/);
+  assert.match(stopped.hint!, /lth work publish 6 2 --reject --file/);
+  assert.equal(o.mem.posted.length, 0);
+  assert.equal(o.waits().length, 0, "said once, still pending");
+});
+
+test("the first lth status --wait in a repo with no task yet waits instead of failing", (t) => {
+  const o = orchestrator(t);
+
+  rmSync(repoStateDir(REPO_ID), { recursive: true, force: true });
+  assert.deepEqual(o.waits(), []);
+  assert.equal(o.wait().code, 3);
+});
+
+test("a pending publication whose stored number is not its own is refused, and writes nothing outside its folder", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  const file = join(o.dir("6"), "publications", "1.json");
+  const target = join(o.home, "plan");
+
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), n: target }));
+  writeFileSync(`${target}.md`, "the user's own notes\n");
+
+  for (const opts of [{}, { reject: comment }]) {
+    const r = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", opts));
+
+    assert.equal(r.code, 3, JSON.stringify(r));
+  }
+
+  assert.equal(readFileSync(`${target}.md`, "utf8"), "the user's own notes\n");
+  assert.equal(existsSync(`${target}.json`), false);
+  assert.deepEqual(
+    o.waits().filter((w: { reason: string }) => w.reason === "preview"),
+    [],
+    "not shown as a publication either",
+  );
+});
+
+test("a link planted in a task's publications folder is never written through", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: ["jroe"] }));
+
+  const folder = join(o.dir("6"), "publications");
+  const body = join(o.home, "victim");
+  const record = join(o.home, "record.json");
+
+  writeFileSync(body, "the user's own file\n");
+  symlinkSync(body, join(folder, "1.md"));
+
+  // The second's record moved out and linked back: what lth wrote is still read, and never written through.
+  renameSync(join(folder, "2.json"), record);
+  symlinkSync(record, join(folder, "2.json"));
+
+  const before = readFileSync(record, "utf8");
+
+  assert.equal(call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {})).code, 3);
+  assert.equal(readFileSync(body, "utf8"), "the user's own file\n", "the preview wrote nothing through the link");
+
+  const r = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "2", { reject: comment }));
+
+  assert.equal(readFileSync(record, "utf8"), before, `turning it down wrote nothing through the link: ${JSON.stringify(r)}`);
+});
+
+test("a comment posted whose record could not be written is not posted again when approved again", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  const hash: string = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {})).data.hash;
+
+  // The folder turns into a link once previewed: the record cannot be written after the post.
+  const folder = join(o.dir("6"), "publications");
+  const moved = join(o.home, "moved");
+
+  renameSync(folder, moved);
+  symlinkSync(moved, folder);
+
+  const first = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
+
+  assert.equal(o.mem.posted.length, 1, JSON.stringify(first));
+  assert.match(first.data?.warning ?? "", /not recorded/);
+  assert.match(o.inbox("6").data.messages[0].text, /issuecomment/, "its session still hears it was published");
+
+  call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
+  assert.equal(o.mem.posted.length, 1, "approving it again posts nothing");
+});
+
+test("an approved comment is posted even when the same text was posted on that issue before", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "CI is green again.\n");
+
+  const earlier = call(() => commentFrom(o.mem.hub, o.repo, o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  call(() => commentFrom(o.mem.hub, o.repo, o.home, ask, { issue: "6", file: comment, mentions: [], approve: earlier.data.hash }));
+  assert.equal(o.mem.posted.length, 1);
+
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  const hash: string = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {})).data.hash;
+  const r = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(o.mem.posted.length, 2, "the user's approved comment is posted");
+});
+
+test("a publication of a task that is done is neither published nor turned down", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+  writeFileSync(join(o.dir("6"), "state.json"), JSON.stringify({ ...o.state("6"), state: "done" }));
+
+  for (const opts of [{}, { reject: comment }]) {
+    const r = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", opts));
+
+    assert.equal(r.code, 3, JSON.stringify(r));
+    assert.match(r.error!, /done/);
+  }
+
+  assert.equal(o.mem.posted.length, 0);
+  assert.equal(existsSync(join(o.dir("6"), "inbox.jsonl")), false, "nothing sent to a closed task's session");
+});
+
+test("a pending issue lth created before says so in its preview, and its session hears that nothing new was created", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const report = join(o.home, "issue.md");
+
+  writeFileSync(report, "Steps.\n");
+
+  const opts = { title: "Flaky test in sync", file: report, labels: [], assignees: [] };
+  const earlier = call(() => issueCreateFrom(o.mem.hub, o.repo, o.home, ask, opts));
+
+  assert.equal(call(() => issueCreateFrom(o.mem.hub, o.repo, o.home, ask, { ...opts, approve: earlier.data.hash })).code, 0);
+
+  const size = o.mem.store.size;
+
+  call(() => issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, opts));
+
+  const shown = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {}));
+
+  assert.match(shown.error!, /already created/);
+  assert.equal(call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: shown.data.hash })).code, 0);
+  assert.equal(o.mem.store.size, size, "nothing new created");
+  assert.match(o.inbox("6").data.messages[0].text, /already existed/);
 });

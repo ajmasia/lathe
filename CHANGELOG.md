@@ -93,6 +93,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- A task's session hands publications and milestones to the orchestrating session (#119). Inside a task's worktree,
+  `lth comment` and `lth issue create` no longer refuse: they run the scanner and the preview and leave the
+  publication pending in the task's folder (an `--approve` there is still refused). `lth status --wait` returns it as
+  a `preview` with its exact text. From the main checkout, `lth work publish <id> <n>` previews it again (the scanner
+  and the second review run there) and gives its hash, and only then `--approve <hash>` publishes it and `--reject --file <why>` turns it
+  down; either result reaches the task's session as a `publication` message in its inbox. `lth status --wait` also
+  returns each task's new milestones (moves to aligned, building, blocked and built, each judge round with how many
+  criteria are met, each review round) in `progress`, apart from `waits`, from its first wait on (what came before
+  is history, not news), and raises a system notification only when something waits for the user. The build skill
+  publishes through those commands instead of carrying the text in `## Decisions`, and the orchestrate skill shows
+  pending publications and sums up milestones.
 - A rebase for a `stale-base` CI failure now counts toward the deliver loop's limit of three attempts, as a fix does
   (#106): when the base moved during every CI run, every failure read `stale-base` and the loop never reached it. A
   push that answers a red CI of cause `stale-base` or of the change itself records `attempt` and `answers` in its
