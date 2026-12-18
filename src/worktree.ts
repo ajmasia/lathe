@@ -468,9 +468,20 @@ function membersIn(pgrp: number, worktree: string): number[] {
     return [];
   }
 
+  // Read from /proc only: a stat that cannot be read (another user's, under hidepid) is not a member, and runs no `ps`.
+  const inGroup = (pid: number) => {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+
+      return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]) === pgrp;
+    } catch {
+      return false;
+    }
+  };
+
   return entries
     .map(Number)
-    .filter((pid) => pid !== process.pid && procStat(pid)?.pgrp === pgrp && alive(pid))
+    .filter((pid) => pid !== process.pid && inGroup(pid) && alive(pid))
     .filter((pid) => {
       try {
         return inFolder(readlinkSync(`/proc/${pid}/cwd`), worktree);
