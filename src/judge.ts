@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
-import { checkoutOf, config, diffOf, hashOf, quoteProblem, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
+import { checkoutOf, config, diffOf, hashOf, quoteProblem, specOf, specProblem, startsWithCommand, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { answerObject, reason, type Ask } from "./subagent.ts";
 import { appendEvent, moveTask, readState, section, taskFiles, writeState, type TaskState } from "./task.ts";
@@ -332,7 +332,7 @@ export function judgeTask(
     ...(c.refused ? { refused: true } : {}),
   }));
   // ADR 0012: the judge runs the tests again. Without that, nothing it says is met counts as met.
-  const untested = tests.length > 0 && !ran.some((c) => !c.refused && tests.some((t) => squash(c.command).startsWith(squash(t))));
+  const untested = tests.length > 0 && !ran.some((c) => !c.refused && tests.some((t) => startsWithCommand(c.command, t)));
   const judged = untested
     ? criteria.map((c) =>
         c.verdict === "met" ? { ...c, verdict: "unverifiable" as const, dropped: "the judge did not run the tests" } : c,

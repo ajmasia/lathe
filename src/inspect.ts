@@ -81,6 +81,13 @@ export function repoPath(cwd: string, path: string): string | undefined {
 
 export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** Whether a command run starts with the quoted one, word for word: `npm test 2>&1 | tail -15` runs `npm test`. */
+export function startsWithCommand(ran: string, quoted: string): boolean {
+  const [r, q] = [squash(ran), squash(quoted)];
+
+  return q !== "" && (r === q || r.startsWith(`${q} `));
+}
+
 /** Why a quote does not hold, or undefined when it does: the text at that line of HEAD, or in a command's real output. */
 export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string | undefined {
   if (quote === null || typeof quote !== "object") return "no quote";
@@ -110,7 +117,7 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
 
   if (typeof q.command === "string" && typeof q.output === "string") {
     const wanted = squash(q.output);
-    const ran = run.commands.filter((c) => !c.refused && squash(c.command) === squash(q.command as string));
+    const ran = run.commands.filter((c) => !c.refused && startsWithCommand(c.command, q.command as string));
 
     if (ran.length === 0) return `it did not run ${q.command}`;
 

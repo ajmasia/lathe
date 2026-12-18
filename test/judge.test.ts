@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specHash, specOf, verdictGate } from "../src/judge.ts";
 import { git, lth, tempDir } from "./helpers.ts";
-import { removeLeftovers } from "../src/inspect.ts";
+import { quoteProblem, removeLeftovers } from "../src/inspect.ts";
 import { built, setup } from "./cycle.ts";
 import { cycle, issueOf } from "./harness.ts";
 
@@ -944,4 +944,17 @@ test("an agent folder whose removal fails part way names each planted file once"
   chmodSync(ro, 0o700);
   assert.deepEqual(r.removed, []);
   assert.equal(new Set(r.wrote).size, r.wrote.length, JSON.stringify(r.wrote));
+});
+
+test("a quote of a command counts when the command the judge ran starts with it; one it did not run is dropped", (t) => {
+  const repo = tempDir(t);
+  const run = { answer: "", commands: [{ command: "npm test 2>&1 | tail -15", output: "ℹ pass 3\nℹ fail 0" }] };
+
+  assert.equal(quoteProblem({ command: "npm test", output: "pass 3" }, repo, run), undefined);
+  assert.equal(quoteProblem({ command: "npm  test 2>&1 | tail -15", output: "pass 3" }, repo, run), undefined, "the whole command");
+  assert.match(String(quoteProblem({ command: "npm run lint", output: "pass 3" }, repo, run)), /did not run npm run lint/);
+  // A prefix that is not a whole word, or no command at all, names nothing the judge ran.
+  assert.match(String(quoteProblem({ command: "npm tes", output: "pass 3" }, repo, run)), /did not run/);
+  assert.match(String(quoteProblem({ command: " ", output: "pass 3" }, repo, run)), /did not run/);
+  assert.match(String(quoteProblem({ command: "npm test", output: "pass 99" }, repo, run)), /did not print that/);
 });
