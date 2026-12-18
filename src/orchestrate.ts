@@ -183,7 +183,7 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
 
   // A background session that ended handing nothing over (no fresh report, no block, nothing to answer
   // or read): nothing goes on until the user decides (#121). Said once per session.
-  if (ended && found.length === reviewDecisions.length && STALLS.includes(task.state))
+  if (ended && found.length === reviewDecisions.length && stalls(events, task.state))
     found.push({
       reason: "stalled",
       detail: `its session ended with the task ${task.state} and nothing handed over: read its log ${join(dir, "session.log")}`,
@@ -195,6 +195,21 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
 
 /** The states a task's session works in: one that ends in them without handing anything over has stalled. */
 const STALLS = ["new", "aligned", "building", "built"];
+
+/**
+ * Whether a session that ended in this state stalled. Once delivered, only a session opened again after
+ * the task moved into its state (`lth work send` after delivery) counts: the first one ended long ago.
+ */
+function stalls(events: TaskEvent[], state: string): boolean {
+  if (STALLS.includes(state)) return true;
+
+  if (state !== "delivering" && state !== "in_review") return false;
+
+  const moved = events.findLastIndex((e) => e.event === "moved" && e.to === state);
+  const opened = events.findLastIndex((e) => e.event === "opened");
+
+  return moved >= 0 && opened > moved;
+}
 
 const seenFile = (repoId: string) => join(repoStateDir(repoId), "orchestrator.json");
 

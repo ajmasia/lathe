@@ -404,6 +404,17 @@ test("a background session that ended with its task neither built nor blocked, a
   o.reported("6");
   assert.deepEqual(reasons(), [["6", "built"]]);
 
+  // Delivered, its session that ended before is not stalled; one opened again after, and ended, is.
+  for (const [state, pid] of [
+    ["delivering", 2 ** 22 + 17],
+    ["in_review", 2 ** 22 + 19],
+  ] as const) {
+    assert.equal(o.move("6", state).code, 0, state);
+    assert.deepEqual(reasons(), [], `${state}: its session ended before the move`);
+    ended("6", pid);
+    assert.deepEqual(reasons(), [["6", "stalled"]], `${state}: opened again and ended`);
+  }
+
   // A review's decision is left for the preview, and its session goes on: when it ends, it has stalled.
   o.open("7", "background");
   o.criteria("7");

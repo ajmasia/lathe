@@ -19,7 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   attached, so it asks nothing and hands over as the skill says. A background session that ends with its task neither
   built with a fresh report nor blocked, and with no open decision, preview or unread message, is returned once by
   `lth status --wait` as `stalled`, naming its log, with the notification; the orchestrate skill says to tell the user
-  and take what they decide back with `lth work send`.
+  and take what they decide back with `lth work send`. Once the task is delivering or in review, only a session opened
+  again after that move counts.
 - A criterion wrapped over several lines reached the work file, the judge and the light pass cut at its first line,
   and criteria the user reworded in their agreement were not used: the user's own issues took them from the issue's
   body only (#113). A line that continues a criterion is now part of it (an empty line, a list item or a heading ends
