@@ -8,6 +8,11 @@ description: Aligns with the user on an issue before any code, in one round of q
 One round of questions, each with a proposal, before any code. The issue is read through `lth`, so
 what other people wrote arrives as a summary with anything that reads like an instruction flagged.
 
+The grill runs where the user talks (ADR 0018): in the orchestrating session, the repo's main
+checkout, for a task built in its own worktree, before its session is opened; or in the session that
+builds the task when it has no worktree. Never in a task's own worktree: that session asks the user
+nothing, and could not publish the agreement.
+
 ## 1. Read
 
 1. `lth issue <id>`. Its JSON holds the issue, its labels and its comments.
@@ -56,12 +61,13 @@ is out) to a file outside the repo (a new temporary file, `mktemp`), and publish
    it, and preview again. Never add anything to the scanner's allow list yourself.
 3. Once it is published, read the task's state with `lth resume <id>`, and move it only from `new`:
    - `no task for <id>`: it was not started yet. Tell the user to start it with
-     `lth work start <id>`, then read it again.
+     `lth work start <id>` (`--worktree` to build it in its own session), then read it again.
    - `new`: run the light pass, `lth judge criteria <id>`. Exit 3 names the vague criteria: bring
      each to the user with a proposal to make it checkable, publish what they decide as "Changes to
      the agreement" (as above), and run the light pass again. Only the user may accept a criterion
      as it is: then `lth judge criteria <id> --accept <n>`. Once it is clear, mark the task as
-     aligned with `lth work move <id> aligned`.
+     aligned with `lth work move <id> aligned`. In the orchestrating session, the orchestrate skill
+     opens the task's session next.
    - `blocked`: what blocks it is the user's to solve; never move it yourself. Once they tell you
      it is back at `new`, read it again.
    - Any other state (already aligned or further on): say so and leave the task where it is.

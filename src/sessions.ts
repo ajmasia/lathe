@@ -10,7 +10,7 @@ import { repoIdentity } from "./identity.ts";
 import { readVerdict } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { LENSES, readReview } from "./review.ts";
-import { appendEvent, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
+import { appendEvent, headingLines, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
 /** What a task session leaves for the orchestrating session when it ends at built. */
@@ -23,6 +23,10 @@ export interface TaskReport {
   verdict: { round: number; criteria: { n: number; criterion: string; verdict: string }[] };
   review: { lens: string; round: number; findings: number }[];
   decisions: string;
+  /** What was done, in a few lines (ADR 0018). */
+  summary: string;
+  /** The pull request's draft: its title on the first line, then its description. */
+  pullRequest: string;
 }
 
 const real = (path: string) => {
@@ -40,6 +44,29 @@ const inside = (path: string, folder: string) => {
 };
 
 export const reportFile = (dir: string) => join(dir, "report.json");
+
+/** The work file's own sections: a `##` heading of any other name belongs to the one above it. */
+const WORK_SECTIONS = ["intent", "criteria", "evidence", "decisions", "next", "summary", "pull request"];
+
+/**
+ * The work file's `## Pull request`: the draft's title, then its description, whose own `##` headings
+ * (Problem, Solution, …) stay in it; it ends at the next of the work file's own sections.
+ */
+export function pullRequestOf(work: string): string {
+  const lines = work.split(/\r?\n/);
+  const heading = headingLines(lines);
+  const at = lines.findIndex((l, i) => heading[i] && l.trim().toLowerCase() === "## pull request");
+
+  if (at < 0) return "";
+
+  const own = (l: string) => WORK_SECTIONS.includes(/^##\s+(.*)$/.exec(l)?.[1]?.trim().toLowerCase() ?? "");
+  const end = lines.findIndex((l, i) => i > at && heading[i] && own(l));
+
+  return lines
+    .slice(at + 1, end < 0 ? undefined : end)
+    .join("\n")
+    .trim();
+}
 
 /** The open task whose worktree holds `cwd`, if any. */
 export function taskSessionOf(cwd: string): string | undefined {
@@ -137,8 +164,9 @@ export function readReport(dir: string): TaskReport | undefined {
 
 /**
  * `lth work report [<issue>]`: the task session's end at built, written in the task's folder: its HEAD,
- * the criteria and their evidence, the judge's verdict, the review's rounds and the open decisions.
- * Refused while the verdict or a lens is missing or for another commit.
+ * the criteria and their evidence, the judge's verdict, the review's rounds, the open decisions, what
+ * was done and the pull request's draft. Refused while the verdict or a lens is missing or for another
+ * commit, or without the summary or the draft. From outside the task's worktree, the report is read.
  */
 export function reportTask(cwd: string, issue?: string): Result {
   const { id } = repoIdentity(cwd);
@@ -151,6 +179,21 @@ export function reportTask(cwd: string, issue?: string): Result {
   const task = readState(dir);
 
   if (!task) throw new LthError(`no task for ${name}`, `start it with lth work start ${name}`, 3);
+
+  // From the orchestrating session, the report as the task's session left it: read, not sealed again.
+  if (issue !== undefined && task.worktree && !inside(cwd, task.worktree)) {
+    const report = readReport(dir);
+
+    if (!report) return act(`task ${name} has no report from its session yet`, `its session ends at built with lth work report ${name}`);
+
+    // A report the branch moved past is said, as the commands that deliver from it refuse it.
+    const head = existsSync(task.worktree) ? git(task.worktree, "rev-parse", "--verify", "--quiet", `refs/heads/${task.branch}`).out : "";
+    const problem = reportProblem(dir, task, head);
+
+    if (problem) return { ok: false, code: 3, error: problem.error, hint: problem.hint, data: { report, file: reportFile(dir) } };
+
+    return done({ report, file: reportFile(dir) });
+  }
 
   if (branch !== task.branch)
     return act(`this checkout is on ${branch || "(detached)"}, not ${task.branch}`, "report from the task's own checkout");
@@ -171,6 +214,16 @@ export function reportTask(cwd: string, issue?: string): Result {
     return act(`the ${stale.lens} review has not looked at this commit`, `review it first: lth review ${name} --lens ${stale.lens}`);
 
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
+  const summary = section(work, "Summary");
+  const pullRequest = pullRequestOf(work);
+  const missing = [!summary && "## Summary", !pullRequest && "## Pull request"].filter(Boolean);
+
+  if (missing.length > 0)
+    return act(
+      `the work file has no ${missing.join(" or ")}: the orchestrating session delivers from them`,
+      "write what was done in ## Summary and the pull request's draft (its title, then its description) in ## Pull request, then report again",
+    );
+
   const criteria = section(work, "Criteria")
     .split("\n")
     .filter((l) => /^\s*[-*]\s+\[[ xX]\]/.test(l))
@@ -184,6 +237,8 @@ export function reportTask(cwd: string, issue?: string): Result {
     verdict: { round: verdict.round, criteria: verdict.criteria.map((c) => ({ n: c.n, criterion: c.criterion, verdict: c.verdict })) },
     review: review.map((r) => ({ lens: r.lens, round: r.sealed!.round, findings: r.sealed!.findings.length })),
     decisions: section(work, "Decisions"),
+    summary,
+    pullRequest,
   };
 
   writeFileSync(reportFile(dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });

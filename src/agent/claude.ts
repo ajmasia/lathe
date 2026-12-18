@@ -629,11 +629,32 @@ export const claude: AgentAdapter = {
     return { answer, commands };
   },
 
-  sessionCommand({ prompt }) {
-    return ["claude", "--", prompt];
+  sessionCommand({ prompt, permissions }) {
+    return ["claude", ...(permissions ? ["--permission-mode", permissions] : []), "--", prompt];
   },
 
-  backgroundCommand({ prompt }) {
-    return ["claude", "-p", "--", prompt];
+  canContinue(folder) {
+    // Claude Code keeps a folder's conversations in its projects folder, named by the path with every other character a dash.
+    const config = process.env.CLAUDE_CONFIG_DIR || join(home(), ".claude");
+    // Named after the session's cwd as the system gives it: symlinks resolved.
+    let real = folder;
+
+    try {
+      real = realpathSync(folder);
+    } catch {
+      // A folder that is gone holds no conversation to continue either.
+    }
+
+    const projects = join(config, "projects", real.replace(/[^A-Za-z0-9]/g, "-"));
+
+    try {
+      return readdirSync(projects).some((f) => f.endsWith(".jsonl"));
+    } catch {
+      return false;
+    }
+  },
+
+  backgroundCommand({ prompt, permissions, resume }) {
+    return ["claude", "-p", ...(resume ? ["--continue"] : []), "--permission-mode", permissions, "--", prompt];
   },
 };

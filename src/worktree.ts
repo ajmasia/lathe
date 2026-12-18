@@ -122,12 +122,9 @@ export type Launcher = "tmux" | "print" | "background";
 
 const LAUNCHERS: Launcher[] = ["tmux", "print", "background"];
 
-/**
- * The launcher when none is given: `session.launcher` in the user's settings, tmux by default. tmux
- * opens a window only inside tmux; outside it, the command is printed, as with `print`.
- */
-function defaultLauncher(): Launcher {
-  const raw = getValue(readUserConfig(), "session.launcher") ?? "tmux";
+/** `session.launcher` as the user set it, background when unset (ADR 0018). */
+function settingLauncher(): Launcher {
+  const raw = getValue(readUserConfig(), "session.launcher") ?? "background";
 
   if (typeof raw !== "string" || !(LAUNCHERS as string[]).includes(raw))
     throw new LthError(
@@ -136,9 +133,64 @@ function defaultLauncher(): Launcher {
       3,
     );
 
-  if (raw !== "tmux") return raw as Launcher;
+  return raw as Launcher;
+}
+
+/**
+ * The launcher when none is given: `session.launcher` in the user's settings, a session with no one
+ * attached by default (ADR 0018). tmux opens a window only inside tmux; outside it, the command is
+ * printed, as with `print`.
+ */
+function defaultLauncher(): Launcher {
+  const raw = settingLauncher();
+
+  if (raw !== "tmux") return raw;
 
   return process.env.TMUX && spawnSync("tmux", ["-V"]).status === 0 ? "tmux" : "print";
+}
+
+/**
+ * The permission mode a background session runs with: `session.permissions` in the user's settings,
+ * one word the agent's adapter turns into its own option, `auto` when unset (ADR 0018).
+ */
+export function sessionPermissions(): { mode: string; set: boolean } {
+  const raw = getValue(readUserConfig(), "session.permissions");
+
+  if (raw === undefined || raw === null) return { mode: "auto", set: false };
+
+  if (typeof raw !== "string" || !/^[A-Za-z][\w-]*$/.test(raw))
+    throw new LthError(
+      `session.permissions is ${JSON.stringify(raw)}, not a permission mode`,
+      "set it to one of the agent's modes, such as auto: lth config --user set session.permissions <mode>",
+      3,
+    );
+
+  return { mode: raw, set: true };
+}
+
+/** For lth doctor: the permission mode a background session runs with, a warning while none is set. */
+export function sessionNote(): { name: string; ok: boolean; detail: string } {
+  const name = "task sessions";
+
+  try {
+    const launcher = settingLauncher();
+
+    // Printed, the command is the user's to run as they choose.
+    if (launcher === "print") return { name, ok: true, detail: "printed for the user to run" };
+
+    const { mode, set } = sessionPermissions();
+    const where = launcher === "background" ? "in the background" : "in a tmux window";
+
+    return set
+      ? { name, ok: true, detail: `${where}, with the permission mode ${mode}` }
+      : {
+          name,
+          ok: false,
+          detail: `${where}, with the permission mode ${mode}, as no mode is set: lth config --user set session.permissions <mode>`,
+        };
+  } catch (e) {
+    return { name, ok: false, detail: e instanceof LthError ? `${e.message}: ${e.hint}` : String(e) };
+  }
 }
 
 /**
@@ -164,7 +216,8 @@ export function openTask(
   const prompt = `lth resume ${issue}`;
   const env = task.port ? { PORT: String(task.port) } : {};
   const launcher: Launcher = chosen ?? defaultLauncher();
-  const session = adapter.sessionCommand({ prompt });
+  // Watched or not, a task's session asks the user nothing (ADR 0018): tmux runs it with the same mode.
+  const session = adapter.sessionCommand({ prompt, ...(launcher === "tmux" ? { permissions: sessionPermissions().mode } : {}) });
   const line = [...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...session].map(shellWord).join(" ");
 
   if (launcher === "print") return { launcher, command: `cd ${shellWord(task.worktree)} && ${line}` };
@@ -192,7 +245,16 @@ export function openTask(
     return { launcher, command: `tmux ${args.map(shellWord).join(" ")}` };
   }
 
-  const background = adapter.backgroundCommand({ prompt });
+  // This task's own session, opened before and leaving a conversation in the worktree, is continued so it
+  // keeps its context (ADR 0018); one left in the same path by an earlier start of the issue is not.
+  const events = taskFiles(dir).events;
+  const openedBefore =
+    existsSync(events) &&
+    readFileSync(events, "utf8")
+      .split("\n")
+      .some((l) => l.includes('"event":"opened"'));
+  const before = openedBefore && adapter.canContinue(task.worktree);
+  const background = adapter.backgroundCommand({ prompt, permissions: sessionPermissions().mode, ...(before ? { resume: true } : {}) });
   const log = join(dir, "session.log");
   const fd = openSync(log, "a", 0o600);
   const child = spawn(background[0]!, background.slice(1), {

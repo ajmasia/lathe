@@ -8,11 +8,17 @@ description: Builds an aligned lathe task to its criteria, tests first, with evi
 An aligned task, built to its criteria with evidence, then judged and reviewed. Every step goes
 through `lth`; the task's state moves only with `lth work move`.
 
+In a task's own worktree (a task session, ADR 0018) no one is attached, and the session never asks
+the user anything: wherever this skill says to tell or ask the user, write it to the work file's
+`## Decisions` as a line with `[blocking]` (or leave the task blocked) and hand over as section 5
+says. The orchestrating session brings it to the user and sends the answer back.
+
 ## 1. Start
 
 1. `lth resume <id>`. It gives the task's state, its criteria, its evidence and the next step.
    - `no task for <id>`: run the grill first (it aligns the task), or `lth work start <id>`.
-   - `new`: the task is not aligned yet: run the grill.
+   - `new`: the task is not aligned yet: run the grill. In a task session, the grill is the
+     orchestrating session's: write it as a `[blocking]` decision and hand over.
    - `aligned`: `lth work move <id> building`.
    - `building`: go on from the evidence it gives back.
    - `built` or `delivering` (after a break, or sent back by the deliver skill): go on with the
@@ -71,23 +77,36 @@ the deliver skill.
 
 ## 5. In a task session: report and hand over
 
-In a task's own worktree (a task session, ADR 0017), the build stops at built and hands over to the
-orchestrating session, which delivers it; nothing that publishes runs from here.
+In a task's own worktree (a task session, ADR 0017 and ADR 0018), the build stops at built and hands
+over to the orchestrating session, which delivers it; nothing that publishes runs from here, and the
+user is never asked here.
 
-1. `lth work report <id>`: the report the orchestrating session needs to deliver it.
-2. `lth work wait <id>` in the background (it waits up to 30 minutes, `--timeout <s>`; exit 3 is
-   nothing yet: wait again). The session stays open until the task closes. What comes back:
-   - `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change
-     the decision's `[blocking]` to `[answered]` with the answer, then go on with it.
-   - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
-     `lth work move <id> built`, run the judge and both lenses again, and report again.
+1. In the work file, `## Summary`: what was done, in a few lines. `## Pull request`: its draft, the
+   title (`<type>(<scope>): <summary>`) on the first line, then `## Problem` with `Closes #<id>`,
+   `## Solution`, `## Testing` and `## How to revert`, as the deliver skill writes them.
+2. `lth work report <id>`: the report the orchestrating session delivers from; it carries both.
+3. Hand over:
+   - With no one attached (the background launcher): end your turn. The session ends, and
+     `lth work send` opens it again, continuing this conversation, when something comes back.
+   - In a window (tmux): `lth work wait <id>` in the background (it waits up to 30 minutes,
+     `--timeout <s>`; exit 3 is nothing yet: wait again). Say nothing in the window: no one answers
+     there.
 
-A decision you cannot take while building goes to the work file's `## Decisions` as a line with
-`[blocking]`: the orchestrating session sees it and asks the user. Then `lth work wait <id>` for the
-answer. `lth resume <id>` in the task's worktree also gives, under `inbox`, anything sent that was not read yet,
-and marks it read: act on it there.
+What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from `lth work wait <id>`:
+
+- `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change the
+  decision's `[blocking]` to `[answered]` with the answer, then go on with it.
+- `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
+  `lth work move <id> built`, run the judge and both lenses again, and report again.
+
+A decision you cannot take while building, a block, or anything you want published (an issue for a
+bug you found, a comment) goes to the work file's `## Decisions` as a line with `[blocking]`. The text
+to publish goes right under that line, in a fenced block (```markdown) in the work file itself, never
+in a file of its own. The orchestrating session sees it, asks the user, and publishes it. Then hand
+over as in step 3 and wait for the answer.
 
 ## Rules
 
 - Never weaken or skip a test to make it pass; never write lathe's state files.
 - Never push, open a pull request or merge here.
+- In a task session, never ask the user anything: everything goes through the orchestrating session.

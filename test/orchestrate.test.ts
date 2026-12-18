@@ -1,20 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { createPr, pushTask } from "../src/deliver.ts";
-import { notify, sendTo, waitFor, waitStatus } from "../src/orchestrate.ts";
+import { notify, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
 import { done } from "../src/output.ts";
 import { reportTask } from "../src/sessions.ts";
 import { appendEvent } from "../src/task.ts";
 import { openTask, removeWorktree, type Launcher } from "../src/worktree.ts";
 import { resumeTask, startTask } from "../src/work.ts";
 import { ask, call, cycle, issueOf, prBody, REPO_ID } from "./harness.ts";
-import { git, tempDir } from "./helpers.ts";
+import { git, lthAsync, tempDir } from "./helpers.ts";
 
 type T = Parameters<typeof tempDir>[0];
 
@@ -84,7 +84,7 @@ function orchestrator(t: T) {
     c.move(issue, "aligned", "building", "built");
     writeFileSync(
       join(c.dir(issue), "work.md"),
-      `# ${issue}\n\n## Criteria\n\n- [x] It ships.\n- [x] It says so.\n\n## Evidence\n\nnode --test passed.\n\n## Decisions\n\nnone\n`,
+      `# ${issue}\n\n## Criteria\n\n- [x] It ships.\n- [x] It says so.\n\n## Evidence\n\nnode --test passed.\n\n## Decisions\n\nnone\n\n## Summary\n\nIt ships, and says so.\n\n## Pull request\n\nfeat(forge): ship it\n\n## Problem\nCloses #6\n`,
     );
   };
 
@@ -119,6 +119,8 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
     first.data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
     [["6", "built"]],
   );
+  assert.equal(first.data.waits[0].report.summary, "It ships, and says so.", "the hand-over comes with the wait");
+  assert.match(first.data.waits[0].report.pullRequest, /^feat\(forge\): ship it/);
   assert.equal(o.wait().code, 3, "the same thing is not said twice");
 
   o.criteria("7");
@@ -272,7 +274,7 @@ test("an answer sent from the orchestrating session reaches the task's session o
   assert.equal(o.send("6").code, 1, "an answer needs its text");
 });
 
-test("an answer to a tmux task whose window is gone is queued and says so", (t) => {
+test("an answer is delivered only while the task's session waits for it; otherwise it says it was left in the inbox", (t) => {
   const o = orchestrator(t);
   const windows = join(o.home, "windows.txt");
 
@@ -281,14 +283,55 @@ test("an answer to a tmux task whose window is gone is queued and says so", (t) 
   o.start("6");
   o.open("6", "tmux");
   writeFileSync(windows, `@1\tlth-6\t${o.wt("6")}\n`);
-  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+
+  // Its window is open, and nothing in it waits.
+  const open = o.send("6", { text: "yes" });
+
+  assert.equal(open.data.delivered, false);
+  assert.match(open.data.detail, /^left in the inbox/);
+  assert.match(open.data.detail, /not waiting/);
+
+  // A marker left by a wait that ended, or whose process is gone, says nobody waits.
+  mkdirSync(waitingDir(o.dir("6")), { recursive: true });
+  writeFileSync(join(waitingDir(o.dir("6")), "1"), JSON.stringify({ pid: process.pid, until: Date.now() - 1000 }));
+  writeFileSync(join(waitingDir(o.dir("6")), "2"), JSON.stringify({ pid: 2 ** 22 + 7, until: Date.now() + 60000 }));
+  assert.equal(o.send("6", { text: "stale" }).data.delivered, false);
 
   writeFileSync(windows, "");
 
-  const r = o.send("6", { text: "no" });
+  const gone = o.send("6", { text: "no" });
 
-  assert.match(r.data.delivered, /^queued/);
-  assert.match(r.data.delivered, /lth work open 6/);
+  assert.equal(gone.data.delivered, false);
+  assert.match(gone.data.detail, /lth work open 6/);
+});
+
+test("lth work wait in the task's session is seen while it waits: what is sent then is delivered, and two waits keep their own marks", async (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.open("6", "tmux");
+
+  const env = { ...o.env, LTH_POLL_MS: "100" };
+  const first = lthAsync(o.wt("6"), env, "work", "wait", "6", "--timeout", "30");
+  const second = lthAsync(o.wt("6"), env, "work", "wait", "6", "--timeout", "1");
+  const marks = () => (existsSync(waitingDir(o.dir("6"))) ? readdirSync(waitingDir(o.dir("6"))).length : 0);
+  const until = Date.now() + 10000;
+
+  while (marks() < 2 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(marks(), 2, "each wait marks itself");
+
+  // The short one times out: the other still waits.
+  assert.equal((await second).code, 3);
+  assert.equal(marks(), 1);
+
+  const r = o.send("6", { text: "yes" });
+
+  assert.equal(r.data.delivered, true, JSON.stringify(r.data));
+
+  const got = await first;
+
+  assert.equal(got.json.data.messages[0].text, "yes");
+  assert.equal(marks(), 0, "a wait that returned is no longer seen");
 });
 
 test("a background session that ended with an answer unread waits for the orchestrator to open it again", (t) => {
@@ -296,7 +339,11 @@ test("a background session that ended with an answer unread waits for the orches
 
   o.start("6");
   o.open("6", "background");
-  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+
+  const busy = o.send("6", { text: "yes" });
+
+  assert.equal(busy.data.delivered, false, "its session is at work, not waiting");
+  assert.match(busy.data.detail, /still at work/);
   assert.equal(o.wait().code, 3, "its session still runs");
 
   // Its turn ended before it read the answer.
@@ -335,14 +382,36 @@ test("a background session that cannot be opened again leaves the answer queued 
   const r = call(() => sendTo(() => o.mem.hub, broken, o.repo, "6", { file, ci: false }));
 
   assert.equal(r.code, 0, JSON.stringify(r));
-  assert.match(r.data.delivered, /^queued/);
+  assert.equal(r.data.delivered, false);
+  assert.match(r.data.detail, /^left in the inbox/);
   assert.match(r.data.warning, /no-such-agent/);
   assert.equal(o.inbox("6").data.messages.length, 1);
   call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
 });
 
-test("an answer to a background session that has ended opens it again; one still running is not opened twice", (t) => {
+test("an answer to a background session that has ended opens it again continuing its conversation; one still running is not opened twice", (t) => {
   const o = orchestrator(t);
+  const specs: { resume?: boolean }[] = [];
+  let left = false;
+  const agent: AgentAdapter = {
+    ...o.agent,
+    // Its first session leaves a conversation in the worktree once it runs.
+    canContinue: () => left,
+    backgroundCommand: (spec) => {
+      specs.push(spec);
+
+      return o.agent.backgroundCommand(spec);
+    },
+  };
+
+  const send = (text: string) => {
+    const file = join(o.home, "answer.md");
+
+    writeFileSync(file, text);
+
+    return call(() => sendTo(() => o.mem.hub, agent, o.repo, "6", { file, ci: false }));
+  };
+
   const opened = () =>
     o
       .events("6")
@@ -350,17 +419,31 @@ test("an answer to a background session that has ended opens it again; one still
       .filter((l) => l.includes('"opened"')).length;
 
   o.start("6");
-  o.open("6", "background");
-  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+  // A conversation left in the same path by an earlier start of the issue: the first open does not continue it.
+  left = true;
+  call(() => done(openTask(agent, REPO_ID, "6", "background")));
+  assert.equal(send("yes").data.delivered, false);
   assert.equal(opened(), 1);
 
   // Its session ended: a pid that runs no more.
   appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
 
-  const r = o.send("6", { text: "no" });
+  const r = send("no");
 
-  assert.equal(r.data.delivered, "reopened");
+  assert.equal(r.data.delivered, true);
+  assert.match(r.data.detail, /opened again/);
   assert.equal(opened(), 3);
+  assert.deepEqual(
+    specs.map((s) => s.resume === true),
+    [false, true],
+    "the first session starts fresh, the one opened again continues it",
+  );
+
+  // A session that left no conversation is not continued: --continue would find nothing.
+  left = false;
+  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 9 });
+  send("again");
+  assert.equal(specs.at(-1)!.resume === true, false);
   call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
 });
 

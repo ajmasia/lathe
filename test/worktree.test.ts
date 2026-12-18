@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
@@ -11,7 +11,7 @@ import { done } from "../src/output.ts";
 import { board } from "../src/status.ts";
 import { taskDir } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
-import { openTask, removeWorktree, type Launcher } from "../src/worktree.ts";
+import { openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
 import { ask, call, memHub, REPO_ID, useHome } from "./harness.ts";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -174,19 +174,21 @@ test("opening a task inside tmux starts the agent in a new window in the worktre
   config("worktree.port_base", "4000");
   start("6", { worktree: true });
   process.env.TMUX = "/tmp/fake,1,0";
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
 
   const r = open("6");
   const log = readFileSync(tmuxLog, "utf8");
 
   assert.equal(r.data.launcher, "tmux");
   assert.match(log, new RegExp(`new-window -c ${join(worktrees, "feat", "6-task-6")} -n lth-6 -e PORT=4001`));
-  assert.match(log, /claude -- 'lth resume 6'/);
+  assert.match(log, /claude --permission-mode auto -- 'lth resume 6'/, "watched, it asks nothing either (ADR 0018)");
 });
 
 test("outside tmux, opening a task prints the command", (t) => {
   const { worktrees, start, open } = setup(t);
 
   start("6", { worktree: true });
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
 
   const r = open("6");
 
@@ -194,13 +196,16 @@ test("outside tmux, opening a task prints the command", (t) => {
   assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- 'lth resume 6'`);
 });
 
-test("session.launcher in the user's settings chooses the launcher: tmux by default, background or print to go without it", (t) => {
+test("session.launcher in the user's settings chooses the launcher: background by default, tmux or print to watch it", (t) => {
   const { tmuxLog, start, open } = setup(t);
 
   start("6", { worktree: true });
   process.env.TMUX = "/tmp/tmux-test/default,1,0";
 
-  // Inside tmux, tmux by default.
+  // Even inside tmux, a session with no one attached by default (ADR 0018).
+  assert.equal(open("6").data.launcher, "background");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
   assert.equal(open("6").data.launcher, "tmux");
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "print"));
@@ -237,7 +242,46 @@ test("the background launcher runs a session with no one attached and keeps its 
 
   assert.equal(r.data.launcher, "background");
   assert.equal(r.data.log, join(taskDir(REPO_ID, "6"), "session.log"));
-  assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!), ["-p", "--", "lth resume 6"]);
+  assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!), ["-p", "--permission-mode", "auto", "--", "lth resume 6"]);
+});
+
+test("a background session runs with the permission mode of session.permissions, auto by default", (t) => {
+  const { home, start, open } = setup(t);
+  const log = join(home, "agent.log");
+
+  const first = () => {
+    const until = Date.now() + 5000;
+
+    while (!existsSync(log) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+
+    return JSON.parse(readFileSync(log, "utf8").split("\n")[0]!) as string[];
+  };
+
+  start("6", { worktree: true });
+  updateUserConfig((doc) => setValue(doc, "session.permissions", "acceptEdits"));
+  open("6", "background");
+
+  assert.deepEqual(first(), ["-p", "--permission-mode", "acceptEdits", "--", "lth resume 6"]);
+
+  updateUserConfig((doc) => setValue(doc, "session.permissions", "accept edits"));
+  assert.match(open("6", "background").error ?? "", /session.permissions/, "one word, the agent's own mode");
+});
+
+test("doctor notes the permission mode a task session runs with, and warns while none is set", (t) => {
+  setup(t);
+
+  assert.equal(sessionNote().ok, false, "background by default, no mode set");
+  assert.match(sessionNote().detail, /auto/);
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
+  assert.equal(sessionNote().ok, false, "watched in tmux, it asks nothing either: the same mode");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "print"));
+  assert.equal(sessionNote().ok, true, "a printed command is the user's to run");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "background"));
+  updateUserConfig((doc) => setValue(doc, "session.permissions", "acceptEdits"));
+  assert.deepEqual([sessionNote().ok, /acceptEdits/.test(sessionNote().detail)], [true, true]);
 });
 
 test("a task without a worktree cannot be opened", (t) => {
@@ -620,7 +664,7 @@ test("the whole cycle through lth: tasks in worktrees, stacked or apart, opened 
   assert.equal(lth(repo, env, "work", "start", "7", "--worktree", "--after", "6").json.data.task.base, "feat/6-task-6");
   assert.equal(lth(repo, env, "work", "start", "9", "--worktree", "--apart").json.data.task.base, "main");
 
-  const opened = lth(repo, tmux, "work", "open", "6");
+  const opened = lth(repo, tmux, "work", "open", "6", "--launcher", "tmux");
 
   assert.equal(opened.json.data.launcher, "tmux");
   assert.match(readFileSync(tmuxLog, "utf8"), /^new-window -c \S+6-task-6 -n lth-6/m);
@@ -652,4 +696,37 @@ test("the background launcher fails when the agent cannot be started", (t) => {
 
   assert.equal(r.code, 1, JSON.stringify(r.json));
   assert.match(r.json.error ?? "", /could not be started/);
+});
+
+test("Claude Code can continue a folder's session only when it left a conversation there", (t) => {
+  const config = tempDir(t);
+  const folder = "/home/someone/wt/feat/6-task-6";
+  const projects = join(config, "projects", "-home-someone-wt-feat-6-task-6");
+
+  process.env.CLAUDE_CONFIG_DIR = config;
+  t.after(() => delete process.env.CLAUDE_CONFIG_DIR);
+  assert.equal(claude.canContinue(folder), false);
+
+  mkdirSync(projects, { recursive: true });
+  assert.equal(claude.canContinue(folder), false, "an empty folder holds no conversation");
+
+  writeFileSync(join(projects, "a1b2.jsonl"), "{}\n");
+  assert.equal(claude.canContinue(folder), true);
+});
+
+test("Claude Code finds a folder's conversation through the folder's real path", (t) => {
+  const config = tempDir(t);
+  const real = join(tempDir(t), "wt");
+  const link = join(tempDir(t), "link");
+
+  mkdirSync(real);
+  symlinkSync(real, link);
+  process.env.CLAUDE_CONFIG_DIR = config;
+  t.after(() => delete process.env.CLAUDE_CONFIG_DIR);
+
+  const projects = join(config, "projects", realpathSync(real).replace(/[^A-Za-z0-9]/g, "-"));
+
+  mkdirSync(projects, { recursive: true });
+  writeFileSync(join(projects, "a1b2.jsonl"), "{}\n");
+  assert.equal(claude.canContinue(link), true);
 });

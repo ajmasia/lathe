@@ -109,3 +109,25 @@ test("the deliver skill counts a stale-base rebase toward the CI loop's limit", 
 
   assert.match(limit, /`stale-base`/, "the limit names the rebase");
 });
+
+test("the user talks only to the orchestrating session: the grill runs there, and a task session asks the user nothing", () => {
+  const read = (name: string) => readFileSync(join(skills, name, "SKILL.md"), "utf8");
+  const orchestrate = read("orchestrate");
+  const start = orchestrate.slice(orchestrate.indexOf("## 1."), orchestrate.indexOf("## 2."));
+
+  assert.ok(
+    start.indexOf("grill skill") >= 0 && start.indexOf("grill skill") < start.indexOf("`lth work open <id>`"),
+    "aligned before its session opens",
+  );
+  assert.match(orchestrate, /only session the user talks to/);
+  assert.match(orchestrate, /`delivered: false`/, "what a message left in the inbox means");
+  assert.match(orchestrate, /`pullRequest`/, "delivered from the hand-over");
+  assert.match(read("grill"), /Never in a task's own worktree/);
+  assert.match(read("build"), /never asks\s+the user anything/);
+  assert.match(read("build"), /## Pull request/);
+  assert.match(
+    read("orchestrate"),
+    /Never read or publish a path the task's session names/,
+    "what a task session wants published comes as text",
+  );
+});
