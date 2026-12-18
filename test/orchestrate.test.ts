@@ -404,10 +404,27 @@ test("a background session that ended with its task neither built nor blocked, a
   o.reported("6");
   assert.deepEqual(reasons(), [["6", "built"]]);
 
-  // An open decision, or a block, is what it handed over: not stalled.
+  // A review's decision is left for the preview, and its session goes on: when it ends, it has stalled.
   o.open("7", "background");
   o.criteria("7");
   o.move("7", "aligned", "building");
+  o.commitIn("7", "a.txt");
+
+  const decision = {
+    title: "Should the flag default on?",
+    severity: "P2",
+    kind: "decision",
+    quote: { path: "a.txt", line: 1, text: "a.txt" },
+    confirm: "read a.txt",
+    scenario: "a user upgrades",
+  };
+
+  o.review("code", [decision], {}, {}, "7", o.wt("7"));
+  assert.deepEqual(reasons(), [["7", "decision"]]);
+  ended("7", 2 ** 22 + 15);
+  assert.deepEqual(reasons(), [["7", "stalled"]]);
+
+  // An open decision in its work file, or a block, is what it handed over: not stalled.
   writeFileSync(join(o.dir("7"), "work.md"), "# 7\n\n## Decisions\n\n- [blocking] Ship to everyone?\n");
   ended("7");
   assert.deepEqual(reasons(), [["7", "decision"]]);

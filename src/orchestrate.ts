@@ -145,11 +145,14 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
     }
   }
 
-  for (const lens of LENSES) {
-    for (const f of readReview(dir, lens)?.findings ?? []) {
-      if (f.kind === "decision") found.push({ reason: "decision", detail: `${lens} review: ${f.title}`, key: `decision:${f.id}` });
-    }
-  }
+  // A review's decision is left for the preview: its session goes on building, so it hands nothing over.
+  const reviewDecisions: Found[] = LENSES.flatMap((lens) =>
+    (readReview(dir, lens)?.findings ?? [])
+      .filter((f) => f.kind === "decision")
+      .map((f) => ({ reason: "decision" as const, detail: `${lens} review: ${f.title}`, key: `decision:${f.id}` })),
+  );
+
+  found.push(...reviewDecisions);
 
   // A background session that ended before it read what was sent: nothing reads it until it is opened again.
   const opened = events.findLast((e) => e.event === "opened");
@@ -180,7 +183,7 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
 
   // A background session that ended handing nothing over (no fresh report, no block, nothing to answer
   // or read): nothing goes on until the user decides (#121). Said once per session.
-  if (ended && found.length === 0 && STALLS.includes(task.state))
+  if (ended && found.length === reviewDecisions.length && STALLS.includes(task.state))
     found.push({
       reason: "stalled",
       detail: `its session ended with the task ${task.state} and nothing handed over: read its log ${join(dir, "session.log")}`,
