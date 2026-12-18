@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changelogMayChange, gather, parseFragment, release } from "../scripts/changelog.ts";
+import { checkChanges, gather, parseFragment, release } from "../scripts/changelog.ts";
 
 const changelog = `# Changelog
 
@@ -141,10 +141,11 @@ test("a release with no fragments, or an invalid one, changes nothing", () => {
   assert.match(release(repo({ "5.md": "Later\n- Five.\n" }), "0.1.0", "2026-12-18").message, /changes\/5\.md/);
 });
 
-test("only a release branch may change CHANGELOG.md", () => {
-  assert.equal(changelogMayChange("feat/144-fragments", ["src/a.ts", "changes/144.md"]), true);
-  assert.equal(changelogMayChange("feat/144-fragments", ["src/a.ts", "CHANGELOG.md"]), false);
-  assert.equal(changelogMayChange("release/0.1.0", ["CHANGELOG.md", "changes/144.md"]), true);
-  assert.equal(changelogMayChange("fix/release/x", ["CHANGELOG.md"]), false);
-  assert.equal(changelogMayChange("feat/1-x", ["docs/CHANGELOG.md"]), true);
+test("only a release branch may change CHANGELOG.md, and an empty list of files is refused", () => {
+  assert.equal(checkChanges("feat/144-fragments", "src/a.ts\nchanges/144.md\n").ok, true);
+  assert.equal(checkChanges("feat/144-fragments", "src/a.ts\nCHANGELOG.md\n").ok, false);
+  assert.equal(checkChanges("release/0.1.0", "CHANGELOG.md\nchanges/144.md\n").ok, true);
+  assert.equal(checkChanges("fix/release/x", "CHANGELOG.md\n").ok, false);
+  assert.equal(checkChanges("feat/1-x", "docs/CHANGELOG.md\n").ok, true);
+  assert.equal(checkChanges("feat/1-x", "\n").ok, false, "a failed git diff lists nothing: never a pass");
 });

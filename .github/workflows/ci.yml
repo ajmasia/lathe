@@ -33,8 +33,10 @@ jobs:
       - run: npm run lint
       # CHANGELOG.md changes only in a release; a change writes its entry as changes/<issue>.md (ADR 0022).
       - if: github.event_name == 'pull_request'
+        # bash with pipefail: a git diff that fails fails the step. --no-renames lists a renamed CHANGELOG.md too.
+        shell: bash
         env:
           BRANCH: ${{ github.head_ref }}
-        run: git diff --name-only HEAD^1 HEAD | node scripts/changelog.ts check "$BRANCH"
+        run: git diff --name-only --no-renames HEAD^1 HEAD | node scripts/changelog.ts check "$BRANCH"
       # The runner has 2 CPUs, where node's default would run one test file at a time.
       - run: npm run test:ci

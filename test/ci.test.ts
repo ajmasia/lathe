@@ -10,7 +10,7 @@ const ci = parse(readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf
   jobs: Record<
     string,
     {
-      steps: { run?: string; if?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> }[];
+      steps: { run?: string; if?: string; shell?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> }[];
       if?: string;
       needs?: unknown;
       strategy?: unknown;
@@ -32,7 +32,7 @@ test("CI is one job named test, the check branch protection requires, run on eve
       "npm ci",
       "npm run typecheck",
       "npm run lint",
-      'git diff --name-only HEAD^1 HEAD | node scripts/changelog.ts check "$BRANCH"',
+      'git diff --name-only --no-renames HEAD^1 HEAD | node scripts/changelog.ts check "$BRANCH"',
       "npm run test:ci",
     ],
   );
@@ -44,6 +44,7 @@ test("CI fails a pull request that changes CHANGELOG.md off a release branch", (
 
   assert.equal(steps.find((s) => s.uses?.startsWith("actions/checkout"))!.with?.["fetch-depth"], 2, "the merge commit and its base");
   assert.equal(check.if, "github.event_name == 'pull_request'");
+  assert.equal(check.shell, "bash", "bash with pipefail: a failed git diff fails the step");
   assert.equal(check.env?.BRANCH, "${{ github.head_ref }}", "the branch name reaches the shell as a variable, never as code");
   assert.doesNotMatch(check.run!, /\$\{\{/);
 });

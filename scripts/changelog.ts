@@ -2,7 +2,8 @@
 // into CHANGELOG.md. It is lathe's own convention, not one lth puts on the repos it works on (ADR 0002).
 //
 //   npm run changelog -- <version>          gather the fragments under <version> and remove them
-//   node scripts/changelog.ts check <branch> fail when CHANGELOG.md is in the files on stdin, off a release branch
+//   node scripts/changelog.ts check <branch> fail when CHANGELOG.md is in the files on stdin, off a release branch,
+//                                            or when stdin lists none
 
 import { existsSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -94,22 +95,26 @@ export function release(root: string, version: string, date: string): { ok: bool
   return { ok: true, message: `${version}: ${names.length} fragments gathered into CHANGELOG.md` };
 }
 
-/** Whether a pull request from `branch` changing `files` may change CHANGELOG.md: only a release may. */
-export function changelogMayChange(branch: string, files: string[]): boolean {
-  return branch.startsWith("release/") || !files.includes("CHANGELOG.md");
+/** Whether a pull request from `branch` may change the files `listed`, one per line: only a release changes CHANGELOG.md. */
+export function checkChanges(branch: string, listed: string): { ok: boolean; message: string } {
+  const files = listed.split("\n").filter(Boolean);
+
+  if (files.length === 0) return { ok: false, message: "no changed files listed: the check cannot tell" };
+
+  if (branch.startsWith("release/") || !files.includes("CHANGELOG.md")) return { ok: true, message: "" };
+
+  return { ok: false, message: "CHANGELOG.md changes only in a release/* branch: write the entry as changes/<issue>.md (ADR 0022)" };
 }
 
 function main(args: string[]): number {
   const [command, value, ...extra] = args;
 
   if (command === "check" && value && extra.length === 0) {
-    const files = readFileSync(0, "utf8").split("\n").filter(Boolean);
+    const result = checkChanges(value, readFileSync(0, "utf8"));
 
-    if (changelogMayChange(value, files)) return 0;
+    if (!result.ok) console.error(result.message);
 
-    console.error("CHANGELOG.md changes only in a release/* branch: write the entry as changes/<issue>.md (ADR 0022)");
-
-    return 1;
+    return result.ok ? 0 : 1;
   }
 
   if (command && !value && command !== "check") {
