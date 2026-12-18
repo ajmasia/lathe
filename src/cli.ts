@@ -230,7 +230,7 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
     summary:
       "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
     values: ["after", "summary-file", "approve", "launcher", "file", "timeout"],
@@ -248,8 +248,8 @@ const commands: Command[] = [
       if (action === "open" && issue !== undefined && state === undefined) {
         const launcher = options.values.launcher;
 
-        if (launcher !== undefined && !["tmux", "print", "background"].includes(launcher))
-          return fail(`unknown launcher: ${launcher}`, "use tmux, print or background");
+        if (launcher !== undefined && !["subagent", "tmux", "print", "background"].includes(launcher))
+          return fail(`unknown launcher: ${launcher}`, "use subagent, tmux, print or background");
 
         return done(openTask(adapterFor(), repoIdentity(cwd).id, issue, launcher as Launcher | undefined));
       }

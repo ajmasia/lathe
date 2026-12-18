@@ -11,7 +11,7 @@ import { done } from "../src/output.ts";
 import { board } from "../src/status.ts";
 import { taskDir } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
-import { openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
+import { alive, openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
 import { ask, call, memHub, REPO_ID, useHome } from "./harness.ts";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -223,14 +223,14 @@ test("outside tmux, opening a task prints the command", (t) => {
   assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- '${claude.taskPrompt("6")}'`);
 });
 
-test("session.launcher in the user's settings chooses the launcher: background by default, tmux or print to watch it", (t) => {
+test("session.launcher in the user's settings chooses the launcher: a subagent by default, background, tmux or print otherwise", (t) => {
   const { tmuxLog, start, open } = setup(t);
 
   start("6", { worktree: true });
   process.env.TMUX = "/tmp/tmux-test/default,1,0";
 
-  // Even inside tmux, a session with no one attached by default (ADR 0018).
-  assert.equal(open("6").data.launcher, "background");
+  // Even inside tmux, a subagent of the orchestrating session by default (ADR 0019).
+  assert.equal(open("6").data.launcher, "subagent");
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
   assert.equal(open("6").data.launcher, "tmux");
@@ -303,7 +303,10 @@ test("a background session runs with the permission mode of session.permissions,
 test("doctor notes the permission mode a task session runs with, and warns while none is set", (t) => {
   setup(t);
 
-  assert.equal(sessionNote().ok, false, "background by default, no mode set");
+  assert.equal(sessionNote().ok, true, "subagents by default, with the orchestrating session's permissions");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "background"));
+  assert.equal(sessionNote().ok, false, "background, no mode set");
   assert.match(sessionNote().detail, /auto/);
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
@@ -897,3 +900,79 @@ test("Claude Code finds a folder's conversation through the folder's real path",
   writeFileSync(join(projects, "a1b2.jsonl"), "{}\n");
   assert.equal(claude.canContinue(link), true);
 });
+
+test("opened as a subagent, a task starts nothing: lth gives the adapter's brief and records the opening; it is the default", (t) => {
+  const { worktrees, start, open } = setup(t);
+
+  start("6", { worktree: true });
+
+  const r = open("6");
+  const wt = join(worktrees, "feat", "6-task-6");
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.launcher, "subagent", "the default with session.launcher unset (ADR 0019)");
+  assert.equal(r.data.worktree, wt);
+  assert.equal(r.data.pid, undefined, "nothing started");
+  assert.match(r.data.brief, /#6/);
+  assert.ok(r.data.brief.includes(wt), "names the worktree");
+  assert.ok(r.data.brief.includes(`git -C ${wt}`), "git runs in the worktree, not in the subagent's own folder");
+  assert.match(r.data.brief, /lth-build/);
+  assert.match(r.data.brief, /BUILT/);
+  assert.match(r.data.brief, /no process/i);
+
+  const opened = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
+    .split("\n")
+    .filter((l) => l.includes('"opened"'))
+    .map((l) => JSON.parse(l));
+
+  assert.deepEqual(
+    opened.map((e) => e.launcher),
+    ["subagent"],
+  );
+
+  // Opened again from its state, as when the subagent was lost with its session.
+  assert.equal(open("6", "subagent").code, 0);
+});
+
+test(
+  "lth work done stops what still runs inside the worktree whatever launcher opened it, leaves what runs elsewhere, and says so",
+  { skip: !existsSync("/proc/self") },
+  (t) => {
+    const { home, worktrees, start, open, remove, toDone } = setup(t);
+    const wt = join(worktrees, "feat", "6-task-6");
+
+    start("6", { worktree: true });
+    open("6", "subagent");
+    toDone("6");
+
+    // What a subagent left: no group lathe recorded, and no terminal (detached, as a tool's background run is).
+    const keep = { detached: true, stdio: "ignore" } as const;
+    const inside = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { ...keep, cwd: wt });
+    const outside = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { ...keep, cwd: home });
+
+    t.after(() => {
+      for (const c of [inside, outside]) {
+        try {
+          process.kill(c.pid!, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+
+    const r = remove("6");
+
+    assert.equal(r.code, 0, JSON.stringify(r));
+    assert.equal(r.data.processes, "stopped 1");
+    assert.equal(alive(inside.pid!), false, "the one in the worktree, even ignoring SIGTERM");
+    assert.equal(alive(outside.pid!), true, "the one elsewhere");
+
+    const closed = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes('"session-closed"'))
+      .map((l) => JSON.parse(l))[0];
+
+    assert.deepEqual(closed.left, [inside.pid]);
+  },
+);
