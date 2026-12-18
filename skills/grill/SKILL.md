@@ -34,6 +34,11 @@ From the issue, its comments and the repo, list what is not settled:
 - Each criterion: whether it can be checked, and how.
 - Edge cases and failures: what happens when a step fails.
 - Anything that contradicts a decision record: it needs a new one first.
+- A criterion that is still a design question with risks: its behaviour is not decided yet, and it
+  decides what may be stopped, deleted, published or overwritten, and whose it is (in #128, stopping
+  a subagent's leftover processes went through five designs during the build). Propose to the user
+  either to take it to its own issue, or to settle its rule and its edge cases in the agreement
+  before any code.
 
 Technical choices the repo already answers are not open points.
 

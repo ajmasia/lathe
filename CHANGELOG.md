@@ -115,6 +115,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- The grill tells apart a criterion whose behaviour is settled from one that is still a design question with risks
+  (what may be stopped, deleted, published or overwritten, and whose it is), and for the second kind proposes to the
+  user either its own issue or its rule and edge cases settled in the agreement before any code (#130).
 - A task's session hands publications and milestones to the orchestrating session (#119). Inside a task's worktree,
   `lth comment` and `lth issue create` no longer refuse: they run the scanner and the preview and leave the
   publication pending in the task's folder (an `--approve` there is still refused). `lth status --wait` returns it as
