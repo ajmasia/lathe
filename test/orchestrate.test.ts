@@ -713,12 +713,15 @@ test("a task's session leaves a comment and an issue pending; the orchestrating 
   assert.equal(held.code, 3, JSON.stringify(held));
   assert.match(held.error!, /pending/);
   assert.match(held.hint!, /lth work wait 6/);
+  assert.equal(held.data.hash, undefined, "the task's session never holds the hash");
+  assert.doesNotMatch(JSON.stringify(held), /[0-9a-f]{64}/, "nor anything that spells it");
 
   const heldIssue = call(() =>
     issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, { title: "The flag is read twice", file: report, labels: [], assignees: [] }),
   );
 
   assert.equal(heldIssue.code, 3, JSON.stringify(heldIssue));
+  assert.doesNotMatch(JSON.stringify(heldIssue), /[0-9a-f]{64}/, "an issue's hash is not handed back either");
   assert.equal(o.mem.posted.length, 0, "nothing is posted from the task's session");
   assert.equal(o.mem.store.size, 2, "nothing is created from the task's session");
 

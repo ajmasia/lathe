@@ -158,7 +158,7 @@ function hold(cwd: string, issue: string, request: Request, preview: Result): Re
   return act(
     `left pending as publication ${p.n} of task ${issue}: the orchestrating session shows its exact text to the user and publishes it after their OK`,
     `hand over: end your turn, or wait for the result with lth work wait ${issue}`,
-    { publication: p.n, kind: p.kind, hash: p.hash },
+    { publication: p.n, kind: p.kind },
   );
 }
 
