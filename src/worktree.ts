@@ -123,9 +123,17 @@ export type Launcher = "subagent" | "tmux" | "print" | "background";
 
 const LAUNCHERS: Launcher[] = ["subagent", "tmux", "print", "background"];
 
-/** `session.launcher` as the user set it, a subagent of the orchestrating session when unset (ADR 0019). */
+/** Whether lth runs inside tmux, with a tmux that answers. */
+function insideTmux(): boolean {
+  return Boolean(process.env.TMUX) && spawnSync("tmux", ["-V"]).status === 0;
+}
+
+/**
+ * `session.launcher` as the user set it; unset, each task in a session of its own (ADR 0020): a tmux window
+ * inside tmux, a background session outside it.
+ */
 function settingLauncher(): Launcher {
-  const raw = getValue(readUserConfig(), "session.launcher") ?? "subagent";
+  const raw = getValue(readUserConfig(), "session.launcher") ?? (insideTmux() ? "tmux" : "background");
 
   if (typeof raw !== "string" || !(LAUNCHERS as string[]).includes(raw))
     throw new LthError(
@@ -138,16 +146,16 @@ function settingLauncher(): Launcher {
 }
 
 /**
- * The launcher when none is given: `session.launcher` in the user's settings, a subagent of the
- * orchestrating session by default (ADR 0019). tmux opens a window only inside tmux; outside it, the command is
- * printed, as with `print`.
+ * The launcher when none is given: `session.launcher` in the user's settings, by default a tmux window
+ * inside tmux and a background session outside it (ADR 0020). tmux set by the user opens a window only
+ * inside tmux; outside it, the command is printed, as with `print`.
  */
 function defaultLauncher(): Launcher {
   const raw = settingLauncher();
 
   if (raw !== "tmux") return raw;
 
-  return process.env.TMUX && spawnSync("tmux", ["-V"]).status === 0 ? "tmux" : "print";
+  return insideTmux() ? "tmux" : "print";
 }
 
 /**

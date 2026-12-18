@@ -224,17 +224,23 @@ test("outside tmux, opening a task prints the command", (t) => {
   assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- '${claude.taskPrompt("6")}'`);
 });
 
-test("session.launcher in the user's settings chooses the launcher: a subagent by default, background, tmux or print otherwise", (t) => {
+test("session.launcher in the user's settings chooses the launcher: by default a tmux window inside tmux, a background session outside (ADR 0020)", (t) => {
   const { tmuxLog, start, open } = setup(t);
+  const before = process.env.TMUX;
 
+  t.after(() => (before === undefined ? delete process.env.TMUX : (process.env.TMUX = before)));
   start("6", { worktree: true });
+
+  // Outside tmux, unset: a background session.
+  delete process.env.TMUX;
+  assert.equal(open("6").data.launcher, "background");
+
+  // Inside tmux, unset: its own tmux window.
   process.env.TMUX = "/tmp/tmux-test/default,1,0";
-
-  // Even inside tmux, a subagent of the orchestrating session by default (ADR 0019).
-  assert.equal(open("6").data.launcher, "subagent");
-
-  updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
   assert.equal(open("6").data.launcher, "tmux");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "subagent"));
+  assert.equal(open("6").data.launcher, "subagent", "a subagent stays available");
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "print"));
   assert.equal(open("6").data.launcher, "print", "tmux turned off");
@@ -304,7 +310,18 @@ test("a background session runs with the permission mode of session.permissions,
 test("doctor notes the permission mode a task session runs with, and warns while none is set", (t) => {
   setup(t);
 
-  assert.equal(sessionNote().ok, true, "subagents by default, with the orchestrating session's permissions");
+  const before = process.env.TMUX;
+
+  t.after(() => (before === undefined ? delete process.env.TMUX : (process.env.TMUX = before)));
+  delete process.env.TMUX;
+  assert.equal(sessionNote().ok, false, "a background session by default outside tmux, no mode set");
+  assert.match(sessionNote().detail, /in the background/);
+
+  process.env.TMUX = "/tmp/tmux-test/default,1,0";
+  assert.match(sessionNote().detail, /in a tmux window/, "a tmux window by default inside tmux");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "subagent"));
+  assert.equal(sessionNote().ok, true, "subagents, with the orchestrating session's permissions");
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "background"));
   assert.equal(sessionNote().ok, false, "background, no mode set");
@@ -902,16 +919,16 @@ test("Claude Code finds a folder's conversation through the folder's real path",
   assert.equal(claude.canContinue(link), true);
 });
 
-test("opened as a subagent, a task starts nothing: lth gives the adapter's brief and records the opening; it is the default", (t) => {
+test("opened as a subagent, a task starts nothing: lth gives the adapter's brief and records the opening", (t) => {
   const { worktrees, start, open, status } = setup(t);
 
   start("6", { worktree: true });
 
-  const r = open("6");
+  const r = open("6", "subagent");
   const wt = join(worktrees, "feat", "6-task-6");
 
   assert.equal(r.code, 0, JSON.stringify(r));
-  assert.equal(r.data.launcher, "subagent", "the default with session.launcher unset (ADR 0019)");
+  assert.equal(r.data.launcher, "subagent");
   assert.equal(r.data.worktree, wt);
   assert.equal(r.data.pid, undefined, "nothing started");
   assert.match(r.data.brief, /#6/);
@@ -1147,7 +1164,7 @@ test("a subagent's brief gives the task's own port when the repo sets one", (t) 
   config("worktree.port_base", "4000");
   start("6", { worktree: true });
 
-  const brief: string = open("6").data.brief;
+  const brief: string = open("6", "subagent").data.brief;
 
   assert.match(brief, /&& PORT=4001 `/, "every command runs with it");
   assert.match(brief, /own port is 4001/);
