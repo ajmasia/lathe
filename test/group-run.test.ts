@@ -29,14 +29,24 @@ async function until(check: () => boolean, what: string, limit = 10000): Promise
   }
 }
 
-const groupAlive = (pgid: number) => {
-  try {
-    process.kill(-pgid, 0);
+// The command alone in its group: writes its pid to the ready file, then the late file 5 s later, far
+// past any delay in signalling it.
+const LATE_WRITER =
+  'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], process.pid + "\\n"); setTimeout(() => fs.writeFileSync(process.argv[2], "late"), 5000);';
 
-    return true;
+/** Whether the process runs: a zombie left unreaped (a container whose init reaps nothing) does not. */
+const running = (pid: number) => {
+  try {
+    process.kill(pid, 0);
   } catch {
     return false;
   }
+
+  return (
+    spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" })
+      .stdout.trim()
+      .startsWith("Z") === false
+  );
 };
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -47,7 +57,9 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     const exited = new Promise<number | null>((done) => runner.on("exit", (code) => done(code)));
 
     // Its input stays open: the runner waits on it and has not started the group.
-    await new Promise((done) => runner.stdio[3]!.once("data", done));
+    const reading = await Promise.race([new Promise((done) => runner.stdio[3]!.once("data", () => done(true))), exited.then(() => false)]);
+
+    assert.equal(reading, true, "the runner exited before it read its input");
     runner.kill(signal);
 
     assert.equal(await exited, 128 + os.constants.signals[signal]);
@@ -57,7 +69,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     const dir = tempDir(t);
     const ready = join(dir, "ready");
     const late = join(dir, "late.txt");
-    const runner = spawn(process.execPath, [RUNNER, "10000", "sh", "-c", `echo $$ > '${ready}'; sleep 1; echo late > '${late}'`], {
+    const runner = spawn(process.execPath, [RUNNER, "10000", process.execPath, "-e", LATE_WRITER, ready, late], {
       cwd: dir,
       stdio: ["pipe", "ignore", "ignore"],
     });
@@ -75,14 +87,14 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     await until(() => gone || (existsSync(ready) && readFileSync(ready, "utf8").endsWith("\n")), "the ready file");
     assert.equal(gone, false, "the runner exited before the command started");
 
-    const pgid = Number(readFileSync(ready, "utf8"));
+    const pid = Number(readFileSync(ready, "utf8"));
 
     runner.kill(signal);
 
     assert.equal(await exited, 128 + os.constants.signals[signal]);
 
-    // Once nothing of the group runs, nothing can write: a group left running would write first.
-    await until(() => !groupAlive(pgid), "the group to be gone");
+    // Once the command no longer runs, it can write nothing: one left running would write first.
+    await until(() => !running(pid), "the command to be gone");
 
     assert.equal(existsSync(late), false);
   });
