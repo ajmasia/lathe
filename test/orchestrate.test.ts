@@ -1093,3 +1093,26 @@ test("a comment posted whose record could not be written is not posted again whe
   call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
   assert.equal(o.mem.posted.length, 1, "approving it again posts nothing");
 });
+
+test("an approved comment is posted even when the same text was posted on that issue before", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "CI is green again.\n");
+
+  const earlier = call(() => commentFrom(o.mem.hub, o.repo, o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  call(() => commentFrom(o.mem.hub, o.repo, o.home, ask, { issue: "6", file: comment, mentions: [], approve: earlier.data.hash }));
+  assert.equal(o.mem.posted.length, 1);
+
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  const hash: string = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {})).data.hash;
+  const r = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(o.mem.posted.length, 2, "the user's approved comment is posted");
+});

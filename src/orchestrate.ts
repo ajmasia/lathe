@@ -629,10 +629,17 @@ export function publishPending(
 
   // From the text the user sees, through the same checks as any publication, run here: the scanner, and
   // the second review on the preview.
-  // A comment posted before, whose record could not be written then: said again, not posted twice.
-  const before = opts.approve !== undefined && p.kind === "comment" ? publishedBefore(repoIdentity(cwd).id, "comment", p.hash) : undefined;
+  // A comment this publication posted before, whose record could not be written then: said again, not posted
+  // twice. Only once an approval of it started: the same text posted earlier by anyone else is not it.
+  const approving = eventsOf(dir).find((e) => e.event === "publication-approving" && e.n === p.n && e.hash === p.hash);
+  const before =
+    opts.approve !== undefined && p.kind === "comment" && approving
+      ? publishedBefore(repoIdentity(cwd).id, "comment", p.hash, approving.at)
+      : undefined;
 
   if (before) return published(agent, cwd, dir, task, p, what, { url: before.url, hash: p.hash, posted: false });
+
+  if (opts.approve !== undefined) appendEvent(dir, { event: "publication-approving", n: p.n, hash: p.hash });
 
   // In a folder of its own, made now: nothing the task's session left in its folder is written through.
   const scratch = mkdtempSync(join(tmpdir(), "lth-publish-"));
