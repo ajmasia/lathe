@@ -81,9 +81,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   default launcher, starts nothing: it gives the brief the agent's adapter writes (the task's worktree, running
   every command and git there, the build skill, asking nothing, handing back a status, leaving no process running)
   and records the opening; the orchestrating session starts the subagent with it. `lth status` shows each open
-  task's launcher. `lth work done` also stops, on Linux, what still runs inside the task's worktree whatever
-  launcher opened it (a subagent's leftovers), leaving a process with a terminal of its own and naming it, and says
-  what it stopped in `processes`. The orchestrate skill checks each hand-back with lth before acting on it, and
+  task's launcher. `lth work done` also stops, on Linux, what the agent's session running it started inside the
+  task's worktree (a subagent's leftovers), leaves anything else running there (the user's shell, tmux, an editor)
+  and names it, and says what it stopped in `processes`. The orchestrate skill checks each hand-back with lth before acting on it, and
   continues a subagent with a message for an answer, a rebase or a stale report.
 - The user talks only to the orchestrating session (#117, ADR 0018, which amends ADR 0017). The grill runs there,
   before a task's session is opened, and a task's session asks the user nothing: questions, blocks and what it wants

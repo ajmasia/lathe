@@ -636,6 +636,18 @@ export const claude: AgentAdapter = {
     );
   },
 
+  isAgentProcess(pid) {
+    // Claude Code runs as `claude`, its own binary or a node script of that name; /proc says so on Linux.
+    try {
+      const [first, second] = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      const name = (arg: string | undefined) => (arg ?? "").split("/").pop();
+
+      return name(first) === "claude" || (/^node(js)?$/.test(name(first) ?? "") && name(second) === "claude");
+    } catch {
+      return false;
+    }
+  },
+
   subagentBrief({ issue, worktree, lth }) {
     // Quoted for the shell: a worktree under a folder with a space or a shell character still works.
     const at = `'${worktree.replaceAll("'", "'\\''")}'`;

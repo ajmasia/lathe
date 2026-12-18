@@ -27,7 +27,9 @@ going after it ended, which nothing recorded or stopped.
   session: `lth status` shows each task's launcher, and a task whose subagent was lost with its session
   is opened again from its state.
 - **Nothing outlives a task.** The brief tells the subagent to leave no process of its own running,
-  and `lth work done` stops what still runs inside a task's worktree, whatever launcher opened it.
+  and `lth work done` stops what the agent's session running it started inside the task's worktree,
+  which is where a subagent's leftovers come from. Anything else running there (the user's shell, a
+  tmux server, an editor's helpers) is left and named.
 - The background and tmux launchers stay, for a task that must outlive the orchestrating session or
   that the user wants to watch; ADR 0018's rules hold for them.
 

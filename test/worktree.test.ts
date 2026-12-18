@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
@@ -945,78 +946,36 @@ test("opened as a subagent, a task starts nothing: lth gives the adapter's brief
 });
 
 test(
-  "lth work done stops what still runs inside the worktree whatever launcher opened it, leaves what runs elsewhere, and says so",
+  "lth work done stops what the agent's session started inside the worktree, and leaves and names what anyone else runs there",
   { skip: !existsSync("/proc/self") },
   (t) => {
-    const { home, worktrees, start, open, remove, toDone } = setup(t);
+    const { home, worktrees, start, open, toDone, repo } = setup(t);
     const wt = join(worktrees, "feat", "6-task-6");
+    const userPid = join(home, "user.pid");
 
     start("6", { worktree: true });
     open("6", "subagent");
     toDone("6");
 
-    // What a subagent left: no group lathe recorded, and no terminal (detached, as a tool's background run is).
+    // What a subagent left: a process of the agent's session (here, the test's own process stands for it).
     const keep = { detached: true, stdio: "ignore" } as const;
-    const inside = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { ...keep, cwd: wt });
-    const outside = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { ...keep, cwd: home });
+    const left = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { ...keep, cwd: wt });
+    const elsewhere = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { ...keep, cwd: home });
 
-    t.after(() => {
-      for (const c of [inside, outside]) {
-        try {
-          process.kill(c.pid!, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
-    });
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
-
-    const r = remove("6");
-
-    assert.equal(r.code, 0, JSON.stringify(r));
-    assert.equal(r.data.processes, "stopped 1");
-    assert.equal(alive(inside.pid!), false, "the one in the worktree, even ignoring SIGTERM");
-    assert.equal(alive(outside.pid!), true, "the one elsewhere");
-
-    const closed = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
-      .split("\n")
-      .filter((l) => l.includes('"session-closed"'))
-      .map((l) => JSON.parse(l))[0];
-
-    assert.deepEqual(closed.left, [inside.pid]);
-  },
-);
-
-test(
-  "lth work done leaves a process with a terminal of its own inside the worktree, and names it",
-  { skip: !existsSync("/proc/self") || spawnSync("script", ["-qc", "true", "/dev/null"]).status !== 0 },
-  (t) => {
-    const { home, worktrees, start, open, remove, toDone } = setup(t);
-    const wt = join(worktrees, "feat", "6-task-6");
-    const pidFile = join(home, "tty.pid");
-
-    start("6", { worktree: true });
-    open("6", "subagent");
-    toDone("6");
-
-    // The user's own program in the worktree: `script` gives it a terminal of its own.
-    const user = spawn(
-      "script",
-      [
-        "-qc",
-        `cd '${wt}' && exec '${process.execPath}' -e 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)' '${pidFile}'`,
-        "/dev/null",
-      ],
-      { detached: true, stdio: "ignore" },
+    // The user's own program there (a tmux server, an editor's helper): not started by the agent's session.
+    spawnSync(
+      "sh",
+      ["-c", `cd '${wt}' && ('${process.execPath}' -e 'setInterval(() => {}, 1000)' </dev/null >/dev/null 2>&1 & echo $! > '${userPid}')`],
+      {
+        stdio: "ignore",
+        timeout: 5000,
+      },
     );
-    const until = Date.now() + 5000;
 
-    while (!existsSync(pidFile) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-
-    const pid = Number(readFileSync(pidFile, "utf8"));
+    const user = Number(readFileSync(userPid, "utf8"));
 
     t.after(() => {
-      for (const p of [pid, user.pid!]) {
+      for (const p of [left.pid!, elsewhere.pid!, user]) {
         try {
           process.kill(p, "SIGKILL");
         } catch {
@@ -1024,12 +983,53 @@ test(
         }
       }
     });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
 
-    const r = remove("6");
+    const agent: AgentAdapter = { ...claude, isAgentProcess: (pid: number) => pid === process.pid };
+    const r = call(() => done(removeWorktree(repo, REPO_ID, "6", agent)));
 
     assert.equal(r.code, 0, JSON.stringify(r));
-    assert.equal(r.data.processes, `left 1 with a terminal (${pid})`);
-    assert.equal(alive(pid), true, "the user's program keeps running");
+    assert.equal(r.data.processes, `stopped 1; left 1 not started by this session (${user})`);
+    assert.equal(alive(left.pid!), false, "the agent's own leftover, even ignoring SIGTERM");
+    assert.equal(alive(user), true, "the user's program in the worktree");
+    assert.equal(alive(elsewhere.pid!), true, "the one elsewhere");
+
+    const closed = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes('"session-closed"'))
+      .map((l) => JSON.parse(l))[0];
+
+    assert.deepEqual(closed.left, [left.pid]);
+  },
+);
+
+test(
+  "run outside an agent's session, lth work done stops nothing left in the worktree, and names it",
+  { skip: !existsSync("/proc/self") },
+  (t) => {
+    const { worktrees, start, open, toDone, repo } = setup(t);
+    const wt = join(worktrees, "feat", "6-task-6");
+
+    start("6", { worktree: true });
+    open("6", "subagent");
+    toDone("6");
+
+    const left = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", cwd: wt });
+
+    t.after(() => {
+      try {
+        process.kill(left.pid!, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+
+    const agent: AgentAdapter = { ...claude, isAgentProcess: () => false };
+    const r = call(() => done(removeWorktree(repo, REPO_ID, "6", agent)));
+
+    assert.equal(r.data.processes, `left 1 not started by this session (${left.pid})`);
+    assert.equal(alive(left.pid!), true);
   },
 );
 
@@ -1039,4 +1039,8 @@ test("the subagent's brief quotes the worktree in the commands it gives, so a pa
 
   assert.ok(brief.includes(`cd '${worktree}' && `), brief);
   assert.ok(brief.includes(`git -C '${worktree}' `), brief);
+});
+
+test("Claude Code's adapter knows its own process by its command", () => {
+  assert.equal(claude.isAgentProcess(process.pid), false, "a node test runner is not Claude Code");
 });

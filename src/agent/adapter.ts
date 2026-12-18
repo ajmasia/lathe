@@ -95,6 +95,8 @@ export interface AgentAdapter {
    * leave no process running.
    */
   subagentBrief(spec: { issue: string; worktree: string; lth: string }): string;
+  /** Whether process `pid` is the agent itself: what a subagent starts descends from it (ADR 0019). */
+  isAgentProcess(pid: number): boolean;
   /** The command that starts an interactive session with a first message, and a permission mode for a task's session. */
   sessionCommand(spec: { prompt: string; permissions?: string }): string[];
   /** Whether a session left a conversation in `folder` that a new one can continue (ADR 0018). */

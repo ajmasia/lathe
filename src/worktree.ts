@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
+import { adapterFor } from "./agent/index.ts";
 import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
 import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
@@ -296,6 +297,7 @@ export function removeWorktree(
   cwd: string,
   repoId: string,
   issue: string,
+  agent: AgentAdapter = adapterFor(),
 ): { removed: string; branch: "deleted" | "kept"; session: string; window: string; processes: string } {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
@@ -319,7 +321,7 @@ export function removeWorktree(
   // What `lth work open` started there goes first: nothing is left running in a folder that is gone.
   const { session, stopped } = stopSession(dir, task.worktree);
   const window = closeWindow(issue, task.worktree);
-  const left = stopLeftInside(task.worktree);
+  const left = stopLeftInside(task.worktree, agent);
 
   // Recorded now: a removal that fails next still leaves what was stopped in the task's log.
   appendEvent(dir, {
@@ -573,40 +575,37 @@ function stopMembers(pgrp: number, worktree: string): Stop {
   return { end: "not running", stopped };
 }
 
-/** Whether the process has a controlling terminal: someone's own shell or program, not one a session left behind. */
-function hasTerminal(pid: number): boolean {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-
-    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[4]) !== 0;
-  } catch {
-    return true;
-  }
-}
-
 /** Whether `pid` is lth itself or one of its ancestors. */
 function isLthOrAncestor(pid: number): boolean {
-  for (let p: number | undefined = process.pid, hops = 0; p && p > 1 && hops < 64; hops++) {
-    if (p === pid) return true;
+  return ancestors(process.pid).includes(pid);
+}
 
+/** The process and its ancestors, nearest first, up to init. */
+function ancestors(pid: number): number[] {
+  const chain: number[] = [];
+
+  for (let p: number | undefined = pid, hops = 0; p && p > 1 && hops < 64; hops++) {
+    chain.push(p);
     p = procStat(p)?.ppid;
   }
 
-  return false;
+  return chain;
 }
 
 /**
- * What still runs inside the worktree after its session was stopped, whatever launcher opened it (ADR
- * 0019: a subagent leaves no group lathe recorded). On Linux, each process whose folder is inside it is
- * stopped, SIGTERM then SIGKILL, except lth and its ancestors, and one with a terminal of its own (the
- * user's shell or program there), which is left and named. Elsewhere nothing is checked, and that is said.
+ * What the agent's session that runs lth started inside the worktree and still runs, whatever launcher
+ * opened the task (ADR 0019: a subagent's leftovers descend from the agent's own process, and no group
+ * lathe recorded holds them). On Linux they are stopped, SIGTERM then SIGKILL, except lth and its
+ * ancestors. Anything else running there (the user's shell, a tmux server, an editor's helpers) is left
+ * and named; so is everything when lth runs outside an agent's session. Elsewhere nothing is checked.
  */
-function stopLeftInside(worktree: string): { processes: string; stopped: number[]; kept: number[] } {
+function stopLeftInside(worktree: string, agent: AgentAdapter): { processes: string; stopped: number[]; kept: number[] } {
   if (!existsSync("/proc/self")) return { processes: `not checked on ${process.platform}`, stopped: [], kept: [] };
 
+  const session = ancestors(process.pid).find((p) => agent.isAgentProcess(p));
   const found = membersIn(undefined, worktree).filter((pid) => !isLthOrAncestor(pid));
-  const kept = found.filter(hasTerminal);
-  const targets = found.filter((pid) => !kept.includes(pid));
+  const targets = session === undefined ? [] : found.filter((pid) => ancestors(pid).includes(session));
+  const kept = found.filter((pid) => !targets.includes(pid));
 
   for (const pid of targets) signal(pid, "SIGTERM");
 
@@ -622,7 +621,7 @@ function stopLeftInside(worktree: string): { processes: string; stopped: number[
   const stopped = targets.filter((pid) => !alive(pid));
   const said = [
     stopped.length > 0 && `stopped ${stopped.length}`,
-    kept.length > 0 && `left ${kept.length} with a terminal (${kept.join(", ")})`,
+    kept.length > 0 && `left ${kept.length} not started by this session (${kept.join(", ")})`,
   ].filter(Boolean);
 
   return { processes: said.length > 0 ? said.join("; ") : "none", stopped, kept };
