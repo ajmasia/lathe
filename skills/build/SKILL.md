@@ -45,8 +45,8 @@ For each criterion, in order:
 A doubt about product or scope is not decided by you: write it to the work file's `## Decisions` and
 ask the user. A technical choice the repo already answers is yours.
 
-When every criterion has its evidence: run the repo's whole test command, then
-`lth work move <id> built`.
+When every criterion has its evidence: run the whole suite with `lth test <id>` (it runs the repo's test
+command and records the run on HEAD, outside the repo), fix what it finds, then `lth work move <id> built`.
 
 ## 3. The review
 
@@ -63,8 +63,8 @@ When every criterion has its evidence: run the repo's whole test command, then
 
 ## 4. The judge
 
-Run it once both lenses pass on the same commit: `lth judge <id>`, on the commit that goes to the pull
-request. It reruns the tests in a clean context and answers per criterion.
+Run it once both lenses pass on the same commit, the one that goes to the pull request: `lth test <id>`,
+then `lth judge <id>`. It answers per criterion in a clean context, and takes that green run as the suite.
 
 - Exit 0: every criterion is met.
 - `not met`: fix it with a test, commit, then both lenses and the judge again (section 3, then this).

@@ -81,6 +81,49 @@ export function repoPath(cwd: string, path: string): string | undefined {
 
 export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** The commands of a `;` or `&&` chain, split outside quotes: `a; b && c` is a, b and c. */
+export function chainOf(command: string): string[] {
+  const parts: string[] = [];
+  let quote: string | undefined;
+  let part = "";
+
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+
+    // An escaped character is taken as it is: \; or \" ends nothing.
+    if (ch === "\\" && quote !== "'") {
+      part += ch + (command[++i] ?? "");
+      continue;
+    }
+
+    if (quote) {
+      if (ch === quote) quote = undefined;
+    } else if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === ";" || ch === "\n" || (ch === "&" && command[i + 1] === "&")) {
+      if (ch === "&") i++;
+
+      parts.push(part);
+      part = "";
+      continue;
+    }
+
+    part += ch;
+  }
+
+  return [...parts, part].map(squash).filter((p) => p !== "");
+}
+
+/**
+ * Whether a command run starts with the quoted one, word for word, or one of its `;` or `&&` chain does:
+ * `npm test 2>&1 | tail -15` runs `npm test`, and so does `git status; npm test`. With `chain` false, only the
+ * start of the whole command counts: a command later in a chain may not have run (`cd x && npm test`).
+ */
+export function startsWithCommand(ran: string, quoted: string, chain = true): boolean {
+  const q = squash(quoted);
+
+  return q !== "" && [squash(ran), ...(chain ? chainOf(ran) : [])].some((r) => r === q || r.startsWith(`${q} `));
+}
+
 /** Why a quote does not hold, or undefined when it does: the text at that line of HEAD, or in a command's real output. */
 export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string | undefined {
   if (quote === null || typeof quote !== "object") return "no quote";
@@ -110,7 +153,7 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
 
   if (typeof q.command === "string" && typeof q.output === "string") {
     const wanted = squash(q.output);
-    const ran = run.commands.filter((c) => !c.refused && squash(c.command) === squash(q.command as string));
+    const ran = run.commands.filter((c) => !c.refused && startsWithCommand(c.command, q.command as string));
 
     if (ran.length === 0) return `it did not run ${q.command}`;
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { specHash, specOf, verdictGate } from "../src/judge.ts";
 import { git, lth, tempDir } from "./helpers.ts";
-import { removeLeftovers } from "../src/inspect.ts";
+import { chainOf, quoteProblem, removeLeftovers } from "../src/inspect.ts";
 import { built, setup } from "./cycle.ts";
 import { cycle, issueOf } from "./harness.ts";
 
@@ -344,6 +344,11 @@ test("a judge that did not run the tests cannot call anything met: those criteri
   assert.equal(refused.criteria[0].dropped, "the judge did not run the tests");
   assert.equal(refused.criteria[1].verdict, "unverifiable");
   assert.deepEqual(c.judge().data.ran, [{ command: "node --test", tail: "ℹ pass 3\nℹ fail 0" }]);
+
+  // A test command later in a chain may not have run (`cd x && npm test`, the cd failing): only the start counts.
+  const chained = c.judge({ FAKE_JUDGE_COMMAND: "false && node --test", FAKE_JUDGE_QUOTE: quote }).data;
+
+  assert.equal(chained.criteria[0].dropped, "the judge did not run the tests");
 });
 
 test("after three rounds with a criterion not met, the task is blocked and handed to the user, who unblocks it", (t) => {
@@ -944,4 +949,75 @@ test("an agent folder whose removal fails part way names each planted file once"
   chmodSync(ro, 0o700);
   assert.deepEqual(r.removed, []);
   assert.equal(new Set(r.wrote).size, r.wrote.length, JSON.stringify(r.wrote));
+});
+
+test("a quote of a command counts when the command the judge ran starts with it; one it did not run is dropped", (t) => {
+  const repo = tempDir(t);
+  const run = { answer: "", commands: [{ command: "npm test 2>&1 | tail -15", output: "ℹ pass 3\nℹ fail 0" }] };
+
+  assert.equal(quoteProblem({ command: "npm test", output: "pass 3" }, repo, run), undefined);
+  assert.equal(quoteProblem({ command: "npm  test 2>&1 | tail -15", output: "pass 3" }, repo, run), undefined, "the whole command");
+  assert.match(String(quoteProblem({ command: "npm run lint", output: "pass 3" }, repo, run)), /did not run npm run lint/);
+  // A prefix that is not a whole word, or no command at all, names nothing the judge ran.
+  assert.match(String(quoteProblem({ command: "npm tes", output: "pass 3" }, repo, run)), /did not run/);
+  assert.match(String(quoteProblem({ command: " ", output: "pass 3" }, repo, run)), /did not run/);
+  assert.match(String(quoteProblem({ command: "npm test", output: "pass 99" }, repo, run)), /did not print that/);
+
+  // Any command of a ; or && chain the judge ran counts; one inside quotes is no command of the chain.
+  const chain = {
+    answer: "",
+    commands: [
+      { command: 'git status; node --test a.test.ts && node --test b.test.ts 2>&1 | tail -3; echo "x; npm run lint"', output: "ℹ pass 3" },
+    ],
+  };
+
+  for (const command of ["git status", "node --test a.test.ts", "node --test b.test.ts", "node --test b.test.ts 2>&1 | tail -3"])
+    assert.equal(quoteProblem({ command, output: "pass 3" }, repo, chain), undefined, command);
+
+  assert.match(String(quoteProblem({ command: "npm run lint", output: "pass 3" }, repo, chain)), /did not run/);
+  assert.match(String(quoteProblem({ command: "node --test c.test.ts", output: "pass 3" }, repo, chain)), /did not run/);
+  assert.deepEqual(chainOf('a \\; b && c "d && e" \\"; f'), ["a \\; b", 'c "d && e" \\"', "f"]);
+});
+
+test("a green run lth recorded on the judged HEAD counts as the suite passing; one on another HEAD, or a red one, is not used", (t) => {
+  const c = cycle(t);
+  const record = (fields: Record<string, unknown>) =>
+    writeFileSync(
+      join(c.dir(), "test-run.json"),
+      JSON.stringify({ head: c.head(), command: "node --test", exit: 0, summary: "ℹ pass 3\nℹ fail 0", at: "", ...fields }),
+    );
+  // A judge that runs no test itself and quotes the suite's output: only the recorded run printed it.
+  const skips = { FAKE_JUDGE_SKIP_TESTS: "1" };
+
+  c.built();
+  record({});
+
+  const used = c.judge(skips);
+
+  assert.equal(used.code, 0, JSON.stringify(used));
+  assert.deepEqual(used.data.ran, []);
+  assert.deepEqual(
+    used.data.criteria.map((x: { verdict: string }) => x.verdict),
+    ["met", "met"],
+  );
+  assert.equal(used.data.recorded.head, c.head(), "the verdict says the suite passed in that run");
+  assert.equal(c.inputs().at(-1).recorded.summary, "ℹ pass 3\nℹ fail 0", "the judge is told");
+
+  for (const [fields, why] of [
+    [{ head: "0".repeat(40) }, "another HEAD"],
+    [{ exit: 1 }, "a red run"],
+    [{ command: "npm test" }, "another command"],
+  ] as const) {
+    record(fields);
+
+    const r = c.judge(skips);
+
+    assert.equal(r.data.recorded, undefined, why);
+    assert.equal(c.inputs().at(-1).recorded, undefined, why);
+    assert.deepEqual(
+      r.data.criteria.map((x: { verdict: string }) => x.verdict),
+      ["unverifiable", "unverifiable"],
+      why,
+    );
+  }
 });

@@ -17,6 +17,7 @@ import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { closeTask, createPr, prChecks, pushTask } from "./deliver.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
+import { testTask } from "./testrun.ts";
 import { isLens, parseDeclined, reviewTask } from "./review.ts";
 import { metricsCommand } from "./metrics.ts";
 import { board } from "./status.ts";
@@ -353,6 +354,14 @@ const commands: Command[] = [
 
       return fail("wrong arguments for judge", "lth judge <issue> | lth judge criteria <issue> [--accept <n,n>]");
     },
+  },
+  {
+    name: "test",
+    usage: "lth test <issue>",
+    summary:
+      "runs the repo's whole test command (commands.test) in the task's checkout and records its HEAD, exit code and summary outside the repo; the judge takes a green run on the HEAD it judges as the suite passing (ADR 0021)",
+    positional: 1,
+    run: ([issue]) => (issue === undefined ? fail("lth test needs an issue", "lth test <issue>") : testTask(issue, process.cwd())),
   },
   {
     name: "review",

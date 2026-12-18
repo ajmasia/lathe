@@ -19,7 +19,7 @@ consequences.
 | [0009](0009-agent-adapter.md) | A thin agent adapter from day one |
 | [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory (first milestone superseded by 0016) |
 | [0011](0011-repository-conventions.md) | Repository conventions: git and language |
-| [0012](0012-judge.md) | A judge decides whether each criterion is met |
+| [0012](0012-judge.md) | A judge decides whether each criterion is met (amended by 0021) |
 | [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010) |
 | [0014](0014-yaml-dependency.md) | `yaml` is the one runtime dependency |
 | [0015](0015-lint-and-format.md) | Lint and format with enforced spacing |
@@ -28,3 +28,4 @@ consequences.
 | [0018](0018-the-user-talks-only-to-the-orchestrating-session.md) | The user talks only to the orchestrating session (amends 0017; default launcher amended by 0019) |
 | [0019](0019-subagents-build-tasks-in-parallel.md) | Subagents build tasks in parallel (amends 0018; tasks in parallel superseded by 0020) |
 | [0020](0020-run-work-in-three-ways.md) | Three ways to run work: one task, a split feature, tasks in parallel (supersedes part of 0019) |
+| [0021](0021-the-judge-takes-a-recorded-test-run.md) | The judge takes a test run lathe recorded on the same commit (amends 0012) |
