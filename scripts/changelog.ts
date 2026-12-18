@@ -31,6 +31,8 @@ export function parseFragment(name: string, text: string): Fragment {
 
   if (!entries) throw new Error(`${where}: it has no entry after its section`);
 
+  if (/^#/m.test(entries)) throw new Error(`${where}: its entries hold no heading; the section is its first line`);
+
   return { issue: Number(issue), section, entries };
 }
 
@@ -47,9 +49,12 @@ export function gather(changelog: string, fragments: Fragment[], version: string
   const bodyStart = start + "## [Unreleased]\n".length;
   const next = changelog.slice(bodyStart).search(/^## /m);
   const end = next < 0 ? changelog.length : bodyStart + next;
+  const [loose = "", ...blocks] = changelog.slice(bodyStart, end).split(/^### /m);
   const held = new Map<string, string[]>();
 
-  for (const block of changelog.slice(bodyStart, end).split(/^### /m).slice(1)) {
+  if (loose.trim()) throw new Error("CHANGELOG.md's Unreleased holds text outside a ### section: move it into one");
+
+  for (const block of blocks) {
     const [heading = "", ...lines] = block.split("\n");
     const text = lines.join("\n").trim();
 

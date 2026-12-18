@@ -52,6 +52,8 @@ test("a fragment is named by its issue, its first line the section and the rest 
     ["12.md", "Fixed"],
     ["notes.md", "Fixed\n- A fix.\n"],
     ["12.txt", "Fixed\n- A fix.\n"],
+    ["12.md", "Added\n- One.\n### Fixed\n- Two.\n"],
+    ["12.md", "Added\n- One.\n## [9.9.9]\n"],
   ] as const)
     assert.throws(() => parseFragment(name, text), /changes\//, `${name}: ${JSON.stringify(text)}`);
 });
@@ -105,6 +107,11 @@ test("gathering refuses a version that is not SemVer or is already in the change
   assert.throws(() => gather(changelog, fragments, "v1", "2026-12-18"), /version/);
   assert.throws(() => gather(changelog, fragments, "0.0.1", "2026-12-18"), /0\.0\.1/);
   assert.throws(() => gather("# Changelog\n", fragments, "0.1.0", "2026-12-18"), /Unreleased/);
+  assert.throws(
+    () => gather(changelog.replace("## [Unreleased]\n", "## [Unreleased]\n\n- A loose entry.\n"), fragments, "0.1.0", "2026-12-18"),
+    /Unreleased/,
+    "text outside a section is refused, never lost",
+  );
 });
 
 test("a release writes the changelog and removes the fragments", () => {
