@@ -945,3 +945,43 @@ test("a judge round's milestone says how many criteria are met", (t) => {
 
   assert.match(judged.detail, /round 1: 2 of 2 criteria met/);
 });
+
+test("a pending publication that cannot be published as approved says to preview it or turn it down, and stays pending", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+  const report = join(o.home, "issue.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  writeFileSync(report, "Steps.\n");
+  o.mem.hub.labels = () => ["bug"];
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+  call(() => issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, { title: "A bug", file: report, labels: ["bug"], assignees: [] }));
+
+  const hashes = o
+    .waits()
+    .filter((w: { reason: string }) => w.reason === "preview")
+    .map((w: { publication: { hash: string } }) => w.publication.hash);
+
+  // Another tracker now: the approved hash no longer matches what would be published.
+  const other = { ...o.mem.hub, name: "elsewhere" };
+  const approved = call(() => publishPending(() => other, o.agent, o.repo, o.home, ask, "6", "1", { approve: hashes[0] }));
+
+  assert.equal(approved.code, 3);
+  assert.match(approved.hint!, /lth work publish 6 1/);
+  assert.match(approved.hint!, /--reject --file/);
+  assert.doesNotMatch(approved.hint!, /lth comment/);
+
+  // The label is gone from the repo: the preview stops, and the way out is to turn it down.
+  o.mem.hub.labels = () => [];
+
+  const stopped = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "2", {}));
+
+  assert.equal(stopped.code, 3);
+  assert.match(stopped.error!, /no label bug/);
+  assert.match(stopped.hint!, /lth work publish 6 2 --reject --file/);
+  assert.equal(o.mem.posted.length, 0);
+  assert.equal(o.waits().length, 0, "said once, still pending");
+});

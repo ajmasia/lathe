@@ -628,11 +628,14 @@ export function publishPending(
     rmSync(body, { force: true });
   }
 
+  // Not published, or stopped before its preview: its way out is here, never the command and file it ran with.
+  const out = `preview it again: lth work publish ${issue} ${n}; or turn it down: lth work publish ${issue} ${n} --reject --file <why>`;
+
   if (opts.approve === undefined) {
     const hash = (r.data as { hash?: unknown } | undefined)?.hash;
 
-    // A preview that stopped (a finding, a label gone) is said as it is; one whose hash moved (another tracker) too.
-    if (typeof hash !== "string") return r;
+    // A preview that stopped (a finding, a label gone): the task's session writes it again once it is turned down.
+    if (typeof hash !== "string") return { ...r, hint: out };
 
     if (hash !== p.hash)
       return act(
@@ -648,7 +651,7 @@ export function publishPending(
     );
   }
 
-  if (r.code !== 0) return r;
+  if (r.code !== 0) return { ...r, hint: out };
 
   const url = String((r.data as { url?: unknown }).url ?? "");
 
