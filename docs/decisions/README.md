@@ -26,4 +26,5 @@ consequences.
 | [0016](0016-v0.1-for-daily-work.md) | v0.1 is the harness for daily work (supersedes part of 0010, amends 0001) |
 | [0017](0017-orchestrating-session-and-task-sessions.md) | The orchestrating session and the task sessions (amends 0007; where the user answers amended by 0018) |
 | [0018](0018-the-user-talks-only-to-the-orchestrating-session.md) | The user talks only to the orchestrating session (amends 0017; default launcher amended by 0019) |
-| [0019](0019-subagents-build-tasks-in-parallel.md) | Subagents build tasks in parallel (amends 0018) |
+| [0019](0019-subagents-build-tasks-in-parallel.md) | Subagents build tasks in parallel (amends 0018; tasks in parallel superseded by 0020) |
+| [0020](0020-run-work-in-three-ways.md) | Three ways to run work: one task, a split feature, tasks in parallel (supersedes part of 0019) |

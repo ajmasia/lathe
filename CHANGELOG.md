@@ -76,6 +76,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- Work runs in one of three ways (ADR 0020, superseding ADR 0019's tasks in parallel): one task in one session, a
+  split feature run in order with stacked pull requests, and tasks in parallel each in a session of its own. With
+  `session.launcher` unset, `lth work open` now opens a tmux window inside tmux and a background session outside
+  it; a subagent stays available with `--launcher subagent` (#136).
 - The build skill ran the judge before the review, so every commit a review finding asked for made its verdict stale
   and the judge ran again (#133). It now runs both lenses until they pass on the same commit, then the judge once,
   on the commit that goes to the pull request; a criterion not met is fixed, then both lenses and the judge run

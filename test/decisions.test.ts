@@ -35,3 +35,18 @@ test("a record that amends another is named in that one's status", () => {
     }
   }
 });
+
+test("ADR 0020 runs work in three ways and supersedes ADR 0019's tasks in parallel", () => {
+  const all = records();
+  const adr20 = all.find((r) => r.n === "0020");
+  const adr19 = all.find((r) => r.n === "0019");
+
+  assert.ok(adr20, "ADR 0020 exists");
+  assert.match(adr20.status, /^accepted · .*supersedes ADR 0019's tasks in parallel/);
+  assert.match(adr19!.status, /tasks in parallel superseded by ADR 0020/);
+
+  const text = readFileSync(join(folder, adr20.file), "utf8");
+
+  for (const part of [/One task/, /A split feature/, /Tasks in parallel/, /builds nothing itself/, /Models by role/, /risk tier/])
+    assert.match(text, part);
+});

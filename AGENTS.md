@@ -37,9 +37,10 @@ level:
 - `lth-deliver` pushes through the scanner, opens the pull request through the user's preview,
   follows CI and closes the task after the user merges.
 - `lth-orchestrate` runs the orchestrating session in the main checkout, the only session the user talks
-  to (ADR 0017 to 0019): it aligns each task with the grill, builds one task alone itself, starts tasks in
-  parallel as subagents in their own worktrees from the brief `lth work open` gives, checks each
-  hand-back with lth, brings the user every question and preview, and delivers each built task.
+  to (ADR 0017 to 0020): it aligns each task with the grill, builds one task alone itself, starts tasks in
+  parallel in sessions of their own with `lth work open` (a tmux window inside tmux, a background session
+  outside) and builds nothing while they run, checks each hand-back with lth, brings the user every
+  question and preview, and delivers each built task.
 - `lth resume <issue>` gives a task's state, criteria, evidence and next step; `lth status` lists
   every task.
 

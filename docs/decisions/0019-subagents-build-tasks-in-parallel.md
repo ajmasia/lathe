@@ -1,6 +1,6 @@
 # 0019. Subagents build tasks in parallel
 
-- Status: accepted · 2026-12-18 · amends ADR 0018
+- Status: accepted · 2026-12-18 · amends ADR 0018 · its tasks in parallel superseded by ADR 0020
 
 ## Context
 ADR 0018 made a task's session run with no one attached, by default in the background, and kept the
