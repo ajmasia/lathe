@@ -383,7 +383,7 @@ export function judgeTask(
   if (notMet.length > 0) {
     return act(
       `criteria ${notMet.map((c) => `#${c.n}`).join(", ")} are not met (round ${round} of ${MAX_ROUNDS})`,
-      `fix them, commit, then lth judge ${issue} again`,
+      `fix them with a test, commit, review ${issue} with both lenses, then lth judge ${issue} again on that commit`,
       sealed,
     );
   }

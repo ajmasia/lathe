@@ -206,6 +206,7 @@ test("a pull request needs a verdict, on this commit, with every criterion met",
 
   assert.equal(notMet.code, 3);
   assert.equal(notMet.data.criteria[0].verdict, "not met");
+  assert.match(notMet.hint ?? "", /review 6 with both lenses, then lth judge 6/, "the fix's commit goes through both lenses first");
   assert.equal(c.state().judgeRounds, 1);
   assert.ok(gate(c).problem, "a criterion not met");
 
