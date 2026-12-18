@@ -5,7 +5,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
@@ -254,6 +254,18 @@ interface Message {
 const inboxFile = (dir: string) => join(dir, "inbox.jsonl");
 const readFile = (dir: string) => join(dir, "inbox.read");
 
+/** While `lth work wait` runs in the task's session: its pid, so a sender knows someone reads what it sends. */
+export const waitingFile = (dir: string) => join(dir, "inbox.waiting");
+
+/** Whether the task's session is in `lth work wait` now. */
+function waiting(dir: string): boolean {
+  if (!existsSync(waitingFile(dir))) return false;
+
+  const pid = Number(readFileSync(waitingFile(dir), "utf8"));
+
+  return Number.isInteger(pid) && pid > 0 && alive(pid);
+}
+
 function messages(dir: string): Message[] {
   if (!existsSync(inboxFile(dir))) return [];
 
@@ -323,7 +335,9 @@ function ciFailure(forge: Forge, cwd: string, task: TaskState): { failing: strin
 /**
  * `lth work send <issue> --file <f> | --ci [--file <f>]`: from the orchestrating session to the task's
  * own session: the user's answer, or a CI failure caused by the change (the task goes back to building).
- * A background session that has ended is opened again, and finds it through `lth resume`.
+ * It is delivered when the session waits for it in `lth work wait`, or when a background session that
+ * has ended is opened again, continuing its conversation, to read it; otherwise it is left in the inbox
+ * (ADR 0018).
  */
 export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, issue: string, opts: { file?: string; ci: boolean }): Result {
   const { dir, task } = taskOf(cwd, issue);
@@ -347,32 +361,37 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
   // Back to building from built too: a failure sent again before the fix was pushed finds it built.
   if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
 
-  // The message is queued from here: what follows only says, or makes sure, that a session reads it.
+  // The message is in the inbox from here: what follows only says whether a session reads it now, or makes sure one does.
   const opened = eventsOf(dir).findLast((e) => e.event === "opened");
-  const queued = `queued: the task's session reads it with lth work wait ${issue}`;
-  let delivered = queued;
+  const inbox = `left in the inbox: the task's session reads it with lth resume ${issue} or lth work wait ${issue}`;
+  let delivered = false;
+  let detail = inbox;
   let warning: string | undefined;
 
-  if (opened?.launcher === "tmux")
-    delivered =
+  if (waiting(dir)) {
+    delivered = true;
+    detail = "its session is waiting for it";
+  } else if (opened?.launcher === "tmux") {
+    detail =
       task.worktree && taskWindows(issue, task.worktree).length > 0
-        ? "waiting session"
-        : `${queued}; its window lth-${issue} is gone: open it again with lth work open ${issue}`;
-
-  if (opened?.launcher === "background") {
-    if (typeof opened.pid === "number" && alive(opened.pid)) delivered = "waiting session";
+        ? `${inbox}; its window lth-${issue} is open but not waiting`
+        : `${inbox}; its window lth-${issue} is gone: open it again with lth work open ${issue}`;
+  } else if (opened?.launcher === "background") {
+    if (typeof opened.pid === "number" && alive(opened.pid))
+      detail = `${inbox}; its session is still at work, and lth status --wait says so if it ends without reading it`;
     else {
       try {
         openTask(agent, repoIdentity(cwd).id, issue, "background");
-        delivered = "reopened";
+        delivered = true;
+        detail = "its session was opened again to read it, continuing its conversation";
       } catch (e) {
         warning = `its session could not be opened again (${e instanceof Error ? e.message : String(e)})`;
-        delivered = `${queued}; open it again with lth work open ${issue} --launcher background`;
+        detail = `${inbox}; open it again with lth work open ${issue} --launcher background`;
       }
     }
   }
 
-  return done({ sent: message, delivered, ...(warning ? { warning } : {}), task: readState(dir) });
+  return done({ sent: message, delivered, detail, ...(warning ? { warning } : {}), task: readState(dir) });
 }
 
 /**
@@ -384,6 +403,16 @@ export function waitFor(cwd: string, issue: string, timeout: number): Result {
   const interval = Number(process.env.LTH_POLL_MS) || 2000;
   const deadline = Date.now() + timeout * 1000;
 
+  writeFileSync(waitingFile(dir), String(process.pid), { mode: 0o600 });
+
+  try {
+    return waitLoop(dir, issue, interval, deadline);
+  } finally {
+    rmSync(waitingFile(dir), { force: true });
+  }
+}
+
+function waitLoop(dir: string, issue: string, interval: number, deadline: number): Result {
   for (;;) {
     const got = unread(dir);
 

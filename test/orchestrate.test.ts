@@ -7,7 +7,7 @@ import { claude } from "../src/agent/claude.ts";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { createPr, pushTask } from "../src/deliver.ts";
-import { notify, sendTo, waitFor, waitStatus } from "../src/orchestrate.ts";
+import { notify, sendTo, waitFor, waitingFile, waitStatus } from "../src/orchestrate.ts";
 import { done } from "../src/output.ts";
 import { reportTask } from "../src/sessions.ts";
 import { appendEvent } from "../src/task.ts";
@@ -272,7 +272,7 @@ test("an answer sent from the orchestrating session reaches the task's session o
   assert.equal(o.send("6").code, 1, "an answer needs its text");
 });
 
-test("an answer to a tmux task whose window is gone is queued and says so", (t) => {
+test("an answer is delivered only while the task's session waits for it; otherwise it says it was left in the inbox", (t) => {
   const o = orchestrator(t);
   const windows = join(o.home, "windows.txt");
 
@@ -281,14 +281,26 @@ test("an answer to a tmux task whose window is gone is queued and says so", (t) 
   o.start("6");
   o.open("6", "tmux");
   writeFileSync(windows, `@1\tlth-6\t${o.wt("6")}\n`);
-  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+
+  // Its window is open, and nothing in it waits.
+  const open = o.send("6", { text: "yes" });
+
+  assert.equal(open.data.delivered, false);
+  assert.match(open.data.detail, /^left in the inbox/);
+  assert.match(open.data.detail, /not waiting/);
+
+  // lth work wait runs in its session: it says so while it waits, and stops saying it when it returns.
+  writeFileSync(waitingFile(o.dir("6")), String(process.pid));
+  assert.equal(o.send("6", { text: "and this" }).data.delivered, true);
+  o.inbox("6");
+  assert.equal(existsSync(waitingFile(o.dir("6"))), false);
 
   writeFileSync(windows, "");
 
-  const r = o.send("6", { text: "no" });
+  const gone = o.send("6", { text: "no" });
 
-  assert.match(r.data.delivered, /^queued/);
-  assert.match(r.data.delivered, /lth work open 6/);
+  assert.equal(gone.data.delivered, false);
+  assert.match(gone.data.detail, /lth work open 6/);
 });
 
 test("a background session that ended with an answer unread waits for the orchestrator to open it again", (t) => {
@@ -296,7 +308,11 @@ test("a background session that ended with an answer unread waits for the orches
 
   o.start("6");
   o.open("6", "background");
-  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+
+  const busy = o.send("6", { text: "yes" });
+
+  assert.equal(busy.data.delivered, false, "its session is at work, not waiting");
+  assert.match(busy.data.detail, /still at work/);
   assert.equal(o.wait().code, 3, "its session still runs");
 
   // Its turn ended before it read the answer.
@@ -335,14 +351,33 @@ test("a background session that cannot be opened again leaves the answer queued 
   const r = call(() => sendTo(() => o.mem.hub, broken, o.repo, "6", { file, ci: false }));
 
   assert.equal(r.code, 0, JSON.stringify(r));
-  assert.match(r.data.delivered, /^queued/);
+  assert.equal(r.data.delivered, false);
+  assert.match(r.data.detail, /^left in the inbox/);
   assert.match(r.data.warning, /no-such-agent/);
   assert.equal(o.inbox("6").data.messages.length, 1);
   call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
 });
 
-test("an answer to a background session that has ended opens it again; one still running is not opened twice", (t) => {
+test("an answer to a background session that has ended opens it again continuing its conversation; one still running is not opened twice", (t) => {
   const o = orchestrator(t);
+  const specs: { resume?: boolean }[] = [];
+  const agent: AgentAdapter = {
+    ...o.agent,
+    backgroundCommand: (spec) => {
+      specs.push(spec);
+
+      return o.agent.backgroundCommand(spec);
+    },
+  };
+
+  const send = (text: string) => {
+    const file = join(o.home, "answer.md");
+
+    writeFileSync(file, text);
+
+    return call(() => sendTo(() => o.mem.hub, agent, o.repo, "6", { file, ci: false }));
+  };
+
   const opened = () =>
     o
       .events("6")
@@ -350,17 +385,23 @@ test("an answer to a background session that has ended opens it again; one still
       .filter((l) => l.includes('"opened"')).length;
 
   o.start("6");
-  o.open("6", "background");
-  assert.equal(o.send("6", { text: "yes" }).data.delivered, "waiting session");
+  call(() => done(openTask(agent, REPO_ID, "6", "background")));
+  assert.equal(send("yes").data.delivered, false);
   assert.equal(opened(), 1);
 
   // Its session ended: a pid that runs no more.
   appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
 
-  const r = o.send("6", { text: "no" });
+  const r = send("no");
 
-  assert.equal(r.data.delivered, "reopened");
+  assert.equal(r.data.delivered, true);
+  assert.match(r.data.detail, /opened again/);
   assert.equal(opened(), 3);
+  assert.deepEqual(
+    specs.map((s) => s.resume === true),
+    [false, true],
+    "the first session starts fresh, the one opened again continues it",
+  );
   call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
 });
 

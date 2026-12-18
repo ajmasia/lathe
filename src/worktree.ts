@@ -241,7 +241,14 @@ export function openTask(
     return { launcher, command: `tmux ${args.map(shellWord).join(" ")}` };
   }
 
-  const background = adapter.backgroundCommand({ prompt, permissions: sessionPermissions().mode });
+  // A session opened before is continued, so it keeps its context (ADR 0018).
+  const events = taskFiles(dir).events;
+  const before =
+    existsSync(events) &&
+    readFileSync(events, "utf8")
+      .split("\n")
+      .some((l) => l.includes('"event":"opened"'));
+  const background = adapter.backgroundCommand({ prompt, permissions: sessionPermissions().mode, ...(before ? { resume: true } : {}) });
   const log = join(dir, "session.log");
   const fd = openSync(log, "a", 0o600);
   const child = spawn(background[0]!, background.slice(1), {
