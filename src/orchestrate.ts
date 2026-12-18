@@ -589,6 +589,10 @@ export function publishPending(
   refuseInTaskSession(cwd, "lth work publish");
 
   const { dir, task } = taskOf(cwd, issue);
+
+  // A closed task's session is gone: what it left pending goes with it.
+  if (task.state === "done") return act(`task ${issue} is done: its publications went with its session`, "nothing to publish");
+
   const p = publicationOf(dir, issue, n);
   const what = p.kind === "comment" ? `the comment on ${p.issue}` : `the issue "${p.title}"`;
 

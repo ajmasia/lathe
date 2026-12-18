@@ -1119,3 +1119,25 @@ test("an approved comment is posted even when the same text was posted on that i
   assert.equal(r.code, 0, JSON.stringify(r));
   assert.equal(o.mem.posted.length, 2, "the user's approved comment is posted");
 });
+
+test("a publication of a task that is done is neither published nor turned down", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+  writeFileSync(join(o.dir("6"), "state.json"), JSON.stringify({ ...o.state("6"), state: "done" }));
+
+  for (const opts of [{}, { reject: comment }]) {
+    const r = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", opts));
+
+    assert.equal(r.code, 3, JSON.stringify(r));
+    assert.match(r.error!, /done/);
+  }
+
+  assert.equal(o.mem.posted.length, 0);
+  assert.equal(existsSync(join(o.dir("6"), "inbox.jsonl")), false, "nothing sent to a closed task's session");
+});
