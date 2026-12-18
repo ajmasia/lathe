@@ -670,7 +670,7 @@ export const claude: AgentAdapter = {
       "- Never push, open a pull request, or comment on or edit an issue: lathe refuses them here.",
       "",
       "## The task",
-      `Run \`${lth} resume ${issue}\`, then build the task with the lth-build skill, sections 1 to 5: you are a task session. Tests first, evidence per criterion, then the judge and both review lenses.`,
+      `Run \`${lth} resume ${issue}\`, then build the task with the lth-build skill, sections 1 to 5: you are a task session. Tests first, evidence per criterion, then both review lenses and the judge.`,
       "",
       "## When you stop",
       "- Leave no process of your own running: wait for or stop anything you started in the background.",

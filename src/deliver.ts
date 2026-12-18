@@ -417,7 +417,7 @@ export function createPr(
   }
 
   // The judge and the review run on a built task: one in review goes back there first.
-  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run the judge and both lenses on it` : hint);
+  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run both lenses and then the judge on it` : hint);
 
   const head = git(cwd, "rev-parse", "HEAD").out;
   const remote = git(cwd, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.branch}`).out;
@@ -444,7 +444,7 @@ export function createPr(
   if (existing && adopting && existing.headSha && existing.headSha !== head) {
     return act(
       `the pull request #${existing.number} carries ${existing.headSha.slice(0, 7)}, not this commit (${head.slice(0, 7)})`,
-      back("fetch the branch and look at what it carries with the user; the judge and both lenses run on the commit it carries"),
+      back("fetch the branch and look at what it carries with the user; both lenses and then the judge run on the commit it carries"),
     );
   }
 

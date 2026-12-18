@@ -801,7 +801,9 @@ function waitLoop(dir: string, issue: string, interval: number, deadline: number
 
       return done({
         messages: got,
-        next: got.some((m) => m.kind === "ci") ? "fix the failure, then judge, review and report again" : "go on with the answer",
+        next: got.some((m) => m.kind === "ci")
+          ? "fix the failure, then review with both lenses, judge and report again"
+          : "go on with the answer",
       });
     }
 
