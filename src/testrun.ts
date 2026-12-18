@@ -22,7 +22,25 @@ export interface TestRun {
 /** How much of the run's output the record keeps. */
 const SUMMARY_LINES = 20;
 
+/** How long the whole suite may take unless the repo's config says otherwise. */
+const DEFAULT_TIMEOUT_S = 1800;
+
+/** Runs a command in a process group of its own and stops the group after it. */
+const GROUP_RUN = join(import.meta.dirname, "group-run.ts");
+
 const runFile = (dir: string) => join(dir, "test-run.json");
+
+/** How long the run may take: `test.timeout` in seconds, or LTH_TEST_TIMEOUT_MS for tests. */
+function timeoutOf(cwd: string, env: NodeJS.ProcessEnv): number {
+  const override = Number(env.LTH_TEST_TIMEOUT_MS);
+
+  if (override > 0) return override;
+
+  const raw = config(cwd, "test.timeout");
+  const seconds = typeof raw === "number" || (typeof raw === "string" && /^[1-9]\d*$/.test(raw)) ? Number(raw) : DEFAULT_TIMEOUT_S;
+
+  return seconds * 1000;
+}
 
 /** The repo's whole test command, `commands.test`, or undefined when it has none. */
 export function testCommandOf(cwd: string): string | undefined {
@@ -40,10 +58,33 @@ export function testTask(issue: string, cwd: string, env: NodeJS.ProcessEnv = pr
   if (!command) return act("the repo has no test command", "set one: lth config set commands.test <command>");
 
   const head = git(checkout, "rev-parse", "HEAD").out;
-  // One stream, as a terminal shows it: the summary keeps whatever the command said last, on either.
-  const r = spawnSync("sh", ["-c", `exec 2>&1\n${command}`], { cwd: checkout, env, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  const limit = timeoutOf(checkout, env);
+  // In a process group of its own, stopped whole when it exits or runs out of time: a hung test or a
+  // server it left running cannot keep lth waiting. One stream, as a terminal shows it.
+  const r = spawnSync(process.execPath, [GROUP_RUN, String(limit), "sh", "-c", `exec 2>&1\n${command}`], {
+    cwd: checkout,
+    env,
+    input: "",
+    encoding: "utf8",
+    timeout: limit + 5000,
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  let ran: { status?: number | null; stdout?: string; timedOut?: boolean; error?: string } = {};
 
-  if (r.error) return act(`the test command could not run (${r.error.message})`, `run it again: lth test ${issue}`);
+  try {
+    ran = JSON.parse(r.stdout) as typeof ran;
+  } catch {
+    ran = { error: r.error?.message ?? `the process group runner exited with ${r.status}` };
+  }
+
+  if (ran.timedOut || (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+    return act(
+      `the test command did not finish in time (test.timeout, ${limit / 1000}s): its run is not recorded`,
+      `raise it with lth config set test.timeout <seconds>, or fix the hang, then lth test ${issue}`,
+    );
+  }
+
+  if (ran.error !== undefined) return act(`the test command could not run (${ran.error})`, `run it again: lth test ${issue}`);
 
   const after = git(checkout, "rev-parse", "HEAD").out;
 
@@ -54,11 +95,21 @@ export function testTask(issue: string, cwd: string, env: NodeJS.ProcessEnv = pr
     );
   }
 
+  // A run that rewrote the commit's own files (a formatter, a snapshot update) did not test the commit.
+  const rewritten = git(checkout, "diff", "--name-only", "HEAD").out;
+
+  if (rewritten !== "") {
+    return act(
+      `the test command changed tracked files (${rewritten.split("\n").join(", ")}): its run is not recorded`,
+      "look at what it changed (git diff), commit it or put it back, then run it again",
+    );
+  }
+
   const run: TestRun = {
     head,
     command,
-    exit: r.status ?? 1,
-    summary: r.stdout.trimEnd().split("\n").slice(-SUMMARY_LINES).join("\n"),
+    exit: ran.status ?? 1,
+    summary: (ran.stdout ?? "").trimEnd().split("\n").slice(-SUMMARY_LINES).join("\n"),
     at: new Date().toISOString(),
   };
 
@@ -67,7 +118,7 @@ export function testTask(issue: string, cwd: string, env: NodeJS.ProcessEnv = pr
 
   if (run.exit !== 0) {
     return act(
-      `the tests failed on ${head.slice(0, 7)} (exit ${run.exit}${r.signal ? `, ${r.signal}` : ""})`,
+      `the tests failed on ${head.slice(0, 7)} (exit ${run.exit})`,
       `fix them with a test, commit, then lth test ${issue} again`,
       run,
     );

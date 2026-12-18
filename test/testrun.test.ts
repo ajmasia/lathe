@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { testTask } from "../src/testrun.ts";
 import { call, cycle } from "./harness.ts";
+import { git } from "./helpers.ts";
 
 test("lth test runs commands.test in the task's checkout and records its HEAD, exit code and summary outside the repo", (t) => {
   const c = cycle(t);
@@ -48,4 +49,22 @@ test("lth test records nothing for a run that moved HEAD, and refuses without a 
 
   c.config("commands.test", "");
   assert.equal(call(() => testTask("6", c.repo)).code, 3);
+});
+
+test("lth test records nothing for a run that changed tracked files, or one that did not finish in time", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.config("commands.test", "echo rewritten >> a.txt");
+  assert.equal(call(() => testTask("6", c.repo)).code, 3);
+  assert.equal(existsSync(join(c.dir(), "test-run.json")), false, "a run that rewrote the commit's files");
+  git(c.repo, c.env, "checkout", "a.txt");
+
+  c.config("commands.test", "sleep 5; echo pass 3");
+
+  const slow = call(() => testTask("6", c.repo, { ...process.env, LTH_TEST_TIMEOUT_MS: "300" }));
+
+  assert.equal(slow.code, 3);
+  assert.match(String(slow.error), /test\.timeout/, "names the setting to raise");
+  assert.equal(existsSync(join(c.dir(), "test-run.json")), false, "a run that did not finish");
 });
