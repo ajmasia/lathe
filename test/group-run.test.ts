@@ -56,12 +56,24 @@ const running = (pid: number) => {
     return false;
   }
 
-  return (
-    spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" })
-      .stdout.trim()
-      .startsWith("Z") === false
-  );
+  return processState(pid) !== "Z";
 };
+
+/** A process's state letter: from /proc on Linux, from `ps` elsewhere, "" when neither answers. */
+function processState(pid: number): string {
+  try {
+    // The state follows the command's name, which is in parentheses and may hold spaces itself.
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+
+    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+  } catch {
+    return (
+      spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" })
+        .stdout?.trim()
+        .charAt(0) ?? ""
+    );
+  }
+}
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   test(`a runner stopped by ${signal} before the group starts handles it: its handlers come first`, async () => {
