@@ -1,13 +1,13 @@
 ---
 name: lth-orchestrate
-description: Runs lathe's orchestrating session in the repo's main checkout, the only session the user talks to - aligns each task with the user (the grill), builds one task alone itself and starts tasks in parallel as background subagents in their own worktrees on the user's word, checks what each hands back with lth, brings the user every question and preview, carries answers back, and delivers each built task from its summary. Never merges. Use when the user asks to orchestrate, to start or follow several tasks, or to work on tasks in parallel.
+description: Runs lathe's orchestrating session in the repo's main checkout, the only session the user talks to - aligns each task with the user (the grill), builds one task alone itself and starts tasks in parallel in sessions of their own, each in its worktree, on the user's word, checks what each hands back with lth, brings the user every question and preview, carries answers back, and delivers each built task from its summary. Never merges. Use when the user asks to orchestrate, to start or follow several tasks, or to work on tasks in parallel.
 ---
 
 # Orchestrate
 
-The orchestrating session (ADR 0017, ADR 0018, ADR 0019) runs in the repo's main checkout, and it is the
-only session the user talks to. It aligns each task with the user, builds one task alone itself, starts
-tasks in parallel as subagents in their own worktrees, brings the user every question and preview,
+The orchestrating session (ADR 0017 to ADR 0020) runs in the repo's main checkout, and it is the only
+session the user talks to. It aligns each task with the user, builds one task alone itself, starts tasks
+in parallel in sessions of their own, each in its worktree, brings the user every question and preview,
 carries their answers back, and does everything that publishes. lathe's state is the source of truth.
 The user merges; you never do.
 
@@ -24,13 +24,14 @@ Only on the user's word: never start one they did not name.
    1. Align it here, with the grill skill: its round of questions, the agreement published from this
       session, the light pass and `lth work move <id> aligned`.
    2. Install its dependencies in its worktree when the repo needs them (`npm ci`, say).
-   3. `lth work open <id>`: with `session.launcher` unset it is `subagent`, which starts nothing and
-      gives `brief`. Start a background subagent with that brief, exactly as given, and tell the user.
-      Other launchers (`background`, `tmux`) start a session of their own, as ADR 0018 says.
+   3. `lth work open <id>` starts it in a session of its own: a tmux window inside tmux, a background session outside
+      (`session.launcher` or `--launcher` choose another). Tell the user where it runs. While tasks run in
+      parallel this session builds nothing itself: it aligns, starts, waits (section 2) and publishes.
+      With `--launcher subagent` it starts nothing and gives `brief`: start a background subagent with it.
 
 ## 1b. A subagent's hand-back
 
-A subagent ends with a status: `BUILT`, `DECISION` or `BLOCKED`, and a short summary. Its text points
+Only for a task opened with `--launcher subagent`. A subagent ends with a status: `BUILT`, `DECISION` or `BLOCKED`, and a short summary. Its text points
 the way; lathe's state decides. Before acting on it, check it with `lth resume <id>` and
 `lth work report <id>`: the state, the report sealed with the branch's HEAD, the open decisions.
 
@@ -40,8 +41,7 @@ the way; lathe's state decides. Before acting on it, check it with `lth resume <
   with your proposal; take the answer back by continuing that subagent with a message, which keeps its
   context, and wait for its next hand-back.
 - A rebase or a stale report: continue it with a message saying what changed and what to run again.
-- A subagent this session no longer has (it ended with an earlier session): `lth status` shows the
-  launcher; `lth work open <id>` again and start a new subagent with the brief, from lathe's state.
+- A subagent this session no longer has: `lth work open <id>` again for a new brief, from lathe's state.
 
 ## 2. Wait on events
 

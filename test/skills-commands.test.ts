@@ -148,19 +148,23 @@ test("a task session publishes through lth comment and lth issue create; the orc
   assert.match(orchestrate, /where it goes/, "the user sees a comment's issue, tracker and repo before approving it");
 });
 
-test("the orchestrate skill builds one task alone itself and tasks in parallel as subagents, checking each hand-back with lth", () => {
+test("the orchestrate skill builds one task alone itself and starts tasks in parallel as sessions of their own, checking each hand-back with lth (ADR 0020)", () => {
   const orchestrate = readFileSync(join(skills, "orchestrate", "SKILL.md"), "utf8");
   const start = orchestrate.slice(orchestrate.indexOf("## 1. Start a task"), orchestrate.indexOf("## 1b."));
   const handBack = orchestrate.slice(orchestrate.indexOf("## 1b."), orchestrate.indexOf("## 2."));
 
+  assert.match(orchestrate, /ADR 0020/);
   assert.match(start, /One task alone[\s\S]*`lth work start <id>`, without a\s+worktree/);
-  assert.match(start, /background subagent with that brief/);
+  assert.match(start, /builds nothing itself/, "while tasks run in parallel, the coordinating session only coordinates");
+  assert.match(start, /a session of its own: a tmux window inside tmux, a background session outside/);
+  assert.match(start, /`--launcher subagent`[\s\S]*brief/, "a subagent stays available");
+  assert.doesNotMatch(start, /unset it is `subagent`/);
   assert.match(handBack, /`lth resume <id>` and\s+`lth work report <id>`/, "checked with lth before acting");
   assert.match(handBack, /continuing that subagent with a message/);
   assert.match(handBack, /`pending`[\s\S]*`lth work publish <id> <n>`/, "what it left to publish is shown to the user");
   assert.match(handBack, /rebase/);
   assert.match(handBack, /stale/);
-  assert.match(handBack, /no longer has[\s\S]*`lth work open <id>`/, "a lost subagent opened again from lathe's state");
+  assert.match(handBack, /no longer has: `lth work open <id>`/, "a lost subagent opened again from lathe's state");
   assert.match(
     orchestrate,
     /show the user the list; `--stop` stops this session's, and is\s+run only with their OK/,
