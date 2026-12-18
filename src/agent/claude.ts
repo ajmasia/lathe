@@ -636,6 +636,50 @@ export const claude: AgentAdapter = {
     );
   },
 
+  agentSession(pid) {
+    // Claude Code gives every command it runs CLAUDE_PID, its own process; a process keeps it even once
+    // orphaned. Read from /proc for another process (Linux), from lth's own environment otherwise.
+    if (pid === undefined) return process.env.CLAUDE_PID || undefined;
+
+    try {
+      const entry = readFileSync(`/proc/${pid}/environ`, "utf8")
+        .split("\0")
+        .find((e) => e.startsWith("CLAUDE_PID="));
+
+      return entry ? entry.slice("CLAUDE_PID=".length) || undefined : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+
+  subagentBrief({ issue, worktree, lth, port }) {
+    // Quoted for the shell: a worktree under a folder with a space or a shell character still works.
+    const at = `'${worktree.replaceAll("'", "'\\''")}'`;
+
+    return [
+      `You build lathe task #${issue} to built, in its own git worktree, then hand back. You are a subagent of the orchestrating session: no one is attached to you, so never ask anything. The orchestrating session talks to the user and does everything that publishes.`,
+      "",
+      "## Where you work",
+      `- The task's worktree, your only working folder: ${worktree}`,
+      `- Your shell does not stay there: start every shell command with \`cd ${at} && ${port ? `PORT=${port} ` : ""}\`, and give the file tools absolute paths inside it.`,
+      ...(port
+        ? [`- The task's own port is ${port}: tasks built in parallel each have theirs, so a server or a test binds no other.`]
+        : []),
+      `- Run git as \`git -C ${at} ...\`: your own folder is the repo's main checkout, and a commit there lands on the wrong branch.`,
+      `- Run lathe as \`${lth}\` from inside the worktree; it finds the task from the folder.`,
+      "- Never push, open a pull request, or comment on or edit an issue: lathe refuses them here.",
+      "",
+      "## The task",
+      `Run \`${lth} resume ${issue}\`, then build the task with the lth-build skill, sections 1 to 5: you are a task session. Tests first, evidence per criterion, then the judge and both review lenses.`,
+      "",
+      "## When you stop",
+      "- Leave no process of your own running: wait for or stop anything you started in the background.",
+      `- Built: write \`## Summary\` and \`## Pull request\` in the work file as the skill says, run \`${lth} work report ${issue}\`, and finish.`,
+      "- A doubt, a decision a review raises, or the task blocked: write it in the work file's `## Decisions` as a `[blocking]` line with your proposal, and finish.",
+      "- Finish with a short message: STATUS (BUILT, DECISION or BLOCKED), the HEAD commit, the judge's verdict per criterion, each lens's last round and findings, and any decision.",
+    ].join("\n");
+  },
+
   sessionCommand({ prompt, permissions }) {
     return ["claude", ...(permissions ? ["--permission-mode", permissions] : []), "--", prompt];
   },

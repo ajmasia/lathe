@@ -147,3 +147,30 @@ test("a task session publishes through lth comment and lth issue create; the orc
   assert.match(orchestrate, /`progress`/, "milestones, apart from what waits");
   assert.match(orchestrate, /where it goes/, "the user sees a comment's issue, tracker and repo before approving it");
 });
+
+test("the orchestrate skill builds one task alone itself and tasks in parallel as subagents, checking each hand-back with lth", () => {
+  const orchestrate = readFileSync(join(skills, "orchestrate", "SKILL.md"), "utf8");
+  const start = orchestrate.slice(orchestrate.indexOf("## 1. Start a task"), orchestrate.indexOf("## 1b."));
+  const handBack = orchestrate.slice(orchestrate.indexOf("## 1b."), orchestrate.indexOf("## 2."));
+
+  assert.match(start, /One task alone[\s\S]*`lth work start <id>`, without a\s+worktree/);
+  assert.match(start, /background subagent with that brief/);
+  assert.match(handBack, /`lth resume <id>` and\s+`lth work report <id>`/, "checked with lth before acting");
+  assert.match(handBack, /continuing that subagent with a message/);
+  assert.match(handBack, /`pending`[\s\S]*`lth work publish <id> <n>`/, "what it left to publish is shown to the user");
+  assert.match(handBack, /rebase/);
+  assert.match(handBack, /stale/);
+  assert.match(handBack, /no longer has[\s\S]*`lth work open <id>`/, "a lost subagent opened again from lathe's state");
+  assert.match(
+    orchestrate,
+    /show the user the list; `--stop` stops this session's, and is\s+run only with their OK/,
+    "nothing is stopped without the user seeing it",
+  );
+
+  // An answer and a CI failure reach a subagent by a message, not only through lth's inbox.
+  const answer = orchestrate.slice(orchestrate.indexOf("## 3."), orchestrate.indexOf("## 4."));
+  const deliver = orchestrate.slice(orchestrate.indexOf("## 4."), orchestrate.indexOf("## 5."));
+
+  assert.match(answer, /subagent[\s\S]*continue[\s\S]*message/);
+  assert.match(deliver, /`lth work send <id> --ci`[\s\S]*for a subagent, continue it/);
+});

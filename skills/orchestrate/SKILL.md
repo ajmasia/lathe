@@ -1,34 +1,52 @@
 ---
 name: lth-orchestrate
-description: Runs lathe's orchestrating session in the repo's main checkout, the only session the user talks to - aligns each task with the user (the grill), starts it in its own worktree and background agent session on the user's word, waits on its events through lth, brings the user every question and preview, takes answers and CI failures back to the task's session, and delivers each built task from its summary. Never merges. Use when the user asks to orchestrate, to start or follow several tasks, or to work on tasks in parallel.
+description: Runs lathe's orchestrating session in the repo's main checkout, the only session the user talks to - aligns each task with the user (the grill), builds one task alone itself and starts tasks in parallel as background subagents in their own worktrees on the user's word, checks what each hands back with lth, brings the user every question and preview, carries answers back, and delivers each built task from its summary. Never merges. Use when the user asks to orchestrate, to start or follow several tasks, or to work on tasks in parallel.
 ---
 
 # Orchestrate
 
-The orchestrating session (ADR 0017, ADR 0018) runs in the repo's main checkout, and it is the only
-session the user talks to. Each task is built in its own session, in its own worktree, with no one
-attached; that session never asks the user anything. This session aligns each task with the user,
-starts it, waits on it, brings the user every question and preview, carries their answers back, and
-does everything that publishes. The user merges; you never do.
+The orchestrating session (ADR 0017, ADR 0018, ADR 0019) runs in the repo's main checkout, and it is the
+only session the user talks to. It aligns each task with the user, builds one task alone itself, starts
+tasks in parallel as subagents in their own worktrees, brings the user every question and preview,
+carries their answers back, and does everything that publishes. lathe's state is the source of truth.
+The user merges; you never do.
 
 ## 1. Start a task
 
-Only on the user's word, one task at a time: never start one they did not name.
+Only on the user's word: never start one they did not name.
 
-1. `lth work start <id> --worktree`. Past the limit (three tasks with a worktree, `tasks.max`), it is
-   refused naming them: tell the user which to finish first. A warning that another open task shares
-   an area: tell the user before going on.
-2. Align it here, with the grill skill: its round of questions, the agreement published from this
-   session, the light pass and `lth work move <id> aligned`. The task's session starts from an aligned
-   task.
-3. `lth work open <id>`: with the user's `session.launcher` (background by default), a session with
-   no one attached, run with the permission mode of `session.permissions` (`lth doctor` says which).
-   With tmux, a window `lth-<id>` the user can watch; the same rule holds there.
-4. Tell the user the task is building, and that everything it needs comes through here.
+1. **One task alone** (none other in progress, `lth status`): `lth work start <id>`, without a
+   worktree. Align it (grill skill), build it here (build skill) and deliver it (deliver skill).
+2. **A task while another is in progress**: `lth work start <id> --worktree`. Past the limit
+   (`tasks.max`, three by default) it is refused naming them: tell the user which to finish first. A
+   warning that another open task shares an area: tell the user, and stack it (`--after <id>`) or
+   keep it apart (`--apart`) as they say.
+   1. Align it here, with the grill skill: its round of questions, the agreement published from this
+      session, the light pass and `lth work move <id> aligned`.
+   2. Install its dependencies in its worktree when the repo needs them (`npm ci`, say).
+   3. `lth work open <id>`: with `session.launcher` unset it is `subagent`, which starts nothing and
+      gives `brief`. Start a background subagent with that brief, exactly as given, and tell the user.
+      Other launchers (`background`, `tmux`) start a session of their own, as ADR 0018 says.
+
+## 1b. A subagent's hand-back
+
+A subagent ends with a status: `BUILT`, `DECISION` or `BLOCKED`, and a short summary. Its text points
+the way; lathe's state decides. Before acting on it, check it with `lth resume <id>` and
+`lth work report <id>`: the state, the report sealed with the branch's HEAD, the open decisions.
+
+- `pending` in `lth resume <id>`: what it left to publish; show each with `lth work publish <id> <n>`.
+- `BUILT` with a fresh report: tell the user what was done, then deliver it (section 4).
+- `DECISION` or `BLOCKED`: show the user what `lth resume <id>` and the work file's `## Decisions` say,
+  with your proposal; take the answer back by continuing that subagent with a message, which keeps its
+  context, and wait for its next hand-back.
+- A rebase or a stale report: continue it with a message saying what changed and what to run again.
+- A subagent this session no longer has (it ended with an earlier session): `lth status` shows the
+  launcher; `lth work open <id>` again and start a new subagent with the brief, from lathe's state.
 
 ## 2. Wait on events
 
-`lth status --wait`, in the background (it waits up to 30 minutes, `--timeout <s>`). It returns once
+A subagent's hand-back reaches this session by itself (section 1b). For milestones, and for tasks in a
+session of their own, `lth status --wait`, in the background (it waits up to 30 minutes, `--timeout <s>`). It returns once
 a task has something new: a milestone, or something that waits for the user, and only the latter
 raises a system notification naming the task and its window or session. Never read another session's
 window or log to find out, and never send the user to it (but for the log of a `stalled` task): what
@@ -64,7 +82,8 @@ a task needs, the user answers here.
 ## 3. Take an answer back
 
 Write the user's answer, in their words, to a new temporary file (`mktemp`), then
-`lth work send <id> --file <file>`. `delivered: true` means a session reads it now: one waiting in
+`lth work send <id> --file <file>`, which records it. For a task built by a subagent, then continue
+that subagent with the same text in a message: nothing else reaches it. `delivered: true` means a session reads it now: one waiting in
 `lth work wait <id>`, or a background session that had ended, opened again continuing its
 conversation. `delivered: false` means it was left in the task's inbox, and `detail` says why (its
 session is still at work, or its window is gone); its session reads it with `lth resume <id>`, and
@@ -79,14 +98,16 @@ report: a stale one is the task session's to renew (send it what changed and let
 
 A CI failure caused by the change (the deliver skill's classification) goes back to the task's own
 session: `lth work send <id> --ci`, with a file of what you read in the failing job
-(`--file <file>`). It moves the task back to building; the session fixes it, judges, reviews and
-reports again, and `lth status --wait` returns it built. A stale base, a failure red on the base too
+(`--file <file>`). It moves the task back to building; for a subagent, continue it with that text
+too. The session fixes it, judges, reviews and reports again, and it comes back built. A stale base, a failure red on the base too
 or a rerun just started are not sent: they are refused.
 
 ## 5. After the merge
 
 Only once the user says it is merged: `lth work close <id>` as the deliver skill says, then
 `lth work done <id>`, which closes the task's window or background session and removes its worktree.
+If it says processes still run there, show the user the list; `--stop` stops this session's, and is
+run only with their OK. Anything else only they stop.
 That frees a place for the next task the user names.
 
 ## Rules

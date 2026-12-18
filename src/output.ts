@@ -17,10 +17,13 @@ export const fail = (error: string, hint: string, data?: unknown): Result => ({ 
 export class LthError extends Error {
   readonly hint: string;
   readonly code: Code;
-  constructor(message: string, hint: string, code: Code = 1) {
+  /** What the answer carries beside the error, such as what blocked it. */
+  readonly data?: unknown;
+  constructor(message: string, hint: string, code: Code = 1, data?: unknown) {
     super(message);
     this.hint = hint;
     this.code = code;
+    this.data = data;
   }
 }
 

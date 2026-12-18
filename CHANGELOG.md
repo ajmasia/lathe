@@ -76,6 +76,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- Tasks in parallel are built by subagents of the orchestrating session, and one task alone in that session
+  without a worktree (#128, ADR 0019, which amends ADR 0018). `lth work open <id> --launcher subagent`, now the
+  default launcher, starts nothing: it gives the brief the agent's adapter writes (the task's worktree, running
+  every command and git there, the build skill, asking nothing, handing back a status, leaving no process running)
+  and records the opening; the orchestrating session starts the subagent with it. `lth status` shows each open
+  task's launcher. `lth work done` lists, on Linux, what still runs inside the task's worktree (pid, command, and
+  whether the agent's session running it started it) and keeps the worktree while anything does; `--stop` stops what
+  that session started (a subagent's leftovers, orphaned or not), and anything else is the user's to stop. The orchestrate skill checks each hand-back with lth before acting on it, and
+  continues a subagent with a message for an answer, a rebase or a stale report.
 - The user talks only to the orchestrating session (#117, ADR 0018, which amends ADR 0017). The grill runs there,
   before a task's session is opened, and a task's session asks the user nothing: questions, blocks and what it wants
   published go to its work file's `## Decisions`. `lth work open` uses the background launcher by default (tmux stays

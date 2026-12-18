@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
+import { adapterFor } from "./agent/index.ts";
 import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
 import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
@@ -118,18 +119,18 @@ export function prepare(repoId: string, dir: string, path: string, port: number 
 
 const shellWord = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
-export type Launcher = "tmux" | "print" | "background";
+export type Launcher = "subagent" | "tmux" | "print" | "background";
 
-const LAUNCHERS: Launcher[] = ["tmux", "print", "background"];
+const LAUNCHERS: Launcher[] = ["subagent", "tmux", "print", "background"];
 
-/** `session.launcher` as the user set it, background when unset (ADR 0018). */
+/** `session.launcher` as the user set it, a subagent of the orchestrating session when unset (ADR 0019). */
 function settingLauncher(): Launcher {
-  const raw = getValue(readUserConfig(), "session.launcher") ?? "background";
+  const raw = getValue(readUserConfig(), "session.launcher") ?? "subagent";
 
   if (typeof raw !== "string" || !(LAUNCHERS as string[]).includes(raw))
     throw new LthError(
       `session.launcher is ${String(raw)}, not a launcher`,
-      "set it to tmux, background or print: lth config --user set session.launcher <launcher>",
+      "set it to subagent, tmux, background or print: lth config --user set session.launcher <launcher>",
       3,
     );
 
@@ -137,8 +138,8 @@ function settingLauncher(): Launcher {
 }
 
 /**
- * The launcher when none is given: `session.launcher` in the user's settings, a session with no one
- * attached by default (ADR 0018). tmux opens a window only inside tmux; outside it, the command is
+ * The launcher when none is given: `session.launcher` in the user's settings, a subagent of the
+ * orchestrating session by default (ADR 0019). tmux opens a window only inside tmux; outside it, the command is
  * printed, as with `print`.
  */
 function defaultLauncher(): Launcher {
@@ -178,6 +179,9 @@ export function sessionNote(): { name: string; ok: boolean; detail: string } {
     // Printed, the command is the user's to run as they choose.
     if (launcher === "print") return { name, ok: true, detail: "printed for the user to run" };
 
+    // A subagent runs with the orchestrating session's own permissions.
+    if (launcher === "subagent") return { name, ok: true, detail: "subagents of the orchestrating session, with its permissions" };
+
     const { mode, set } = sessionPermissions();
     const where = launcher === "background" ? "in the background" : "in a tmux window";
 
@@ -203,7 +207,7 @@ export function openTask(
   repoId: string,
   issue: string,
   chosen?: Launcher,
-): { launcher: Launcher; command: string; log?: string } {
+): { launcher: Launcher; command?: string; log?: string; brief?: string; worktree?: string } {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
 
@@ -213,9 +217,21 @@ export function openTask(
     throw new LthError(`task ${issue} has no worktree`, `start it in one: lth work start ${issue} --worktree`, 3);
   }
 
+  const launcher: Launcher = chosen ?? defaultLauncher();
+
+  // A subagent is started by the orchestrating session itself, as only the agent's own session can: lth
+  // gives it its brief and records the opening (ADR 0019).
+  if (launcher === "subagent") {
+    const lth = [process.execPath, process.argv[1] ?? "lth"].map(shellWord).join(" ");
+    const brief = adapter.subagentBrief({ issue, worktree: task.worktree, lth, ...(task.port ? { port: task.port } : {}) });
+
+    appendEvent(dir, { event: "opened", launcher });
+
+    return { launcher, brief, worktree: task.worktree };
+  }
+
   const prompt = adapter.taskPrompt(issue);
   const env = task.port ? { PORT: String(task.port) } : {};
-  const launcher: Launcher = chosen ?? defaultLauncher();
   // Watched or not, a task's session asks the user nothing (ADR 0018): tmux runs it with the same mode.
   const session = adapter.sessionCommand({ prompt, ...(launcher === "tmux" ? { permissions: sessionPermissions().mode } : {}) });
   const line = [...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...session].map(shellWord).join(" ");
@@ -281,7 +297,9 @@ export function removeWorktree(
   cwd: string,
   repoId: string,
   issue: string,
-): { removed: string; branch: "deleted" | "kept"; session: string; window: string } {
+  agent: AgentAdapter = adapterFor(),
+  stop = false,
+): { removed: string; branch: "deleted" | "kept"; session: string; window: string; processes: string } {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
 
@@ -304,9 +322,27 @@ export function removeWorktree(
   // What `lth work open` started there goes first: nothing is left running in a folder that is gone.
   const { session, stopped } = stopSession(dir, task.worktree);
   const window = closeWindow(issue, task.worktree);
+  const left = leftInside(task.worktree, agent, stop);
 
   // Recorded now: a removal that fails next still leaves what was stopped in the task's log.
-  appendEvent(dir, { event: "session-closed", session, window, ...(stopped.length > 0 ? { stopped } : {}) });
+  appendEvent(dir, {
+    event: "session-closed",
+    session,
+    window,
+    processes: left.processes,
+    ...(stopped.length > 0 ? { stopped } : {}),
+    ...(left.stopped.length > 0 ? { left: left.stopped } : {}),
+  });
+
+  // Nothing is removed from under what still runs there: it is named, and only the user stops what is not this session's.
+  if (left.running.length > 0) {
+    throw new LthError(
+      `${left.running.length} process(es) still run in the worktree of ${issue}: ${left.running.map((r) => `${r.pid} ${r.command}`).join("; ")}`,
+      leftHint(issue, left.running, stop),
+      3,
+      { running: left.running, processes: left.processes },
+    );
+  }
 
   // From the repo's own checkout: run from inside the worktree, removing it would leave no folder to run in.
   const main = mainWorktree(cwd) ?? cwd;
@@ -325,7 +361,7 @@ export function removeWorktree(
   writeState(dir, rest);
   appendEvent(dir, { event: "worktree-removed", path: task.worktree, branch, session, window });
 
-  return { removed: task.worktree, branch, session, window };
+  return { removed: task.worktree, branch, session, window, processes: left.processes };
 }
 
 const inFolder = (path: string, folder: string) => {
@@ -458,8 +494,8 @@ function waitEnded(pids: number[]) {
   while (pids.some(alive) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 }
 
-/** The processes of group `pgrp` that still run with their folder inside `worktree`, from /proc. */
-function membersIn(pgrp: number, worktree: string): number[] {
+/** The processes of group `pgrp` (of any group, without one) that still run with their folder inside `worktree`, from /proc. */
+function membersIn(pgrp: number | undefined, worktree: string): number[] {
   let entries: string[];
 
   try {
@@ -473,7 +509,7 @@ function membersIn(pgrp: number, worktree: string): number[] {
     try {
       const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 
-      return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]) === pgrp;
+      return pgrp === undefined || Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]) === pgrp;
     } catch {
       return false;
     }
@@ -548,6 +584,99 @@ function stopMembers(pgrp: number, worktree: string): Stop {
   const stopped = members.filter((m) => !alive(m));
 
   return { end: "not running", stopped };
+}
+
+/** Whether `pid` is lth itself or one of its ancestors. */
+function isLthOrAncestor(pid: number): boolean {
+  return ancestors(process.pid).includes(pid);
+}
+
+/** The process and its ancestors, nearest first, up to init. */
+function ancestors(pid: number): number[] {
+  const chain: number[] = [];
+
+  for (let p: number | undefined = pid, hops = 0; p && p > 1 && hops < 64; hops++) {
+    chain.push(p);
+    p = procStat(p)?.ppid;
+  }
+
+  return chain;
+}
+
+/** What to do about the processes left in a worktree: this session's with --stop, anyone else's by the user. */
+export function leftHint(issue: string, running: { pid: number; ours: boolean }[], stop: boolean): string {
+  const ours = running.filter((r) => r.ours).map((r) => r.pid);
+  const theirs = running.some((r) => !r.ours) ? "; anything else was not started by this session: the user stops it" : "";
+
+  if (ours.length > 0 && !stop) return `stop what this session started there with lth work done ${issue} --stop${theirs}`;
+
+  if (ours.length > 0)
+    return `this session's survived --stop: ${ours.join(", ")}; look at them, then lth work done ${issue} again${theirs}`;
+
+  return `they were not started by this session: the user stops them, then lth work done ${issue} again`;
+}
+
+/** A process still running inside a task's worktree: its program's name, and whether the agent's session running lth started it. */
+type Running = { pid: number; command: string; ours: boolean };
+
+/** What still runs inside the worktree, but lth and its ancestors; nothing is looked at outside Linux. */
+function runningInside(worktree: string, agent: AgentAdapter): Running[] {
+  const session = agent.agentSession();
+
+  return membersIn(undefined, worktree)
+    .filter((pid) => !isLthOrAncestor(pid))
+    .map((pid) => {
+      let command = "";
+
+      // Its program's name only, never its arguments: one may hold a secret (a token, a password in a URL).
+      try {
+        command = readlinkSync(`/proc/${pid}/exe`).split("/").pop() ?? "";
+      } catch {
+        try {
+          command = readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+        } catch {
+          // Gone, or not readable: its pid still says what it was.
+        }
+      }
+
+      return { pid, command, ours: session !== undefined && agent.agentSession(pid) === session };
+    });
+}
+
+/**
+ * What still runs inside the worktree after its session was stopped, whatever launcher opened the task
+ * (ADR 0019). Nothing is stopped unless asked: with `stop`, what the agent's session running lth started
+ * there (a subagent's leftovers, which carry that session even once orphaned) goes, SIGTERM then SIGKILL.
+ * What still runs then is said, and the worktree stays. Anything else (the user's shell, a tmux server,
+ * an editor) is only ever stopped by the user. Outside Linux nothing is checked, and that is said.
+ */
+function leftInside(worktree: string, agent: AgentAdapter, stop: boolean): { processes: string; stopped: number[]; running: Running[] } {
+  if (!existsSync("/proc/self")) return { processes: `not checked on ${process.platform}`, stopped: [], running: [] };
+
+  const targets = stop
+    ? runningInside(worktree, agent)
+        .filter((r) => r.ours)
+        .map((r) => r.pid)
+    : [];
+
+  for (const pid of targets) signal(pid, "SIGTERM");
+
+  waitEnded(targets);
+
+  // Looked up again, folder and session both: a pid that left the worktree during the wait, or was given to
+  // another process (the user's, there), is left.
+  const session = agent.agentSession();
+  const still = membersIn(undefined, worktree).filter((pid) => session !== undefined && agent.agentSession(pid) === session);
+
+  for (const pid of targets) if (still.includes(pid)) signal(pid, "SIGKILL");
+
+  waitEnded(targets.filter((pid) => still.includes(pid)));
+
+  const stopped = targets.filter((pid) => !alive(pid));
+  const running = runningInside(worktree, agent);
+  const said = [stopped.length > 0 && `stopped ${stopped.length}`, running.length > 0 && `${running.length} still running`].filter(Boolean);
+
+  return { processes: said.length > 0 ? said.join("; ") : "none", stopped, running };
 }
 
 /**

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
@@ -11,7 +12,7 @@ import { done } from "../src/output.ts";
 import { board } from "../src/status.ts";
 import { taskDir } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
-import { openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
+import { alive, leftHint, openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
 import { ask, call, memHub, REPO_ID, useHome } from "./harness.ts";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -223,14 +224,14 @@ test("outside tmux, opening a task prints the command", (t) => {
   assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- '${claude.taskPrompt("6")}'`);
 });
 
-test("session.launcher in the user's settings chooses the launcher: background by default, tmux or print to watch it", (t) => {
+test("session.launcher in the user's settings chooses the launcher: a subagent by default, background, tmux or print otherwise", (t) => {
   const { tmuxLog, start, open } = setup(t);
 
   start("6", { worktree: true });
   process.env.TMUX = "/tmp/tmux-test/default,1,0";
 
-  // Even inside tmux, a session with no one attached by default (ADR 0018).
-  assert.equal(open("6").data.launcher, "background");
+  // Even inside tmux, a subagent of the orchestrating session by default (ADR 0019).
+  assert.equal(open("6").data.launcher, "subagent");
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
   assert.equal(open("6").data.launcher, "tmux");
@@ -303,7 +304,10 @@ test("a background session runs with the permission mode of session.permissions,
 test("doctor notes the permission mode a task session runs with, and warns while none is set", (t) => {
   setup(t);
 
-  assert.equal(sessionNote().ok, false, "background by default, no mode set");
+  assert.equal(sessionNote().ok, true, "subagents by default, with the orchestrating session's permissions");
+
+  updateUserConfig((doc) => setValue(doc, "session.launcher", "background"));
+  assert.equal(sessionNote().ok, false, "background, no mode set");
   assert.match(sessionNote().detail, /auto/);
 
   updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
@@ -896,4 +900,256 @@ test("Claude Code finds a folder's conversation through the folder's real path",
   mkdirSync(projects, { recursive: true });
   writeFileSync(join(projects, "a1b2.jsonl"), "{}\n");
   assert.equal(claude.canContinue(link), true);
+});
+
+test("opened as a subagent, a task starts nothing: lth gives the adapter's brief and records the opening; it is the default", (t) => {
+  const { worktrees, start, open, status } = setup(t);
+
+  start("6", { worktree: true });
+
+  const r = open("6");
+  const wt = join(worktrees, "feat", "6-task-6");
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.launcher, "subagent", "the default with session.launcher unset (ADR 0019)");
+  assert.equal(r.data.worktree, wt);
+  assert.equal(r.data.pid, undefined, "nothing started");
+  assert.match(r.data.brief, /#6/);
+  assert.ok(r.data.brief.includes(wt), "names the worktree");
+  assert.ok(r.data.brief.includes(`git -C '${wt}'`), "git runs in the worktree, not in the subagent's own folder");
+  assert.match(r.data.brief, /lth-build/);
+  assert.match(r.data.brief, /BUILT/);
+  assert.match(r.data.brief, /no process/i);
+
+  const opened = readFileSync(join(taskDir(REPO_ID, "6"), "events.jsonl"), "utf8")
+    .split("\n")
+    .filter((l) => l.includes('"opened"'))
+    .map((l) => JSON.parse(l));
+
+  assert.deepEqual(
+    opened.map((e) => e.launcher),
+    ["subagent"],
+  );
+
+  // Opened again from its state, as when the subagent was lost with its session.
+  assert.equal(open("6", "subagent").code, 0);
+
+  // lth status says how each open task was opened.
+  start("8", { worktree: true });
+  assert.deepEqual(
+    status(true).data.tasks.map((r: { issue: string; launcher: string | null }) => [r.issue, r.launcher]),
+    [
+      ["6", "subagent"],
+      ["8", null],
+    ],
+  );
+});
+
+test(
+  "lth work done lists what still runs in the worktree and keeps it; --stop stops only what this agent session started, orphaned too",
+  { skip: !existsSync("/proc/self") },
+  (t) => {
+    const { home, worktrees, start, open, toDone, repo } = setup(t);
+    const wt = join(worktrees, "feat", "6-task-6");
+    const pids = join(home, "pids");
+    const session = "424242";
+
+    start("6", { worktree: true });
+    open("6", "subagent");
+    toDone("6");
+
+    // Each started detached from the test and orphaned at once, with or without the agent's session in its environment.
+    const orphan = (cwd: string, env: NodeJS.ProcessEnv, code: string) => {
+      spawnSync("sh", ["-c", `cd '${cwd}' && ('${process.execPath}' -e '${code}' </dev/null >/dev/null 2>&1 & echo $! >> '${pids}')`], {
+        stdio: "ignore",
+        timeout: 5000,
+        env,
+      });
+
+      return Number(readFileSync(pids, "utf8").trim().split("\n").at(-1));
+    };
+
+    const plain = { ...process.env };
+
+    delete plain.CLAUDE_PID;
+
+    const left = orphan(wt, { ...plain, CLAUDE_PID: session }, 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)');
+    const user = orphan(wt, plain, "setInterval(() => {}, 1000)");
+    const elsewhere = orphan(home, { ...plain, CLAUDE_PID: session }, "setInterval(() => {}, 1000)");
+
+    t.after(() => {
+      for (const p of [left, user, elsewhere]) {
+        try {
+          process.kill(p, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    });
+
+    // lth runs in that agent session.
+    const before = process.env.CLAUDE_PID;
+
+    process.env.CLAUDE_PID = session;
+    t.after(() => (before === undefined ? delete process.env.CLAUDE_PID : (process.env.CLAUDE_PID = before)));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+
+    // Without --stop: nothing is stopped, the worktree stays, and what runs there is named.
+    const kept = call(() => done(removeWorktree(repo, REPO_ID, "6", claude)));
+
+    assert.equal(kept.code, 3, JSON.stringify(kept));
+    assert.match(kept.error!, /still run/);
+    assert.match(kept.hint!, /lth work done 6 --stop/);
+    assert.deepEqual(
+      (kept.data as { running: { pid: number; ours: boolean }[] }).running.map((r) => [r.pid, r.ours]).sort(),
+      [
+        [left, true],
+        [user, false],
+      ].sort(),
+    );
+    assert.equal(existsSync(wt), true, "the worktree is kept");
+    assert.equal((kept.data as { processes: string }).processes, "2 still running", "what the answer and the log say");
+    assert.ok(
+      (kept.data as { running: { command: string }[] }).running.every((r) => r.command === "node"),
+      "each named by its program, never its arguments",
+    );
+    assert.doesNotMatch(JSON.stringify(kept), /setInterval/, "no argument reaches the answer");
+    assert.equal(alive(left) && alive(user), true, "nothing stopped");
+
+    // --stop stops what this session started; the user's program still keeps the worktree.
+    const stopped = call(() => done(removeWorktree(repo, REPO_ID, "6", claude, true)));
+
+    assert.equal(stopped.code, 3, JSON.stringify(stopped));
+    assert.equal(alive(left), false, "this session's orphaned leftover, even ignoring SIGTERM");
+    assert.equal(alive(user), true, "the user's program is never stopped by lth");
+    assert.equal((stopped.data as { processes: string }).processes, "stopped 1; 1 still running");
+    assert.deepEqual(
+      (stopped.data as { running: { pid: number }[] }).running.map((r) => r.pid),
+      [user],
+    );
+    assert.equal(alive(elsewhere), true, "the one elsewhere");
+
+    // Once the user's program has ended, the worktree goes.
+    process.kill(user, "SIGKILL");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+
+    const removed = call(() => done(removeWorktree(repo, REPO_ID, "6", claude, true)));
+
+    assert.equal(removed.code, 0, JSON.stringify(removed));
+    assert.equal(existsSync(wt), false);
+  },
+);
+
+test(
+  "lth work done --stop from outside an agent's session stops nothing, and names what runs",
+  { skip: !existsSync("/proc/self") },
+  (t) => {
+    const { worktrees, start, open, toDone, repo } = setup(t);
+    const wt = join(worktrees, "feat", "6-task-6");
+
+    start("6", { worktree: true });
+    open("6", "subagent");
+    toDone("6");
+
+    const left = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", cwd: wt });
+
+    t.after(() => {
+      try {
+        process.kill(left.pid!, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+
+    const agent: AgentAdapter = { ...claude, agentSession: () => undefined };
+    const r = call(() => done(removeWorktree(repo, REPO_ID, "6", agent, true)));
+
+    assert.equal(r.code, 3);
+    assert.deepEqual(
+      (r.data as { running: { pid: number; ours: boolean }[] }).running.map((p) => [p.pid, p.ours]),
+      [[left.pid, false]],
+    );
+    assert.equal(alive(left.pid!), true);
+  },
+);
+
+test("the subagent's brief quotes the worktree in the commands it gives, so a path with a space still works", () => {
+  const worktree = "/home/a b/wt/feat/6-task-6";
+  const brief = claude.subagentBrief({ issue: "6", worktree, lth: "lth" });
+
+  assert.ok(brief.includes(`cd '${worktree}' && `), brief);
+  assert.ok(brief.includes(`git -C '${worktree}' `), brief);
+});
+
+test("what lth work done says of the processes left in a worktree follows whose they are", () => {
+  const ours = { pid: 11, command: "vitest", ours: true };
+  const theirs = { pid: 12, command: "tmux", ours: false };
+
+  assert.match(leftHint("6", [ours], false), /lth work done 6 --stop/);
+  assert.match(
+    leftHint("6", [ours], true),
+    /this session's survived --stop: 11/,
+    "one of ours that outlived SIGKILL is not called the user's",
+  );
+  assert.match(leftHint("6", [theirs], true), /not started by this session/);
+  assert.doesNotMatch(leftHint("6", [theirs], true), /--stop/);
+});
+
+test(
+  "lth work done --stop sends SIGKILL only to a process still of this session: a pid that changed hands is left",
+  { skip: !existsSync("/proc/self") },
+  (t) => {
+    const { worktrees, start, open, toDone, repo } = setup(t);
+    const wt = join(worktrees, "feat", "6-task-6");
+
+    start("6", { worktree: true });
+    open("6", "subagent");
+    toDone("6");
+
+    // It ignores SIGTERM, and after it the adapter no longer says it is this session's, as for a pid given to another process.
+    const left = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], {
+      detached: true,
+      stdio: "ignore",
+      cwd: wt,
+    });
+
+    t.after(() => {
+      try {
+        process.kill(left.pid!, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+
+    let asked = 0;
+    const agent: AgentAdapter = {
+      ...claude,
+      agentSession: (pid?: number) => {
+        if (pid === undefined) return "s";
+
+        asked++;
+
+        return asked <= 1 ? "s" : undefined;
+      },
+    };
+    const r = call(() => done(removeWorktree(repo, REPO_ID, "6", agent, true)));
+
+    assert.equal(r.code, 3, JSON.stringify(r));
+    assert.equal(alive(left.pid!), true, "not killed once it was no longer this session's");
+  },
+);
+
+test("a subagent's brief gives the task's own port when the repo sets one", (t) => {
+  const { config, start, open } = setup(t);
+
+  config("worktree.port_base", "4000");
+  start("6", { worktree: true });
+
+  const brief: string = open("6").data.brief;
+
+  assert.match(brief, /&& PORT=4001 `/, "every command runs with it");
+  assert.match(brief, /own port is 4001/);
+  assert.doesNotMatch(claude.subagentBrief({ issue: "7", worktree: "/w", lth: "lth" }), /PORT=/, "none without one");
 });
