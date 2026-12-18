@@ -637,13 +637,16 @@ export const claude: AgentAdapter = {
   },
 
   subagentBrief({ issue, worktree, lth }) {
+    // Quoted for the shell: a worktree under a folder with a space or a shell character still works.
+    const at = `'${worktree.replaceAll("'", "'\\''")}'`;
+
     return [
       `You build lathe task #${issue} to built, in its own git worktree, then hand back. You are a subagent of the orchestrating session: no one is attached to you, so never ask anything. The orchestrating session talks to the user and does everything that publishes.`,
       "",
       "## Where you work",
       `- The task's worktree, your only working folder: ${worktree}`,
-      `- Your shell does not stay there: start every shell command with \`cd ${worktree} && \`, and give the file tools absolute paths inside it.`,
-      `- Run git as \`git -C ${worktree} ...\`: your own folder is the repo's main checkout, and a commit there lands on the wrong branch.`,
+      `- Your shell does not stay there: start every shell command with \`cd ${at} && \`, and give the file tools absolute paths inside it.`,
+      `- Run git as \`git -C ${at} ...\`: your own folder is the repo's main checkout, and a commit there lands on the wrong branch.`,
       `- Run lathe as \`${lth}\` from inside the worktree; it finds the task from the folder.`,
       "- Never push, open a pull request, or comment on or edit an issue: lathe refuses them here.",
       "",

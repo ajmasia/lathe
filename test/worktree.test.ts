@@ -915,7 +915,7 @@ test("opened as a subagent, a task starts nothing: lth gives the adapter's brief
   assert.equal(r.data.pid, undefined, "nothing started");
   assert.match(r.data.brief, /#6/);
   assert.ok(r.data.brief.includes(wt), "names the worktree");
-  assert.ok(r.data.brief.includes(`git -C ${wt}`), "git runs in the worktree, not in the subagent's own folder");
+  assert.ok(r.data.brief.includes(`git -C '${wt}'`), "git runs in the worktree, not in the subagent's own folder");
   assert.match(r.data.brief, /lth-build/);
   assert.match(r.data.brief, /BUILT/);
   assert.match(r.data.brief, /no process/i);
@@ -1032,3 +1032,11 @@ test(
     assert.equal(alive(pid), true, "the user's program keeps running");
   },
 );
+
+test("the subagent's brief quotes the worktree in the commands it gives, so a path with a space still works", () => {
+  const worktree = "/home/a b/wt/feat/6-task-6";
+  const brief = claude.subagentBrief({ issue: "6", worktree, lth: "lth" });
+
+  assert.ok(brief.includes(`cd '${worktree}' && `), brief);
+  assert.ok(brief.includes(`git -C '${worktree}' `), brief);
+});
