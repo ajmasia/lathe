@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- A review lens returned its findings one or two at a time, so each fix made both lenses run again and the next round
+  found the next one, and a decision already waiting for the user was raised again in every round under a new id
+  (#132). The reviewer is now asked for every finding of its lens in one round, ordered by severity, and a round's
+  findings are numbered P1 first. It is given the decisions already open for the task, from either lens, as
+  `raised`; one the reviewer names in `repeats` keeps its id and is carried, while another decision on the same code
+  is one of its own. A round whose only findings are carried decisions passes clean, using no round and never
+  blocking, and every answer of `lth review` names the decisions that wait for the user, also in a round with
+  defects to fix (in `waiting`, when the round is clean).
 - `lth work done` stopped a task's background session only while its leader ran: once the agent had ended, what it
   had started in its group (a dev server, a watcher) kept running in a worktree about to be removed (#108). On Linux
   it now stops the members of the session's group that still run inside the worktree, SIGTERM then SIGKILL, and
