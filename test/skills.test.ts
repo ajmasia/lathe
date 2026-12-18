@@ -61,6 +61,16 @@ test("the orchestrate skill starts a task in its worktree and session, and the b
   assert.match(handover, /stops at built/);
 });
 
+test("the grill finds a criterion that is still a design question with risks, and proposes its own issue or its design settled before any code", () => {
+  const grill = readFileSync(join(skills, "grill", "SKILL.md"), "utf8");
+  const points = grill.slice(grill.indexOf("## 2. Find the open points"), grill.indexOf("## 3. One round")).replace(/\s+/g, " ");
+
+  assert.match(points, /design question with risks/);
+  assert.match(points, /stopped, deleted, published or overwritten, and whose/);
+  assert.match(points, /its own issue/);
+  assert.match(points, /settle its rule and its edge cases in the agreement before any code/);
+});
+
 test("through lth, install puts the skills in the agent's user folder, in a throwaway home, and uninstall takes them away", (t) => {
   const { home, env, repo } = setup(t);
   const installed = (name: string) => join(home, ".claude", "skills", `lth-${name}`, "SKILL.md");
