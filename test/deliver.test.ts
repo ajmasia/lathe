@@ -757,6 +757,21 @@ test("a push is counted by the cause CI had when it was last read, not the first
   assert.equal(pushes(c).at(-1)!.attempt, undefined);
 });
 
+test("a push after a red that turned green on a rerun answers no red", (t) => {
+  const c = inReview(t);
+  const head = c.mem.pulls[0]!.headSha;
+
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+  c.mem.bases.main = { baseSha: "c".repeat(40), behindBy: 0 };
+  assert.equal(c.checks().data.cause, "unknown");
+  c.mem.checks[head] = [{ name: "test", state: "success" }];
+  assert.equal(c.checks().code, 0);
+
+  c.commit("review.txt", "r\n");
+  c.push();
+  assert.equal(pushes(c).at(-1)!.attempt, undefined);
+});
+
 test("after three attempts that did not turn CI green, lth pr checks hands the task to the user; a green starts again", (t) => {
   const c = inReview(t);
 

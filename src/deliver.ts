@@ -197,11 +197,14 @@ function answeredRed(dir: string, sha: string): string | undefined {
   return cause && ATTEMPTED.includes(cause) ? cause : undefined;
 }
 
-/** The cause a commit's red CI had when lth pr checks last read it: its first settling, or a later read that changed it. */
+/**
+ * The cause a commit's red CI had when lth pr checks last read it (its first settling, or a later read that
+ * changed it); none once it turned green after that, on a rerun.
+ */
 function causeOf(events: Record<string, unknown>[], sha: string): string | undefined {
-  const read = events.filter((e) => e.sha === sha && ((e.event === "ci" && e.state === "failing") || e.event === "ci-cause")).at(-1);
+  const read = events.filter((e) => e.sha === sha && (e.event === "ci" || e.event === "ci-cause")).at(-1);
 
-  return typeof read?.cause === "string" ? read.cause : undefined;
+  return read?.state !== "green" && typeof read?.cause === "string" ? read.cause : undefined;
 }
 
 /** The attempts of the current CI loop: the last one recorded since CI was last green. */
