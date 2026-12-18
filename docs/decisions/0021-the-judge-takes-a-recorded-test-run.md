@@ -12,8 +12,9 @@ passed on that same commit.
 ## Decision
 - **`lth test <id>`** runs the repo's `commands.test` in the task's checkout and records the run in the
   task's folder (ADR 0006), outside the repo: its `HEAD`, its command, its exit code and the end of
-  what it printed. lathe runs it, not the agent, so what is recorded is what the command did. A run
-  that moves `HEAD` is not recorded.
+  what it printed. lathe runs it, not the agent, so what is recorded is what the command did. It runs
+  in a process group of its own within `test.timeout`; a run that does not finish, moves `HEAD` or
+  changes tracked files is not recorded.
 - **The judge may rely on that run**: given a green one recorded on the `HEAD` it judges, of the
   repo's test command as it is now, it counts the whole suite as passing, says so in its sealed
   verdict, and runs itself only the tests a criterion needs. A run on another `HEAD`, of another

@@ -127,7 +127,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - The judge left criteria `unverifiable` only because it had not run the whole suite itself, though the suite had
   passed on that commit (#131). `lth test <id>` runs the repo's `commands.test` in the task's checkout and records
-  its HEAD, exit code and summary in the task's folder, outside the repo; given a green run recorded on the HEAD it
+  its HEAD, exit code and summary in the task's folder, outside the repo (not a run that times out, `test.timeout`,
+  moves HEAD or changes tracked files); given a green run recorded on the HEAD it
   judges, of the current test command, the judge counts the suite as passing, says so in its verdict (`recorded`) and
   runs only the tests a criterion needs. A run on another HEAD, or a red one, is not used. A quote of a command now
   counts when the command the judge ran starts with it, word for word (`npm test 2>&1 | tail -15` holds `npm test`).
