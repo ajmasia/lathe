@@ -1001,3 +1001,34 @@ test("the first lth status --wait in a repo with no task yet waits instead of fa
   assert.deepEqual(o.waits(), []);
   assert.equal(o.wait().code, 3);
 });
+
+test("a pending publication whose stored number is not its own is refused, and writes nothing outside its folder", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  const file = join(o.dir("6"), "publications", "1.json");
+  const target = join(o.home, "plan");
+
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), n: target }));
+  writeFileSync(`${target}.md`, "the user's own notes\n");
+
+  for (const opts of [{}, { reject: comment }]) {
+    const r = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", opts));
+
+    assert.equal(r.code, 3, JSON.stringify(r));
+  }
+
+  assert.equal(readFileSync(`${target}.md`, "utf8"), "the user's own notes\n");
+  assert.equal(existsSync(`${target}.json`), false);
+  assert.deepEqual(
+    o.waits().filter((w: { reason: string }) => w.reason === "preview"),
+    [],
+    "not shown as a publication either",
+  );
+});

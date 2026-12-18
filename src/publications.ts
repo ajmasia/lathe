@@ -37,22 +37,68 @@ export interface Publication {
 }
 
 const folder = (dir: string) => join(dir, "publications");
-const fileOf = (dir: string, n: number | string) => join(folder(dir), `${n}.json`);
 
-/** Every publication of the task, in order. */
+/** A publication's own number as a file name: never anything a stored value could turn into a path. */
+const named = (n: number) => {
+  if (!Number.isSafeInteger(n) || n < 1) throw new LthError(`${String(n)} is not a publication's number`, "only lth names them");
+
+  return String(n);
+};
+
+const fileOf = (dir: string, n: number) => join(folder(dir), `${named(n)}.json`);
+
+/**
+ * A publication as lth wrote it, or nothing: its file names its number, and what it holds has the
+ * shape lth gives it, whatever the task's session may have written there.
+ */
+function parse(dir: string, n: number): Publication | undefined {
+  try {
+    const p = JSON.parse(readFileSync(fileOf(dir, n), "utf8")) as Publication;
+    const strings = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === "string"));
+    const sound =
+      p.n === n &&
+      (p.kind === "comment" ? typeof p.issue === "string" : p.kind === "issue" && typeof p.title === "string") &&
+      typeof p.text === "string" &&
+      typeof p.hash === "string" &&
+      ["pending", "published", "refused"].includes(p.status) &&
+      strings(p.mentions) &&
+      strings(p.labels) &&
+      strings(p.assignees);
+
+    return sound ? p : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every publication of the task as lth wrote it, in order. */
 export function publications(dir: string): Publication[] {
   if (!existsSync(folder(dir))) return [];
 
   return readdirSync(folder(dir))
-    .filter((name) => /^\d+\.json$/.test(name))
-    .map((name) => JSON.parse(readFileSync(join(folder(dir), name), "utf8")) as Publication)
+    .flatMap((name) => {
+      const m = /^([1-9]\d*)\.json$/.exec(name);
+      const p = m ? parse(dir, Number(m[1])) : undefined;
+
+      return p ? [p] : [];
+    })
     .sort((a, b) => a.n - b.n);
 }
 
+/** The publication numbered `n`: nothing when there is none, refused when its file is not as lth wrote it. */
 export function readPublication(dir: string, n: string): Publication | undefined {
-  if (!/^\d+$/.test(n) || !existsSync(fileOf(dir, n))) return undefined;
+  if (!/^[1-9]\d*$/.test(n) || !Number.isSafeInteger(Number(n)) || !existsSync(fileOf(dir, Number(n)))) return undefined;
 
-  return JSON.parse(readFileSync(fileOf(dir, n), "utf8")) as Publication;
+  const p = parse(dir, Number(n));
+
+  if (!p)
+    throw new LthError(
+      `publication ${n} is not as lth wrote it`,
+      "it can be neither published nor turned down: tell the user, and send its session what happened with lth work send",
+      3,
+    );
+
+  return p;
 }
 
 export function writePublication(dir: string, p: Publication): void {
@@ -61,7 +107,7 @@ export function writePublication(dir: string, p: Publication): void {
 }
 
 /** Where the body of an approved publication is written, so it is published from the text the user saw. */
-export const bodyFileOf = (dir: string, n: number) => join(folder(dir), `${n}.md`);
+export const bodyFileOf = (dir: string, n: number) => join(folder(dir), `${named(n)}.md`);
 
 type Request =
   { kind: "comment"; issue: string; mentions: string[] } | { kind: "issue"; title: string; labels: string[]; assignees: string[] };
