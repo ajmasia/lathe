@@ -14,6 +14,30 @@ const [limit, command, ...args] = process.argv.slice(2);
 const answer = (value: unknown) => writeSync(1, JSON.stringify(value) + "\n");
 
 async function main() {
+  // The group's id once it has started: the handlers below exist before it does.
+  const group: { pid?: number } = {};
+
+  const stopGroup = () => {
+    try {
+      if (group.pid !== undefined) process.kill(-group.pid, "SIGKILL");
+    } catch {
+      // The group is gone already: nothing left to stop.
+    }
+  };
+
+  // Stopped itself (Ctrl-C reaches lth's group, not the command's): the group goes first. Installed
+  // before the group starts, so a signal that comes as soon as it starts cannot take the runner alone.
+  for (const [signal, n] of [
+    ["SIGINT", 2],
+    ["SIGTERM", 15],
+    ["SIGHUP", 1],
+  ] as const) {
+    process.on(signal, () => {
+      stopGroup();
+      process.exit(128 + n);
+    });
+  }
+
   const chunks: Buffer[] = [];
 
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
@@ -21,17 +45,12 @@ async function main() {
   // detached: the command leads a new process group, so -pid reaches everything it started in it.
   // Its stderr is dropped (nobody read it): a process it left outside the group cannot hold ours open.
   const child = spawn(command!, args, { detached: true, stdio: ["pipe", "pipe", "ignore"] });
+
+  group.pid = child.pid;
+
   const out: Buffer[] = [];
   let status: number | null = null;
   let timedOut = false;
-
-  const stopGroup = () => {
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-    } catch {
-      // The group is gone already: nothing left to stop.
-    }
-  };
 
   // The limit holds even after the command exited: a process outside the group that still holds its
   // output does not keep lth waiting, and what the command answered still counts.
@@ -50,18 +69,6 @@ async function main() {
     stopGroup();
     finish();
   }, Number(limit));
-
-  // Stopped itself (Ctrl-C reaches lth's group, not the command's): the group goes first.
-  for (const [signal, n] of [
-    ["SIGINT", 2],
-    ["SIGTERM", 15],
-    ["SIGHUP", 1],
-  ] as const) {
-    process.on(signal, () => {
-      stopGroup();
-      process.exit(128 + n);
-    });
-  }
 
   child.on("error", (e: NodeJS.ErrnoException) => {
     clearTimeout(timer);
