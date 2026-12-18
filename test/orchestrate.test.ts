@@ -10,6 +10,7 @@ import { createPr, pushTask } from "../src/deliver.ts";
 import { notify, publishPending, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
 import { commentFrom, issueCreateFrom } from "../src/publications.ts";
 import { done } from "../src/output.ts";
+import { repoStateDir } from "../src/paths.ts";
 import { reportTask } from "../src/sessions.ts";
 import { appendEvent } from "../src/task.ts";
 import { openTask, removeWorktree, type Launcher } from "../src/worktree.ts";
@@ -732,7 +733,7 @@ test("a task's session leaves a comment and an issue pending; the orchestrating 
   assert.equal(previews[1].publication.kind, "issue");
   assert.equal(previews[1].publication.title, "The flag is read twice");
   assert.equal(previews[1].publication.text, "Steps: run it twice.\n");
-  assert.match(previews[0].detail, new RegExp(`lth work publish 6 1 --approve ${previews[0].publication.hash}`));
+  assert.match(previews[0].detail, new RegExp(`lth work publish 6 1, then --approve ${previews[0].publication.hash}`));
   assert.match(o.notes(), /task 6.*preview/s, "a pending publication waits for the user");
 
   // Approving it from the task's own session is refused: it runs from the orchestrating session.
@@ -874,4 +875,73 @@ test("lth status --wait returns a task's milestones in progress, apart from wait
     ["blocked"],
   );
   assert.match(o.notes(), /task 6.*blocked/s, "notified: something waits for the user");
+});
+
+test("a pending publication shown from the main checkout runs the scanner and the second review there again", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  // The repo turned public since: the second review is the orchestrating session's own.
+  const reviewed: string[] = [];
+
+  const recording = (system: string, input: string) => {
+    reviewed.push(input);
+
+    return ask(system, input);
+  };
+
+  o.mem.hub.visibility = () => "public";
+
+  const shown = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, recording, "6", "1", {}));
+
+  assert.equal(shown.code, 3, JSON.stringify(shown));
+  assert.equal(reviewed.length, 1, "the second review ran from the main checkout");
+  assert.equal(shown.data.text, "Found while building.\n");
+  assert.ok(shown.data.review, "its review is in the preview");
+  assert.match(shown.hint!, new RegExp(`lth work publish 6 1 --approve ${shown.data.hash}`));
+});
+
+test("milestones from before the orchestrating session first waited are not said as new, after an upgrade too", (t) => {
+  const o = orchestrator(t);
+
+  // What an orchestrating session wrote before milestones were said.
+  mkdirSync(repoStateDir(REPO_ID), { recursive: true });
+  writeFileSync(join(repoStateDir(REPO_ID), "orchestrator.json"), JSON.stringify({ seen: [] }));
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+
+  const first = o.wait();
+
+  assert.deepEqual(first.data?.progress ?? [], [], "the history before the first wait is not new");
+
+  o.commitIn("6", "a.txt");
+  o.move("6", "built");
+  assert.deepEqual(
+    o.wait().data.progress.map((p: { milestone: string }) => p.milestone),
+    ["built"],
+  );
+});
+
+test("a judge round's milestone says how many criteria are met", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.wait();
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  o.commitIn("6", "a.txt");
+  o.move("6", "built");
+  assert.equal(o.judge({}, "6", o.wt("6")).code, 0);
+
+  const judged = o.wait().data.progress.find((p: { milestone: string }) => p.milestone === "judge");
+
+  assert.match(judged.detail, /round 1: 2 of 2 criteria met/);
 });

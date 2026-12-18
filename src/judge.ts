@@ -359,7 +359,14 @@ export function judgeTask(
   if (notMet.length === 0) delete next.judgeRounds;
 
   writeState(dir, next);
-  appendEvent(dir, { event: "judged", head, round, notMet: notMet.map((c) => c.n), unverifiable: unverifiable.map((c) => c.n) });
+  appendEvent(dir, {
+    event: "judged",
+    head,
+    round,
+    criteria: judged.length,
+    notMet: notMet.map((c) => c.n),
+    unverifiable: unverifiable.map((c) => c.n),
+  });
 
   if (notMet.length > 0 && round >= MAX_ROUNDS) {
     if (readState(dir)?.state !== "blocked") moveTask(dir, "blocked");

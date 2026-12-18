@@ -156,7 +156,7 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
   for (const p of publications(dir).filter((x) => x.status === "pending"))
     found.push({
       reason: "preview",
-      detail: `${p.kind === "comment" ? `a comment on ${p.issue}` : `a new issue, ${p.title}`}: lth work publish ${task.issue} ${p.n} --approve ${p.hash}, or --reject --file <why>`,
+      detail: `${p.kind === "comment" ? `a comment on ${p.issue}` : `a new issue, ${p.title}`}: show it with lth work publish ${task.issue} ${p.n}, then --approve ${p.hash} or --reject --file <why>`,
       key: `publication:${p.n}:${p.hash}`,
       publication: p,
     });
@@ -166,12 +166,22 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
 
 const seenFile = (repoId: string) => join(repoStateDir(repoId), "orchestrator.json");
 
-function readSeen(repoId: string): Set<string> {
+/**
+ * What was said before, and whether milestones were said already: a file from before them (or none)
+ * makes the next wait take the milestones there are as history, not as news.
+ */
+function readSeen(repoId: string): { seen: Set<string>; milestones: boolean } {
   try {
-    return new Set((JSON.parse(readFileSync(seenFile(repoId), "utf8")) as { seen: string[] }).seen);
+    const saved = JSON.parse(readFileSync(seenFile(repoId), "utf8")) as { seen: string[]; milestones?: boolean };
+
+    return { seen: new Set(saved.seen), milestones: saved.milestones === true };
   } catch {
-    return new Set();
+    return { seen: new Set(), milestones: false };
   }
+}
+
+function writeSeen(repoId: string, seen: Set<string>): void {
+  writeFileSync(seenFile(repoId), JSON.stringify({ milestones: true, seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
 }
 
 /** What waits now that was not said before, every open task in order. */
@@ -216,6 +226,7 @@ export function milestonesOf(dir: string): { at: string; milestone: string; deta
 
     if (e.event === "judged") {
       const open = [
+        typeof e.criteria === "number" && `${e.criteria - count(e.notMet) - count(e.unverifiable)} of ${e.criteria} criteria met`,
         count(e.notMet) > 0 && `${count(e.notMet)} not met`,
         count(e.unverifiable) > 0 && `${count(e.unverifiable)} unverifiable`,
       ].filter(Boolean);
@@ -307,13 +318,20 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
   const deadline = Date.now() + opts.timeout * 1000;
 
   for (;;) {
-    const seen = readSeen(repoId);
+    const { seen, milestones } = readSeen(repoId);
+
+    // The first wait: the milestones of tasks open before it (or before lathe said milestones) are history, not news.
+    if (!milestones) {
+      newMilestones(repoId, seen).forEach((m) => seen.add(m.key));
+      writeSeen(repoId, seen);
+    }
+
     const found = newWaits(repoId, seen);
     const steps = newMilestones(repoId, seen);
 
     if (found.length > 0 || steps.length > 0) {
       [...found, ...steps].forEach((w) => seen.add(w.key));
-      writeFileSync(seenFile(repoId), JSON.stringify({ seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
+      writeSeen(repoId, seen);
 
       const waits: Waiting[] = found.map((w) => {
         const report = w.reason === "built" ? readReport(w.dir) : undefined;
@@ -583,34 +601,52 @@ export function publishPending(
     return done({ publication: p.n, refused: reason, ...sent });
   }
 
-  if (opts.approve === undefined)
-    return act(
-      `preview: show this exact text to the user, and publish it only after their OK`,
-      `after the user's OK: lth work publish ${issue} ${n} --approve ${p.hash}; or turn it down: lth work publish ${issue} ${n} --reject --file <why>`,
-      { publication: p },
-    );
-
-  if (opts.approve !== p.hash)
+  if (opts.approve !== undefined && opts.approve !== p.hash)
     return act(`that is not the hash of publication ${n}`, `show its preview again: lth work publish ${issue} ${n}`, { publication: p });
 
-  // Published from the text the user saw, through the same checks as any publication.
+  // From the text the user sees, through the same checks as any publication, run here: the scanner, and
+  // the second review on the preview.
   const body = bodyFileOf(dir, p.n);
 
   writeFileSync(body, p.text, { mode: 0o600 });
 
-  const r =
-    p.kind === "comment"
-      ? publishComment(tracker(), p.issue!, body, opts.approve, cwd, home, ask, p.mentions ?? [])
-      : publishIssue(
-          tracker(),
-          { title: p.title!, file: body, labels: p.labels ?? [], assignees: p.assignees ?? [] },
-          opts.approve,
-          cwd,
-          home,
-          ask,
-        );
+  let r: Result;
 
-  rmSync(body, { force: true });
+  try {
+    r =
+      p.kind === "comment"
+        ? publishComment(tracker(), p.issue!, body, opts.approve, cwd, home, ask, p.mentions ?? [])
+        : publishIssue(
+            tracker(),
+            { title: p.title!, file: body, labels: p.labels ?? [], assignees: p.assignees ?? [] },
+            opts.approve,
+            cwd,
+            home,
+            ask,
+          );
+  } finally {
+    rmSync(body, { force: true });
+  }
+
+  if (opts.approve === undefined) {
+    const hash = (r.data as { hash?: unknown } | undefined)?.hash;
+
+    // A preview that stopped (a finding, a label gone) is said as it is; one whose hash moved (another tracker) too.
+    if (typeof hash !== "string") return r;
+
+    if (hash !== p.hash)
+      return act(
+        `publication ${n} would publish to another tracker or repo than its session asked for: its hash changed`,
+        `turn it down with lth work publish ${issue} ${n} --reject --file <why>, and its session asks again`,
+        r.data,
+      );
+
+    return act(
+      `${r.error ?? "preview"} (publication ${n} of task ${issue})`,
+      `after the user's OK: lth work publish ${issue} ${n} --approve ${p.hash}; or turn it down: lth work publish ${issue} ${n} --reject --file <why>`,
+      r.data,
+    );
+  }
 
   if (r.code !== 0) return r;
 
