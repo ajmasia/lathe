@@ -302,11 +302,11 @@ export function removeWorktree(
   }
 
   // What `lth work open` started there goes first: nothing is left running in a folder that is gone.
-  const session = stopSession(dir, task.worktree);
+  const { session, stopped } = stopSession(dir, task.worktree);
   const window = closeWindow(issue, task.worktree);
 
   // Recorded now: a removal that fails next still leaves what was stopped in the task's log.
-  appendEvent(dir, { event: "session-closed", session, window });
+  appendEvent(dir, { event: "session-closed", session, window, ...(stopped.length > 0 ? { stopped } : {}) });
 
   // From the repo's own checkout: run from inside the worktree, removing it would leave no folder to run in.
   const main = mainWorktree(cwd) ?? cwd;
@@ -389,18 +389,22 @@ function runsInside(pid: number): boolean {
 
 type SessionEnd = "stopped" | "not running" | "none" | "not the task's" | "left: lth runs in it";
 
+/** What a recorded session came to, and the pids of the members of its group stopped after its leader had ended. */
+type Stop = { end: SessionEnd; stopped: number[]; unchecked?: boolean };
+
 /**
  * Stops every background session `lth work open` recorded for the task that still runs, each with its
  * whole group. Where the system says a process's folder (Linux), one that runs elsewhere is not the
- * task's (its pid was reused) and is left alone; so is a session lth itself runs in.
+ * task's (its pid was reused) and is left alone; so is a session lth itself runs in. A session whose
+ * leader has ended leaves the members of its group that still run in the worktree stopped too.
  */
-function stopSession(dir: string, worktree: string): SessionEnd {
+function stopSession(dir: string, worktree: string): { session: string; stopped: number[] } {
   let log: string;
 
   try {
     log = readFileSync(taskFiles(dir).events, "utf8");
   } catch {
-    return "none";
+    return { session: "none", stopped: [] };
   }
 
   const pids = new Set<number>();
@@ -416,18 +420,68 @@ function stopSession(dir: string, worktree: string): SessionEnd {
     }
   }
 
-  if (pids.size === 0) return "none";
+  if (pids.size === 0) return { session: "none", stopped: [] };
 
-  const ends = [...pids].map((pid) => stopOne(pid, worktree));
+  const stops = [...pids].map((pid) => stopOne(pid, worktree));
+  const ends = stops.map((s) => s.end);
+  const stopped = stops.flatMap((s) => s.stopped);
 
   // What the user most needs to hear first: one left running beats one stopped.
-  for (const end of ["left: lth runs in it", "stopped", "not the task's", "not running"] as const) if (ends.includes(end)) return end;
+  const end = (["left: lth runs in it", "stopped", "not the task's", "not running"] as const).find((e) => ends.includes(e)) ?? "none";
 
-  return "none";
+  if (stopped.length > 0) return { session: `${end}; stopped ${stopped.length} left in its group`, stopped };
+
+  if (stops.some((s) => s.unchecked)) return { session: `${end}; members: not checked on ${process.platform}`, stopped };
+
+  return { session: end, stopped };
 }
 
-function stopOne(pid: number, worktree: string): SessionEnd {
-  if (!alive(pid)) return "not running";
+/** Sends `sig` to the process, or to its whole group when `group`; one gone already is no error. */
+function signal(pid: number, sig: NodeJS.Signals, group = false) {
+  try {
+    process.kill(group ? -pid : pid, sig);
+  } catch {
+    if (!group) return;
+
+    try {
+      process.kill(pid, sig);
+    } catch {
+      // Gone between the two calls.
+    }
+  }
+}
+
+/** Waits up to three seconds for every process given to end. */
+function waitEnded(pids: number[]) {
+  const until = Date.now() + 3000;
+
+  while (pids.some(alive) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+}
+
+/** The processes of group `pgrp` that still run with their folder inside `worktree`, from /proc. */
+function membersIn(pgrp: number, worktree: string): number[] {
+  let entries: string[];
+
+  try {
+    entries = readdirSync("/proc").filter((e) => /^\d+$/.test(e));
+  } catch {
+    return [];
+  }
+
+  return entries
+    .map(Number)
+    .filter((pid) => pid !== process.pid && procStat(pid)?.pgrp === pgrp && alive(pid))
+    .filter((pid) => {
+      try {
+        return inFolder(readlinkSync(`/proc/${pid}/cwd`), worktree);
+      } catch {
+        return false;
+      }
+    });
+}
+
+function stopOne(pid: number, worktree: string): Stop {
+  if (!alive(pid)) return stopMembers(pid, worktree);
 
   if (existsSync("/proc/self")) {
     let folder: string;
@@ -435,36 +489,44 @@ function stopOne(pid: number, worktree: string): SessionEnd {
     try {
       folder = readlinkSync(`/proc/${pid}/cwd`);
     } catch {
-      return alive(pid) ? "not the task's" : "not running";
+      return alive(pid) ? { end: "not the task's", stopped: [] } : stopMembers(pid, worktree);
     }
 
-    if (!inFolder(folder, worktree)) return "not the task's";
+    if (!inFolder(folder, worktree)) return { end: "not the task's", stopped: [] };
   }
 
-  if (runsInside(pid)) return "left: lth runs in it";
+  if (runsInside(pid)) return { end: "left: lth runs in it", stopped: [] };
 
-  const signal = (sig: NodeJS.Signals) => {
-    try {
-      process.kill(-pid, sig);
-    } catch {
-      try {
-        process.kill(pid, sig);
-      } catch {
-        // Gone between the two calls.
-      }
-    }
-  };
-
-  signal("SIGTERM");
-
-  const until = Date.now() + 3000;
-
-  while (alive(pid) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  signal(pid, "SIGTERM", true);
+  waitEnded([pid]);
 
   // The launcher started it detached, so its pid is its group's: what it started and survived SIGTERM goes too.
-  signal("SIGKILL");
+  signal(pid, "SIGKILL", true);
 
-  return "stopped";
+  return { end: "stopped", stopped: [] };
+}
+
+/**
+ * A session whose leader has ended: the members of its group (its pid, as it was started detached) that
+ * still run inside the worktree are stopped, SIGTERM then SIGKILL; one elsewhere is left. Only Linux says
+ * a process's group and folder from /proc: elsewhere the members are not checked, and that is said.
+ */
+function stopMembers(pgrp: number, worktree: string): Stop {
+  if (!existsSync("/proc/self")) return { end: "not running", stopped: [], unchecked: true };
+
+  if (procStat(process.pid)?.pgrp === pgrp) return { end: "left: lth runs in it", stopped: [] };
+
+  const members = membersIn(pgrp, worktree);
+
+  if (members.length === 0) return { end: "not running", stopped: [] };
+
+  for (const m of members) signal(m, "SIGTERM");
+
+  waitEnded(members);
+
+  for (const m of members) if (alive(m)) signal(m, "SIGKILL");
+
+  return { end: "not running", stopped: members };
 }
 
 /**

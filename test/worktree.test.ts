@@ -547,6 +547,82 @@ test("lth work done stops every background session the task was opened with, not
   assert.deepEqual(pids.filter(running), [], "both sessions");
 });
 
+test(
+  "lth work done stops what an ended session left in its group inside the worktree, leaves what runs elsewhere, and says so",
+  { skip: !existsSync("/proc/self") },
+  (t) => {
+    const { home, start, open, remove, toDone } = setup(t);
+    const inside = join(home, "inside.pid");
+    const outside = join(home, "outside.pid");
+
+    // An agent that ends at once, leaving one process in the worktree that ignores SIGTERM and one elsewhere.
+    writeFileSync(
+      join(process.env.PATH!.split(":")[0]!, "claude"),
+      `#!/bin/sh\n'${process.execPath}' -e 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)' &\necho $! > '${inside}'\n(cd '${home}' && exec sleep 60) &\necho $! > '${outside}'\n`,
+      { mode: 0o755 },
+    );
+    start("6", { worktree: true });
+    open("6", "background");
+    toDone("6");
+
+    const events = join(taskDir(REPO_ID, "6"), "events.jsonl");
+    const leader = readFileSync(events, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("{"))
+      .map((l) => JSON.parse(l))
+      .find((e) => e.event === "opened").pid as number;
+
+    const running = (p: number) => {
+      try {
+        process.kill(p, 0);
+      } catch {
+        return false;
+      }
+
+      try {
+        return !/ Z /.test(readFileSync(`/proc/${p}/stat`, "utf8"));
+      } catch {
+        return true;
+      }
+    };
+
+    const until = Date.now() + 5000;
+
+    while ((!existsSync(outside) || running(leader)) && Date.now() < until)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+
+    const kept = Number(readFileSync(outside, "utf8"));
+    const left = Number(readFileSync(inside, "utf8"));
+
+    t.after(() => {
+      for (const p of [kept, left]) {
+        try {
+          process.kill(p, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    });
+    assert.ok(!running(leader), "the leader has ended");
+    assert.ok(running(left) && running(kept));
+
+    const r = remove("6");
+
+    assert.equal(r.code, 0, JSON.stringify(r));
+    assert.equal(r.data.session, "not running; stopped 1 left in its group");
+    assert.ok(!running(left), "the member in the worktree, even ignoring SIGTERM");
+    assert.ok(running(kept), "the member running elsewhere");
+
+    const closed = readFileSync(events, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("{"))
+      .map((l) => JSON.parse(l))
+      .find((e) => e.event === "session-closed");
+
+    assert.deepEqual(closed.stopped, [left]);
+  },
+);
+
 test("a recorded session pid now held by a process running elsewhere is left alone", { skip: !existsSync("/proc/self") }, (t) => {
   const { home, start, remove, toDone } = setup(t);
   const other = spawn("sleep", ["30"], { cwd: home, stdio: "ignore" });
