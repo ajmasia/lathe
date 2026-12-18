@@ -958,3 +958,46 @@ test("a quote of a command counts when the command the judge ran starts with it;
   assert.match(String(quoteProblem({ command: " ", output: "pass 3" }, repo, run)), /did not run/);
   assert.match(String(quoteProblem({ command: "npm test", output: "pass 99" }, repo, run)), /did not print that/);
 });
+
+test("a green run lth recorded on the judged HEAD counts as the suite passing; one on another HEAD, or a red one, is not used", (t) => {
+  const c = cycle(t);
+  const record = (fields: Record<string, unknown>) =>
+    writeFileSync(
+      join(c.dir(), "test-run.json"),
+      JSON.stringify({ head: c.head(), command: "node --test", exit: 0, summary: "ℹ pass 3\nℹ fail 0", at: "", ...fields }),
+    );
+  // A judge that runs no test itself and quotes the suite's output: only the recorded run printed it.
+  const skips = { FAKE_JUDGE_SKIP_TESTS: "1" };
+
+  c.built();
+  record({});
+
+  const used = c.judge(skips);
+
+  assert.equal(used.code, 0, JSON.stringify(used));
+  assert.deepEqual(used.data.ran, []);
+  assert.deepEqual(
+    used.data.criteria.map((x: { verdict: string }) => x.verdict),
+    ["met", "met"],
+  );
+  assert.equal(used.data.recorded.head, c.head(), "the verdict says the suite passed in that run");
+  assert.equal(c.inputs().at(-1).recorded.summary, "ℹ pass 3\nℹ fail 0", "the judge is told");
+
+  for (const [fields, why] of [
+    [{ head: "0".repeat(40) }, "another HEAD"],
+    [{ exit: 1 }, "a red run"],
+    [{ command: "npm test" }, "another command"],
+  ] as const) {
+    record(fields);
+
+    const r = c.judge(skips);
+
+    assert.equal(r.data.recorded, undefined, why);
+    assert.equal(c.inputs().at(-1).recorded, undefined, why);
+    assert.deepEqual(
+      r.data.criteria.map((x: { verdict: string }) => x.verdict),
+      ["unverifiable", "unverifiable"],
+      why,
+    );
+  }
+});
