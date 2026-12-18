@@ -36,3 +36,8 @@ going after it ended, which nothing recorded or stopped.
   hand-over and its permission mode for background and tmux sessions stand.
 - The orchestrating session's context grows with each subagent's hand-backs, not with their work.
 - A subagent ends with the orchestrating session; its task is resumed from lathe's state.
+- lathe's refusal to publish from a task session (ADR 0017) goes by the folder a command runs in. A
+  subagent's own folder is the main checkout, so that refusal holds only while it runs its commands in
+  the task's worktree, as its brief says. Like ADR 0017's guard, it is against mistakes (ADR 0003), not
+  a boundary: the orchestrating session itself, and anything it starts, runs with the user's
+  credentials.

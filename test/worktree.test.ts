@@ -986,3 +986,49 @@ test(
     assert.deepEqual(closed.left, [inside.pid]);
   },
 );
+
+test(
+  "lth work done leaves a process with a terminal of its own inside the worktree, and names it",
+  { skip: !existsSync("/proc/self") || spawnSync("script", ["-qc", "true", "/dev/null"]).status !== 0 },
+  (t) => {
+    const { home, worktrees, start, open, remove, toDone } = setup(t);
+    const wt = join(worktrees, "feat", "6-task-6");
+    const pidFile = join(home, "tty.pid");
+
+    start("6", { worktree: true });
+    open("6", "subagent");
+    toDone("6");
+
+    // The user's own program in the worktree: `script` gives it a terminal of its own.
+    const user = spawn(
+      "script",
+      [
+        "-qc",
+        `cd '${wt}' && exec '${process.execPath}' -e 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)' '${pidFile}'`,
+        "/dev/null",
+      ],
+      { detached: true, stdio: "ignore" },
+    );
+    const until = Date.now() + 5000;
+
+    while (!existsSync(pidFile) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+
+    const pid = Number(readFileSync(pidFile, "utf8"));
+
+    t.after(() => {
+      for (const p of [pid, user.pid!]) {
+        try {
+          process.kill(p, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    });
+
+    const r = remove("6");
+
+    assert.equal(r.code, 0, JSON.stringify(r));
+    assert.equal(r.data.processes, `left 1 with a terminal (${pid})`);
+    assert.equal(alive(pid), true, "the user's program keeps running");
+  },
+);
