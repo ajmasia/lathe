@@ -594,17 +594,17 @@ function ancestors(pid: number): number[] {
 
 /**
  * What the agent's session that runs lth started inside the worktree and still runs, whatever launcher
- * opened the task (ADR 0019: a subagent's leftovers descend from the agent's own process, and no group
- * lathe recorded holds them). On Linux they are stopped, SIGTERM then SIGKILL, except lth and its
+ * opened the task (ADR 0019): a subagent's leftovers carry that session, even once orphaned, and no
+ * group lathe recorded holds them. On Linux they are stopped, SIGTERM then SIGKILL, except lth and its
  * ancestors. Anything else running there (the user's shell, a tmux server, an editor's helpers) is left
  * and named; so is everything when lth runs outside an agent's session. Elsewhere nothing is checked.
  */
 function stopLeftInside(worktree: string, agent: AgentAdapter): { processes: string; stopped: number[]; kept: number[] } {
   if (!existsSync("/proc/self")) return { processes: `not checked on ${process.platform}`, stopped: [], kept: [] };
 
-  const session = ancestors(process.pid).find((p) => agent.isAgentProcess(p));
+  const session = agent.agentSession();
   const found = membersIn(undefined, worktree).filter((pid) => !isLthOrAncestor(pid));
-  const targets = session === undefined ? [] : found.filter((pid) => ancestors(pid).includes(session));
+  const targets = session === undefined ? [] : found.filter((pid) => agent.agentSession(pid) === session);
   const kept = found.filter((pid) => !targets.includes(pid));
 
   for (const pid of targets) signal(pid, "SIGTERM");

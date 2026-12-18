@@ -636,15 +636,19 @@ export const claude: AgentAdapter = {
     );
   },
 
-  isAgentProcess(pid) {
-    // Claude Code runs as `claude`, its own binary or a node script of that name; /proc says so on Linux.
-    try {
-      const [first, second] = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-      const name = (arg: string | undefined) => (arg ?? "").split("/").pop();
+  agentSession(pid) {
+    // Claude Code gives every command it runs CLAUDE_PID, its own process; a process keeps it even once
+    // orphaned. Read from /proc for another process (Linux), from lth's own environment otherwise.
+    if (pid === undefined) return process.env.CLAUDE_PID || undefined;
 
-      return name(first) === "claude" || (/^node(js)?$/.test(name(first) ?? "") && name(second) === "claude");
+    try {
+      const entry = readFileSync(`/proc/${pid}/environ`, "utf8")
+        .split("\0")
+        .find((e) => e.startsWith("CLAUDE_PID="));
+
+      return entry ? entry.slice("CLAUDE_PID=".length) || undefined : undefined;
     } catch {
-      return false;
+      return undefined;
     }
   },
 
