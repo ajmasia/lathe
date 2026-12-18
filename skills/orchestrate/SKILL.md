@@ -44,8 +44,8 @@ window or log to find out, and never send the user to it: what a task needs, the
     answer back (section 3).
   - `preview` with a `publication`: a comment or an issue the task's session wants published, already
     through the scanner. `lth work publish <id> <n>` previews it from here (the scanner and the
-    second review again): show the user its exact `text` (and an issue's title and labels, who it
-    notifies, the second review), then on their OK `lth work publish <id> <n> --approve <hash>`; if
+    second review again): show the user where it goes (a comment's issue, the tracker and repo), its
+    exact `text` (and an issue's title and labels, who it notifies, the second review), then on their OK `lth work publish <id> <n> --approve <hash>`; if
     they turn it down, their reason in a temporary file and
     `lth work publish <id> <n> --reject --file <file>`. Either way the result goes back to the session.
   - `preview` without one: the task's session raised a preview (an unblock): show it to the user and

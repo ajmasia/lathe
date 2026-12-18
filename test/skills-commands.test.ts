@@ -140,4 +140,5 @@ test("a task session publishes through lth comment and lth issue create; the orc
   assert.match(orchestrate, /`lth work publish <id> <n> --approve <hash>`/);
   assert.match(orchestrate, /`lth work publish <id> <n> --reject --file <file>`/);
   assert.match(orchestrate, /`progress`/, "milestones, apart from what waits");
+  assert.match(orchestrate, /where it goes/, "the user sees a comment's issue, tracker and repo before approving it");
 });
