@@ -13,6 +13,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   it now stops the members of the session's group that still run inside the worktree, SIGTERM then SIGKILL, and
   leaves any running elsewhere; `session` says how many it stopped, and the `session-closed` event records their
   pids. Elsewhere the members are not checked, and `session` says so.
+- A task's background session could end without building its task or handing anything over, and nothing told the
+  user (#121): its first message was only `lth resume <id>`. A session opened by `lth work open` (background or tmux)
+  now starts with a message the agent's adapter builds: resume the task, build it with the build skill, and no one is
+  attached, so it asks nothing and hands over as the skill says. A background session that ends with its task neither
+  built with a fresh report nor blocked, and with no open decision, preview or unread message, is returned once by
+  `lth status --wait` as `stalled`, naming its log, with the notification; the orchestrate skill says to tell the user
+  and take what they decide back with `lth work send`.
 - A criterion wrapped over several lines reached the work file, the judge and the light pass cut at its first line,
   and criteria the user reworded in their agreement were not used: the user's own issues took them from the issue's
   body only (#113). A line that continues a criterion is now part of it (an empty line, a list item or a heading ends

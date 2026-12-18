@@ -25,7 +25,7 @@ import type { Tracker } from "./contract.ts";
 import { appendEvent, moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
 import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
-type Reason = "built" | "blocked" | "decision" | "preview" | "unread";
+type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled";
 
 /** Where the user finds a task's session: its tmux window, its background session and log, or neither. */
 interface Where {
@@ -153,9 +153,10 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
 
   // A background session that ended before it read what was sent: nothing reads it until it is opened again.
   const opened = events.findLast((e) => e.event === "opened");
+  const ended = opened?.launcher === "background" && !(typeof opened.pid === "number" && alive(opened.pid));
   const pending = unread(dir);
 
-  if (opened?.launcher === "background" && pending.length > 0 && !(typeof opened.pid === "number" && alive(opened.pid)))
+  if (ended && pending.length > 0)
     found.push({
       reason: "unread",
       detail: `its session ended with ${pending.length} message(s) unread: lth work open ${task.issue} --launcher background`,
@@ -177,8 +178,20 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       publication: shown(p),
     });
 
+  // A background session that ended handing nothing over (no fresh report, no block, nothing to answer
+  // or read): nothing goes on until the user decides (#121). Said once per session.
+  if (ended && found.length === 0 && STALLS.includes(task.state))
+    found.push({
+      reason: "stalled",
+      detail: `its session ended with the task ${task.state} and nothing handed over: read its log ${join(dir, "session.log")}`,
+      key: `stalled:${String(opened.pid)}:${opened.at}`,
+    });
+
   return found;
 }
+
+/** The states a task's session works in: one that ends in them without handing anything over has stalled. */
+const STALLS = ["new", "aligned", "building", "built"];
 
 const seenFile = (repoId: string) => join(repoStateDir(repoId), "orchestrator.json");
 

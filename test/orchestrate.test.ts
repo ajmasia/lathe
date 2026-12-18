@@ -356,9 +356,65 @@ test("a background session that ended with an answer unread waits for the orches
   const r = o.wait();
 
   assert.equal(r.code, 0, JSON.stringify(r));
-  assert.equal(r.data.waits[0].reason, "unread");
+  assert.deepEqual(
+    r.data.waits.map((w: { reason: string }) => w.reason),
+    ["unread"],
+    "a message unread is what waits, not a stalled session",
+  );
   assert.match(r.data.waits[0].detail, /lth work open 6 --launcher background/);
   call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
+});
+
+test("a background session that ended with its task neither built nor blocked, and nothing to answer, is stalled once, naming its log (#121)", (t) => {
+  const o = orchestrator(t);
+  const reasons = () => o.waits().map((w: { issue: string; reason: string }) => [w.issue, w.reason]);
+  /** Its session ended: a pid that runs no more. */
+  const ended = (issue: string, pid = 2 ** 22 + 7) => appendEvent(o.dir(issue), { event: "opened", launcher: "background", pid });
+
+  o.start("6");
+  o.start("7");
+  o.open("6", "background");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  assert.deepEqual(reasons(), [], "its session still runs");
+
+  ended("6");
+
+  const r = o.wait();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.deepEqual(
+    r.data.waits.map((w: { reason: string }) => w.reason),
+    ["stalled"],
+  );
+  assert.equal(r.data.waits[0].where.log, join(o.dir("6"), "session.log"));
+  assert.ok(r.data.waits[0].detail.includes(join(o.dir("6"), "session.log")), "its detail names its log");
+  assert.equal(r.data.notified, true);
+  assert.match(o.notes(), /task 6 \(stalled/);
+  assert.deepEqual(reasons(), [], "said once per ended session");
+
+  // Opened again, and ended again without handing anything over: said again.
+  ended("6", 2 ** 22 + 9);
+  assert.deepEqual(reasons(), [["6", "stalled"]]);
+
+  // Built without a fresh report is not handed over either; with one, it is built, not stalled.
+  o.built("6");
+  ended("6", 2 ** 22 + 11);
+  assert.deepEqual(reasons(), [["6", "stalled"]]);
+  o.reported("6");
+  assert.deepEqual(reasons(), [["6", "built"]]);
+
+  // An open decision, or a block, is what it handed over: not stalled.
+  o.open("7", "background");
+  o.criteria("7");
+  o.move("7", "aligned", "building");
+  writeFileSync(join(o.dir("7"), "work.md"), "# 7\n\n## Decisions\n\n- [blocking] Ship to everyone?\n");
+  ended("7");
+  assert.deepEqual(reasons(), [["7", "decision"]]);
+  writeFileSync(join(o.dir("7"), "work.md"), "# 7\n");
+  o.move("7", "blocked");
+  ended("7", 2 ** 22 + 13);
+  assert.deepEqual(reasons(), [["7", "blocked"]]);
 });
 
 test("a built task without its own worktree is not reported: it has no task session to hand over from", (t) => {
