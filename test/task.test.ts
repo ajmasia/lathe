@@ -188,4 +188,8 @@ test("a ## line inside a fenced block of a section is not a heading", () => {
 
   assert.match(section(work, "Decisions"), /## What\nA bug\.\n```$/);
   assert.equal(section(work, "Summary"), "Done.");
+
+  const quoted = "## Decisions\n\n- [blocking] post this?\n\n```markdown\n## Summary\nquoted\n```\n\n## Summary\n\nThe real one.\n";
+
+  assert.equal(section(quoted, "Summary"), "The real one.", "a quoted heading does not start a section");
 });

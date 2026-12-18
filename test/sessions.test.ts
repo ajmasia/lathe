@@ -285,4 +285,9 @@ test("the pull request's draft keeps its own headings and ends at the work file'
 
   assert.equal(pullRequestOf(work), "feat(x): y\n\n## Problem\nCloses #6\n\n## Testing\nnpm test");
   assert.equal(pullRequestOf("## Summary\n\nx\n"), "");
+  assert.equal(
+    pullRequestOf("## Decisions\n\n```markdown\n## Pull request\nquoted\n```\n\n## Pull request\n\nfeat(x): z\n"),
+    "feat(x): z",
+    "a quoted heading is not the draft",
+  );
 });

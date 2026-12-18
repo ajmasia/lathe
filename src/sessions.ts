@@ -10,7 +10,7 @@ import { repoIdentity } from "./identity.ts";
 import { readVerdict } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { LENSES, readReview } from "./review.ts";
-import { appendEvent, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
+import { appendEvent, headingLines, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
 /** What a task session leaves for the orchestrating session when it ends at built. */
@@ -54,12 +54,13 @@ const WORK_SECTIONS = ["intent", "criteria", "evidence", "decisions", "next", "s
  */
 export function pullRequestOf(work: string): string {
   const lines = work.split(/\r?\n/);
-  const at = lines.findIndex((l) => l.trim().toLowerCase() === "## pull request");
+  const heading = headingLines(lines);
+  const at = lines.findIndex((l, i) => heading[i] && l.trim().toLowerCase() === "## pull request");
 
   if (at < 0) return "";
 
   const own = (l: string) => WORK_SECTIONS.includes(/^##\s+(.*)$/.exec(l)?.[1]?.trim().toLowerCase() ?? "");
-  const end = lines.findIndex((l, i) => i > at && own(l));
+  const end = lines.findIndex((l, i) => i > at && heading[i] && own(l));
 
   return lines
     .slice(at + 1, end < 0 ? undefined : end)

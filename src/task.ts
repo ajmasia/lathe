@@ -259,22 +259,33 @@ export function workTemplate(s: TaskState, criteria: string[]): string {
   ].join("\n");
 }
 
-/** One section of the work file, without its heading. */
-export function section(work: string, name: string): string {
-  const lines = work.split(/\r?\n/);
-  const at = lines.findIndex((l) => l.trim().toLowerCase() === `## ${name}`.toLowerCase());
-
-  if (at < 0) return "";
-
-  // A `##` line inside a fenced block (a text to publish, kept in the work file) is not a heading.
+/**
+ * Which of the work file's lines are `##` headings: a `##` line inside a fenced block (a text to
+ * publish, kept in the work file) is not one.
+ */
+export function headingLines(lines: string[]): boolean[] {
   let fenced = false;
-  const end = lines.findIndex((l, i) => {
-    if (i <= at) return false;
 
-    if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
+  return lines.map((l) => {
+    if (/^\s*(```|~~~)/.test(l)) {
+      fenced = !fenced;
+
+      return false;
+    }
 
     return !fenced && /^##\s/.test(l);
   });
+}
+
+/** One section of the work file, without its heading. */
+export function section(work: string, name: string): string {
+  const lines = work.split(/\r?\n/);
+  const heading = headingLines(lines);
+  const at = lines.findIndex((l, i) => heading[i] && l.trim().toLowerCase() === `## ${name}`.toLowerCase());
+
+  if (at < 0) return "";
+
+  const end = heading.findIndex((h, i) => i > at && h);
 
   // The template's placeholder lines say nothing yet; any other line is the agent's.
   return lines
