@@ -812,6 +812,15 @@ test("a task's session leaves a comment and an issue pending; the orchestrating 
   // The same publication asked twice is pending once.
   call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
 
+  // lth resume lists what is pending, by number and kind, never its hash: what a subagent's hand-back is checked against.
+  const resumed = call(() => resumeTask("6", o.repo));
+
+  assert.deepEqual(resumed.data.pending, [
+    { n: 1, kind: "comment" },
+    { n: 2, kind: "issue" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(resumed.data.pending), /[0-9a-f]{64}/);
+
   const previews = o.wait().data.waits.filter((w: { reason: string }) => w.reason === "preview");
 
   assert.equal(previews.length, 2, JSON.stringify(previews));

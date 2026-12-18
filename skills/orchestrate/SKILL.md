@@ -34,12 +34,12 @@ A subagent ends with a status: `BUILT`, `DECISION` or `BLOCKED`, and a short sum
 the way; lathe's state decides. Before acting on it, check it with `lth resume <id>` and
 `lth work report <id>`: the state, the report sealed with the branch's HEAD, the open decisions.
 
+- `pending` in `lth resume <id>`: what it left to publish; show each with `lth work publish <id> <n>`.
 - `BUILT` with a fresh report: tell the user what was done, then deliver it (section 4).
 - `DECISION` or `BLOCKED`: show the user what `lth resume <id>` and the work file's `## Decisions` say,
   with your proposal; take the answer back by continuing that subagent with a message, which keeps its
   context, and wait for its next hand-back.
-- A rebase, or a report gone stale: continue the subagent with a message saying what changed and
-  what to run again (the judge, both lenses, the report).
+- A rebase or a stale report: continue it with a message saying what changed and what to run again.
 - A subagent this session no longer has (it ended with an earlier session): `lth status` shows the
   task's launcher; open it again with `lth work open <id>` and start a new subagent with the brief. It
   resumes from lathe's state.

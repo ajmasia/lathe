@@ -157,6 +157,7 @@ test("the orchestrate skill builds one task alone itself and tasks in parallel a
   assert.match(start, /background subagent with that brief/);
   assert.match(handBack, /`lth resume <id>` and\s+`lth work report <id>`/, "checked with lth before acting");
   assert.match(handBack, /continuing that subagent with a message/);
+  assert.match(handBack, /`pending`[\s\S]*`lth work publish <id> <n>`/, "what it left to publish is shown to the user");
   assert.match(handBack, /rebase/);
   assert.match(handBack, /stale/);
   assert.match(handBack, /no longer has[\s\S]*`lth work open <id>`/, "a lost subagent opened again from lathe's state");

@@ -29,6 +29,7 @@ import { addWorktree, checkLimit, overlaps, pickPort, prepare } from "./worktree
 import { vaultProblem, wikiIndex } from "./vault.ts";
 import { markRead, unread } from "./orchestrate.ts";
 import { taskSessionOf } from "./sessions.ts";
+import { publications } from "./publications.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -396,6 +397,9 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
   const wiki = wikiIndex(cwd);
   const vaultUnusable = vaultProblem(cwd);
   const inbox = unread(dir);
+  const pending = publications(dir)
+    .filter((p) => p.status === "pending")
+    .map((p) => ({ n: p.n, kind: p.kind }));
 
   // Read in the task's own session (one opened again to read it), it is read: lth work wait does not give it again.
   if (inbox.length > 0 && taskSessionOf(cwd) === id) markRead(dir, inbox.at(-1)!.n);
@@ -418,5 +422,7 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
     ...(vaultUnusable ? { vault: vaultUnusable } : {}),
     // What the orchestrating session sent and the task's session has not read: lth work wait reads it.
     ...(inbox.length > 0 ? { inbox } : {}),
+    // What the task's session left pending to publish, by number and kind, never its hash (#119, ADR 0019).
+    ...(pending.length > 0 ? { pending } : {}),
   });
 }
