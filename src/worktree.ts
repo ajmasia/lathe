@@ -336,13 +336,9 @@ export function removeWorktree(
 
   // Nothing is removed from under what still runs there: it is named, and only the user stops what is not this session's.
   if (left.running.length > 0) {
-    const ours = left.running.some((r) => r.ours);
-
     throw new LthError(
       `${left.running.length} process(es) still run in the worktree of ${issue}: ${left.running.map((r) => `${r.pid} ${r.command}`).join("; ")}`,
-      ours && !stop
-        ? `stop what this session started there with lth work done ${issue} --stop; anything else is the user's to stop`
-        : "they were not started by this session: the user stops them, then lth work done again",
+      leftHint(issue, left.running, stop),
       3,
       { running: left.running, processes: left.processes },
     );
@@ -605,6 +601,19 @@ function ancestors(pid: number): number[] {
   }
 
   return chain;
+}
+
+/** What to do about the processes left in a worktree: this session's with --stop, anyone else's by the user. */
+export function leftHint(issue: string, running: { pid: number; ours: boolean }[], stop: boolean): string {
+  const ours = running.filter((r) => r.ours).map((r) => r.pid);
+  const theirs = running.some((r) => !r.ours) ? "; anything else was not started by this session: the user stops it" : "";
+
+  if (ours.length > 0 && !stop) return `stop what this session started there with lth work done ${issue} --stop${theirs}`;
+
+  if (ours.length > 0)
+    return `this session's survived --stop: ${ours.join(", ")}; look at them, then lth work done ${issue} again${theirs}`;
+
+  return `they were not started by this session: the user stops them, then lth work done ${issue} again`;
 }
 
 /** A process still running inside a task's worktree: whether the agent's session running lth started it. */

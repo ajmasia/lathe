@@ -12,7 +12,7 @@ import { done } from "../src/output.ts";
 import { board } from "../src/status.ts";
 import { taskDir } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
-import { alive, openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
+import { alive, leftHint, openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
 import { ask, call, memHub, REPO_ID, useHome } from "./harness.ts";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
@@ -1073,4 +1073,18 @@ test("the subagent's brief quotes the worktree in the commands it gives, so a pa
 
   assert.ok(brief.includes(`cd '${worktree}' && `), brief);
   assert.ok(brief.includes(`git -C '${worktree}' `), brief);
+});
+
+test("what lth work done says of the processes left in a worktree follows whose they are", () => {
+  const ours = { pid: 11, command: "vitest", ours: true };
+  const theirs = { pid: 12, command: "tmux", ours: false };
+
+  assert.match(leftHint("6", [ours], false), /lth work done 6 --stop/);
+  assert.match(
+    leftHint("6", [ours], true),
+    /this session's survived --stop: 11/,
+    "one of ours that outlived SIGKILL is not called the user's",
+  );
+  assert.match(leftHint("6", [theirs], true), /not started by this session/);
+  assert.doesNotMatch(leftHint("6", [theirs], true), /--stop/);
 });
