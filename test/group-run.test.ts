@@ -76,11 +76,18 @@ function processState(pid: number): string {
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-  test(`a runner stopped by ${signal} before the group starts handles it: its handlers come first`, async () => {
+  test(`a runner stopped by ${signal} before the group starts handles it: its handlers come first`, async (t) => {
     const runner = spawn(process.execPath, ["--import", READING, RUNNER, "10000", "sh", "-c", "exit 0"], {
       stdio: ["pipe", "ignore", "ignore", "pipe"],
     });
     const exited = new Promise<number | null>((done) => runner.on("exit", (code) => done(code)));
+
+    // A failed test leaves nothing running to hold the test file open.
+    t.after(() => {
+      runner.kill("SIGKILL");
+      runner.stdin?.destroy();
+      runner.stdio[3]!.destroy();
+    });
 
     // Its input stays open: the runner waits on it and has not started the group.
     const reading = await within(
@@ -91,7 +98,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     assert.equal(reading, true, "the runner exited before it read its input");
     runner.kill(signal);
 
-    assert.equal(await exited, 128 + os.constants.signals[signal]);
+    assert.equal(await within(exited, "the runner to exit"), 128 + os.constants.signals[signal]);
   });
 
   test(`a runner stopped by ${signal} as soon as the group starts stops the group first: it writes nothing later`, async (t) => {
@@ -102,6 +109,19 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
       cwd: dir,
       stdio: ["pipe", "ignore", "ignore"],
     });
+    let pid: number | undefined;
+
+    // A failed test leaves nothing running to hold the test file open, nor to write later.
+    t.after(() => {
+      runner.kill("SIGKILL");
+
+      try {
+        if (pid !== undefined) process.kill(-pid, "SIGKILL");
+      } catch {
+        // The group is gone already.
+      }
+    });
+
     let gone = false;
     const exited = new Promise<number | null>((done) =>
       runner.on("exit", (code) => {
@@ -116,14 +136,14 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     await until(() => gone || (existsSync(ready) && readFileSync(ready, "utf8").endsWith("\n")), "the ready file");
     assert.equal(gone, false, "the runner exited before the command started");
 
-    const pid = Number(readFileSync(ready, "utf8"));
+    pid = Number(readFileSync(ready, "utf8"));
 
     runner.kill(signal);
 
-    assert.equal(await exited, 128 + os.constants.signals[signal]);
+    assert.equal(await within(exited, "the runner to exit"), 128 + os.constants.signals[signal]);
 
     // Once the command no longer runs, it can write nothing: one left running would write first.
-    await until(() => !running(pid), "the command to be gone");
+    await until(() => !running(pid!), "the command to be gone");
 
     assert.equal(existsSync(late), false);
   });
