@@ -143,8 +143,16 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
   const behind = behindBase(cwd, task.base);
 
   const sha = git(cwd, "rev-parse", task.branch).out;
+  const answered = answeredRed(dir, sha);
 
-  appendEvent(dir, { event: "pushed", branch: task.branch, sha, force, behind });
+  appendEvent(dir, {
+    event: "pushed",
+    branch: task.branch,
+    sha,
+    force,
+    behind,
+    ...(answered ? { attempt: attemptsOf(dir) + 1, answers: answered } : {}),
+  });
 
   return done({
     task: moved,
@@ -154,6 +162,52 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
     ...(behind ? { note: `${task.branch} is ${behind} commit(s) behind ${task.base}: rebase on it before the pull request merges` } : {}),
     ...(warning ? { warning } : {}),
   });
+}
+
+/** How many pushes answering a red CI the deliver loop takes before the task goes to the user. */
+export const CI_ATTEMPTS = 3;
+
+/** The causes of a red CI a push answers as an attempt: a rebase onto the base, or a fix of the change. */
+const ATTEMPTED = ["stale-base", "unknown"];
+
+/** The task's event log, oldest first; empty when there is none yet. */
+function eventsOf(dir: string): Record<string, unknown>[] {
+  try {
+    return readFileSync(taskFiles(dir).events, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The cause of the red a push of `sha` answers, when it is an attempt: the commit pushed before it settled
+ * red for a stale base or for the change itself. Pushing the same commit again answers nothing.
+ */
+function answeredRed(dir: string, sha: string): string | undefined {
+  const events = eventsOf(dir);
+  const before = events.filter((e) => e.event === "pushed" && typeof e.sha === "string" && e.sha !== sha).at(-1);
+
+  if (!before || events.some((e) => e.event === "pushed" && e.sha === sha)) return undefined;
+
+  const red = events.find((e) => e.event === "ci" && e.sha === before.sha && e.state === "failing");
+
+  return red && ATTEMPTED.includes(String(red.cause)) ? String(red.cause) : undefined;
+}
+
+/** The attempts of the current CI loop: the last one recorded since CI was last green. */
+function attemptsOf(dir: string): number {
+  let attempts = 0;
+
+  for (const e of eventsOf(dir)) {
+    if (e.event === "ci" && e.state === "green") attempts = 0;
+
+    if (e.event === "pushed" && typeof e.attempt === "number") attempts = e.attempt;
+  }
+
+  return attempts;
 }
 
 /** lathe's pull request shape: a Conventional Commits title and these sections, in its description. */
@@ -628,10 +682,17 @@ export function prChecks(
               hint: `ran again moments ago, the forge may still show the old failure: lth pr checks ${task.issue} --wait`,
             }
           : classify(base, failing, rerunDone, task.issue);
+        const attempts = attemptsOf(dir);
+        // Rebases and fixes share one limit: past it, neither is tried again (#106).
+        const spent = attempts >= CI_ATTEMPTS && ATTEMPTED.includes(cause);
 
         if (!starting) settledCi(dir, pr.headSha, state, checks, cause);
 
-        return act("CI is failing", hint, { ...data, base, rerun: rerunDone, cause });
+        return act(
+          "CI is failing",
+          spent ? `${attempts} attempts did not turn CI green: hand it to the user instead of rebasing or fixing again` : hint,
+          { ...data, base, rerun: rerunDone, cause, attempts },
+        );
       }
 
       const hints: Record<Exclude<CiState, "green" | "failing">, string> = {
@@ -672,16 +733,9 @@ const RERUN_GRACE_MS = 120_000;
 
 /** When the commit's failure was last run again, in ms since the epoch; 0 when it never was. */
 function rerunAt(dir: string, sha: string): number {
-  try {
-    return readFileSync(taskFiles(dir).events, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as { event?: string; sha?: string; at?: string })
-      .filter((e) => e.event === "ci-rerun" && e.sha === sha)
-      .reduce((latest, e) => Math.max(latest, Date.parse(e.at ?? "") || 0), 0);
-  } catch {
-    return 0;
-  }
+  return eventsOf(dir)
+    .filter((e) => e.event === "ci-rerun" && e.sha === sha)
+    .reduce((latest, e) => Math.max(latest, Date.parse(String(e.at ?? "")) || 0), 0);
 }
 
 /** Starts a failure's failed jobs again, once per commit, recorded in the task's log. */
@@ -711,18 +765,7 @@ function rerun(forge: Forge, dir: string, issue: string, sha: string, state: CiS
 
 /** Whether the task's log already holds an event with these fields. */
 function logged(dir: string, match: Record<string, unknown>): boolean {
-  try {
-    return readFileSync(taskFiles(dir).events, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .some((line) => {
-        const e = JSON.parse(line) as Record<string, unknown>;
-
-        return Object.entries(match).every(([k, v]) => e[k] === v);
-      });
-  } catch {
-    return false;
-  }
+  return eventsOf(dir).some((e) => Object.entries(match).every(([k, v]) => e[k] === v));
 }
 
 /** The closing note with the pull request's link, written in the task's folder; the link is added only when missing. */

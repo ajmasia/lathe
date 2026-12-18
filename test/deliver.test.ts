@@ -685,6 +685,75 @@ test("lth pr checks says, with a failure, that the branch is behind its base: up
   assert.match(r.hint!, /fix nothing/);
 });
 
+/** The pull request's commit red for `cause`, read by lth pr checks, then a new commit pushed in answer to it. */
+function answerRed(c: ReturnType<typeof inReview>, cause: "stale-base" | "unknown" | "red-on-base", n: number) {
+  const head = c.mem.pulls[0]!.headSha;
+  const base = "c".repeat(40);
+
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+  c.mem.checks[base] = cause === "red-on-base" ? [{ name: "test", state: "failure" }] : [];
+  c.mem.bases.main = { baseSha: base, behindBy: cause === "stale-base" ? 1 : 0 };
+  assert.equal(c.checks().data.cause, cause);
+
+  c.commit(`answer-${n}.txt`, `${n}\n`);
+  assert.equal(c.push().code, 0);
+  c.mem.pulls[0]!.headSha = c.head();
+}
+
+/** The task's `pushed` events, in order. */
+const pushes = (c: ReturnType<typeof inReview>) =>
+  c
+    .events()
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .filter((e) => e.event === "pushed");
+
+test("a push that answers a stale-base or a failure of the change is an attempt, recorded with what it answers", (t) => {
+  const c = inReview(t);
+
+  answerRed(c, "stale-base", 1);
+  answerRed(c, "red-on-base", 2);
+  answerRed(c, "unknown", 3);
+
+  const [first, rebase, notOurs, fix] = pushes(c);
+
+  assert.equal(first!.attempt, undefined, "the pull request's first commit is no attempt");
+  assert.equal(rebase!.attempt, 1);
+  assert.equal(rebase!.answers, "stale-base");
+  assert.equal(notOurs!.attempt, undefined, "red on the base too is the user's, not an attempt");
+  assert.equal(fix!.attempt, 2);
+  assert.equal(fix!.answers, "unknown");
+});
+
+test("after three attempts that did not turn CI green, lth pr checks hands the task to the user; a green starts again", (t) => {
+  const c = inReview(t);
+
+  for (const n of [1, 2, 3]) answerRed(c, "stale-base", n);
+
+  const head = c.mem.pulls[0]!.headSha;
+
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+
+  const r = c.checks();
+
+  assert.equal(r.code, 3);
+  assert.equal(r.data.cause, "stale-base");
+  assert.equal(r.data.attempts, 3);
+  assert.match(r.hint!, /hand it to the user/);
+  assert.doesNotMatch(r.hint!, /update it onto/);
+
+  // Green on a later commit: the next red starts a new loop.
+  c.commit("green.txt", "g\n");
+  c.push();
+  c.mem.pulls[0]!.headSha = c.head();
+  c.mem.checks[c.head()] = [{ name: "test", state: "success" }];
+  assert.equal(c.checks().code, 0);
+
+  answerRed(c, "stale-base", 4);
+  assert.equal(pushes(c).at(-1)!.attempt, 1);
+});
+
 test("lth pr checks says which failing checks are red on the base's last commit too: not this change's", (t) => {
   const c = inReview(t);
   const head = c.mem.pulls[0]!.headSha;
