@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- `lth work done` stopped a task's background session only while its leader ran: once the agent had ended, what it
+  had started in its group (a dev server, a watcher) kept running in a worktree about to be removed (#108). On Linux
+  it now stops the members of the session's group that still run inside the worktree, SIGTERM then SIGKILL, and
+  leaves any running elsewhere; `session` says how many it stopped, and the `session-closed` event records their
+  pids. Elsewhere the members are not checked, and `session` says so.
 - A criterion wrapped over several lines reached the work file, the judge and the light pass cut at its first line,
   and criteria the user reworded in their agreement were not used: the user's own issues took them from the issue's
   body only (#113). A line that continues a criterion is now part of it (an empty line, a list item or a heading ends
