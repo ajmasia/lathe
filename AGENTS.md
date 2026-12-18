@@ -36,9 +36,11 @@ level:
 - `lth-build` builds it tests first, with evidence per criterion, then runs the judge and the review.
 - `lth-deliver` pushes through the scanner, opens the pull request through the user's preview,
   follows CI and closes the task after the user merges.
-- `lth-orchestrate` runs the orchestrating session in the main checkout (ADR 0017): it starts tasks in
-  their own worktree and session on the user's word, waits on them with `lth status --wait`, takes
-  answers and CI failures back with `lth work send`, and delivers each built task.
+- `lth-orchestrate` runs the orchestrating session in the main checkout, the only session the user talks
+  to (ADR 0017, ADR 0018): it aligns each task with the grill, starts it on the user's word in its own
+  worktree and background session, waits on it with `lth status --wait`, brings the user every question
+  and preview, takes answers and CI failures back with `lth work send`, and delivers each built task
+  from the summary its session hands over.
 - `lth resume <issue>` gives a task's state, criteria, evidence and next step; `lth status` lists
   every task.
 
