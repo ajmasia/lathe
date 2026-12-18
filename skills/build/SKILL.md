@@ -63,8 +63,8 @@ command and records the run on HEAD, outside the repo), fix what it finds, then 
 
 ## 4. The judge
 
-Once both lenses pass on the commit that goes to the pull request: `lth test <id>`, then `lth judge <id>`.
-It answers per criterion in a clean context, taking that green run on the same commit as the suite passing.
+Run it once both lenses pass on the same commit, the one that goes to the pull request: `lth test <id>`,
+then `lth judge <id>`. It answers per criterion in a clean context, and takes that green run as the suite.
 
 - Exit 0: every criterion is met.
 - `not met`: fix it with a test, commit, then both lenses and the judge again (section 3, then this).
