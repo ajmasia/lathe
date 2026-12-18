@@ -136,13 +136,14 @@ test("the build and deliver skills, followed in order, take an aligned task to a
   assert.match(run("work", "done", "6").json.error ?? "", /no worktree/);
 });
 
-test("a CI failure this change caused goes back through build, the judge and the review, to the same pull request", (t) => {
+test("a CI failure this change caused goes back through build, the review and the judge, to the same pull request", (t) => {
   const c = cycle(t);
 
-  const judgeAndReview = () => {
-    assert.equal(c.judge().code, 0);
-
+  // Both lenses, then the judge, as the fix loop says.
+  const reviewAndJudge = () => {
     for (const lens of ["code", "security"] as const) assert.equal(c.review(lens).code, 0, lens);
+
+    assert.equal(c.judge().code, 0);
   };
 
   c.ready();
@@ -153,9 +154,13 @@ test("a CI failure this change caused goes back through build, the judge and the
 
   // The deliver skill's steps for a failure, in the order it names them.
   const ci = text.slice(text.indexOf("`failing`"));
-  const steps = ["lth work move <id> building", "lth work move <id> built", "lth work push", "lth pr create"].map((s) =>
-    ci.indexOf("`" + s),
-  );
+  const steps = [
+    "lth work move <id> building",
+    "lth work move <id> built",
+    "both lenses, then the judge",
+    "lth work push",
+    "lth pr create",
+  ].map((s) => ci.replace(/\s+/g, " ").indexOf(s.startsWith("lth") ? "`" + s : s));
 
   assert.ok(
     steps.every((i) => i >= 0),
@@ -173,7 +178,7 @@ test("a CI failure this change caused goes back through build, the judge and the
   c.commit("a.txt", "hello again\n", "fix(forge): what CI found");
 
   assert.equal(c.move("6", "built").code, 0);
-  judgeAndReview();
+  reviewAndJudge();
   assert.equal(c.push().code, 0);
 
   const again = c.pr();
