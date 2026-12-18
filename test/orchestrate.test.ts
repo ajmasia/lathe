@@ -7,7 +7,8 @@ import { claude } from "../src/agent/claude.ts";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { createPr, pushTask } from "../src/deliver.ts";
-import { notify, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
+import { notify, publishPending, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
+import { commentFrom, issueCreateFrom } from "../src/publications.ts";
 import { done } from "../src/output.ts";
 import { reportTask } from "../src/sessions.ts";
 import { appendEvent } from "../src/task.ts";
@@ -689,4 +690,132 @@ test("end to end: two tasks from the orchestrator, one built and delivered, one 
 
   assert.equal(removed.data.window, "closed");
   assert.match(readFileSync(o.tmuxLog, "utf8"), /kill-window -t @1/);
+});
+
+test("a task's session leaves a comment and an issue pending; the orchestrating session publishes or turns them down, and the result reaches the session", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+
+  const comment = join(o.home, "comment.md");
+  const report = join(o.home, "issue.md");
+
+  writeFileSync(comment, "Found while building: the flag is read twice.\n");
+  writeFileSync(report, "Steps: run it twice.\n");
+
+  const held = call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  assert.equal(held.code, 3, JSON.stringify(held));
+  assert.match(held.error!, /pending/);
+  assert.match(held.hint!, /lth work wait 6/);
+
+  const heldIssue = call(() =>
+    issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, { title: "The flag is read twice", file: report, labels: [], assignees: [] }),
+  );
+
+  assert.equal(heldIssue.code, 3, JSON.stringify(heldIssue));
+  assert.equal(o.mem.posted.length, 0, "nothing is posted from the task's session");
+  assert.equal(o.mem.store.size, 2, "nothing is created from the task's session");
+
+  // The same publication asked twice is pending once.
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  const previews = o.wait().data.waits.filter((w: { reason: string }) => w.reason === "preview");
+
+  assert.equal(previews.length, 2, JSON.stringify(previews));
+  assert.equal(previews[0].publication.kind, "comment");
+  assert.equal(previews[0].publication.text, "Found while building: the flag is read twice.\n", "its exact text");
+  assert.equal(previews[1].publication.kind, "issue");
+  assert.equal(previews[1].publication.title, "The flag is read twice");
+  assert.equal(previews[1].publication.text, "Steps: run it twice.\n");
+  assert.match(previews[0].detail, new RegExp(`lth work publish 6 1 --approve ${previews[0].publication.hash}`));
+  assert.match(o.notes(), /task 6.*preview/s, "a pending publication waits for the user");
+
+  // Approving it from the task's own session is refused: it runs from the orchestrating session.
+  const fromTask = call(() =>
+    publishPending(() => o.mem.hub, o.agent, o.wt("6"), o.home, ask, "6", "1", { approve: previews[0].publication.hash }),
+  );
+
+  assert.equal(fromTask.code, 3);
+  assert.match(fromTask.error!, /orchestrating session/);
+
+  // A hash that is not the one shown publishes nothing.
+  const wrong = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: "0".repeat(64) }));
+
+  assert.equal(wrong.code, 3);
+  assert.equal(o.mem.posted.length, 0);
+
+  const published = call(() =>
+    publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: previews[0].publication.hash }),
+  );
+
+  assert.equal(published.code, 0, JSON.stringify(published));
+  assert.equal(o.mem.posted.length, 1);
+  assert.equal(o.mem.posted[0]!.body, "Found while building: the flag is read twice.\n");
+
+  const why = join(o.home, "why.md");
+
+  writeFileSync(why, "It is a duplicate of #5.\n");
+
+  const refused = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "2", { reject: why }));
+
+  assert.equal(refused.code, 0, JSON.stringify(refused));
+  assert.equal(o.mem.store.size, 2, "a turned-down issue is not created");
+
+  // Done once: neither is published or turned down again, and neither waits any more.
+  assert.equal(
+    call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: previews[0].publication.hash })).code,
+    3,
+  );
+  assert.equal(o.mem.posted.length, 1);
+  assert.deepEqual(
+    (o.wait().data?.waits ?? []).filter((w: { reason: string }) => w.reason === "preview"),
+    [],
+  );
+
+  // The result reaches the task's session.
+  const got = o.inbox("6").data.messages;
+
+  assert.deepEqual(
+    got.map((m: { kind: string }) => m.kind),
+    ["publication", "publication"],
+  );
+  assert.match(got[0].text, /issuecomment-9001/);
+  assert.match(got[1].text, /turned down/);
+  assert.match(got[1].text, /duplicate of #5/);
+});
+
+test("a publication with a finding is stopped in the task's session and is not left pending", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, `See ${o.home}/notes.md\n`);
+
+  const r = call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /home path/);
+  assert.equal(o.wait().code, 3, "nothing pending");
+});
+
+test("outside a task's worktree, lth comment and lth issue create preview as before", (t) => {
+  const o = orchestrator(t);
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "A note.\n");
+
+  const r = call(() => commentFrom(o.mem.hub, o.repo, o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  assert.equal(r.code, 3);
+  assert.match(r.error!, /^preview/);
+  assert.equal(
+    call(() => commentFrom(o.mem.hub, o.repo, o.home, ask, { issue: "6", file: comment, mentions: [], approve: r.data.hash })).code,
+    0,
+  );
+  assert.equal(o.mem.posted.length, 1);
 });

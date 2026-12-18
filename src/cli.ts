@@ -10,7 +10,8 @@ import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
-import { assignIssue, editIssue, labelIssue, listIssues, publishComment, publishIssue, screenedIssue, testAdapter } from "./publish.ts";
+import { assignIssue, editIssue, labelIssue, listIssues, screenedIssue, testAdapter } from "./publish.ts";
+import { commentFrom, issueCreateFrom } from "./publications.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
@@ -19,7 +20,7 @@ import { checkCriteria, judgeTask } from "./judge.ts";
 import { isLens, parseDeclined, reviewTask } from "./review.ts";
 import { metricsCommand } from "./metrics.ts";
 import { board } from "./status.ts";
-import { sendTo, waitFor, waitStatus } from "./orchestrate.ts";
+import { publishPending, sendTo, waitFor, waitStatus } from "./orchestrate.ts";
 import { refuseInTaskSession, reportTask } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
@@ -133,8 +134,9 @@ const commands: Command[] = [
           "lth help shows each action and its options",
         );
 
-      // Writing an issue publishes: the orchestrating session's, never a task session's (ADR 0017).
-      if (action !== undefined && action !== "list") refuseInTaskSession(process.cwd(), `lth issue ${action}`);
+      // Writing an issue publishes: the orchestrating session's, never a task session's (ADR 0017); a new
+      // one is left pending there for it (#119).
+      if (action !== undefined && action !== "list" && action !== "create") refuseInTaskSession(process.cwd(), `lth issue ${action}`);
 
       if (id === "list" && number === undefined) return listIssues(trackerFor(process.cwd()), state, options.lists.label ?? []);
 
@@ -164,14 +166,13 @@ const commands: Command[] = [
         if (title === undefined || file === undefined)
           return fail("which title, and which text?", "lth issue create --title <t> --body-file <f>");
 
-        return publishIssue(
-          trackerFor(process.cwd()),
-          { title, file, labels: options.lists.label ?? [], assignees: options.lists.assignee ?? [] },
+        return issueCreateFrom(trackerFor(process.cwd()), process.cwd(), process.env.HOME || homedir(), subagent(adapterFor()), {
+          title,
+          file,
+          labels: options.lists.label ?? [],
+          assignees: options.lists.assignee ?? [],
           approve,
-          process.cwd(),
-          process.env.HOME || homedir(),
-          subagent(adapterFor()),
-        );
+        });
       }
 
       if (id === undefined) return fail("which issue?", "lth issue <number>");
@@ -198,18 +199,12 @@ const commands: Command[] = [
 
       if (id === undefined || file === undefined) return fail("which issue, and which text?", "lth comment <number> --body-file <file>");
 
-      refuseInTaskSession(process.cwd(), "lth comment");
-
-      return publishComment(
-        trackerFor(process.cwd()),
-        id,
+      return commentFrom(trackerFor(process.cwd()), process.cwd(), process.env.HOME || homedir(), subagent(adapterFor()), {
+        issue: id,
         file,
-        options.values.approve,
-        process.cwd(),
-        process.env.HOME || homedir(),
-        subagent(adapterFor()),
-        options.lists.mention ?? [],
-      );
+        mentions: options.lists.mention ?? [],
+        approve: options.values.approve,
+      });
     },
   },
   {
@@ -235,17 +230,17 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue>",
     summary:
-      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
+      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
     values: ["after", "summary-file", "approve", "launcher", "file", "timeout"],
-    flags: ["force", "worktree", "apart", "ci"],
+    flags: ["force", "worktree", "apart", "ci", "reject"],
     positional: 3,
     run: ([action, issue, state], options) => {
       const cwd = process.cwd();
       const home = process.env.HOME || homedir();
       const usage =
-        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push [<issue>] | lth work report [<issue>] | lth work send <issue> | lth work wait <issue> | lth work close <issue> | lth work done <issue>";
+        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push [<issue>] | lth work report [<issue>] | lth work send <issue> | lth work wait <issue> | lth work publish <issue> <n> | lth work close <issue> | lth work done <issue>";
 
       if (action === "start" && issue !== undefined && state === undefined)
         return startTask(trackerFor(cwd), issue, cwd, options.values.after, options.flags.worktree === true, options.flags.apart === true);
@@ -271,6 +266,12 @@ const commands: Command[] = [
 
         return waitFor(cwd, issue, timeout);
       }
+
+      if (action === "publish" && issue !== undefined && state !== undefined)
+        return publishPending(() => trackerFor(cwd), adapterFor(), cwd, home, subagent(adapterFor()), issue, state, {
+          approve: options.values.approve,
+          reject: options.flags.reject === true ? (options.values.file ?? "") : undefined,
+        });
 
       if (action === "move" && issue !== undefined && state !== undefined)
         return moveCommand(issue, state, cwd, () => trackerFor(cwd), options.values.approve);

@@ -15,9 +15,13 @@ import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
+import { bodyFileOf, publicationOf, publications, writePublication, type Publication } from "./publications.ts";
+import { publishComment, publishIssue, readBody } from "./publish.ts";
 import { LENSES, readReview } from "./review.ts";
-import { readReport } from "./sessions.ts";
-import { moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
+import { readReport, refuseInTaskSession } from "./sessions.ts";
+import type { Ask } from "./subagent.ts";
+import type { Tracker } from "./contract.ts";
+import { appendEvent, moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
 import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
 type Reason = "built" | "blocked" | "decision" | "preview" | "unread";
@@ -37,6 +41,8 @@ export interface Waiting {
   where: Where;
   /** With `built`: what its session handed over (ADR 0018). */
   report?: { summary: string; pullRequest: string; decisions: string };
+  /** With a pending publication: its exact text and hash, and what its preview said (#119). */
+  publication?: Publication;
 }
 
 type TaskEvent = { at: string; event: string; [key: string]: unknown };
@@ -86,14 +92,16 @@ function whereOf(dir: string, issue: string): Where {
   return {};
 }
 
+type Found = { reason: Reason; detail: string; key: string; publication?: Publication };
+
 /**
  * What the task waits for from the user, each with a key that changes only when it is new: an arrival
  * at built or blocked (the move that brought it), an open decision (a `[blocking]` line in its work file
  * or a review decision for the user) and a preview raised in its session and not approved yet.
  */
-export function waitingOf(dir: string, task: TaskState): { reason: Reason; detail: string; key: string }[] {
+export function waitingOf(dir: string, task: TaskState): Found[] {
   const events = eventsOf(dir);
-  const found: { reason: Reason; detail: string; key: string }[] = [];
+  const found: Found[] = [];
 
   if (task.state === "blocked") {
     const arrived = events.findLast((e) => e.event === "moved" && e.to === "blocked");
@@ -144,6 +152,14 @@ export function waitingOf(dir: string, task: TaskState): { reason: Reason; detai
     if (e.event === "preview" && typeof e.hash === "string" && !approved.has(e.hash))
       found.push({ reason: "preview", detail: `${String(e.what ?? "a preview")}: approve hash ${e.hash}`, key: `preview:${e.hash}` });
   }
+
+  for (const p of publications(dir).filter((x) => x.status === "pending"))
+    found.push({
+      reason: "preview",
+      detail: `${p.kind === "comment" ? `a comment on ${p.issue}` : `a new issue, ${p.title}`}: lth work publish ${task.issue} ${p.n} --approve ${p.hash}, or --reject --file <why>`,
+      key: `publication:${p.n}:${p.hash}`,
+      publication: p,
+    });
 
   return found;
 }
@@ -241,6 +257,7 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
           detail: w.detail,
           where: w.where,
           ...(report ? { report: { summary: report.summary, pullRequest: report.pullRequest, decisions: report.decisions } } : {}),
+          ...(w.publication ? { publication: w.publication } : {}),
         };
       });
       const body = waits.map((w) => `task ${w.issue} (${w.reason}: ${w.detail}) in ${whereText(w.where)}`).join("\n");
@@ -258,10 +275,13 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
 interface Message {
   n: number;
   at: string;
-  kind: "answer" | "ci";
+  kind: "answer" | "ci" | "publication";
   text: string;
   failing?: string[];
   pr?: string;
+  /** With a publication's result: its number, and its URL once published. */
+  publication?: number;
+  url?: string;
 }
 
 const inboxFile = (dir: string) => join(dir, "inbox.jsonl");
@@ -375,13 +395,33 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
   if (ci && !["building", "built", "in_review"].includes(task.state))
     return act(`task ${issue} is ${task.state}: a CI failure goes back to a task in review`, `lth resume ${issue}`);
 
+  // Back to building from built too: a failure sent again before the fix was pushed finds it built.
+  const sent = post(agent, cwd, dir, task, { kind: ci ? "ci" : "answer", text, ...(ci ?? {}) }, () => {
+    if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
+  });
+
+  return done({ ...sent, task: readState(dir) });
+}
+
+/**
+ * A message for the task's session, queued in its inbox before anything else (`then` runs once it is
+ * there), then delivered: at once to a session waiting for it, by opening again a background session
+ * that has ended, or left in the inbox, saying where it stands.
+ */
+function post(
+  agent: AgentAdapter,
+  cwd: string,
+  dir: string,
+  task: TaskState,
+  body: Omit<Message, "n" | "at">,
+  then: () => void = () => {},
+): { sent: Message; delivered: boolean; detail: string; warning?: string } {
+  const issue = task.issue;
   const n = (messages(dir).at(-1)?.n ?? 0) + 1;
-  const message: Message = { n, at: new Date().toISOString(), kind: ci ? "ci" : "answer", text, ...(ci ?? {}) };
+  const message = { n, at: new Date().toISOString(), ...body } as Message;
 
   appendFileSync(inboxFile(dir), JSON.stringify(message) + "\n", { mode: 0o600 });
-
-  // Back to building from built too: a failure sent again before the fix was pushed finds it built.
-  if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
+  then();
 
   // The message is in the inbox from here: what follows only says whether a session reads it now, or makes sure one does.
   const opened = eventsOf(dir).findLast((e) => e.event === "opened");
@@ -413,7 +453,101 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
     }
   }
 
-  return done({ sent: message, delivered, detail, ...(warning ? { warning } : {}), task: readState(dir) });
+  return { sent: message, delivered, detail, ...(warning ? { warning } : {}) };
+}
+
+/**
+ * `lth work publish <issue> <n> [--approve <hash> | --reject --file <why>]`: from the orchestrating
+ * session, a publication the task's session left pending. Bare, its preview again; with the hash the
+ * user approved, published from the exact text they saw; turned down with the user's reason. Either
+ * result goes back to the task's session as a message.
+ */
+export function publishPending(
+  tracker: () => Tracker,
+  agent: AgentAdapter,
+  cwd: string,
+  home: string,
+  ask: Ask,
+  issue: string,
+  n: string,
+  opts: { approve?: string; reject?: string },
+): Result {
+  refuseInTaskSession(cwd, "lth work publish");
+
+  const { dir, task } = taskOf(cwd, issue);
+  const p = publicationOf(dir, issue, n);
+  const what = p.kind === "comment" ? `the comment on ${p.issue}` : `the issue "${p.title}"`;
+
+  if (p.status !== "pending")
+    return act(`publication ${n} of task ${issue} was ${p.status} already${p.url ? `: ${p.url}` : ""}`, "nothing to do", {
+      publication: p,
+    });
+
+  if (opts.approve !== undefined && opts.reject !== undefined)
+    throw new LthError("approve or reject, not both", `lth work publish ${issue} ${n} --approve <hash> | --reject --file <why>`);
+
+  if (opts.reject === "")
+    throw new LthError("turning it down needs the user's reason", `lth work publish ${issue} ${n} --reject --file <why>`);
+
+  if (opts.reject !== undefined) {
+    const reason = readBody(opts.reject, "the reason").trim();
+
+    writePublication(dir, { ...p, status: "refused", reason });
+    appendEvent(dir, { event: "publication-refused", n: p.n, hash: p.hash });
+
+    const sent = post(agent, cwd, dir, task, {
+      kind: "publication",
+      text: `The user turned down publication ${p.n}, ${what}: ${reason}`,
+      publication: p.n,
+    });
+
+    return done({ publication: p.n, refused: reason, ...sent });
+  }
+
+  if (opts.approve === undefined)
+    return act(
+      `preview: show this exact text to the user, and publish it only after their OK`,
+      `after the user's OK: lth work publish ${issue} ${n} --approve ${p.hash}; or turn it down: lth work publish ${issue} ${n} --reject --file <why>`,
+      { publication: p },
+    );
+
+  if (opts.approve !== p.hash)
+    return act(`that is not the hash of publication ${n}`, `show its preview again: lth work publish ${issue} ${n}`, { publication: p });
+
+  // Published from the text the user saw, through the same checks as any publication.
+  const body = bodyFileOf(dir, p.n);
+
+  writeFileSync(body, p.text, { mode: 0o600 });
+
+  const r =
+    p.kind === "comment"
+      ? publishComment(tracker(), p.issue!, body, opts.approve, cwd, home, ask, p.mentions ?? [])
+      : publishIssue(
+          tracker(),
+          { title: p.title!, file: body, labels: p.labels ?? [], assignees: p.assignees ?? [] },
+          opts.approve,
+          cwd,
+          home,
+          ask,
+        );
+
+  rmSync(body, { force: true });
+
+  if (r.code !== 0) return r;
+
+  const url = String((r.data as { url?: unknown }).url ?? "");
+
+  writePublication(dir, { ...p, status: "published", url });
+  appendEvent(dir, { event: "publication-published", n: p.n, hash: p.hash, url });
+
+  const sent = post(agent, cwd, dir, task, {
+    kind: "publication",
+    text: `Publication ${p.n}, ${what}, was published: ${url}`,
+    publication: p.n,
+    url,
+  });
+
+  return done({ ...(r.data as object), publication: p.n, ...sent });
 }
 
 /**
