@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { specHash } from "../src/judge.ts";
-import { parseDeclined, reviewGate } from "../src/review.ts";
+import { MAX_ROUNDS, parseDeclined, reviewGate, reviewPrompt } from "../src/review.ts";
 import { git, lth } from "./helpers.ts";
 import { built } from "./cycle.ts";
 import { cycle } from "./harness.ts";
@@ -397,4 +397,80 @@ test("the agent's own folder that a review run created is removed and recorded",
   assert.ok(!existsSync(join(c.repo, ".claude")));
   assert.deepEqual(c.sealed("code").removed, [".claude"]);
   assert.match(c.events(), /"event":"review-removed","lens":"code","what":\[".claude"\]/);
+});
+
+test("the reviewer is asked for every finding of its lens in one round, ordered by severity", () => {
+  for (const lens of ["code", "security"] as const) {
+    const prompt = reviewPrompt(lens);
+
+    assert.match(prompt, /every finding .* in this one round/s, lens);
+    assert.match(prompt, /ordered by severity, P1 first/, lens);
+  }
+});
+
+test("a decision already open is given to the reviewer as raised, and raised again it keeps its id and is carried", (t) => {
+  const c = judged(t);
+  const decision = finding({ kind: "decision", title: "who may read it" });
+  const lastInput = () => c.inputs().at(-1);
+
+  c.review("security", [decision]);
+
+  // Reworded with a new scenario, named or only on the same code: still S1-1, not a new decision.
+  c.review("security", [{ ...decision, scenario: "a stranger reads it", repeats: "S1-1" }]);
+
+  assert.deepEqual(
+    lastInput().raised.map((r: { id: string }) => r.id),
+    ["S1-1"],
+    "the reviewer is told it was raised",
+  );
+  assert.deepEqual(c.ids("security"), ["S1-1"]);
+
+  c.review("security", [{ ...decision, scenario: "anyone reads it" }]);
+
+  assert.deepEqual(c.ids("security"), ["S1-1"]);
+
+  // The other lens is told of it too, and raising it there adds no decision of its own.
+  c.review("code", [{ ...decision, repeats: "S1-1" }]);
+
+  assert.deepEqual(
+    lastInput().raised.map((r: { id: string }) => r.id),
+    ["S1-1"],
+  );
+  assert.deepEqual(c.ids("code"), []);
+  assert.deepEqual(
+    c.gate().decisions.map((d) => d.id),
+    ["S1-1"],
+    "the preview shows it once",
+  );
+});
+
+test("a round whose only findings are carried decisions is clean: it uses no round and never blocks", (t) => {
+  const c = judged(t);
+  const decision = finding({ kind: "decision", title: "who may read it" });
+
+  assert.equal(c.review("security", [decision]).code, 3, "a new decision is the user's to see");
+
+  for (let i = 0; i < MAX_ROUNDS + 1; i++) {
+    const r = c.review("security", i % 2 === 0 ? [] : [{ ...decision, scenario: `round ${i}`, repeats: "S1-1" }]);
+
+    assert.equal(r.code, 0, JSON.stringify(r));
+  }
+
+  assert.equal(c.state().state, "built");
+  assert.equal(c.state().reviewRounds, undefined, "no round used");
+  assert.deepEqual(c.ids("security"), ["S1-1"]);
+});
+
+test("a round's findings are numbered by severity, P1 first", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding({ title: "minor", severity: "P3" }), finding({ title: "worst", severity: "P1", scenario: "other" })]);
+
+  assert.deepEqual(
+    c.sealed("code").findings.map((f: { id: string; title: string }) => [f.id, f.title]),
+    [
+      ["C1-1", "worst"],
+      ["C1-2", "minor"],
+    ],
+  );
 });
