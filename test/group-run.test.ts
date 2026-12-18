@@ -109,14 +109,15 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
       cwd: dir,
       stdio: ["pipe", "ignore", "ignore"],
     });
-    let pid: number | undefined;
+    // The command's pid, once it has written it: also its group's id.
+    const command: { pid?: number } = {};
 
     // A failed test leaves nothing running to hold the test file open, nor to write later.
     t.after(() => {
       runner.kill("SIGKILL");
 
       try {
-        if (pid !== undefined) process.kill(-pid, "SIGKILL");
+        if (command.pid !== undefined) process.kill(-command.pid, "SIGKILL");
       } catch {
         // The group is gone already.
       }
@@ -136,14 +137,16 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     await until(() => gone || (existsSync(ready) && readFileSync(ready, "utf8").endsWith("\n")), "the ready file");
     assert.equal(gone, false, "the runner exited before the command started");
 
-    pid = Number(readFileSync(ready, "utf8"));
+    const pid = Number(readFileSync(ready, "utf8"));
+
+    command.pid = pid;
 
     runner.kill(signal);
 
     assert.equal(await within(exited, "the runner to exit"), 128 + os.constants.signals[signal]);
 
     // Once the command no longer runs, it can write nothing: one left running would write first.
-    await until(() => !running(pid!), "the command to be gone");
+    await until(() => !running(pid), "the command to be gone");
 
     assert.equal(existsSync(late), false);
   });
