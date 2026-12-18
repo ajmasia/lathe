@@ -380,8 +380,17 @@ export function reviewTask(
   };
   const technical = findings.filter((f) => f.kind === "technical");
   const decisions = findings.filter((f) => f.kind === "decision");
-  // Every answer names the decisions that wait for the user, new or carried, whatever else the round found.
-  const waiting = decisions.map((f) => f.id);
+  // Every answer names the decisions that wait for the user, new or carried, this lens's and then the other's,
+  // whatever else the round found.
+  const waiting = [
+    ...decisions.map((f) => f.id),
+    ...LENSES.filter((l) => l !== lens).flatMap(
+      (l) =>
+        readReview(dir, l)
+          ?.findings.filter((f) => f.kind === "decision")
+          .map((f) => f.id) ?? [],
+    ),
+  ];
   const andWaiting = waiting.length > 0 ? `; ${waiting.join(", ")} wait for the user's decision` : "";
 
   writeFileSync(reviewFile(dir, lens), JSON.stringify(sealed, null, 2) + "\n", { mode: 0o600 });

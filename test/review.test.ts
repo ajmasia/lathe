@@ -498,4 +498,10 @@ test("the review's answer names the decisions that wait for the user, also in a 
 
   assert.equal(clean.code, 0, JSON.stringify(clean));
   assert.deepEqual(clean.data.waiting, ["C1-2"]);
+
+  // The other lens's decisions wait for the user too, and its answer names them, after its own.
+  c.review("security", [finding({ kind: "decision", title: "who may log it", scenario: "a log" })]);
+
+  assert.deepEqual(c.review("code").data.waiting, ["C1-2", "S1-1"]);
+  assert.deepEqual(c.review("security").data.waiting, ["S1-1", "C1-2"]);
 });
