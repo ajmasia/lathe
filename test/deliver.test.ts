@@ -8,6 +8,7 @@ import { BODY as CYCLE_BODY, built } from "./cycle.ts";
 import { cycle, issueOf, prBody } from "./harness.ts";
 import { ciState, shapeProblems } from "../src/deliver.ts";
 import { allowScanTime } from "../src/outbound.ts";
+import { appendEvent } from "../src/task.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -724,6 +725,36 @@ test("a push that answers a stale-base or a failure of the change is an attempt,
   assert.equal(notOurs!.attempt, undefined, "red on the base too is the user's, not an attempt");
   assert.equal(fix!.attempt, 2);
   assert.equal(fix!.answers, "unknown");
+});
+
+test("a push is counted by the cause CI had when it was last read, not the first time", (t) => {
+  const c = inReview(t);
+  const base = "c".repeat(40);
+  let head = c.mem.pulls[0]!.headSha;
+
+  // Red on the base first, then the base is fixed and moves on: the push answers the stale base.
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+  c.mem.checks[base] = [{ name: "test", state: "failure" }];
+  c.mem.bases.main = { baseSha: base, behindBy: 0 };
+  assert.equal(c.checks().data.cause, "red-on-base");
+  c.mem.checks[base] = [];
+  c.mem.bases.main = { baseSha: base, behindBy: 1 };
+  assert.equal(c.checks().data.cause, "stale-base");
+  c.commit("rebased.txt", "r\n");
+  c.push();
+  assert.equal(pushes(c).at(-1)!.attempt, 1);
+
+  // Read as the change's, run again and red again: the user's, so the push after it is no attempt.
+  head = c.mem.pulls[0]!.headSha = c.head();
+  c.mem.checks[head] = [{ name: "test", state: "failure" }];
+  c.mem.bases.main = { baseSha: base, behindBy: 0 };
+  assert.equal(c.checks().data.cause, "unknown");
+  // Its rerun, long enough ago for its result to be the latest.
+  appendEvent(c.dir(), { event: "ci-rerun", sha: head, runs: 1, at: "2026-01-01T00:00:00Z" });
+  assert.equal(c.checks().data.cause, "red-after-rerun");
+  c.commit("after-rerun.txt", "a\n");
+  c.push();
+  assert.equal(pushes(c).at(-1)!.attempt, undefined);
 });
 
 test("after three attempts that did not turn CI green, lth pr checks hands the task to the user; a green starts again", (t) => {

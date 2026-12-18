@@ -192,9 +192,16 @@ function answeredRed(dir: string, sha: string): string | undefined {
 
   if (!before || events.some((e) => e.event === "pushed" && e.sha === sha)) return undefined;
 
-  const red = events.find((e) => e.event === "ci" && e.sha === before.sha && e.state === "failing");
+  const cause = causeOf(events, String(before.sha));
 
-  return red && ATTEMPTED.includes(String(red.cause)) ? String(red.cause) : undefined;
+  return cause && ATTEMPTED.includes(cause) ? cause : undefined;
+}
+
+/** The cause a commit's red CI had when lth pr checks last read it: its first settling, or a later read that changed it. */
+function causeOf(events: Record<string, unknown>[], sha: string): string | undefined {
+  const read = events.filter((e) => e.sha === sha && ((e.event === "ci" && e.state === "failing") || e.event === "ci-cause")).at(-1);
+
+  return typeof read?.cause === "string" ? read.cause : undefined;
 }
 
 /** The attempts of the current CI loop: the last one recorded since CI was last green. */
@@ -686,7 +693,12 @@ export function prChecks(
         // Rebases and fixes share one limit: past it, neither is tried again (#106).
         const spent = attempts >= CI_ATTEMPTS && ATTEMPTED.includes(cause);
 
-        if (!starting) settledCi(dir, pr.headSha, state, checks, cause);
+        if (!starting) {
+          settledCi(dir, pr.headSha, state, checks, cause);
+
+          // A later read may classify the same red otherwise (the base moved, a rerun ran): a push answers the latest.
+          if (causeOf(eventsOf(dir), pr.headSha) !== cause) appendEvent(dir, { event: "ci-cause", sha: pr.headSha, cause });
+        }
 
         return act(
           "CI is failing",
