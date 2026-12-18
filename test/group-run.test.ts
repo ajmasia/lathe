@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import os from "node:os";
 import { join } from "node:path";
 import { tempDir } from "./helpers.ts";
 
@@ -12,18 +13,29 @@ const LEAVES_GROUP = `'${process.execPath}' -e 'require("node:child_process").sp
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-  test(`a runner stopped by ${signal} stops the group first: what it started writes nothing later`, async (t) => {
+  test(`a runner stopped by ${signal} as soon as the group starts stops the group first: it writes nothing later`, async (t) => {
     const dir = tempDir(t);
+    const ready = join(dir, "ready");
     const late = join(dir, "late.txt");
-    const runner = spawn(process.execPath, [RUNNER, "10000", "sh", "-c", `sleep 1; echo late > '${late}'`], {
+    const runner = spawn(process.execPath, [RUNNER, "10000", "sh", "-c", `: > '${ready}'; sleep 1; echo late > '${late}'`], {
       cwd: dir,
       stdio: ["pipe", "ignore", "ignore"],
     });
+    const exited = new Promise<number | null>((done) => runner.on("exit", (code) => done(code)));
 
     runner.stdin.end("");
-    await pause(300);
+
+    // The command has started, so the group exists: the signal goes now, with no pause before it.
+    while (!existsSync(ready)) await pause(5);
+
+    const signalled = Date.now();
+
     runner.kill(signal);
-    await pause(1500);
+
+    assert.equal(await exited, 128 + os.constants.signals[signal]);
+
+    // The command would have written a second after it started: give it that and some more.
+    await pause(Math.max(0, signalled + 1500 - Date.now()));
 
     assert.equal(existsSync(late), false);
   });

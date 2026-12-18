@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- The group runner behind `lth test` and the inspect step installed its signal handlers only after it had started the
+  command's group, so a signal that came as soon as the group started (Ctrl-C on a loaded machine) stopped the
+  runner alone and left the command running (#127). The handlers now come first. Its test signals the runner once
+  the command has written a ready file instead of after a fixed pause, which failed now and then under load.
 - A review lens returned its findings one or two at a time, so each fix made both lenses run again and the next round
   found the next one, and a decision already waiting for the user was raised again in every round under a new id
   (#132). The reviewer is now asked for every finding of its lens in one round, ordered by severity, and a round's
