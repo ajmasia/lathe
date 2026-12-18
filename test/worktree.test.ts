@@ -1008,6 +1008,7 @@ test(
       ].sort(),
     );
     assert.equal(existsSync(wt), true, "the worktree is kept");
+    assert.equal((kept.data as { processes: string }).processes, "2 still running", "what the answer and the log say");
     assert.ok(
       (kept.data as { running: { command: string }[] }).running.every((r) => r.command === "node"),
       "each named by its program, never its arguments",
@@ -1021,6 +1022,7 @@ test(
     assert.equal(stopped.code, 3, JSON.stringify(stopped));
     assert.equal(alive(left), false, "this session's orphaned leftover, even ignoring SIGTERM");
     assert.equal(alive(user), true, "the user's program is never stopped by lth");
+    assert.equal((stopped.data as { processes: string }).processes, "stopped 1; 1 still running");
     assert.deepEqual(
       (stopped.data as { running: { pid: number }[] }).running.map((r) => r.pid),
       [user],

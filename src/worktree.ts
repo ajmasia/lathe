@@ -673,8 +673,10 @@ function leftInside(worktree: string, agent: AgentAdapter, stop: boolean): { pro
   waitEnded(targets.filter((pid) => still.includes(pid)));
 
   const stopped = targets.filter((pid) => !alive(pid));
+  const running = runningInside(worktree, agent);
+  const said = [stopped.length > 0 && `stopped ${stopped.length}`, running.length > 0 && `${running.length} still running`].filter(Boolean);
 
-  return { processes: stopped.length > 0 ? `stopped ${stopped.length}` : "none", stopped, running: runningInside(worktree, agent) };
+  return { processes: said.length > 0 ? said.join("; ") : "none", stopped, running };
 }
 
 /**
