@@ -15,8 +15,9 @@
     "test": "node --test test/*.test.ts",
     "test:ci": "node --test --test-concurrency=4 test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint bin src test eslint.config.js && prettier --check bin src test .github eslint.config.js package.json tsconfig.json .prettierrc.json",
-    "format": "prettier --write bin src test .github eslint.config.js package.json tsconfig.json .prettierrc.json && eslint --fix bin src test eslint.config.js"
+    "changelog": "node scripts/changelog.ts",
+    "lint": "eslint bin scripts src test eslint.config.js && prettier --check bin scripts src test .github eslint.config.js package.json tsconfig.json .prettierrc.json",
+    "format": "prettier --write bin scripts src test .github eslint.config.js package.json tsconfig.json .prettierrc.json && eslint --fix bin scripts src test eslint.config.js"
   },
   "dependencies": {
     "yaml": "2.9.1"
