@@ -1,6 +1,6 @@
 # 0012. A judge decides whether each criterion is met
 
-- Status: accepted · 2026-12-14
+- Status: accepted · 2026-12-14 · amended by ADR 0021
 
 ## Context
 Review looks for defects in the code. Nothing yet decides whether what was built does what the issue
