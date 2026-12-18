@@ -175,16 +175,83 @@ function readSeen(repoId: string): Set<string> {
 }
 
 /** What waits now that was not said before, every open task in order. */
-function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string; dir: string })[] {
-  return listTasks(repoId)
+const openTasks = (repoId: string) =>
+  listTasks(repoId)
     .filter(({ task }) => task.state !== "done")
-    .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }))
-    .flatMap(({ dir, task }) =>
-      waitingOf(dir, task)
-        .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
-        .filter((w) => !seen.has(w.key))
-        .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), dir, ...w })),
-    );
+    .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }));
+
+function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string; dir: string })[] {
+  return openTasks(repoId).flatMap(({ dir, task }) =>
+    waitingOf(dir, task)
+      .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
+      .filter((w) => !seen.has(w.key))
+      .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), dir, ...w })),
+  );
+}
+
+/** A step of a task the user hears about without being asked anything (#119). */
+export interface Milestone {
+  issue: string;
+  title: string;
+  at: string;
+  milestone: string;
+  detail: string;
+}
+
+/** The moves the user hears about; the rest (delivering, in review, done) come from the orchestrating session itself. */
+const MILESTONES = ["aligned", "building", "blocked", "built"];
+
+const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+
+/**
+ * The task's milestones, from its event log: its moves to aligned, building, blocked and built, and each
+ * judge and review round with what it found. Keyed by their place in the log, which only grows.
+ */
+export function milestonesOf(dir: string): { at: string; milestone: string; detail: string; key: string }[] {
+  return eventsOf(dir).flatMap((e, i) => {
+    const key = `progress:${i}:${e.at}`;
+
+    if (e.event === "moved" && MILESTONES.includes(String(e.to)))
+      return [{ at: e.at, milestone: String(e.to), detail: `moved to ${String(e.to)} from ${String(e.from)}`, key }];
+
+    if (e.event === "judged") {
+      const open = [
+        count(e.notMet) > 0 && `${count(e.notMet)} not met`,
+        count(e.unverifiable) > 0 && `${count(e.unverifiable)} unverifiable`,
+      ].filter(Boolean);
+
+      return [
+        {
+          at: e.at,
+          milestone: "judge",
+          detail: `judge round ${String(e.round)}: ${open.length > 0 ? open.join(", ") : "every criterion met"}`,
+          key,
+        },
+      ];
+    }
+
+    if (e.event === "reviewed")
+      return [
+        {
+          at: e.at,
+          milestone: "review",
+          detail: `${String(e.lens)} review round ${String(e.round)}: ${count(e.technical)} technical finding(s), ${count(e.decisions)} decision(s)`,
+          key,
+        },
+      ];
+
+    return [];
+  });
+}
+
+/** The milestones not said before, every open task in order. */
+function newMilestones(repoId: string, seen: Set<string>): (Milestone & { key: string })[] {
+  return openTasks(repoId).flatMap(({ dir, task }) =>
+    milestonesOf(dir)
+      .map((m) => ({ ...m, key: `${task.issue}:${m.key}` }))
+      .filter((m) => !seen.has(m.key))
+      .map((m) => ({ issue: task.issue, title: task.title, ...m })),
+  );
 }
 
 /** The user's notifier as a command: theirs in `notify.command`, else the system's own, or none. */
@@ -242,9 +309,10 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
   for (;;) {
     const seen = readSeen(repoId);
     const found = newWaits(repoId, seen);
+    const steps = newMilestones(repoId, seen);
 
-    if (found.length > 0) {
-      found.forEach((w) => seen.add(w.key));
+    if (found.length > 0 || steps.length > 0) {
+      [...found, ...steps].forEach((w) => seen.add(w.key));
       writeFileSync(seenFile(repoId), JSON.stringify({ seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
 
       const waits: Waiting[] = found.map((w) => {
@@ -260,10 +328,21 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
           ...(w.publication ? { publication: w.publication } : {}),
         };
       });
+      const progress: Milestone[] = steps.map((m) => ({
+        issue: m.issue,
+        title: m.title,
+        at: m.at,
+        milestone: m.milestone,
+        detail: m.detail,
+      }));
+
+      // Only what waits for the user interrupts them; milestones are for the orchestrating session to sum up.
+      if (waits.length === 0) return done({ waits, progress, notified: false, reason: "nothing waits for the user" });
+
       const body = waits.map((w) => `task ${w.issue} (${w.reason}: ${w.detail}) in ${whereText(w.where)}`).join("\n");
       const shown = notify(`lathe: ${waits.length === 1 ? "a task waits" : `${waits.length} tasks wait`} for you`, body);
 
-      return done({ waits, ...shown });
+      return done({ waits, progress, ...shown });
     }
 
     if (Date.now() + interval > deadline) return act("no task waits for the user yet", "wait again: lth status --wait");

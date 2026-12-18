@@ -58,6 +58,8 @@ function orchestrator(t: T) {
   const open = (issue: string, launcher: Launcher) => call(() => done(openTask(agent, REPO_ID, issue, launcher)));
   const wt = (issue: string): string => c.state(issue).worktree;
   const wait = (timeout = 0) => call(() => waitStatus(REPO_ID, { timeout }));
+  /** What waits for the user, whatever milestones come with it. */
+  const waits = (timeout = 0) => wait(timeout).data?.waits ?? [];
 
   const send = (issue: string, opts: { text?: string; ci?: boolean } = {}) => {
     const file = join(c.home, `send-${issue}.md`);
@@ -97,7 +99,7 @@ function orchestrator(t: T) {
     assert.equal(call(() => reportTask(wt(issue))).code, 0);
   };
 
-  return { ...c, tmuxLog, agent, start, open, wt, wait, send, inbox, notes, commitIn, built, reported };
+  return { ...c, tmuxLog, agent, start, open, wt, wait, waits, send, inbox, notes, commitIn, built, reported };
 }
 
 test("lth status --wait returns a task that reached built or blocked, once, and times out when nothing new waits", (t) => {
@@ -106,11 +108,11 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
   o.start("6");
   o.start("7");
 
-  assert.equal(o.wait().code, 3, "nothing waits yet");
+  assert.deepEqual(o.waits(), [], "nothing waits yet");
 
   // Built, but its session has not judged, reviewed and reported yet: nothing to deliver.
   o.built("6");
-  assert.equal(o.wait().code, 3, "built without a report does not wait for the user");
+  assert.deepEqual(o.waits(), [], "built without a report does not wait for the user");
   o.reported("6");
 
   const first = o.wait();
@@ -122,7 +124,7 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
   );
   assert.equal(first.data.waits[0].report.summary, "It ships, and says so.", "the hand-over comes with the wait");
   assert.match(first.data.waits[0].report.pullRequest, /^feat\(forge\): ship it/);
-  assert.equal(o.wait().code, 3, "the same thing is not said twice");
+  assert.deepEqual(o.waits(), [], "the same thing is not said twice");
 
   o.criteria("7");
   o.move("7", "aligned", "blocked");
@@ -136,7 +138,7 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
   o.move("6", "building");
   o.commitIn("6", "b.txt");
   o.move("6", "built");
-  assert.equal(o.wait().code, 3, "the report is for the commit before");
+  assert.deepEqual(o.waits(), [], "the report is for the commit before");
   o.reported("6");
   assert.deepEqual(
     o.wait().data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
@@ -156,7 +158,7 @@ test("lth status --wait returns an open decision: a blocking line in the work fi
 
   assert.equal(r.data.waits[0].reason, "decision");
   assert.match(r.data.waits[0].detail, /everyone or to the team/);
-  assert.equal(o.wait().code, 3);
+  assert.deepEqual(o.waits(), []);
 
   o.commitIn("6", "a.txt");
   o.move("6", "built");
@@ -201,7 +203,7 @@ test("lth status --wait returns a preview raised in a task's session until the u
   assert.match(r.data.waits[0].detail, new RegExp(unblock.data.hash));
 
   assert.equal(o.move("6", "building", { approve: unblock.data.hash }).code, 0);
-  assert.equal(o.wait().code, 3, "an approved preview no longer waits");
+  assert.deepEqual(o.waits(), [], "an approved preview no longer waits");
 });
 
 test("the notification names the task and its tmux window, or its background session and log", (t) => {
@@ -345,7 +347,7 @@ test("a background session that ended with an answer unread waits for the orches
 
   assert.equal(busy.data.delivered, false, "its session is at work, not waiting");
   assert.match(busy.data.detail, /still at work/);
-  assert.equal(o.wait().code, 3, "its session still runs");
+  assert.deepEqual(o.waits(), [], "its session still runs");
 
   // Its turn ended before it read the answer.
   appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
@@ -365,7 +367,7 @@ test("a built task without its own worktree is not reported: it has no task sess
   o.criteria("6");
   o.commit("a.txt", "hello\n");
   o.move("6", "aligned", "building", "built");
-  assert.equal(o.wait().code, 3);
+  assert.deepEqual(o.waits(), []);
 });
 
 test("a background session that cannot be opened again leaves the answer queued once, with a warning", (t) => {
@@ -818,4 +820,58 @@ test("outside a task's worktree, lth comment and lth issue create preview as bef
     0,
   );
   assert.equal(o.mem.posted.length, 1);
+});
+
+test("lth status --wait returns a task's milestones in progress, apart from waits, and notifies only when something waits", (t) => {
+  const o = orchestrator(t);
+  const milestones = (r: { data?: { progress?: { issue: string; milestone: string }[] } }) =>
+    (r.data?.progress ?? []).map((p) => [p.issue, p.milestone]);
+
+  o.start("6");
+  assert.equal(o.wait().code, 3, "a task started is no milestone yet");
+
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+
+  const moved = o.wait();
+
+  assert.equal(moved.code, 0, JSON.stringify(moved));
+  assert.deepEqual(moved.data.waits, []);
+  assert.deepEqual(milestones(moved), [
+    ["6", "aligned"],
+    ["6", "building"],
+  ]);
+  assert.equal(moved.data.notified, false);
+  assert.equal(o.notes(), "", "no notification while nothing waits for the user");
+  assert.equal(o.wait().code, 3, "a milestone is said once");
+
+  o.commitIn("6", "a.txt");
+  o.move("6", "built");
+  assert.equal(o.judge({}, "6", o.wt("6")).code, 0);
+  assert.equal(o.review("code", [], {}, {}, "6", o.wt("6")).code, 0);
+
+  const rounds = o.wait();
+
+  assert.deepEqual(milestones(rounds), [
+    ["6", "built"],
+    ["6", "judge"],
+    ["6", "review"],
+  ]);
+  assert.match(rounds.data.progress[1].detail, /round 1/);
+  assert.match(rounds.data.progress[2].detail, /code.*round 1/);
+  assert.equal(o.notes(), "");
+
+  o.move("6", "building", "blocked");
+
+  const blocked = o.wait();
+
+  assert.deepEqual(milestones(blocked), [
+    ["6", "building"],
+    ["6", "blocked"],
+  ]);
+  assert.deepEqual(
+    blocked.data.waits.map((w: { reason: string }) => w.reason),
+    ["blocked"],
+  );
+  assert.match(o.notes(), /task 6.*blocked/s, "notified: something waits for the user");
 });
