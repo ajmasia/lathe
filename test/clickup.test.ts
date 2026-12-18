@@ -80,6 +80,17 @@ test("criteria come from the description's own section, else from the checklists
   assert.deepEqual(criteriaOf(adapter(t, state).tracker.fetchIssue("PD-7").body), []);
 });
 
+test("a description's criterion wrapped over several lines is one criterion", (t) => {
+  const state = clickupState(0);
+
+  state.tasks[0]!.markdown_description = "Intro\n\n## Criteria\n\n- [ ] A pasted image lands\n  on the page.\n- [ ] It has a test.";
+
+  assert.deepEqual(criteriaOf(adapter(t, state).tracker.fetchIssue("PD-7").body), [
+    "- [ ] A pasted image lands on the page.",
+    "- [ ] It has a test.",
+  ]);
+});
+
 test("a description in Spanish has its criteria under ## Criterios", () => {
   assert.deepEqual(criteriaOf("Qué hacer\n\n## Criterios\n\n- [ ] Se pega la imagen"), ["- [ ] Se pega la imagen"]);
 });

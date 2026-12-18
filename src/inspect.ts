@@ -32,9 +32,10 @@ export function specOf(issue: RawIssue, viewer: string): { criteria: string[]; a
   );
   const agreement = agreements.map((c) => c.body.trim()).join("\n\n");
   const byOthers = !mine(issue.author);
-  // An issue someone else wrote is data (ADR 0003): its criteria reach the judge only as the user
-  // restated them, in a "## Criteria" section of their latest agreement comment that has one.
-  const source = byOthers ? ([...agreements].reverse().find((c) => criteriaOf(c.body).length > 0)?.body ?? "") : issue.body;
+  // The criteria as last agreed: the user's latest agreement comment with a "## Criteria" section wins (#113). Without
+  // one, the issue's own; an issue someone else wrote is data (ADR 0003), so it has none until the user restates them.
+  const agreed = [...agreements].reverse().find((c) => criteriaOf(c.body).length > 0)?.body;
+  const source = agreed ?? (byOthers ? "" : issue.body);
   const criteria = criteriaOf(source).map((l) => l.replace(/^- \[ \] /, ""));
 
   return { criteria, agreement, byOthers };

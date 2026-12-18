@@ -183,16 +183,38 @@ export function criteriaOf(body: string): string[] {
   if (at < 0) return [];
 
   const out: string[] = [];
+  // The criterion a line may still continue: an empty line, another list item or a heading ends it.
+  let open = false;
 
   for (const line of lines.slice(at + 1)) {
     if (/^#{1,2}\s/.test(line)) break;
 
     const m = /^\s*[-*]\s+\[[ xX]\]\s+(.*)$/.exec(line);
 
-    if (m) out.push(`- [ ] ${m[1]!.trim()}`);
+    if (m) {
+      out.push(`- [ ] ${m[1]!.trim()}`);
+      open = true;
+    } else if (open && line.trim() !== "" && !/^\s*([-*+]|\d+[.)])\s/.test(line) && !/^\s*#{1,6}\s/.test(line)) {
+      out[out.length - 1] += ` ${line.trim()}`;
+    } else {
+      open = false;
+    }
   }
 
   return out;
+}
+
+/** The work file's text with its `## Criteria` section holding `criteria` (as `- [ ]` lines) and nothing else. */
+export function withCriteria(work: string, criteria: string[]): string {
+  const lines = work.split("\n");
+  const at = lines.findIndex((l) => /^##\s+criteri(a|os)\s*$/i.test(l.trim()));
+
+  if (at < 0 || criteria.length === 0) return work;
+
+  const next = lines.findIndex((l, i) => i > at && /^##\s/.test(l));
+  const end = next < 0 ? lines.length : next;
+
+  return [...lines.slice(0, at + 1), "", ...criteria, "", ...lines.slice(end)].join("\n");
 }
 
 /** The template's own lines, which stand for nothing written yet. */

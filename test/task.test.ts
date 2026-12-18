@@ -98,6 +98,29 @@ test("criteria come from the issue's Criteria section as unticked lines", () => 
   assert.deepEqual(criteriaOf("no sections"), []);
 });
 
+test("a criterion wrapped over several lines is one criterion; an empty line, a list item or a heading ends it", () => {
+  const body = [
+    "## Criteria",
+    "- [ ] One that goes",
+    "  on here.",
+    "- [ ] Two, lazily",
+    "continued.",
+    "",
+    "Not part of two.",
+    "- [x] Three.",
+    "  * a sub-item is not part of three",
+    "## Check",
+    "- [ ] not a criterion",
+  ].join("\n");
+
+  assert.deepEqual(criteriaOf(body), ["- [ ] One that goes on here.", "- [ ] Two, lazily continued.", "- [ ] Three."]);
+  assert.deepEqual(
+    criteriaOf("## Criteria\n- [ ] The judge sees the fix for\n  #111 whole."),
+    ["- [ ] The judge sees the fix for #111 whole."],
+    "an issue number is not a heading",
+  );
+});
+
 test("a branch name comes from the type label, the number and the title in ASCII", () => {
   assert.equal(branchFor("8", "Task state: start a task and resume it", ["type/feature"]), "feat/8-task-state-start-a-task-and-resume-it");
   assert.equal(branchFor("9", "Añadir canción ñandú", ["type/bug"]), "fix/9-anadir-cancion-nandu");
