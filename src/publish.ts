@@ -276,8 +276,8 @@ export function publishComment(
   return done({ tracker: tracker.name, issue, url, hash });
 }
 
-/** The issue an approved hash already created in this repo, from its event log, so approving it twice creates one. */
-function createdBefore(repo: string, hash: string): { id: string; url: string } | undefined {
+/** What an approved hash already published in this repo, from its event log, so approving it twice publishes once. */
+export function publishedBefore(repo: string, kind: "comment" | "issue", hash: string): { id: string; url: string } | undefined {
   const file = join(repoStateDir(repo), "events.jsonl");
 
   if (!existsSync(file)) return undefined;
@@ -286,14 +286,16 @@ function createdBefore(repo: string, hash: string): { id: string; url: string } 
     try {
       const e = JSON.parse(line) as Record<string, unknown>;
 
-      if (e.event === "published" && e.kind === "issue" && e.hash === hash) return { id: String(e.id), url: String(e.url) };
+      if (e.event === "published" && e.kind === kind && e.hash === hash) return { id: String(e.id ?? e.issue), url: String(e.url) };
     } catch {
-      // A line cut short by a crash is not an issue created.
+      // A line cut short by a crash is not a publication.
     }
   }
 
   return undefined;
 }
+
+const createdBefore = (repo: string, hash: string) => publishedBefore(repo, "issue", hash);
 
 /**
  * Creates an issue in two steps, as a comment is published: the scanner on the title and the body,

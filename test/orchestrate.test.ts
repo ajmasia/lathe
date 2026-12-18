@@ -1064,3 +1064,32 @@ test("a link planted in a task's publications folder is never written through", 
 
   assert.equal(readFileSync(record, "utf8"), before, `turning it down wrote nothing through the link: ${JSON.stringify(r)}`);
 });
+
+test("a comment posted whose record could not be written is not posted again when approved again", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+
+  const comment = join(o.home, "comment.md");
+
+  writeFileSync(comment, "Found while building.\n");
+  call(() => commentFrom(o.mem.hub, o.wt("6"), o.home, ask, { issue: "6", file: comment, mentions: [] }));
+
+  const hash: string = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {})).data.hash;
+
+  // The folder turns into a link once previewed: the record cannot be written after the post.
+  const folder = join(o.dir("6"), "publications");
+  const moved = join(o.home, "moved");
+
+  renameSync(folder, moved);
+  symlinkSync(moved, folder);
+
+  const first = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
+
+  assert.equal(o.mem.posted.length, 1, JSON.stringify(first));
+  assert.match(first.data?.warning ?? "", /not recorded/);
+  assert.match(o.inbox("6").data.messages[0].text, /issuecomment/, "its session still hears it was published");
+
+  call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: hash }));
+  assert.equal(o.mem.posted.length, 1, "approving it again posts nothing");
+});

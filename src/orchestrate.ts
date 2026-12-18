@@ -17,7 +17,7 @@ import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
 import { publicationOf, publications, writePublication, type Publication } from "./publications.ts";
-import { publishComment, publishIssue, readBody } from "./publish.ts";
+import { publishComment, publishedBefore, publishIssue, readBody } from "./publish.ts";
 import { LENSES, readReview } from "./review.ts";
 import { readReport, refuseInTaskSession } from "./sessions.ts";
 import type { Ask } from "./subagent.ts";
@@ -629,6 +629,11 @@ export function publishPending(
 
   // From the text the user sees, through the same checks as any publication, run here: the scanner, and
   // the second review on the preview.
+  // A comment posted before, whose record could not be written then: said again, not posted twice.
+  const before = opts.approve !== undefined && p.kind === "comment" ? publishedBefore(repoIdentity(cwd).id, "comment", p.hash) : undefined;
+
+  if (before) return published(agent, cwd, dir, task, p, what, { url: before.url, hash: p.hash, posted: false });
+
   // In a folder of its own, made now: nothing the task's session left in its folder is written through.
   const scratch = mkdtempSync(join(tmpdir(), "lth-publish-"));
   const body = join(scratch, "body.md");
@@ -680,10 +685,29 @@ export function publishPending(
 
   if (r.code !== 0) return { ...r, hint: out };
 
-  const url = String((r.data as { url?: unknown }).url ?? "");
+  return published(agent, cwd, dir, task, p, what, r.data as Record<string, unknown>);
+}
 
-  writePublication(dir, { ...p, status: "published", url });
-  appendEvent(dir, { event: "publication-published", n: p.n, hash: p.hash, url });
+/** Once published: its record, and the result sent to the task's session, even when the record cannot be written. */
+function published(
+  agent: AgentAdapter,
+  cwd: string,
+  dir: string,
+  task: TaskState,
+  p: Publication,
+  what: string,
+  data: Record<string, unknown>,
+): Result {
+  const url = String(data.url ?? "");
+  const warnings = typeof data.warning === "string" ? [data.warning] : [];
+
+  try {
+    writePublication(dir, { ...p, status: "published", url });
+    appendEvent(dir, { event: "publication-published", n: p.n, hash: p.hash, url });
+  } catch (e) {
+    // Published is published: approving it again finds it in the repo's event log and posts nothing.
+    warnings.push(`published, but not recorded as publication ${p.n} (${e instanceof Error ? e.message : String(e)})`);
+  }
 
   const sent = post(agent, cwd, dir, task, {
     kind: "publication",
@@ -692,7 +716,12 @@ export function publishPending(
     url,
   });
 
-  return done({ ...(r.data as object), publication: p.n, ...sent });
+  return done({
+    ...data,
+    publication: p.n,
+    ...sent,
+    ...(warnings.length > 0 ? { warning: [...warnings, sent.warning].filter(Boolean).join(" ") } : {}),
+  });
 }
 
 /**
