@@ -82,7 +82,8 @@ if (task.kind === "criteria") {
   // The judge, as the agent's stream of events: it runs the first test command, then answers. Each
   // criterion is met with a quote of that output, unless FAKE_JUDGE_VERDICT and FAKE_JUDGE_QUOTE set
   // criterion 1's.
-  const test = task.tests?.[0] ?? "true";
+  // FAKE_JUDGE_COMMAND: the command it runs in place of the first test command.
+  const test = process.env.FAKE_JUDGE_COMMAND ?? task.tests?.[0] ?? "true";
   const event = (e: unknown) => writeSync(1, JSON.stringify(e) + "\n");
   const criteria = (task.criteria ?? []).map(({ n }) => ({
     criterion: n,

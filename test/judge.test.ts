@@ -344,6 +344,11 @@ test("a judge that did not run the tests cannot call anything met: those criteri
   assert.equal(refused.criteria[0].dropped, "the judge did not run the tests");
   assert.equal(refused.criteria[1].verdict, "unverifiable");
   assert.deepEqual(c.judge().data.ran, [{ command: "node --test", tail: "ℹ pass 3\nℹ fail 0" }]);
+
+  // A test command later in a chain may not have run (`cd x && npm test`, the cd failing): only the start counts.
+  const chained = c.judge({ FAKE_JUDGE_COMMAND: "false && node --test", FAKE_JUDGE_QUOTE: quote }).data;
+
+  assert.equal(chained.criteria[0].dropped, "the judge did not run the tests");
 });
 
 test("after three rounds with a criterion not met, the task is blocked and handed to the user, who unblocks it", (t) => {

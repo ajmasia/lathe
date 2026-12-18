@@ -343,7 +343,8 @@ export function judgeTask(
     ...(c.refused ? { refused: true } : {}),
   }));
   // ADR 0012: the judge runs the tests again, or takes lth's green run on this HEAD (ADR 0021). Without either, nothing it says is met counts as met.
-  const untested = !recorded && tests.length > 0 && !ran.some((c) => !c.refused && tests.some((t) => startsWithCommand(c.command, t)));
+  const untested =
+    !recorded && tests.length > 0 && !ran.some((c) => !c.refused && tests.some((t) => startsWithCommand(c.command, t, false)));
   const judged = untested
     ? criteria.map((c) =>
         c.verdict === "met" ? { ...c, verdict: "unverifiable" as const, dropped: "the judge did not run the tests" } : c,

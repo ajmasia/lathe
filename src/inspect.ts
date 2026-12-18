@@ -115,12 +115,13 @@ export function chainOf(command: string): string[] {
 
 /**
  * Whether a command run starts with the quoted one, word for word, or one of its `;` or `&&` chain does:
- * `npm test 2>&1 | tail -15` runs `npm test`, and so does `git status; npm test`.
+ * `npm test 2>&1 | tail -15` runs `npm test`, and so does `git status; npm test`. With `chain` false, only the
+ * start of the whole command counts: a command later in a chain may not have run (`cd x && npm test`).
  */
-export function startsWithCommand(ran: string, quoted: string): boolean {
+export function startsWithCommand(ran: string, quoted: string, chain = true): boolean {
   const q = squash(quoted);
 
-  return q !== "" && [squash(ran), ...chainOf(ran)].some((r) => r === q || r.startsWith(`${q} `));
+  return q !== "" && [squash(ran), ...(chain ? chainOf(ran) : [])].some((r) => r === q || r.startsWith(`${q} `));
 }
 
 /** Why a quote does not hold, or undefined when it does: the text at that line of HEAD, or in a command's real output. */
