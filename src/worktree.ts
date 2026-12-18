@@ -535,9 +535,16 @@ function stopMembers(pgrp: number, worktree: string): Stop {
 
   waitEnded(members);
 
-  for (const m of members) if (alive(m)) signal(m, "SIGKILL");
+  // Looked up again: a pid that left the group or the worktree during the wait (or was given to another process) is left.
+  const still = membersIn(pgrp, worktree);
 
-  return { end: "not running", stopped: members };
+  for (const m of members) if (still.includes(m)) signal(m, "SIGKILL");
+
+  waitEnded(still.filter((m) => members.includes(m)));
+
+  const stopped = members.filter((m) => !alive(m));
+
+  return { end: "not running", stopped };
 }
 
 /**

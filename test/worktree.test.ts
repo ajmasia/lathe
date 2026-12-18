@@ -554,11 +554,12 @@ test(
     const { home, start, open, remove, toDone } = setup(t);
     const inside = join(home, "inside.pid");
     const outside = join(home, "outside.pid");
+    const moved = join(home, "moved.pid");
 
     // An agent that ends at once, leaving one process in the worktree that ignores SIGTERM and one elsewhere.
     writeFileSync(
       join(process.env.PATH!.split(":")[0]!, "claude"),
-      `#!/bin/sh\n'${process.execPath}' -e 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)' &\necho $! > '${inside}'\n(cd '${home}' && exec sleep 60) &\necho $! > '${outside}'\n`,
+      `#!/bin/sh\n'${process.execPath}' -e 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)' &\necho $! > '${inside}'\n(cd '${home}' && exec sleep 60) &\necho $! > '${outside}'\n'${process.execPath}' -e 'process.on("SIGTERM", () => process.chdir(process.argv[1])); setInterval(() => {}, 1000)' '${home}' &\necho $! > '${moved}'\n`,
       { mode: 0o755 },
     );
     start("6", { worktree: true });
@@ -588,14 +589,14 @@ test(
 
     const until = Date.now() + 5000;
 
-    while ((!existsSync(outside) || running(leader)) && Date.now() < until)
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    while ((!existsSync(moved) || running(leader)) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 
     const kept = Number(readFileSync(outside, "utf8"));
     const left = Number(readFileSync(inside, "utf8"));
+    const away = Number(readFileSync(moved, "utf8"));
 
     t.after(() => {
-      for (const p of [kept, left]) {
+      for (const p of [kept, left, away]) {
         try {
           process.kill(p, "SIGKILL");
         } catch {
@@ -604,7 +605,7 @@ test(
       }
     });
     assert.ok(!running(leader), "the leader has ended");
-    assert.ok(running(left) && running(kept));
+    assert.ok(running(left) && running(kept) && running(away));
 
     const r = remove("6");
 
@@ -612,6 +613,9 @@ test(
     assert.equal(r.data.session, "not running; stopped 1 left in its group");
     assert.ok(!running(left), "the member in the worktree, even ignoring SIGTERM");
     assert.ok(running(kept), "the member running elsewhere");
+
+    // Checked again before SIGKILL: one no longer in the worktree (or a pid now held by another process) is left.
+    assert.ok(running(away), "the member that left the worktree on SIGTERM");
 
     const closed = readFileSync(events, "utf8")
       .split("\n")
