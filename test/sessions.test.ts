@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { closeTask, createPr, prChecks, pushTask } from "../src/deliver.ts";
-import { refuseInTaskSession, reportTask, taskSessionOf } from "../src/sessions.ts";
+import { pullRequestOf, refuseInTaskSession, reportTask, taskSessionOf } from "../src/sessions.ts";
 import { startTask } from "../src/work.ts";
 import { ask, call, cycle, prBody } from "./harness.ts";
 import { git, lth, tempDir } from "./helpers.ts";
@@ -30,7 +30,7 @@ function inWorktree(t: T) {
   c.move("6", "aligned", "building", "built");
   writeFileSync(
     join(c.dir(), "work.md"),
-    "# 6\n\n## Criteria\n\n- [x] It works.\n\n## Evidence\n\nnode --test passed.\n\n## Decisions\n\nnone\n",
+    "# 6\n\n## Criteria\n\n- [x] It works.\n\n## Evidence\n\nnode --test passed.\n\n## Decisions\n\nnone\n\n## Summary\n\nIt ships, and says so.\n\n## Pull request\n\nfeat(forge): ship it\n\n## Problem\nCloses #6\n",
   );
   assert.equal(c.judge({}, "6", wt).code, 0);
   assert.equal(c.review("code", [], {}, {}, "6", wt).code, 0);
@@ -231,4 +231,49 @@ test("a task pushed once, its branch rebased in its session, reports again from 
   c.review("security", [], {}, {}, "6", c.wt);
 
   assert.equal(c.report().code, 0);
+});
+
+test("a report carries what was done and the pull request's draft, and is refused without them", (t) => {
+  const c = inWorktree(t);
+  const work = join(c.dir(), "work.md");
+  const full = readFileSync(work, "utf8");
+
+  writeFileSync(work, full.replace(/## Summary[\s\S]*$/, ""));
+
+  const missing = c.report();
+
+  assert.equal(missing.code, 3);
+  assert.match(missing.error!, /## Summary/);
+  assert.match(missing.error!, /## Pull request/);
+
+  writeFileSync(work, full);
+  assert.equal(c.report().code, 0);
+  assert.equal(c.sealed("report.json").summary, "It ships, and says so.");
+  assert.match(c.sealed("report.json").pullRequest, /^feat\(forge\): ship it\n\n## Problem\nCloses #6/);
+});
+
+test("lth work report <issue> from the main checkout reads the task's report, without sealing it again", (t) => {
+  const c = inWorktree(t);
+
+  assert.equal(call(() => reportTask(c.repo, "6")).code, 3, "no report yet");
+  c.report();
+
+  const events = () =>
+    readFileSync(join(c.dir(), "events.jsonl"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes('"reported"')).length;
+  const before = events();
+  const read = call(() => reportTask(c.repo, "6"));
+
+  assert.equal(read.code, 0, JSON.stringify(read));
+  assert.equal(read.data.report.summary, "It ships, and says so.");
+  assert.equal(read.data.report.head, git(c.wt, c.env, "rev-parse", "HEAD"));
+  assert.equal(events(), before);
+});
+
+test("the pull request's draft keeps its own headings and ends at the work file's next section", () => {
+  const work = "## Pull request\n\nfeat(x): y\n\n## Problem\nCloses #6\n\n## Testing\nnpm test\n\n## Next\n\ndeliver it\n";
+
+  assert.equal(pullRequestOf(work), "feat(x): y\n\n## Problem\nCloses #6\n\n## Testing\nnpm test");
+  assert.equal(pullRequestOf("## Summary\n\nx\n"), "");
 });

@@ -84,7 +84,7 @@ function orchestrator(t: T) {
     c.move(issue, "aligned", "building", "built");
     writeFileSync(
       join(c.dir(issue), "work.md"),
-      `# ${issue}\n\n## Criteria\n\n- [x] It ships.\n- [x] It says so.\n\n## Evidence\n\nnode --test passed.\n\n## Decisions\n\nnone\n`,
+      `# ${issue}\n\n## Criteria\n\n- [x] It ships.\n- [x] It says so.\n\n## Evidence\n\nnode --test passed.\n\n## Decisions\n\nnone\n\n## Summary\n\nIt ships, and says so.\n\n## Pull request\n\nfeat(forge): ship it\n\n## Problem\nCloses #6\n`,
     );
   };
 
@@ -119,6 +119,8 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
     first.data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
     [["6", "built"]],
   );
+  assert.equal(first.data.waits[0].report.summary, "It ships, and says so.", "the hand-over comes with the wait");
+  assert.match(first.data.waits[0].report.pullRequest, /^feat\(forge\): ship it/);
   assert.equal(o.wait().code, 3, "the same thing is not said twice");
 
   o.criteria("7");

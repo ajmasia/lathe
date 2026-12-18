@@ -35,6 +35,8 @@ export interface Waiting {
   reason: Reason;
   detail: string;
   where: Where;
+  /** With `built`: what its session handed over (ADR 0018). */
+  report?: { summary: string; pullRequest: string; decisions: string };
 }
 
 type TaskEvent = { at: string; event: string; [key: string]: unknown };
@@ -157,7 +159,7 @@ function readSeen(repoId: string): Set<string> {
 }
 
 /** What waits now that was not said before, every open task in order. */
-function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string })[] {
+function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string; dir: string })[] {
   return listTasks(repoId)
     .filter(({ task }) => task.state !== "done")
     .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }))
@@ -165,7 +167,7 @@ function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string }
       waitingOf(dir, task)
         .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
         .filter((w) => !seen.has(w.key))
-        .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), ...w })),
+        .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), dir, ...w })),
     );
 }
 
@@ -229,7 +231,18 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
       found.forEach((w) => seen.add(w.key));
       writeFileSync(seenFile(repoId), JSON.stringify({ seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
 
-      const waits: Waiting[] = found.map((w) => ({ issue: w.issue, title: w.title, reason: w.reason, detail: w.detail, where: w.where }));
+      const waits: Waiting[] = found.map((w) => {
+        const report = w.reason === "built" ? readReport(w.dir) : undefined;
+
+        return {
+          issue: w.issue,
+          title: w.title,
+          reason: w.reason,
+          detail: w.detail,
+          where: w.where,
+          ...(report ? { report: { summary: report.summary, pullRequest: report.pullRequest, decisions: report.decisions } } : {}),
+        };
+      });
       const body = waits.map((w) => `task ${w.issue} (${w.reason}: ${w.detail}) in ${whereText(w.where)}`).join("\n");
       const shown = notify(`lathe: ${waits.length === 1 ? "a task waits" : `${waits.length} tasks wait`} for you`, body);
 
