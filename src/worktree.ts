@@ -122,12 +122,9 @@ export type Launcher = "tmux" | "print" | "background";
 
 const LAUNCHERS: Launcher[] = ["tmux", "print", "background"];
 
-/**
- * The launcher when none is given: `session.launcher` in the user's settings, tmux by default. tmux
- * opens a window only inside tmux; outside it, the command is printed, as with `print`.
- */
-function defaultLauncher(): Launcher {
-  const raw = getValue(readUserConfig(), "session.launcher") ?? "tmux";
+/** `session.launcher` as the user set it, background when unset (ADR 0018). */
+function settingLauncher(): Launcher {
+  const raw = getValue(readUserConfig(), "session.launcher") ?? "background";
 
   if (typeof raw !== "string" || !(LAUNCHERS as string[]).includes(raw))
     throw new LthError(
@@ -136,9 +133,61 @@ function defaultLauncher(): Launcher {
       3,
     );
 
-  if (raw !== "tmux") return raw as Launcher;
+  return raw as Launcher;
+}
+
+/**
+ * The launcher when none is given: `session.launcher` in the user's settings, a session with no one
+ * attached by default (ADR 0018). tmux opens a window only inside tmux; outside it, the command is
+ * printed, as with `print`.
+ */
+function defaultLauncher(): Launcher {
+  const raw = settingLauncher();
+
+  if (raw !== "tmux") return raw;
 
   return process.env.TMUX && spawnSync("tmux", ["-V"]).status === 0 ? "tmux" : "print";
+}
+
+/**
+ * The permission mode a background session runs with: `session.permissions` in the user's settings,
+ * one word the agent's adapter turns into its own option, `auto` when unset (ADR 0018).
+ */
+export function sessionPermissions(): { mode: string; set: boolean } {
+  const raw = getValue(readUserConfig(), "session.permissions");
+
+  if (raw === undefined || raw === null) return { mode: "auto", set: false };
+
+  if (typeof raw !== "string" || !/^[A-Za-z][\w-]*$/.test(raw))
+    throw new LthError(
+      `session.permissions is ${JSON.stringify(raw)}, not a permission mode`,
+      "set it to one of the agent's modes, such as auto: lth config --user set session.permissions <mode>",
+      3,
+    );
+
+  return { mode: raw, set: true };
+}
+
+/** For lth doctor: the permission mode a background session runs with, a warning while none is set. */
+export function sessionNote(): { name: string; ok: boolean; detail: string } {
+  const name = "task sessions";
+
+  try {
+    if (settingLauncher() !== "background")
+      return { name, ok: true, detail: `opened with ${settingLauncher()}: someone can answer their permissions` };
+
+    const { mode, set } = sessionPermissions();
+
+    return set
+      ? { name, ok: true, detail: `in the background, with the permission mode ${mode}` }
+      : {
+          name,
+          ok: false,
+          detail: `in the background, with the permission mode ${mode}, as no mode is set: lth config --user set session.permissions <mode>`,
+        };
+  } catch (e) {
+    return { name, ok: false, detail: e instanceof LthError ? `${e.message}: ${e.hint}` : String(e) };
+  }
 }
 
 /**
@@ -192,7 +241,7 @@ export function openTask(
     return { launcher, command: `tmux ${args.map(shellWord).join(" ")}` };
   }
 
-  const background = adapter.backgroundCommand({ prompt });
+  const background = adapter.backgroundCommand({ prompt, permissions: sessionPermissions().mode });
   const log = join(dir, "session.log");
   const fd = openSync(log, "a", 0o600);
   const child = spawn(background[0]!, background.slice(1), {

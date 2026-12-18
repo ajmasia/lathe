@@ -28,6 +28,7 @@ test("a record that amends another is named in that one's status", () => {
       const target = all.find((r) => r.n === amended);
 
       assert.ok(target, `ADR ${n} amends ADR ${amended!}, which does not exist`);
+
       // Only records written since this rule: older ones were amended without saying so.
       if (Number(n) >= 18)
         assert.match(target.status, new RegExp(`amended by ADR ${n}`), `ADR ${amended!} does not say it is amended by ADR ${n}`);

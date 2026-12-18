@@ -86,6 +86,9 @@ export interface AgentAdapter {
   judgeRun(stdout: string): JudgeRun;
   /** The command that starts an interactive session with a first message. */
   sessionCommand(spec: { prompt: string }): string[];
-  /** The command that runs a session with no one attached, to its end, with this first message. */
-  backgroundCommand(spec: { prompt: string }): string[];
+  /**
+   * The command that runs a session with no one attached, to its end, with this first message and
+   * permission mode (ADR 0018); with `resume`, continuing the last conversation in its folder.
+   */
+  backgroundCommand(spec: { prompt: string; permissions: string; resume?: boolean }): string[];
 }

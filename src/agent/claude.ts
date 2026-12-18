@@ -633,7 +633,7 @@ export const claude: AgentAdapter = {
     return ["claude", "--", prompt];
   },
 
-  backgroundCommand({ prompt }) {
-    return ["claude", "-p", "--", prompt];
+  backgroundCommand({ prompt, permissions, resume }) {
+    return ["claude", "-p", ...(resume ? ["--continue"] : []), "--permission-mode", permissions, "--", prompt];
   },
 };
