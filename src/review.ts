@@ -110,11 +110,14 @@ const settled = (status: string) => status.startsWith("fixed") || status.startsW
 /** A decision already open for the task, as the reviewer is told of it. */
 type Raised = Pick<Finding, "id" | "title" | "quote" | "scenario">;
 
-/** The open decision a finding raises again: named in "repeats", or a decision on the same code. */
+/** The open decision a decision raises again: named in "repeats", or on the same code. */
 function raisedAgain(item: Record<string, unknown>, raised: Raised[], checkout: string): Raised | undefined {
+  // Only a decision is carried: a defect that names one is still a defect to fix.
+  if (item.kind !== "decision") return undefined;
+
   const named = raised.find((r) => r.id === item.repeats);
 
-  if (named || item.kind !== "decision") return named;
+  if (named) return named;
 
   const quote = item.quote as Partial<Finding["quote"]> | undefined;
 

@@ -437,6 +437,14 @@ test("a decision already open is given to the reviewer as raised, and raised aga
     ["S1-1"],
   );
   assert.deepEqual(c.ids("code"), []);
+
+  // Only a decision is carried: a defect that names one in "repeats" is a finding to fix.
+  c.review("code", [finding({ title: "and it leaks", scenario: "the log shows it", repeats: "S1-1" })]);
+
+  assert.deepEqual(c.ids("code"), ["C2-1"]);
+
+  c.review("code", [], {}, { "C2-1": "only a test file" });
+
   assert.deepEqual(
     c.gate().decisions.map((d) => d.id),
     ["S1-1"],
