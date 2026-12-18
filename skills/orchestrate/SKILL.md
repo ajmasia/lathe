@@ -106,8 +106,8 @@ or a rerun just started are not sent: they are refused.
 
 Only once the user says it is merged: `lth work close <id>` as the deliver skill says, then
 `lth work done <id>`, which closes the task's window or background session and removes its worktree.
-If it says processes still run there, `--stop` stops this session's (a subagent's leftovers); show the
-user any other, which only they stop.
+If it says processes still run there, show the user the list; `--stop` stops this session's, and is
+run only with their OK. Anything else only they stop.
 That frees a place for the next task the user names.
 
 ## Rules

@@ -1088,3 +1088,48 @@ test("what lth work done says of the processes left in a worktree follows whose 
   assert.match(leftHint("6", [theirs], true), /not started by this session/);
   assert.doesNotMatch(leftHint("6", [theirs], true), /--stop/);
 });
+
+test(
+  "lth work done --stop sends SIGKILL only to a process still of this session: a pid that changed hands is left",
+  { skip: !existsSync("/proc/self") },
+  (t) => {
+    const { worktrees, start, open, toDone, repo } = setup(t);
+    const wt = join(worktrees, "feat", "6-task-6");
+
+    start("6", { worktree: true });
+    open("6", "subagent");
+    toDone("6");
+
+    // It ignores SIGTERM, and after it the adapter no longer says it is this session's, as for a pid given to another process.
+    const left = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], {
+      detached: true,
+      stdio: "ignore",
+      cwd: wt,
+    });
+
+    t.after(() => {
+      try {
+        process.kill(left.pid!, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+
+    let asked = 0;
+    const agent: AgentAdapter = {
+      ...claude,
+      agentSession: (pid?: number) => {
+        if (pid === undefined) return "s";
+
+        asked++;
+
+        return asked <= 1 ? "s" : undefined;
+      },
+    };
+    const r = call(() => done(removeWorktree(repo, REPO_ID, "6", agent, true)));
+
+    assert.equal(r.code, 3, JSON.stringify(r));
+    assert.equal(alive(left.pid!), true, "not killed once it was no longer this session's");
+  },
+);

@@ -161,7 +161,11 @@ test("the orchestrate skill builds one task alone itself and tasks in parallel a
   assert.match(handBack, /rebase/);
   assert.match(handBack, /stale/);
   assert.match(handBack, /no longer has[\s\S]*`lth work open <id>`/, "a lost subagent opened again from lathe's state");
-  assert.match(orchestrate, /`--stop` stops this session's/, "what a subagent left is stopped only on request, the user's never");
+  assert.match(
+    orchestrate,
+    /show the user the list; `--stop` stops this session's, and is\s+run only with their OK/,
+    "nothing is stopped without the user seeing it",
+  );
 
   // An answer and a CI failure reach a subagent by a message, not only through lth's inbox.
   const answer = orchestrate.slice(orchestrate.indexOf("## 3."), orchestrate.indexOf("## 4."));

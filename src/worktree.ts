@@ -658,8 +658,10 @@ function leftInside(worktree: string, agent: AgentAdapter, stop: boolean): { pro
 
   waitEnded(targets);
 
-  // Looked up again: a pid that left the worktree during the wait (or was given to another process) is left.
-  const still = membersIn(undefined, worktree);
+  // Looked up again, folder and session both: a pid that left the worktree during the wait, or was given to
+  // another process (the user's, there), is left.
+  const session = agent.agentSession();
+  const still = membersIn(undefined, worktree).filter((pid) => session !== undefined && agent.agentSession(pid) === session);
 
   for (const pid of targets) if (still.includes(pid)) signal(pid, "SIGKILL");
 
