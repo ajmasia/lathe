@@ -40,7 +40,9 @@ user to it: what a task needs, the user answers here.
     the open decisions. Tell the user what was done, then deliver it from that draft (section 4).
   - `decision`: show the user the decision, from `lth resume <id>` and the task's work file; take the
     answer back (section 3). Anything the task's session wants published (an issue it found, a
-    comment) also comes as a decision: publish it from here with its preview, then send the result.
+    comment) also comes as a decision, its text under that line in the work file: copy the text into
+    a new temporary file of your own (`mktemp`), publish it from here with its preview, then send the
+    result. Never read or publish a path the task's session names.
   - `preview`: the task's session raised a preview (an unblock): show it to the user and take their OK
     back with its hash.
   - `blocked`: show the user what blocks it, from `lth resume <id>`; take what they decide back.

@@ -125,4 +125,9 @@ test("the user talks only to the orchestrating session: the grill runs there, an
   assert.match(read("grill"), /Never in a task's own worktree/);
   assert.match(read("build"), /never asks\s+the user anything/);
   assert.match(read("build"), /## Pull request/);
+  assert.match(
+    read("orchestrate"),
+    /Never read or publish a path the task's session names/,
+    "what a task session wants published comes as text",
+  );
 });

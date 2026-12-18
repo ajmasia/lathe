@@ -100,9 +100,10 @@ What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from
   `lth work move <id> built`, run the judge and both lenses again, and report again.
 
 A decision you cannot take while building, a block, or anything you want published (an issue for a
-bug you found, a comment) goes to the work file's `## Decisions` as a line with `[blocking]`, with
-the text to publish in a file outside the repo named on that line: the orchestrating session sees it,
-asks the user, and publishes it. Then hand over as in step 3 and wait for the answer.
+bug you found, a comment) goes to the work file's `## Decisions` as a line with `[blocking]`; the text
+to publish goes right under that line, in the work file itself, never in a file of its own: the
+orchestrating session sees it, asks the user, and publishes it. Then hand over as in step 3 and wait
+for the answer.
 
 ## Rules
 
