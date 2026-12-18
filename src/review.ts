@@ -369,7 +369,7 @@ export function reviewTask(
   if (technical.length > 0) {
     return act(
       `${technical.length} ${lens} findings to fix (round ${round} of ${MAX_ROUNDS}): ${technical.map((f) => `${f.id} ${f.title}`).join("; ")}`,
-      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; then lth judge ${issue} again (a new commit makes its verdict stale)`,
+      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lens stale too: review it again; once both lenses pass, lth judge ${issue} on that commit`,
       sealed,
     );
   }

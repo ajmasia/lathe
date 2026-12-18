@@ -54,6 +54,7 @@ test("the whole cycle through lth: a planted defect is kept, sealed with HEAD, a
 
   assert.equal(r.code, 3);
   assert.match(r.json.error ?? "", /C1-1 a\.txt greets the wrong world/, "the agent is told what to fix");
+  assert.match(r.json.hint ?? "", /once both lenses pass, lth judge 6/, "the judge runs once, after both lenses");
   assert.equal(sealed.head, git(repo, env, "rev-parse", "HEAD"));
   assert.equal(sealed.findings[0].id, "C1-1");
 
