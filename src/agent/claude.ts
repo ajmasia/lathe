@@ -652,7 +652,7 @@ export const claude: AgentAdapter = {
     }
   },
 
-  subagentBrief({ issue, worktree, lth }) {
+  subagentBrief({ issue, worktree, lth, port }) {
     // Quoted for the shell: a worktree under a folder with a space or a shell character still works.
     const at = `'${worktree.replaceAll("'", "'\\''")}'`;
 
@@ -661,7 +661,10 @@ export const claude: AgentAdapter = {
       "",
       "## Where you work",
       `- The task's worktree, your only working folder: ${worktree}`,
-      `- Your shell does not stay there: start every shell command with \`cd ${at} && \`, and give the file tools absolute paths inside it.`,
+      `- Your shell does not stay there: start every shell command with \`cd ${at} && ${port ? `PORT=${port} ` : ""}\`, and give the file tools absolute paths inside it.`,
+      ...(port
+        ? [`- The task's own port is ${port}: tasks built in parallel each have theirs, so a server or a test binds no other.`]
+        : []),
       `- Run git as \`git -C ${at} ...\`: your own folder is the repo's main checkout, and a commit there lands on the wrong branch.`,
       `- Run lathe as \`${lth}\` from inside the worktree; it finds the task from the folder.`,
       "- Never push, open a pull request, or comment on or edit an issue: lathe refuses them here.",

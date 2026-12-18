@@ -223,7 +223,7 @@ export function openTask(
   // gives it its brief and records the opening (ADR 0019).
   if (launcher === "subagent") {
     const lth = [process.execPath, process.argv[1] ?? "lth"].map(shellWord).join(" ");
-    const brief = adapter.subagentBrief({ issue, worktree: task.worktree, lth });
+    const brief = adapter.subagentBrief({ issue, worktree: task.worktree, lth, ...(task.port ? { port: task.port } : {}) });
 
     appendEvent(dir, { event: "opened", launcher });
 

@@ -94,7 +94,7 @@ export interface AgentAdapter {
    * where it works, how to run lth and git there, the build skill, ask nothing, hand back a status,
    * leave no process running.
    */
-  subagentBrief(spec: { issue: string; worktree: string; lth: string }): string;
+  subagentBrief(spec: { issue: string; worktree: string; lth: string; port?: number }): string;
   /**
    * The agent session process `pid` was started from, or lth's own without a pid: what a subagent leaves
    * carries it, even once orphaned (ADR 0019). Nothing for a process no agent session started.

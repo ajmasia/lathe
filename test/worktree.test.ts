@@ -1133,3 +1133,16 @@ test(
     assert.equal(alive(left.pid!), true, "not killed once it was no longer this session's");
   },
 );
+
+test("a subagent's brief gives the task's own port when the repo sets one", (t) => {
+  const { config, start, open } = setup(t);
+
+  config("worktree.port_base", "4000");
+  start("6", { worktree: true });
+
+  const brief: string = open("6").data.brief;
+
+  assert.match(brief, /&& PORT=4001 `/, "every command runs with it");
+  assert.match(brief, /own port is 4001/);
+  assert.doesNotMatch(claude.subagentBrief({ issue: "7", worktree: "/w", lth: "lth" }), /PORT=/, "none without one");
+});
