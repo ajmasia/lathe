@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { tempDir } from "./helpers.ts";
@@ -12,30 +12,77 @@ const RUNNER = join(import.meta.dirname, "..", "src", "group-run.ts");
 const LEAVES_GROUP = `'${process.execPath}' -e 'require("node:child_process").spawn("sleep", ["5"], { detached: true, stdio: "inherit" }).unref()'`;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+// Loaded before the runner (--import): says on fd 3 when the runner starts reading its input, the
+// moment before it starts the group.
+const READING = `data:text/javascript,${encodeURIComponent(
+  'import { writeSync } from "node:fs"; const s = process.stdin; const it = s[Symbol.asyncIterator].bind(s); s[Symbol.asyncIterator] = () => { writeSync(3, "reading\\n"); return it(); };',
+)}`;
+
+/** Resolves once `check` holds, polling; fails after `limit` ms. */
+async function until(check: () => boolean, what: string, limit = 10000): Promise<void> {
+  const end = Date.now() + limit;
+
+  while (!check()) {
+    if (Date.now() > end) assert.fail(`waited ${limit} ms for ${what}`);
+
+    await pause(5);
+  }
+}
+
+const groupAlive = (pgid: number) => {
+  try {
+    process.kill(-pgid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  test(`a runner stopped by ${signal} before the group starts handles it: its handlers come first`, async () => {
+    const runner = spawn(process.execPath, ["--import", READING, RUNNER, "10000", "sh", "-c", "exit 0"], {
+      stdio: ["pipe", "ignore", "ignore", "pipe"],
+    });
+    const exited = new Promise<number | null>((done) => runner.on("exit", (code) => done(code)));
+
+    // Its input stays open: the runner waits on it and has not started the group.
+    await new Promise((done) => runner.stdio[3]!.once("data", done));
+    runner.kill(signal);
+
+    assert.equal(await exited, 128 + os.constants.signals[signal]);
+  });
+
   test(`a runner stopped by ${signal} as soon as the group starts stops the group first: it writes nothing later`, async (t) => {
     const dir = tempDir(t);
     const ready = join(dir, "ready");
     const late = join(dir, "late.txt");
-    const runner = spawn(process.execPath, [RUNNER, "10000", "sh", "-c", `: > '${ready}'; sleep 1; echo late > '${late}'`], {
+    const runner = spawn(process.execPath, [RUNNER, "10000", "sh", "-c", `echo $$ > '${ready}'; sleep 1; echo late > '${late}'`], {
       cwd: dir,
       stdio: ["pipe", "ignore", "ignore"],
     });
-    const exited = new Promise<number | null>((done) => runner.on("exit", (code) => done(code)));
+    let gone = false;
+    const exited = new Promise<number | null>((done) =>
+      runner.on("exit", (code) => {
+        gone = true;
+        done(code);
+      }),
+    );
 
     runner.stdin.end("");
 
     // The command has started, so the group exists: the signal goes now, with no pause before it.
-    while (!existsSync(ready)) await pause(5);
+    await until(() => gone || (existsSync(ready) && readFileSync(ready, "utf8").endsWith("\n")), "the ready file");
+    assert.equal(gone, false, "the runner exited before the command started");
 
-    const signalled = Date.now();
+    const pgid = Number(readFileSync(ready, "utf8"));
 
     runner.kill(signal);
 
     assert.equal(await exited, 128 + os.constants.signals[signal]);
 
-    // The command would have written a second after it started: give it that and some more.
-    await pause(Math.max(0, signalled + 1500 - Date.now()));
+    // Once nothing of the group runs, nothing can write: a group left running would write first.
+    await until(() => !groupAlive(pgid), "the group to be gone");
 
     assert.equal(existsSync(late), false);
   });
