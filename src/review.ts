@@ -110,25 +110,12 @@ const settled = (status: string) => status.startsWith("fixed") || status.startsW
 /** A decision already open for the task, as the reviewer is told of it. */
 type Raised = Pick<Finding, "id" | "title" | "quote" | "scenario">;
 
-/** The open decision a decision raises again: named in "repeats", or on the same code. */
-function raisedAgain(item: Record<string, unknown>, raised: Raised[], checkout: string): Raised | undefined {
+/** The open decision a decision raises again: only one it names in "repeats"; another on the same code is its own. */
+function raisedAgain(item: Record<string, unknown>, raised: Raised[]): Raised | undefined {
   // Only a decision is carried: a defect that names one is still a defect to fix.
   if (item.kind !== "decision") return undefined;
 
-  const named = raised.find((r) => r.id === item.repeats);
-
-  if (named) return named;
-
-  const quote = item.quote as Partial<Finding["quote"]> | undefined;
-
-  if (typeof quote?.path !== "string" || typeof quote.text !== "string") return undefined;
-
-  const path = repoPath(checkout, quote.path);
-
-  return raised.find(
-    (r) =>
-      r.quote.path === path && squash(r.quote.text) === squash(quote.text!) && Math.abs(r.quote.line - Number(quote.line)) <= NEAR_LINES,
-  );
+  return raised.find((r) => r.id === item.repeats);
 }
 
 /** Why lth drops a finding: no real quote, nothing to confirm it by, or an earlier one raised again with no new scenario. */
@@ -327,7 +314,7 @@ export function reviewTask(
 
   for (const item of [...items].sort((a, b) => bySeverity(a) - bySeverity(b))) {
     const title = String(item.title ?? "(no title)");
-    const again = raisedAgain(item, raised, checkout);
+    const again = raisedAgain(item, raised);
 
     // An open decision raised again keeps its id: carried below in its own lens, not new here.
     if (again) {
@@ -393,6 +380,9 @@ export function reviewTask(
   };
   const technical = findings.filter((f) => f.kind === "technical");
   const decisions = findings.filter((f) => f.kind === "decision");
+  // Every answer names the decisions that wait for the user, new or carried, whatever else the round found.
+  const waiting = decisions.map((f) => f.id);
+  const andWaiting = waiting.length > 0 ? `; ${waiting.join(", ")} wait for the user's decision` : "";
 
   writeFileSync(reviewFile(dir, lens), JSON.stringify(sealed, null, 2) + "\n", { mode: 0o600 });
 
@@ -404,7 +394,7 @@ export function reviewTask(
     block();
 
     return act(
-      `after ${round} ${lens} rounds, ${technical.map((f) => f.id).join(", ")} are still to fix: the task is blocked and goes to the user${kept}`,
+      `after ${round} ${lens} rounds, ${technical.map((f) => f.id).join(", ")} are still to fix: the task is blocked and goes to the user${kept}${andWaiting}`,
       `tell the user what the review found; they decide, then unblock it with lth work move ${issue} ${task.state} and approve the hash it gives`,
       sealed,
     );
@@ -412,7 +402,7 @@ export function reviewTask(
 
   if (technical.length > 0) {
     return act(
-      `${technical.length} ${lens} findings to fix (round ${round} of ${MAX_ROUNDS}): ${technical.map((f) => `${f.id} ${f.title}`).join("; ")}`,
+      `${technical.length} ${lens} findings to fix (round ${round} of ${MAX_ROUNDS}): ${technical.map((f) => `${f.id} ${f.title}`).join("; ")}${andWaiting}`,
       `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lens stale too: review it again; once both lenses pass, lth judge ${issue} on that commit`,
       sealed,
     );
@@ -423,13 +413,13 @@ export function reviewTask(
 
   if (fresh.length > 0) {
     return act(
-      `${fresh.map((f) => f.id).join(", ")} need the user's decision`,
+      `${waiting.join(", ")} wait for the user's decision`,
       "they go to the user: the pull request's preview shows them, and the user's OK on it is their answer",
       sealed,
     );
   }
 
-  return done(sealed);
+  return done(waiting.length > 0 ? { ...sealed, waiting } : sealed);
 }
 
 /** The reviews a pull request may open with, or why not; returns the decisions for the preview. */

@@ -415,7 +415,7 @@ test("a decision already open is given to the reviewer as raised, and raised aga
 
   c.review("security", [decision]);
 
-  // Reworded with a new scenario, named or only on the same code: still S1-1, not a new decision.
+  // Reworded with a new scenario and named in "repeats": still S1-1, not a new decision.
   c.review("security", [{ ...decision, scenario: "a stranger reads it", repeats: "S1-1" }]);
 
   assert.deepEqual(
@@ -425,16 +425,18 @@ test("a decision already open is given to the reviewer as raised, and raised aga
   );
   assert.deepEqual(c.ids("security"), ["S1-1"]);
 
-  c.review("security", [{ ...decision, scenario: "anyone reads it" }]);
+  // Another decision on the same line, not named: a decision of its own, and the answer names both.
+  const other = c.review("security", [{ ...decision, title: "should it be cached", scenario: "two users share it" }]);
 
-  assert.deepEqual(c.ids("security"), ["S1-1"]);
+  assert.deepEqual(c.ids("security"), ["S3-1", "S1-1"]);
+  assert.match(other.error ?? "", /S3-1, S1-1 wait for the user's decision/);
 
   // The other lens is told of it too, and raising it there adds no decision of its own.
   c.review("code", [{ ...decision, repeats: "S1-1" }]);
 
   assert.deepEqual(
     lastInput().raised.map((r: { id: string }) => r.id),
-    ["S1-1"],
+    ["S3-1", "S1-1"],
   );
   assert.deepEqual(c.ids("code"), []);
 
@@ -447,8 +449,8 @@ test("a decision already open is given to the reviewer as raised, and raised aga
 
   assert.deepEqual(
     c.gate().decisions.map((d) => d.id),
-    ["S1-1"],
-    "the preview shows it once",
+    ["S3-1", "S1-1"],
+    "the preview shows each once",
   );
 });
 
@@ -481,4 +483,19 @@ test("a round's findings are numbered by severity, P1 first", (t) => {
       ["C1-2", "minor"],
     ],
   );
+});
+
+test("the review's answer names the decisions that wait for the user, also in a round with defects to fix", (t) => {
+  const c = judged(t);
+  const r = c.review("code", [finding(), finding({ kind: "decision", title: "who may read it", scenario: "other" })]);
+
+  assert.equal(r.code, 3);
+  assert.match(r.error ?? "", /C1-1 a\.txt greets the wrong world/);
+  assert.match(r.error ?? "", /C1-2 wait for the user's decision/);
+
+  // Fixed, the round is clean, and its answer still names the decision carried.
+  const clean = c.review("code", [], { FAKE_REVIEW_RESOLVED: JSON.stringify([{ id: "C1-1", fixed: true, quote: finding().quote }]) });
+
+  assert.equal(clean.code, 0, JSON.stringify(clean));
+  assert.deepEqual(clean.data.waiting, ["C1-2"]);
 });
