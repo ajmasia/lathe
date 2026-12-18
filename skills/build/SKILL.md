@@ -1,11 +1,11 @@
 ---
 name: lth-build
-description: Builds an aligned lathe task to its criteria, tests first, with evidence per criterion, then runs the judge and the review and fixes what they find. Use when the user asks to build, implement or work on an issue whose task is aligned.
+description: Builds an aligned lathe task to its criteria, tests first, with evidence per criterion, then runs the review and the judge and fixes what they find. Use when the user asks to build, implement or work on an issue whose task is aligned.
 ---
 
 # Build
 
-An aligned task, built to its criteria with evidence, then judged and reviewed. Every step goes
+An aligned task, built to its criteria with evidence, then reviewed and judged. Every step goes
 through `lth`; the task's state moves only with `lth work move`.
 
 In a task's own worktree (a task session, ADR 0018) no one is attached, and the session never asks
@@ -22,7 +22,7 @@ says. The orchestrating session brings it to the user and sends the answer back.
    - `aligned`: `lth work move <id> building`.
    - `building`: go on from the evidence it gives back.
    - `built` or `delivering` (after a break, or sent back by the deliver skill): go on with the
-     judge, section 3.
+     review, section 3.
    - Any other state: say so to the user and stop.
 2. When `lth resume` gives a `wiki`, read that index of the project's wiki first, then open only the
    pages the criteria touch.
@@ -48,32 +48,31 @@ ask the user. A technical choice the repo already answers is yours.
 When every criterion has its evidence: run the repo's whole test command, then
 `lth work move <id> built`.
 
-## 3. The judge
+## 3. The review
 
-`lth judge <id>`. It reruns the tests in a clean context and answers per criterion.
-
-- Exit 0: every criterion is met. Go on with the review.
-- `not met`: fix it with a test, commit, and run the judge again.
-- `unverifiable`: tell the user which and why; they answer in the pull request's preview.
-- Blocked after three rounds: show the user what the judge found and stop. Once they decide, the
-  unblock (`lth work move`) keeps the round count and gives a hash: show them its preview, and only
-  after their OK run it again with `--approve <hash>` to give the judge and review their rounds again.
-- Any other refusal: show the error and its hint to the user. Never edit lathe's files to get past it.
-
-## 4. The review
-
-`lth review <id> --lens code`, then `lth review <id> --lens security`.
+`lth review <id> --lens code`, then `lth review <id> --lens security`, until both pass on the same commit.
 
 - A technical finding: confirm it (its "confirm" says how), fix it with a test that fails without the
-  fix, commit, then review that lens again.
+  fix, commit, then review that lens again, and the other too: a commit makes its review stale.
 - One you are sure is wrong: review again with `--declined "<id>=<why>"`. The user sees every decline.
 - A decision: leave it; the user answers it in the preview.
-- After any commit, the judge's verdict is stale: run `lth judge <id>` again before the pull request.
-- Blocked after three rounds: show the user what is open and stop. The unblock works as for the judge:
-  it keeps the count until the user approves its hash.
+- Blocked after three rounds: show the user what is open and stop. Once they decide, the unblock
+  (`lth work move`) keeps the round count and gives a hash: show them its preview, and only after
+  their OK run it again with `--approve <hash>` to give the review and the judge their rounds again.
+- Any other refusal: show the error and its hint to the user. Never edit lathe's files to get past it.
 
-Done when the judge and both lenses pass on the same commit. Outside a task's own worktree, next is
-the deliver skill.
+## 4. The judge
+
+Run it once both lenses pass on the same commit: `lth judge <id>`, on the commit that goes to the pull
+request. It reruns the tests in a clean context and answers per criterion.
+
+- Exit 0: every criterion is met.
+- `not met`: fix it with a test, commit, then both lenses and the judge again (section 3, then this).
+- `unverifiable`: tell the user which and why; they answer in the pull request's preview.
+- Blocked after three rounds, or any other refusal: as for the review.
+
+Done when both lenses and then the judge pass on the same commit. Outside a task's own worktree, next
+is the deliver skill.
 
 ## 5. In a task session: report and hand over
 
@@ -97,7 +96,7 @@ What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from
 - `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change the
   decision's `[blocking]` to `[answered]` with the answer, then go on with it.
 - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
-  `lth work move <id> built`, run the judge and both lenses again, and report again.
+  `lth work move <id> built`, run both lenses, then the judge, and report again.
 - `publication`: what became of something you asked to publish: its URL, or the user's reason for
   turning it down. Go on with it.
 

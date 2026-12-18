@@ -71,6 +71,39 @@ test("the grill finds a criterion that is still a design question with risks, an
   assert.match(points, /settle its rule and its edge cases in the agreement before any code/);
 });
 
+test("the build skill runs both lenses until they pass, then the judge once, and every fix loop keeps that order", () => {
+  const build = readFileSync(join(skills, "build", "SKILL.md"), "utf8");
+  const deliver = readFileSync(join(skills, "deliver", "SKILL.md"), "utf8");
+
+  const at = (text: string, s: string) => {
+    const i = text.indexOf(s);
+
+    assert.ok(i >= 0, `names ${s}`);
+
+    return i;
+  };
+
+  // The review's section comes before the judge's, and the judge's runs on the commit that goes to the pull request.
+  assert.ok(at(build, "## 3. The review") < at(build, "## 4. The judge"));
+  assert.ok(at(build, "`lth review <id> --lens code`") < at(build, "`lth judge <id>`"));
+
+  const judge = build.slice(at(build, "## 4. The judge"), at(build, "## 5."));
+
+  assert.match(judge, /once both lenses pass on the same commit/);
+  assert.match(judge, /`not met`: fix it with a test, commit, then both lenses and the judge again/);
+  assert.match(build, /Done when both lenses and then the judge pass on the same commit/);
+
+  // The judge never comes before the lenses in a fix loop.
+  for (const text of [build, deliver]) assert.doesNotMatch(text, /the judge and both lenses/);
+
+  // Read as prose: a phrase may wrap over two lines.
+  const prose = (text: string) => text.replace(/\s+/g, " ");
+
+  assert.match(prose(build), /`ci`:[^]*run both lenses, then the judge, and report again/);
+  assert.match(prose(deliver), /The fix loop:[^]*run both lenses, then the judge \(the build skill\)/);
+  assert.match(prose(deliver), /HEAD changed: run both lenses, then the judge, first/);
+});
+
 test("through lth, install puts the skills in the agent's user folder, in a throwaway home, and uninstall takes them away", (t) => {
   const { home, env, repo } = setup(t);
   const installed = (name: string) => join(home, ".claude", "skills", `lth-${name}`, "SKILL.md");
