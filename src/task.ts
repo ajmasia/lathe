@@ -194,7 +194,7 @@ export function criteriaOf(body: string): string[] {
     if (m) {
       out.push(`- [ ] ${m[1]!.trim()}`);
       open = true;
-    } else if (open && line.trim() !== "" && !/^\s*([-*+]|\d+[.)])\s/.test(line) && !/^\s*#/.test(line)) {
+    } else if (open && line.trim() !== "" && !/^\s*([-*+]|\d+[.)])\s/.test(line) && !/^\s*#{1,6}\s/.test(line)) {
       out[out.length - 1] += ` ${line.trim()}`;
     } else {
       open = false;

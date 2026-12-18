@@ -114,6 +114,11 @@ test("a criterion wrapped over several lines is one criterion; an empty line, a 
   ].join("\n");
 
   assert.deepEqual(criteriaOf(body), ["- [ ] One that goes on here.", "- [ ] Two, lazily continued.", "- [ ] Three."]);
+  assert.deepEqual(
+    criteriaOf("## Criteria\n- [ ] The judge sees the fix for\n  #111 whole."),
+    ["- [ ] The judge sees the fix for #111 whole."],
+    "an issue number is not a heading",
+  );
 });
 
 test("a branch name comes from the type label, the number and the title in ASCII", () => {
