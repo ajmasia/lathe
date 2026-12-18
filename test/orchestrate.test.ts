@@ -419,8 +419,9 @@ test("an answer to a background session that has ended opens it again continuing
       .filter((l) => l.includes('"opened"')).length;
 
   o.start("6");
-  call(() => done(openTask(agent, REPO_ID, "6", "background")));
+  // A conversation left in the same path by an earlier start of the issue: the first open does not continue it.
   left = true;
+  call(() => done(openTask(agent, REPO_ID, "6", "background")));
   assert.equal(send("yes").data.delivered, false);
   assert.equal(opened(), 1);
 

@@ -245,8 +245,15 @@ export function openTask(
     return { launcher, command: `tmux ${args.map(shellWord).join(" ")}` };
   }
 
-  // A session that left a conversation in the worktree is continued, so it keeps its context (ADR 0018).
-  const before = adapter.canContinue(task.worktree);
+  // This task's own session, opened before and leaving a conversation in the worktree, is continued so it
+  // keeps its context (ADR 0018); one left in the same path by an earlier start of the issue is not.
+  const events = taskFiles(dir).events;
+  const openedBefore =
+    existsSync(events) &&
+    readFileSync(events, "utf8")
+      .split("\n")
+      .some((l) => l.includes('"event":"opened"'));
+  const before = openedBefore && adapter.canContinue(task.worktree);
   const background = adapter.backgroundCommand({ prompt, permissions: sessionPermissions().mode, ...(before ? { resume: true } : {}) });
   const log = join(dir, "session.log");
   const fd = openSync(log, "a", 0o600);
