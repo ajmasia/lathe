@@ -18,6 +18,20 @@ const READING = `data:text/javascript,${encodeURIComponent(
   'import { writeSync } from "node:fs"; const s = process.stdin; const it = s[Symbol.asyncIterator].bind(s); s[Symbol.asyncIterator] = () => { writeSync(3, "reading\\n"); return it(); };',
 )}`;
 
+/** What `promise` gives; fails after `limit` ms. */
+async function within<T>(promise: Promise<T>, what: string, limit = 10000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Error(`waited ${limit} ms for ${what}`)), limit);
+  });
+
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Resolves once `check` holds, polling; fails after `limit` ms. */
 async function until(check: () => boolean, what: string, limit = 10000): Promise<void> {
   const end = Date.now() + limit;
@@ -29,10 +43,10 @@ async function until(check: () => boolean, what: string, limit = 10000): Promise
   }
 }
 
-// The command alone in its group: writes its pid to the ready file, then the late file 5 s later, far
+// The command alone in its group: writes its pid to the ready file, then the late file 30 s later, far
 // past any delay in signalling it.
 const LATE_WRITER =
-  'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], process.pid + "\\n"); setTimeout(() => fs.writeFileSync(process.argv[2], "late"), 5000);';
+  'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], process.pid + "\\n"); setTimeout(() => fs.writeFileSync(process.argv[2], "late"), 30000);';
 
 /** Whether the process runs: a zombie left unreaped (a container whose init reaps nothing) does not. */
 const running = (pid: number) => {
@@ -57,7 +71,10 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     const exited = new Promise<number | null>((done) => runner.on("exit", (code) => done(code)));
 
     // Its input stays open: the runner waits on it and has not started the group.
-    const reading = await Promise.race([new Promise((done) => runner.stdio[3]!.once("data", () => done(true))), exited.then(() => false)]);
+    const reading = await within(
+      Promise.race([new Promise<boolean>((done) => runner.stdio[3]!.once("data", () => done(true))), exited.then(() => false)]),
+      "the runner to read its input",
+    );
 
     assert.equal(reading, true, "the runner exited before it read its input");
     runner.kill(signal);
