@@ -7,7 +7,15 @@ import { parse } from "yaml";
 const root = join(import.meta.dirname, "..");
 const ci = parse(readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8")) as {
   on: { pull_request: unknown; push: { branches: string[] } };
-  jobs: Record<string, { steps: { run?: string }[]; if?: string; needs?: unknown; strategy?: unknown }>;
+  jobs: Record<
+    string,
+    {
+      steps: { run?: string; if?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> }[];
+      if?: string;
+      needs?: unknown;
+      strategy?: unknown;
+    }
+  >;
 };
 
 test("CI is one job named test, the check branch protection requires, run on every pull request", () => {
@@ -20,8 +28,24 @@ test("CI is one job named test, the check branch protection requires, run on eve
   assert.equal(job.strategy, undefined);
   assert.deepEqual(
     job.steps.flatMap((s) => (s.run ? [s.run] : [])),
-    ["npm ci", "npm run typecheck", "npm run lint", "npm run test:ci"],
+    [
+      "npm ci",
+      "npm run typecheck",
+      "npm run lint",
+      'git diff --name-only HEAD^1 HEAD | node scripts/changelog.ts check "$BRANCH"',
+      "npm run test:ci",
+    ],
   );
+});
+
+test("CI fails a pull request that changes CHANGELOG.md off a release branch", () => {
+  const steps = ci.jobs.test!.steps;
+  const check = steps.find((s) => s.run?.includes("scripts/changelog.ts check"))!;
+
+  assert.equal(steps.find((s) => s.uses?.startsWith("actions/checkout"))!.with?.["fetch-depth"], 2, "the merge commit and its base");
+  assert.equal(check.if, "github.event_name == 'pull_request'");
+  assert.equal(check.env?.BRANCH, "${{ github.head_ref }}", "the branch name reaches the shell as a variable, never as code");
+  assert.doesNotMatch(check.run!, /\$\{\{/);
 });
 
 test("CI runs the same files as npm test, at an explicit level for the runner's 2 CPUs", () => {
