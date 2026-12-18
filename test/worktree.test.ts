@@ -902,7 +902,7 @@ test("Claude Code finds a folder's conversation through the folder's real path",
 });
 
 test("opened as a subagent, a task starts nothing: lth gives the adapter's brief and records the opening; it is the default", (t) => {
-  const { worktrees, start, open } = setup(t);
+  const { worktrees, start, open, status } = setup(t);
 
   start("6", { worktree: true });
 
@@ -932,6 +932,16 @@ test("opened as a subagent, a task starts nothing: lth gives the adapter's brief
 
   // Opened again from its state, as when the subagent was lost with its session.
   assert.equal(open("6", "subagent").code, 0);
+
+  // lth status says how each open task was opened.
+  start("8", { worktree: true });
+  assert.deepEqual(
+    status(true).data.tasks.map((r: { issue: string; launcher: string | null }) => [r.issue, r.launcher]),
+    [
+      ["6", "subagent"],
+      ["8", null],
+    ],
+  );
 });
 
 test(

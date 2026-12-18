@@ -14,6 +14,27 @@ export interface Row {
   ci: string | null;
   /** Why the task waits for the user, or null when it does not. */
   waits: string | null;
+  /** How its session was last opened (subagent, background, tmux), or null when it never was (ADR 0019). */
+  launcher: string | null;
+}
+
+/** The launcher of the task's last `lth work open`, from its event log. */
+function launcherOf(dir: string): string | null {
+  const file = taskFiles(dir).events;
+
+  if (!existsSync(file)) return null;
+
+  for (const line of readFileSync(file, "utf8").split("\n").reverse()) {
+    try {
+      const e = JSON.parse(line) as { event?: string; launcher?: unknown };
+
+      if (e.event === "opened" && typeof e.launcher === "string") return e.launcher;
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
 }
 
 /** Whether the task's work file holds a decision that blocks it. */
@@ -71,6 +92,7 @@ export function board(forge: Forge | undefined, repoId: string): { tasks: Row[];
         pr,
         ci,
         waits: waits(task, ci, blockingDecision(dir)),
+        launcher: task.state === "done" ? null : launcherOf(dir),
       };
     });
 
