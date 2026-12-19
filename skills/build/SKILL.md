@@ -96,8 +96,8 @@ issue is left pending for it), and the user is never asked here.
 What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from `lth work wait <id>`:
 
 - `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change the
-  decision's `[blocking]` to `[answered]` with the answer (lathe marks a `[queue]` one), and go on. One that
-  differs from a proposal already built on: `lth work move <id> building`, change it, then as for `ci`.
+  decision's `[blocking]` to `[answered]` with the answer (lathe marks a `[queue]` one), and go on.
+  A different answer to a `[queue]` one finds the task back in building: change it, then as for `ci`.
 - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
   `lth work move <id> built`, run both lenses, then the judge, and report again.
 - `publication`: what became of something you asked to publish: its URL, or the user's reason against.

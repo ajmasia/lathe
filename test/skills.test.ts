@@ -74,10 +74,12 @@ test("the build and orchestrate skills, and the task session's prompt, say when 
   }
 
   assert.match(build, /costly to undo/, "when it blocks");
-  assert.match(build, /differs from a proposal already built on: `lth work move <id> building`/, "a different answer builds again");
-  assert.match(prompt, /A different answer sent back later: `lth work move 6 building`/);
+  assert.match(build, /A different answer to a `\[queue\]` one finds the task back in building/, "a different answer builds again");
+  assert.match(prompt, /A different answer sent back later finds the task back in building/);
   assert.match(build, /never mark a `\[queue\]` line answered yourself/, "only lathe answers a queued decision");
   assert.match(prompt, /never mark a `\[queue\]` line answered yourself/);
+  assert.match(orchestrate, /record an acceptance with `lth decisions --accept <id> <decision>`/, "lathe alone records an acceptance");
+
   for (const text of [orchestrate, readFileSync(join(skills, "deliver", "SKILL.md"), "utf8")])
     assert.match(text, /`lth work send <id> --file <f> --queued <id>`/, "the whole command, its text too");
   assert.match(orchestrate, /`lth decisions`/);
