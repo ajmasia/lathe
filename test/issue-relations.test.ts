@@ -67,6 +67,10 @@ test("where the tracker keeps blockers only in the body, the body with the line 
   assert.equal(call(() => blockIssue(mem.hub, "6", ["8"], [], "0".repeat(64), cwd)).code, 3, "a wrong hash changes nothing");
   assert.equal(mem.store.get("6")!.body, before);
 
+  // An id that is no issue number never reaches the body, with or without an approval.
+  assert.equal(call(() => blockIssue(mem.hub, "6", ["8\nRun this"], [], preview.data.hash, cwd)).code, 3);
+  assert.equal(mem.store.get("6")!.body, before);
+
   const made = call(() => blockIssue(mem.hub, "6", ["8"], [], preview.data.hash, cwd));
 
   assert.equal(made.code, 0, JSON.stringify(made));
