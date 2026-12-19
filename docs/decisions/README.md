@@ -10,7 +10,7 @@ consequences.
 |---|---|
 | [0001](0001-built-with-ai-rig.md) | lathe is built with ai-rig until it can build itself |
 | [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default |
-| [0003](0003-security-model.md) | Security against accidents: four small pieces |
+| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023) |
 | [0004](0004-external-systems.md) | Writes to external systems go through the CLI's API calls |
 | [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract |
 | [0006](0006-task-state.md) | Task state: a work file, a state file and an event log |
@@ -30,3 +30,4 @@ consequences.
 | [0020](0020-run-work-in-three-ways.md) | Three ways to run work: one task, a split feature, tasks in parallel (supersedes part of 0019) |
 | [0021](0021-the-judge-takes-a-recorded-test-run.md) | The judge takes a test run lathe recorded on the same commit (amends 0012) |
 | [0022](0022-changelog-fragments.md) | Changelog entries are fragments, gathered at a release (amends 0011) |
+| [0023](0023-an-approval-policy.md) | An approval policy: the user approves what is new, lathe reports what derives from it (amends 0003) |
