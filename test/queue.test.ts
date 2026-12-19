@@ -39,6 +39,26 @@ test("a doubt that itself says proposal: is split at the line's last Proposal:",
   assert.equal(q!.proposal, "no");
 });
 
+test("a queued doubt that mentions [blocking] stays queued", () => {
+  const d = decisionsOf(work("- [queue] Should old lines keep their [blocking] tag? — Proposal: yes"));
+
+  assert.deepEqual(d.blocking, []);
+  assert.equal(d.queued[0]!.doubt, "Should old lines keep their [blocking] tag?");
+});
+
+test("a queued decision in a work file with CRLF line endings is answered too", (t) => {
+  const dir = tempDir(t);
+  const file = join(dir, "work.md");
+  const text = work("- [queue] Name the flag? — Proposal: --all").replaceAll("\n", "\r\n");
+
+  writeFileSync(file, text);
+
+  const [q] = decisionsOf(text).queued;
+
+  assert.deepEqual(answerQueued(dir, [q!.id], "accepted"), [q!.id]);
+  assert.match(readFileSync(file, "utf8"), /- \[answered\] Name the flag\? — Proposal: --all — Answer: accepted\r\n/);
+});
+
 test("answering a queued decision marks it answered with the answer, and leaves the rest of the work file", (t) => {
   const dir = tempDir(t);
   const file = join(dir, "work.md");

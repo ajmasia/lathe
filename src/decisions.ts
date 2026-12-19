@@ -46,12 +46,12 @@ export function decisionsOf(work: string): Decisions {
   const out: Decisions = { blocking: [], queued: [] };
 
   for (const line of section(work, "Decisions").split("\n")) {
-    if (/\[blocking\]/i.test(line)) {
-      out.blocking.push(bare(line));
+    // A queued line first: its doubt may name the tags themselves.
+    if (!QUEUE.test(line)) {
+      if (/\[blocking\]/i.test(line)) out.blocking.push(bare(line));
+
       continue;
     }
-
-    if (!QUEUE.test(line)) continue;
 
     const queued = queuedOf(line);
 
@@ -87,7 +87,9 @@ export function answerQueued(dir: string, ids: string[], answer: string): string
   if (at < 0) return [];
 
   for (let i = at + 1; i < lines.length && !heading[i]; i++) {
-    const line = lines[i]!;
+    // A work file with CRLF endings keeps them: the line is read without its `\r`, and written with it.
+    const cr = lines[i]!.endsWith("\r") ? "\r" : "";
+    const line = lines[i]!.slice(0, lines[i]!.length - cr.length);
 
     if (!QUEUE.test(line)) continue;
 
@@ -95,7 +97,7 @@ export function answerQueued(dir: string, ids: string[], answer: string): string
 
     if (!queued || !wanted.has(queued.id)) continue;
 
-    lines[i] = `${line.replace(/\[queue\]/i, "[answered]").trimEnd()} — Answer: ${answer}`;
+    lines[i] = `${line.replace(/\[queue\]/i, "[answered]").trimEnd()} — Answer: ${answer}${cr}`;
     marked.push(queued.id);
   }
 
