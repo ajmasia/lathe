@@ -111,8 +111,8 @@ test("lth decisions lists the queued decisions of every task not done, each with
 
   writeFileSync(join(c.dir("6"), "work.md"), work("- [queue] Name the flag? — Proposal: --all", "- [blocking] Ship it?"));
   writeFileSync(join(c.dir("7"), "work.md"), work("- [queue] Sort by date? — Proposal: yes", "- [answered] Drop it? — Answer: no"));
-  writeFileSync(join(c.dir("8"), "work.md"), work("- [queue] Keep the cache? — Proposal: keep it"));
   c.move("8", "aligned", "building", "built", "delivering", "in_review", "done");
+  writeFileSync(join(c.dir("8"), "work.md"), work("- [queue] Keep the cache? — Proposal: keep it"));
 
   const r = call(() => done(listDecisions(REPO_ID)));
 

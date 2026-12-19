@@ -1113,6 +1113,12 @@ test("a task with a queued decision unanswered cannot be closed, and the refusal
   assert.deepEqual(c.mem.closed, [], "nothing closed");
   assert.equal(c.state().state, "in_review");
 
+  const moved = c.move("6", "done");
+
+  assert.equal(moved.code, 3, "nor moved to done by hand");
+  assert.match(moved.error!, /Name the flag --all or --every\?/);
+  assert.equal(c.state().state, "in_review");
+
   writeFileSync(join(c.dir(), "work.md"), readFileSync(join(c.dir(), "work.md"), "utf8").replace("[queue]", "[answered]"));
   assert.equal(c.close().code, 0);
 });

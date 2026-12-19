@@ -5,6 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { act, type Result } from "./output.ts";
 import { headingLines, section, taskFiles } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
@@ -113,6 +114,21 @@ export function answerQueued(dir: string, ids: string[], answer: string): string
   if (marked.length > 0) writeFileSync(file, lines.join("\n"));
 
   return marked;
+}
+
+/**
+ * Why the task cannot end yet: a doubt it went on with is the user's to answer first (#142). For
+ * `lth work close` and a move to done alike; undefined when none is open.
+ */
+export function queuedRefusal(dir: string, issue: string): Result | undefined {
+  const open = taskDecisions(dir).queued;
+
+  if (open.length === 0) return undefined;
+
+  return act(
+    `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => `${q.doubt} (proposal: ${q.proposal})`).join("; ")}`,
+    "bring them to the user (lth decisions) and mark each answered in the task's work file, or send a different answer to its session with lth work send",
+  );
 }
 
 /** `lth decisions`: the queued decisions of every task not done, each with its task and proposal. Reads only. */

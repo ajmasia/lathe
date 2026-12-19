@@ -1,3 +1,4 @@
+import { queuedRefusal } from "./decisions.ts";
 import { createHash } from "node:crypto";
 import { alignedGate } from "./judge.ts";
 import { type Lens, readReview } from "./review.ts";
@@ -306,6 +307,10 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
   const current = readState(dir);
 
   if (approve !== undefined) return approveUnblock(dir, repo, issue, to, approve);
+
+  const queued = to === "done" ? queuedRefusal(dir, issue) : undefined;
+
+  if (queued) return queued;
 
   // ADR 0012: a task is aligned only once its criteria can be checked. A blocked task going back is not a new alignment.
   const aligned = to === "aligned" && current?.state === "new" ? alignedGate(dir, issue, tracker()) : undefined;

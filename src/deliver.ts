@@ -11,7 +11,7 @@ import { getValue, readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
-import { answerQueued, taskDecisions, type Queued } from "./decisions.ts";
+import { answerQueued, queuedRefusal, taskDecisions, type Queued } from "./decisions.ts";
 import { writeNote } from "./vault.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, publishComment, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
@@ -850,14 +850,9 @@ export function closeTask(
   ask: Ask,
 ): Result {
   const { dir, task } = currentTask(cwd, issue);
-  const open = taskDecisions(dir).queued;
+  const open = queuedRefusal(dir, issue);
 
-  // A doubt the task went on with is the user's to answer before the task ends (#142).
-  if (open.length > 0)
-    return act(
-      `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => `${q.doubt} (proposal: ${q.proposal})`).join("; ")}`,
-      "bring them to the user (lth decisions) and mark each answered in the task's work file, or send a different answer to its session with lth work send",
-    );
+  if (open) return open;
 
   const pr = forge.pullRequest(task.branch);
 
