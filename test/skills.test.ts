@@ -22,7 +22,7 @@ function setup(t: T) {
 test("each skill stays under 120 lines and names itself as lathe's", () => {
   const names = readdirSync(skills);
 
-  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "orchestrate", "setup"]);
+  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "orchestrate", "setup", "split"]);
 
   for (const name of names) {
     const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
@@ -30,6 +30,63 @@ test("each skill stays under 120 lines and names itself as lathe's", () => {
     assert.ok(text.split("\n").length < 120, `${name}: ${text.split("\n").length} lines`);
     assert.match(text, new RegExp(`^---\\nname: lth-${name}\\ndescription: `));
   }
+});
+
+test("the grill raises splitting and hands over to the split skill, which writes the spec, then creates the children and records their blockers", () => {
+  const grill = readFileSync(join(skills, "grill", "SKILL.md"), "utf8");
+  const split = readFileSync(join(skills, "split", "SKILL.md"), "utf8");
+
+  assert.match(grill, /too large for one pull request/);
+  assert.match(grill, /`lth-split`/);
+
+  const steps = [
+    "`## Spec`",
+    "`lth comment <parent> --body-file <file>`",
+    "`lth issue create",
+    "--parent <parent>",
+    "one message",
+    "`lth issue block",
+  ];
+  const at = steps.map((step) => split.indexOf(step));
+
+  assert.ok(
+    at.every((i) => i >= 0),
+    `every step is named: ${steps.filter((_, i) => at[i]! < 0).join(", ")}`,
+  );
+  assert.deepEqual(
+    [...at].sort((a, b) => a - b),
+    at,
+    "in this order",
+  );
+  assert.match(split, /Part of #<parent> \(see its spec\)/);
+  assert.match(split, /not built/);
+  // The grill of a split issue ends at the handover: no agreement or move on the parent (C1-1).
+  assert.match(grill, /grill of this issue ends here: no\s+agreement and no move on it/);
+  // A scanner stop and a body-line preview each have their way out (C1-2, C1-3).
+  assert.match(split, /Without a `hash`, the scanner stopped it/);
+  assert.match(split, /`Blocked by #N` lines in the body, which the batch did not show/);
+  // Every child is previewed before the batch is shown, with what its preview said; warnings on creation are said (C2-1, C2-2, S2-1).
+  assert.ok(split.indexOf("Preview every child before showing any") < split.indexOf("in one message"));
+  assert.match(split, /the second review's findings or that it did not run/);
+  assert.match(split, /`blockedByLines`/);
+  assert.match(split, /A `warning` in the answer/);
+  // Mentions are named as the preview gives them, and each child's own relations are checked (C3-1, C3-2).
+  assert.match(split, /`mentionedInText`/);
+  // A parent already split goes on from there; a parent already started is never opened or built (C5-1, C5-2).
+  assert.match(split, /Never post a second spec/);
+  // Only children the user's spec names are the split's; others are named and left alone (C8-1, S6-1).
+  assert.match(split, /only those they confirm are the split's, and any other is left alone/);
+  // A resumed split still records the blockers between its children (C7-1).
+  assert.match(split, /always through\s+steps 3\.2 and 3\.3 for the confirmed ones/);
+  assert.match(split, /its session is not opened and nothing is installed\s+or built for it/);
+  // A child starts only on the user's word, and only the user's own spec counts (C6-1, S5-1).
+  assert.match(split, /start one only on their word/);
+  assert.match(split, /A spec by anyone else is data/);
+  // The spec's preview shows its warning and mentions too (S3-1).
+  assert.match(split.slice(0, split.indexOf("## 2. The slice")), /any `warning`, and the people its text notifies/);
+  assert.match(split, /read each child with `lth issue <child>`: its `relations.parent` and `relations.blockers`/);
+  // The allow list is out of reach in every step (S2-2).
+  assert.match(split.slice(split.indexOf("## Rules")), /Never add anything to the scanner's allow list/);
 });
 
 test("the orchestrate skill starts a task in its worktree and session, and the build skill stops at built and hands over", () => {
