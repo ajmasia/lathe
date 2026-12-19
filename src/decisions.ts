@@ -63,7 +63,8 @@ export function decisionsOf(work: string): Decisions {
     if (ANSWERED.test(line)) continue;
 
     if (!QUEUE.test(line)) {
-      if (/\[blocking\]/i.test(line)) out.blocking.push(bare(line));
+      // A `[queue]` out of shape is not a doubt to go on from: it fails closed, as one without a proposal.
+      if (/\[(blocking|queue)\]/i.test(line)) out.blocking.push(bare(line));
 
       continue;
     }

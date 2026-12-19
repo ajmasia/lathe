@@ -57,6 +57,18 @@ test("a queued doubt that mentions [blocking] stays queued", () => {
   assert.equal(d.queued[0]!.doubt, "Should old lines keep their [blocking] tag?");
 });
 
+test("a [queue] line out of shape blocks: numbered, bold or with the tag later in the line", () => {
+  const lines = [
+    "1. [queue] Ship to everyone? — Proposal: team first",
+    "- **[queue]** Ship? — Proposal: yes",
+    "- Ship? [queue] — Proposal: yes",
+  ];
+  const d = decisionsOf(work(...lines));
+
+  assert.equal(d.queued.length, 0);
+  assert.equal(d.blocking.length, 3);
+});
+
 test("an answered line never blocks, whatever its doubt or answer says", () => {
   const d = decisionsOf(work("- [answered] Should old lines keep their [blocking] tag? — Proposal: yes — Answer: [blocking] stays"));
 
