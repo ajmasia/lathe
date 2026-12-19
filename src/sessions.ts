@@ -3,6 +3,7 @@
  * worktree, a task session ends at built with a report sealed with its HEAD, and the orchestrating
  * session works on a task in its worktree from the main checkout, accepting only a fresh report.
  */
+import { openQueued } from "./decisions.ts";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import { git, mainWorktree } from "./git.ts";
@@ -201,6 +202,9 @@ export function reportTask(cwd: string, issue?: string): Result {
   // Delivering: pushed once, then changed in its session (a rebase, a fix), as the judge and the review allow.
   if (!["built", "delivering"].includes(task.state))
     return act(`the task is ${task.state}: a task session reports at built`, `lth resume ${name} says how to get it built`);
+
+  // The queued decisions it hands over enter lathe's record (#142): only the user's answer closes them.
+  openQueued(dir);
 
   const head = git(cwd, "rev-parse", "HEAD").out;
   const verdict = readVerdict(dir);

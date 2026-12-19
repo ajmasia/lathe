@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { ciState } from "./deliver.ts";
-import { section, taskFiles, type TaskState } from "./task.ts";
+import { taskDecisions } from "./decisions.ts";
+import { taskFiles, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
 export interface Row {
@@ -39,12 +40,8 @@ function launcherOf(dir: string): string | null {
   return null;
 }
 
-/** Whether the task's work file holds a decision that blocks it. */
-function blockingDecision(dir: string): boolean {
-  const file = taskFiles(dir).work;
-
-  return existsSync(file) && /\[blocking\]/.test(section(readFileSync(file, "utf8"), "Decisions"));
-}
+/** Whether the task's work file holds a decision that blocks it (a queued one with its proposal does not). */
+const blockingDecision = (dir: string): boolean => taskDecisions(dir).blocking.length > 0;
 
 /** Why a task waits for the user: something only they can do next. */
 function waits(task: TaskState, ci: string | null, blocking: boolean): string | null {

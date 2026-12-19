@@ -42,8 +42,11 @@ For each criterion, in order:
 4. Write the evidence in the task's work file (`files.work` in `lth resume`, its `## Evidence`): the
    command you ran and what it showed. Anything you could not run is written as `not run` with the reason.
 
-A doubt about product or scope is not decided by you: write it to the work file's `## Decisions` and
-ask the user. A technical choice the repo already answers is yours.
+A doubt about product or scope is not decided by you; a technical choice the repo answers is yours.
+When the work can go on with a proposal easy to change later, queue it in the work file's `## Decisions`
+as `- [queue] <the doubt> — Proposal: <what you do>` and go on with the proposal; lathe records the user's
+answer, so never mark a `[queue]` line answered yourself. One whose proposal is costly to undo, or that
+stops the work, blocks: a `[blocking]` line, and ask the user.
 
 When every criterion has its evidence: run the whole suite with `lth test <id>` (it runs the repo's test
 command and records the run on HEAD, outside the repo), fix what it finds, then `lth work move <id> built`.
@@ -88,17 +91,16 @@ issue is left pending for it), and the user is never asked here.
    - With no one attached (the background launcher): end your turn. The session ends, and
      `lth work send` opens it again, continuing this conversation, when something comes back.
    - In a window (tmux): `lth work wait <id>` in the background (it waits up to 30 minutes,
-     `--timeout <s>`; exit 3 is nothing yet: wait again). Say nothing in the window: no one answers
-     there.
+     `--timeout <s>`; exit 3 is nothing yet: wait again). Say nothing: no one answers there.
 
 What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from `lth work wait <id>`:
 
 - `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change the
-  decision's `[blocking]` to `[answered]` with the answer, then go on with it.
+  decision's `[blocking]` to `[answered]` with the answer (lathe marks a `[queue]` one), and go on.
+  A different answer to a `[queue]` one finds the task back in building: change it, then as for `ci`.
 - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
   `lth work move <id> built`, run both lenses, then the judge, and report again.
-- `publication`: what became of something you asked to publish: its URL, or the user's reason for
-  turning it down. Go on with it.
+- `publication`: what became of something you asked to publish: its URL, or the user's reason against.
 
 Anything you want published (an issue for a bug you found, a comment) goes through
 `lth comment <n> --body-file <f>` or `lth issue create --title <t> --body-file <f>`, with the text in
@@ -107,8 +109,7 @@ left pending for the orchestrating session, which shows it to the user. A findin
 text and run it again. Never pass `--approve` here. Then go on, or hand over as in step 3 if you need
 the result.
 
-A decision you cannot take while building or a block goes to the work file's `## Decisions` as a
-line with `[blocking]`; then hand over as in step 3 and wait for the answer.
+A blocking decision (section 2) or a block: a `[blocking]` line, then hand over as in step 3 and wait.
 
 ## Rules
 

@@ -13,6 +13,7 @@ import { repoConfigFile, repoStateDir } from "./paths.ts";
 import { assignIssue, editIssue, labelIssue, listIssues, screenedIssue, testAdapter } from "./publish.ts";
 import { blockIssue, parentIssue, relationsOf } from "./blockers.ts";
 import { commentFrom, issueCreateFrom } from "./publications.ts";
+import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
@@ -246,11 +247,12 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f>] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue> [--stop]",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f> [--queued <id>]...] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue> [--stop]",
     summary:
       "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
     values: ["after", "summary-file", "approve", "launcher", "file", "timeout"],
     flags: ["force", "worktree", "apart", "ci", "reject", "stop"],
+    lists: ["queued"],
     positional: 3,
     run: ([action, issue, state], options) => {
       const cwd = process.cwd();
@@ -274,7 +276,11 @@ const commands: Command[] = [
         return done(removeWorktree(cwd, repoIdentity(cwd).id, issue, adapterFor(), options.flags.stop === true));
 
       if (action === "send" && issue !== undefined && state === undefined)
-        return sendTo(() => forgeFor(cwd), adapterFor(), cwd, issue, { file: options.values.file, ci: options.flags.ci === true });
+        return sendTo(() => forgeFor(cwd), adapterFor(), cwd, issue, {
+          file: options.values.file,
+          ci: options.flags.ci === true,
+          queued: options.lists.queued ?? [],
+        });
 
       if (action === "wait" && issue !== undefined && state === undefined) {
         const timeout = Number(options.values.timeout ?? 1800);
@@ -333,6 +339,24 @@ const commands: Command[] = [
       }
 
       return done(board(options.flags.local ? undefined : forgeFor(cwd), id, options.flags.local ? undefined : () => trackerFor(cwd)));
+    },
+  },
+  {
+    name: "decisions",
+    usage: "lth decisions [--accept <issue> <id>...]",
+    summary:
+      "the queued decisions of every task not done, each with its id, its task and the proposal it goes on with, to bring the user together (reads only); --accept records the user's acceptance of a task's queued decisions, by id, and sends nothing to its session",
+    values: ["accept"],
+    // The ids the user accepts, with --accept; without it, the command refuses any.
+    positional: 64,
+    run: (args, options) => {
+      const cwd = process.cwd();
+
+      if (options.values.accept !== undefined) return acceptDecisions(cwd, options.values.accept, args);
+
+      if (args.length > 0) return fail("lth decisions takes no arguments without --accept", "lth decisions --accept <issue> <id>...");
+
+      return done(listDecisions(repoIdentity(cwd).id));
     },
   },
   {

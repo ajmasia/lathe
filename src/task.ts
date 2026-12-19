@@ -12,13 +12,13 @@ export const STATES = ["new", "aligned", "building", "built", "delivering", "in_
 
 export type State = (typeof STATES)[number];
 
-/** The moves forward and the moves back to building; `blocked` is reached from any state but done and left only to where it came from. */
+/** The moves forward and the moves back to building (from delivering: a different answer to a queued decision, #142); `blocked` is reached from any state but done and left only to where it came from. */
 const MOVES: Record<Exclude<State, "blocked">, State[]> = {
   new: ["aligned"],
   aligned: ["building"],
   building: ["built"],
   built: ["delivering", "building"],
-  delivering: ["in_review"],
+  delivering: ["in_review", "building"],
   in_review: ["done", "building"],
   done: [],
 };

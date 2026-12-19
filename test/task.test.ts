@@ -26,6 +26,7 @@ const ALLOWED: [State, State][] = [
   ["built", "delivering"],
   ["built", "building"],
   ["delivering", "in_review"],
+  ["delivering", "building"],
   ["in_review", "done"],
   ["in_review", "building"],
   ...(["new", "aligned", "building", "built", "delivering", "in_review"] as State[]).map((s): [State, State] => [s, "blocked"]),

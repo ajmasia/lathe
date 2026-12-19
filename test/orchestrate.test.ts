@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateUserConfig } from "../src/config.ts";
+import { openQueued } from "../src/decisions.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { createPr, pushTask } from "../src/deliver.ts";
 import { notify, publishPending, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
@@ -145,6 +146,123 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
     o.wait().data.waits.map((w: { issue: string; reason: string }) => [w.issue, w.reason]),
     [["6", "built"]],
   );
+});
+
+test("a queued decision with its proposal does not wait for the user: it is a milestone; a blocking one waits", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  o.wait();
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [queue] Name the flag --all? — Proposal: --all, as git does\n");
+
+  const queued = o.wait();
+
+  assert.equal(queued.code, 0, JSON.stringify(queued));
+  assert.deepEqual(queued.data.waits, [], "the task goes on with its proposal");
+  assert.deepEqual(
+    queued.data.progress.map((p: { milestone: string; detail: string }) => [p.milestone, p.detail]),
+    [["queued", "Name the flag --all? — Proposal: --all, as git does"]],
+  );
+  assert.equal(o.notes(), "", "no notification for a queued decision");
+  assert.equal(o.wait().code, 3, "said once");
+
+  writeFileSync(
+    join(o.dir("6"), "work.md"),
+    "# 6\n\n## Decisions\n\n- [queue] Name the flag --all? — Proposal: --all, as git does\n- [queue] Keep the old output?\n",
+  );
+  assert.deepEqual(
+    o.waits().map((w: { reason: string; detail: string }) => [w.reason, w.detail]),
+    [["decision", "[queue] Keep the old output?"]],
+    "queued without a proposal, it blocks",
+  );
+});
+
+test("only the orchestrating session records the user's answer to a queued decision: a task's own session cannot", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [queue] Name the flag? — Proposal: --all\n");
+
+  const [q] = openQueued(o.dir("6"));
+  const file = join(o.home, "answer.md");
+  const send = (cwd: string) => call(() => sendTo(() => o.mem.hub, claude, cwd, "6", { file, ci: false, queued: [q!.id] }));
+
+  writeFileSync(file, "Accepted.\n");
+
+  const own = send(o.wt("6"));
+
+  assert.equal(own.code, 3, JSON.stringify(own));
+  assert.match(own.error!, /orchestrating session/);
+  assert.equal(openQueued(o.dir("6")).length, 1, "nothing recorded");
+  assert.equal(send(o.repo).code, 0);
+  assert.deepEqual(openQueued(o.dir("6")), []);
+});
+
+test("a different answer to a queued decision goes to the task's session and sends the task back to building", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  o.commitIn("6", "a.txt");
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [queue] Name the flag? — Proposal: --all\n");
+  o.move("6", "built");
+
+  const [q] = openQueued(o.dir("6"));
+  const file = join(o.home, "answer.md");
+
+  writeFileSync(file, "Call it --every.\n");
+
+  // A built task has no pull request yet: the forge is not asked, so a repo without one sends it too.
+  const noForge = () => {
+    throw new Error("no forge configured");
+  };
+
+  const sent = call(() => sendTo(noForge, claude, o.repo, "6", { file, ci: false, queued: [q!.id] }));
+
+  assert.equal(sent.code, 0, JSON.stringify(sent));
+  assert.equal(o.state("6").state, "building");
+  assert.deepEqual(
+    sent.data.sent.queued.map((d: { id: string }) => d.id),
+    [q!.id],
+    "the session is told which decision",
+  );
+  assert.match(
+    sent.data.sent.text,
+    /^Your queued decision "Name the flag\?" \(proposal: --all\) is answered\.\nThe task is back in building/,
+  );
+  assert.match(sent.data.sent.text, /Call it --every\.\n$/, "the user's words after it, for a subagent continued with this text too");
+  assert.match(
+    readFileSync(join(o.dir("6"), "work.md"), "utf8"),
+    /\[answered\] Name the flag\? — Proposal: --all — Answer: .*Call it --every\./,
+    "the user's words in the work file",
+  );
+  assert.match(o.inbox("6").data.messages[0].text, /--every/);
+});
+
+test("a different answer to a queued decision is refused while the task is blocked, and nothing is recorded", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [queue] Name the flag? — Proposal: --all\n");
+  o.move("6", "blocked");
+
+  const [q] = openQueued(o.dir("6"));
+  const file = join(o.home, "answer.md");
+
+  writeFileSync(file, "Call it --every.\n");
+
+  const sent = call(() => sendTo(() => o.mem.hub, claude, o.repo, "6", { file, ci: false, queued: [q!.id] }));
+
+  assert.equal(sent.code, 3, JSON.stringify(sent));
+  assert.match(sent.error!, /blocked/);
+  assert.equal(openQueued(o.dir("6")).length, 1, "still open");
 });
 
 test("lth status --wait returns an open decision: a blocking line in the work file or a review decision for the user", (t) => {

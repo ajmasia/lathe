@@ -12,6 +12,7 @@ import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
 import type { Forge } from "./contract.ts";
 import { CI_ATTEMPTS, prChecks } from "./deliver.ts";
+import { answerQueued, mergedHint, openQueued, taskDecisions } from "./decisions.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
@@ -19,10 +20,10 @@ import { repoStateDir } from "./paths.ts";
 import { publicationOf, publications, writePublication, type Publication } from "./publications.ts";
 import { publishComment, publishedBefore, publishIssue, readBody } from "./publish.ts";
 import { LENSES, readReview } from "./review.ts";
-import { readReport, refuseInTaskSession } from "./sessions.ts";
+import { readReport, refuseInTaskSession, taskSessionOf } from "./sessions.ts";
 import type { Ask } from "./subagent.ts";
 import type { Tracker } from "./contract.ts";
-import { appendEvent, moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
+import { appendEvent, moveTask, readState, taskDir, taskFiles, type TaskState } from "./task.ts";
 import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
 type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled";
@@ -135,15 +136,8 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
     if (ready) found.push({ reason: "built", detail: "built: ready to deliver", key: ready });
   }
 
-  const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
-
-  for (const line of section(work, "Decisions").split("\n")) {
-    if (/\[blocking\]/.test(line)) {
-      const text = line.replace(/^\s*[-*]\s*/, "").trim();
-
-      found.push({ reason: "decision", detail: text, key: `decision:${digest(text)}` });
-    }
-  }
+  // A queued decision with its proposal does not wait: the task goes on with it (a milestone, #142).
+  for (const text of taskDecisions(dir).blocking) found.push({ reason: "decision", detail: text, key: `decision:${digest(text)}` });
 
   // A review's decision is left for the preview: its session goes on building, so it hands nothing over.
   const reviewDecisions: Found[] = LENSES.flatMap((lens) =>
@@ -303,10 +297,19 @@ export function milestonesOf(dir: string): { at: string; milestone: string; deta
   });
 }
 
+/** The task's queued decisions as milestones: the user hears of them without being asked yet (#142). */
+const queuedMilestones = (dir: string) =>
+  openQueued(dir).map((q) => ({
+    at: new Date().toISOString(),
+    milestone: "queued",
+    detail: `${q.doubt} — Proposal: ${q.proposal}`,
+    key: `queued:${q.id}`,
+  }));
+
 /** The milestones not said before, every open task in order. */
 function newMilestones(repoId: string, seen: Set<string>): (Milestone & { key: string })[] {
   return openTasks(repoId).flatMap(({ dir, task }) =>
-    milestonesOf(dir)
+    [...milestonesOf(dir), ...queuedMilestones(dir)]
       .map((m) => ({ ...m, key: `${task.issue}:${m.key}` }))
       .filter((m) => !seen.has(m.key))
       .map((m) => ({ issue: task.issue, title: task.title, ...m })),
@@ -424,6 +427,8 @@ interface Message {
   text: string;
   failing?: string[];
   pr?: string;
+  /** With an answer to queued decisions: which, each with its doubt and proposal. */
+  queued?: { id: string; doubt: string; proposal: string }[];
   /** With a publication's result: its number, and its URL once published. */
   publication?: number;
   url?: string;
@@ -526,14 +531,62 @@ function ciFailure(forge: Forge, cwd: string, task: TaskState): { failing: strin
  * has ended is opened again, continuing its conversation, to read it; otherwise it is left in the inbox
  * (ADR 0018).
  */
-export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, issue: string, opts: { file?: string; ci: boolean }): Result {
+export function sendTo(
+  forge: () => Forge,
+  agent: AgentAdapter,
+  cwd: string,
+  issue: string,
+  opts: { file?: string; ci: boolean; queued?: string[] },
+): Result {
   const { dir, task } = taskOf(cwd, issue);
 
   if (task.state === "done") return act(`task ${issue} is done: its session is gone`, "nothing to send");
 
   if (!opts.ci && opts.file === undefined) throw new LthError("an answer needs its text", `lth work send ${issue} --file <f>`);
 
-  const text = opts.file !== undefined ? readFileSync(opts.file, "utf8") : "";
+  // The user's answer to queued decisions, named by id: lathe records it, never the task's session (#142).
+  const ids = opts.queued ?? [];
+  const open = ids.length > 0 ? openQueued(dir) : [];
+  const unknown = ids.filter((id) => !open.some((q) => q.id === id));
+
+  const own = ids.length > 0 ? taskSessionOf(cwd) : undefined;
+
+  // The user's answer comes from the orchestrating session: a task's session never answers its own doubts.
+  if (own !== undefined)
+    return act(
+      `this is the session of task ${own}: only the orchestrating session records the user's answer to a queued decision`,
+      "leave it queued; the orchestrating session brings it to the user",
+    );
+
+  if (opts.ci && ids.length > 0)
+    throw new LthError("--queued goes with an answer, not a CI failure", `lth work send ${issue} --file <f> --queued <id>`);
+
+  if (unknown.length > 0)
+    return act(`task ${issue} has no open queued decision ${unknown.join(", ")}`, "the open ones and their ids: lth decisions");
+
+  // A different answer sends the task back to building: a blocked task cannot go there until what blocks it is solved.
+  if (ids.length > 0 && !["building", "built", "delivering", "in_review"].includes(task.state))
+    return act(
+      `task ${issue} is ${task.state}: a different answer to a queued decision sends it back to building, which it cannot reach now`,
+      `solve what blocks it first (lth resume ${issue}), then send the answer`,
+    );
+
+  // Once merged, what was merged stays as it is: a different answer becomes a follow-up issue (#142).
+  // The forge only where a pull request can be: a task still building has none to ask about.
+  const prMayExist = task.pr !== undefined || ["delivering", "in_review"].includes(task.state);
+
+  if (ids.length > 0 && prMayExist && forge().pullRequest(task.branch)?.state === "merged")
+    return act(`task ${issue}'s pull request is merged: a different answer cannot send it back to building`, mergedHint(issue));
+
+  const answers = open.filter((q) => ids.includes(q.id));
+  // The answer says itself which doubts it answers and what follows: a subagent is continued with this same text.
+  const said =
+    answers.length === 0
+      ? ""
+      : answers.map((q) => `Your queued decision "${q.doubt}" (proposal: ${q.proposal}) is answered.\n`).join("") +
+        "The task is back in building: change the work, then both lenses, the judge and the report again. The user's answer:\n\n";
+  const words = opts.file !== undefined ? readFileSync(opts.file, "utf8") : "";
+  const text = said + words;
   // The forge only for a CI failure: an answer reaches a task whatever its tracker.
   const ci = opts.ci ? ciFailure(forge(), cwd, task) : undefined;
 
@@ -541,9 +594,21 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
     return act(`task ${issue} is ${task.state}: a CI failure goes back to a task in review`, `lth resume ${issue}`);
 
   // Back to building from built too: a failure sent again before the fix was pushed finds it built.
-  const sent = post(agent, cwd, dir, task, { kind: ci ? "ci" : "answer", text, ...(ci ?? {}) }, () => {
-    if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
-  });
+  const sent = post(
+    agent,
+    cwd,
+    dir,
+    task,
+    { kind: ci ? "ci" : "answer", text, ...(ci ?? {}), ...(answers.length > 0 ? { queued: answers } : {}) },
+    () => {
+      // A different answer to a doubt the task went on with changes what it built: back to building too.
+      if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
+
+      if (ids.length > 0 && ["built", "delivering", "in_review"].includes(task.state)) moveTask(dir, "building");
+
+      answerQueued(dir, ids, `the user's, sent with lth work send: ${words.trim().split("\n")[0]}`, "send");
+    },
+  );
 
   return done({ ...sent, task: readState(dir) });
 }
