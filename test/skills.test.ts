@@ -42,9 +42,9 @@ test("the grill raises splitting and hands over to the split skill, which writes
   const steps = [
     "`## Spec`",
     "`lth comment <parent> --body-file <file>`",
-    "one message",
     "`lth issue create",
     "--parent <parent>",
+    "one message",
     "`lth issue block",
   ];
   const at = steps.map((step) => split.indexOf(step));
@@ -65,6 +65,13 @@ test("the grill raises splitting and hands over to the split skill, which writes
   // A scanner stop and a body-line preview each have their way out (C1-2, C1-3).
   assert.match(split, /Without a `hash`, the scanner stopped it/);
   assert.match(split, /`Blocked by #N` lines in the body, which the batch did not show/);
+  // Every child is previewed before the batch is shown, with what its preview said; warnings on creation are said (C2-1, C2-2, S2-1).
+  assert.ok(split.indexOf("Preview every child before showing any") < split.indexOf("in one message"));
+  assert.match(split, /the second review's findings or that it did not run/);
+  assert.match(split, /`blockedByLines`/);
+  assert.match(split, /A `warning` in the answer/);
+  // The allow list is out of reach in every step (S2-2).
+  assert.match(split.slice(split.indexOf("## Rules")), /Never add anything to the scanner's allow list/);
 });
 
 test("the orchestrate skill starts a task in its worktree and session, and the build skill stops at built and hands over", () => {

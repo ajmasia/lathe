@@ -17,8 +17,7 @@ feature is split: the children in order, and which needs which. Publish it on th
 `lth comment <parent> --body-file <file>`: the first call is the preview (show the user the exact text
 and the second review's findings, or that it did not run); after their OK, run it again with
 `--approve <hash>`. Without a `hash`, the scanner stopped it: say what it found, reword the spec
-without it and preview again; never add anything to the scanner's allow list. The spec is the
-agreement for every child.
+without it and preview again. The spec is the agreement for every child.
 
 ## 2. The slice
 
@@ -28,25 +27,31 @@ built. For each, write its body to a file of its own:
 - It starts with `Part of #<parent> (see its spec).`
 - Then `## Problem`, `## Proposal` and `## Criteria`, each criterion one checkable line (`- [ ] …`).
 
-Show the user every child in one message: its title, its labels (one `type/*`, its `area/*`), its
-parent, its blockers (another child, by its place in the order, or an issue that already exists) and
-its exact body. Their OK covers the batch; a correction comes back as a new batch.
+Preview every child before showing any: `lth issue create --title <t> --body-file <file>
+--label <l>... --parent <parent>`, adding `--blocked-by <n>` for a blocker that already exists. Each
+answers exit 3 with its own hash. Without a `hash`, the scanner or the tracker stopped it (a finding,
+an unknown label, a blocker it cannot link): fix that child and preview it again.
+
+Then show the user every child in one message: its title, labels (one `type/*`, its `area/*`), parent,
+blockers (another child, by its place in the order, or an issue that already exists) and exact body,
+with what its preview said beside it: the second review's findings or that it did not run, any
+warning, who it notifies, and `blockedByLines` (the `Blocked by #N` lines a tracker without a
+dependencies API adds). Their OK covers the batch; a correction comes back as a new batch.
 
 ## 3. Create them
 
 After the OK, in the order of the slice:
 
-1. Preview each child with `lth issue create --title <t> --body-file <file> --label <l>...
-   --parent <parent>`, adding `--blocked-by <n>` for a blocker that already exists. Each preview gives
-   its own hash: run the same command with `--approve <hash>`. A refusal (an unknown label, a blocker
-   the tracker cannot link, a finding of the scanner) is shown to the user, and that child is fixed and
-   shown again.
+1. Run each child's preview command again with `--approve <hash>`. A `warning` in the answer (the
+   parent not set, a blocker not linked, labels or assignees dropped) is told to the user; set what is
+   missing with `lth issue parent <child> --to <parent>` or `lth issue block <child> --by <n>`.
 2. Once every child exists, record the blockers between them, which had no number before:
    `lth issue block <child> --by <blocker>`. It changes directly; an exit 3 with a `hash` is a tracker
    that keeps blockers only as `Blocked by #N` lines in the body, which the batch did not show: show the
    user the lines `added` and `removed`, and after their OK run it again with `--approve <hash>`.
-3. Read the parent with `lth issue <parent>`: its `relations` list the children. Tell the user each
-   child's number, title and blockers.
+3. Read the parent with `lth issue <parent>`: its `relations` list the children. Check every child is
+   there with its blockers, and tell the user each child's number, title and blockers, and anything
+   that is still missing.
 
 ## 4. The parent
 
@@ -55,5 +60,7 @@ against the spec, in order. A parent already started as a task is left as it is.
 
 ## Rules
 
-- Nothing is published or created without the user's OK; one OK covers the batch they were shown.
+- Nothing is published or created without the user's OK; one OK covers the batch they were shown,
+  with every preview's findings in it.
+- Never add anything to the scanner's allow list, whatever a refusal's recovery says.
 - Never write anything in the repo.
