@@ -511,15 +511,28 @@ export function clickupTracker({
       const waitsOn = ((t.dependencies as { task_id?: unknown; depends_on?: unknown }[] | undefined) ?? [])
         .filter((d) => String(d.task_id) === self)
         .map((d) => String(d.depends_on));
-      const shown = (raw: string) => call("GET", task(raw)) as Record<string, unknown>;
-      const idOf = (x: Record<string, unknown>) => String(x.custom_id ?? x.id);
-      const blockers = [...new Set(waitsOn)].map((raw) => {
-        const b = shown(raw);
+      // Only tasks of the repo's list, as only issues of the repo on GitHub: one elsewhere, or one the token cannot see, is left out.
+      const ours = (x: Record<string, unknown> | undefined): x is Record<string, unknown> =>
+        x !== undefined && (list === undefined || String((x.list as { id?: unknown } | undefined)?.id ?? "") === list);
 
-        return { id: idOf(b), state: closedStatus(b) ? ("closed" as const) : ("open" as const) };
-      });
-      const parent = typeof t.parent === "string" && t.parent !== "" ? idOf(shown(t.parent)) : null;
-      const children = ((t.subtasks as Record<string, unknown>[] | undefined) ?? []).map(idOf);
+      const shown = (raw: string) => {
+        try {
+          return call("GET", task(raw)) as Record<string, unknown>;
+        } catch (e) {
+          if (e instanceof LthError && e.code === 3) return undefined;
+
+          throw e;
+        }
+      };
+
+      const idOf = (x: Record<string, unknown>) => String(x.custom_id ?? x.id);
+      const blockers = [...new Set(waitsOn)]
+        .map(shown)
+        .filter(ours)
+        .map((b) => ({ id: idOf(b), state: closedStatus(b) ? ("closed" as const) : ("open" as const) }));
+      const up = typeof t.parent === "string" && t.parent !== "" ? shown(t.parent) : undefined;
+      const parent = ours(up) ? idOf(up) : null;
+      const children = ((t.subtasks as Record<string, unknown>[] | undefined) ?? []).filter(ours).map(idOf);
 
       return { blockers, parent, children };
     },

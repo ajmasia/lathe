@@ -384,13 +384,15 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
     block(id, blocker, remove) {
       const issue = issueIds(id);
-      const by = issueIds(blocker);
 
-      if (by.n === issue.n) throw new LthError(`issue ${issue.n} cannot block itself`, "name another issue", 3);
+      if (number(blocker) === issue.n) throw new LthError(`issue ${issue.n} cannot block itself`, "name another issue", 3);
 
       const now = blockedBy(issue.n);
 
+      // Before the blocker is looked up: a line naming an issue the repo does not have can still be taken away.
       if (now === undefined) return "body";
+
+      const by = issueIds(blocker);
 
       const has = now.some((b) => b.id === by.n);
 

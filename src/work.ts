@@ -87,11 +87,12 @@ function openBlockers(
   tracker: Tracker,
   repoId: string,
   issue: string,
+  after: string | undefined,
 ): { blockers: { id: string; branch: string | null }[]; warning?: string } {
   try {
     const blockers = tracker
       .relations(issue)
-      .blockers.filter((b) => b.state === "open")
+      .blockers.filter((b) => b.state === "open" && b.id !== after)
       .map((b) => {
         const task = readState(taskDir(repoId, b.id));
 
@@ -183,7 +184,8 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     );
   }
 
-  const blocking = after === undefined && !apart ? openBlockers(tracker, id, issue) : { blockers: [] };
+  // Stacked on one, that one blocks it no longer; the others still do.
+  const blocking = apart ? { blockers: [] } : openBlockers(tracker, id, issue, after);
 
   if (blocking.blockers.length > 0) {
     const ways = blocking.blockers.map((b) =>

@@ -16,13 +16,11 @@ export function withBlockedLine(body: string, blocker: string, remove: boolean):
 
   if (has === !remove) return body;
 
-  if (remove) {
+  // Whatever the body's line endings: GitHub's web editor writes CRLF.
+  if (remove)
     return body
-      .split("\n")
-      .filter((line) => !new RegExp(`^Blocked by #${blocker}[ \\t]*$`).test(line))
-      .join("\n")
+      .replace(new RegExp(`^Blocked by #${blocker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*\\r?(?:\n|$)`, "gm"), "")
       .trimEnd();
-  }
 
   return `${body.trimEnd()}\n\nBlocked by #${blocker}`;
 }

@@ -64,8 +64,17 @@ function waits(task: TaskState, ci: string | null, blocking: boolean): string | 
  * whether it waits for the user, and the open issues that block it. With `local`, neither the forge nor
  * the tracker is asked: no pull request, CI or blockers.
  */
-export function board(forge: Forge | undefined, repoId: string, tracker?: Tracker): { tasks: Row[]; warnings: string[] } {
+export function board(forge: Forge | undefined, repoId: string, trackerOf?: () => Tracker): { tasks: Row[]; warnings: string[] } {
   const warnings: string[] = [];
+  let tracker: Tracker | undefined;
+
+  // A repo whose tracker cannot be reached still has its board.
+  try {
+    tracker = trackerOf?.();
+  } catch (e) {
+    warnings.push(`the tracker could not be reached, so no blockers are shown (${e instanceof Error ? e.message : String(e)})`);
+  }
+
   const tasks = listTasks(repoId)
     .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }))
     .map(({ dir, task }): Row => {

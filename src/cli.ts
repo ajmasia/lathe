@@ -331,7 +331,7 @@ const commands: Command[] = [
         return waitStatus(id, { timeout });
       }
 
-      return done(board(options.flags.local ? undefined : forgeFor(cwd), id, options.flags.local ? undefined : trackerFor(cwd)));
+      return done(board(options.flags.local ? undefined : forgeFor(cwd), id, options.flags.local ? undefined : () => trackerFor(cwd)));
     },
   },
   {

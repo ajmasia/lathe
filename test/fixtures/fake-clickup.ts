@@ -229,7 +229,7 @@ const server = createServer((req, res) => {
       Object.assign(shown, {
         dependencies,
         parent: task.parent ?? null,
-        ...(subtasks ? { subtasks: subtasks.map((x) => ({ id: x.id, custom_id: x.custom_id, name: x.name })) } : {}),
+        ...(subtasks ? { subtasks: subtasks.map((x) => ({ id: x.id, custom_id: x.custom_id, name: x.name, list: { id: x.list } })) } : {}),
       });
 
       const space = state.lists[list]?.space;

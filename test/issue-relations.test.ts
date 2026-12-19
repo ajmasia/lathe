@@ -6,6 +6,7 @@ import { claude } from "../src/agent/claude.ts";
 import { blockIssue, parentIssue } from "../src/blockers.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { publishIssue } from "../src/publish.ts";
+import { blockedLines, withBlockedLine } from "../src/relations.ts";
 import { subagent } from "../src/subagent.ts";
 import { call, issueOf, memHub, useHome } from "./harness.ts";
 import { makeRepo, tempDir } from "./helpers.ts";
@@ -117,4 +118,12 @@ test("lth issue create without a dependencies API writes the Blocked by line it 
 
   assert.equal(made.code, 0, JSON.stringify(made));
   assert.match(mem.store.get(made.data.id)!.body, /\n\nBlocked by #8$/);
+});
+
+test("a Blocked by line is found and taken away whatever the body's line endings", () => {
+  const crlf = "What\r\nBlocked by #8\r\nBlocked by #9 \r\n";
+
+  assert.deepEqual(blockedLines(crlf), ["8", "9"]);
+  assert.deepEqual(blockedLines(withBlockedLine(crlf, "8", true)), ["9"]);
+  assert.equal(withBlockedLine("What\n\nBlocked by #8", "8", true), "What");
 });

@@ -626,8 +626,9 @@ test("github: without its dependencies API, a blocker is a line in the body, rea
 
   // #99 is not an issue of the repo: it blocks nothing.
   assert.deepEqual(tracker.relations("6").blockers, [{ id: "8", state: "closed" }]);
-  // Recording it changes nothing: lathe writes the line, through the preview.
+  // Recording it changes nothing: lathe writes the line, through the preview; a line naming no issue can still go.
   assert.equal(tracker.block("8", "6", false), "body");
+  assert.equal(tracker.block("6", "99", true), "body");
 });
 
 test("github: blockers, a parent and children in another repo are left out", (t) => {
@@ -655,4 +656,22 @@ test("external: an adapter without relations says so as its own error", (t) => {
     () => toolTracker("standin", env).relations("7"),
     (e: unknown) => e instanceof LthError && /issue\.relations/.test(e.message),
   );
+});
+
+test("clickup: a blocker, parent or subtask in another list, or one the token cannot see, is left out", (t) => {
+  const state = clickupState(0);
+  const base = state.tasks[0]!;
+
+  state.lists.L2 = { statuses: ["to do"], closed: [] };
+  state.tasks.push(
+    { ...base, id: "86c8", custom_id: "PD-8", list: "L2", parent: "86c7", comments: [] },
+    { ...base, id: "86c9", custom_id: "PD-9", comments: [] },
+  );
+  base.dependsOn = ["86c8", "86c9", "86gone"];
+  base.parent = "86c8";
+
+  const { env } = clickupEnv(t, clickup.port, state);
+  const tracker = clickupTracker({ workspace: "W1", list: "L1", statuses: {}, env });
+
+  assert.deepEqual(tracker.relations("PD-7"), { blockers: [{ id: "PD-9", state: "open" }], parent: null, children: [] });
 });

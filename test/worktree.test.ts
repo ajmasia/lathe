@@ -69,7 +69,7 @@ function setup(t: T) {
     call(() => startTask(mem.hub, n, repo, opts.after, opts.worktree === true, opts.apart === true));
   const open = (n: string, launcher?: Launcher) => call(() => done(openTask(claude, REPO_ID, n, launcher)));
   const remove = (n: string, cwd = repo) => call(() => done(removeWorktree(cwd, REPO_ID, n)));
-  const status = (local = false) => call(() => done(board(local ? undefined : mem.hub, REPO_ID, local ? undefined : mem.hub)));
+  const status = (local = false) => call(() => done(board(local ? undefined : mem.hub, REPO_ID, local ? undefined : () => mem.hub)));
   const move = (n: string, ...states: string[]) => states.map((s) => call(() => moveCommand(n, s, repo, () => mem.hub))).at(-1)!;
 
   /** Its criteria checked and moved all the way to done. */
@@ -177,13 +177,27 @@ test("starting a task with an open blocker stops before making anything, proposi
   assert.match(blocked.hint ?? "", /--apart --worktree/);
   assert.ok(!existsSync(taskDir(REPO_ID, "8")), "no task made");
 
-  // A closed blocker blocks nothing.
+  // Stacked on one, the others still block it.
+  const still = start("8", { worktree: true, after: "6" });
+
+  assert.equal(still.code, 3);
+  assert.deepEqual(still.data.blockers, [{ id: "7", branch: null }]);
+
   mem.store.get("7")!.state = "closed";
 
   const stacked = start("8", { worktree: true, after: "6" });
 
   assert.equal(stacked.code, 0, JSON.stringify(stacked));
   assert.equal(stacked.data.task.base, "feat/6-task-6");
+});
+
+test("a closed blocker blocks nothing", (t) => {
+  const { mem, start } = setup(t);
+
+  mem.hub.block("8", "7", false);
+  mem.store.get("7")!.state = "closed";
+
+  assert.equal(start("8").code, 0);
 });
 
 test("blockers that cannot be read are a warning, and the task starts", (t) => {
@@ -219,6 +233,14 @@ test("lth status shows each active task's open blockers, and reads none for a do
     ],
   );
   assert.ok((status(true).data.tasks as { blockers: unknown }[]).every((r) => r.blockers === null));
+
+  // A tracker that cannot be reached leaves the board as it is, and says so.
+  const unreachable = board(mem.hub, REPO_ID, () => {
+    throw new Error("this repo has no tracker set");
+  });
+
+  assert.equal(unreachable.tasks.length, 2);
+  assert.match(unreachable.warnings.join(" "), /no tracker set/);
 });
 
 test("apart starts a task that shares an area, as asked", (t) => {
