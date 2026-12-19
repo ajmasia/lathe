@@ -14,8 +14,9 @@ grill hands over here once the user says yes to splitting; it runs where the use
 Write the spec in product language (what the user sees and can do, what is out, the blockers) to a
 file outside the repo (a new temporary file, `mktemp`), headed `## Spec`, and say in it how the
 feature is split: the children in order, and which needs which. Publish it on the parent with
-`lth comment <parent> --body-file <file>`: the first call is the preview (show the user the exact text
-and the second review's findings, or that it did not run); after their OK, run it again with
+`lth comment <parent> --body-file <file>`: the first call is the preview (show the user the exact text,
+the second review's findings or that it did not run, any `warning`, and the people its text notifies,
+`mentionedInText`); after their OK, run it again with
 `--approve <hash>`. Without a `hash`, the scanner stopped it: say what it found, reword the spec
 without it and preview again. The spec is the agreement for every child.
 

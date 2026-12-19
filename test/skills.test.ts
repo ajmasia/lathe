@@ -72,6 +72,8 @@ test("the grill raises splitting and hands over to the split skill, which writes
   assert.match(split, /A `warning` in the answer/);
   // Mentions are named as the preview gives them, and each child's own relations are checked (C3-1, C3-2).
   assert.match(split, /`mentionedInText`/);
+  // The spec's preview shows its warning and mentions too (S3-1).
+  assert.match(split.slice(0, split.indexOf("## 2. The slice")), /any `warning`, and the people its text notifies/);
   assert.match(split, /read each child with `lth issue <child>`: its `relations.parent` and `relations.blockers`/);
   // The allow list is out of reach in every step (S2-2).
   assert.match(split.slice(split.indexOf("## Rules")), /Never add anything to the scanner's allow list/);
