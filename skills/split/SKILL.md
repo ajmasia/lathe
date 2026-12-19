@@ -16,7 +16,9 @@ file outside the repo (a new temporary file, `mktemp`), headed `## Spec`, and sa
 feature is split: the children in order, and which needs which. Publish it on the parent with
 `lth comment <parent> --body-file <file>`: the first call is the preview (show the user the exact text
 and the second review's findings, or that it did not run); after their OK, run it again with
-`--approve <hash>`. The spec is the agreement for every child.
+`--approve <hash>`. Without a `hash`, the scanner stopped it: say what it found, reword the spec
+without it and preview again; never add anything to the scanner's allow list. The spec is the
+agreement for every child.
 
 ## 2. The slice
 
@@ -40,7 +42,9 @@ After the OK, in the order of the slice:
    the tracker cannot link, a finding of the scanner) is shown to the user, and that child is fixed and
    shown again.
 2. Once every child exists, record the blockers between them, which had no number before:
-   `lth issue block <child> --by <blocker>`.
+   `lth issue block <child> --by <blocker>`. It changes directly; an exit 3 with a `hash` is a tracker
+   that keeps blockers only as `Blocked by #N` lines in the body, which the batch did not show: show the
+   user the lines `added` and `removed`, and after their OK run it again with `--approve <hash>`.
 3. Read the parent with `lth issue <parent>`: its `relations` list the children. Tell the user each
    child's number, title and blockers.
 

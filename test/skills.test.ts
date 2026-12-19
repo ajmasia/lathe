@@ -60,6 +60,11 @@ test("the grill raises splitting and hands over to the split skill, which writes
   );
   assert.match(split, /Part of #<parent> \(see its spec\)/);
   assert.match(split, /not built/);
+  // The grill of a split issue ends at the handover: no agreement or move on the parent (C1-1).
+  assert.match(grill, /grill of this issue ends here: no\s+agreement and no move on it/);
+  // A scanner stop and a body-line preview each have their way out (C1-2, C1-3).
+  assert.match(split, /Without a `hash`, the scanner stopped it/);
+  assert.match(split, /`Blocked by #N` lines in the body, which the batch did not show/);
 });
 
 test("the orchestrate skill starts a task in its worktree and session, and the build skill stops at built and hands over", () => {
