@@ -8,6 +8,7 @@ import type { CheckRun, Forge, Person, PullRequest, RawIssue, Tracker } from "..
 import { closeTask, createPr, prChecks, pushTask } from "../src/deliver.ts";
 import { checkCriteria, judgeTask } from "../src/judge.ts";
 import { done, LthError, type Result } from "../src/output.ts";
+import { blockedLines } from "../src/relations.ts";
 import { reviewTask, type Lens } from "../src/review.ts";
 import { taskDir } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
@@ -52,7 +53,10 @@ type Pull = PullRequest & { title: string; body: string; draft: boolean; assigne
  * A tracker and forge in memory, named `github` like the adapter that is both: the issues it holds, the
  * repo's labels and milestones, and a record of what lth asked of it.
  */
-export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string[]; milestones?: string[] } = {}) {
+export function memHub(
+  issues: RawIssue[] = [issueOf()],
+  repo: { labels?: string[]; milestones?: string[]; noDependencies?: boolean } = {},
+) {
   const store = new Map(issues.map((i) => [i.id, structuredClone(i)]));
   const milestoneOf: Record<string, string | null> = {};
   const posted: { id: string; body: string; mentions?: string[] }[] = [];
@@ -69,6 +73,9 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
   /** Where each base stands, by its name: its last commit and how far a head is behind it. */
   const bases: Record<string, { baseSha: string; behindBy: number }> = {};
   const reruns: string[] = [];
+  /** The issues blocking each, and each one's parent, by id. */
+  const blockedBy: Record<string, string[]> = {};
+  const parentOf: Record<string, string> = {};
 
   const issue = (id: string) => {
     const found = store.get(id);
@@ -148,6 +155,35 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
       issue(id);
       milestoneOf[id] = milestone;
     },
+    relations(id) {
+      issue(id);
+
+      const ids = repo.noDependencies ? blockedLines(issue(id).body) : (blockedBy[id] ?? []);
+
+      return {
+        blockers: ids.filter((b) => store.has(b)).map((b) => ({ id: b, state: issue(b).state })),
+        parent: parentOf[id] ?? null,
+        children: Object.keys(parentOf).filter((c) => parentOf[c] === id),
+      };
+    },
+    block(id, blocker, remove) {
+      issue(id);
+      issue(blocker);
+
+      if (repo.noDependencies) return "body";
+
+      const now = blockedBy[id] ?? [];
+
+      blockedBy[id] = remove ? now.filter((b) => b !== blocker) : [...new Set([...now, blocker])];
+
+      return "recorded";
+    },
+    setParent(id, parent) {
+      issue(id);
+
+      if (parent === null) delete parentOf[id];
+      else parentOf[id] = issue(parent).id;
+    },
     pullRequest: (head) => {
       const pr = pulls.filter((p) => p.head === head).at(-1);
 
@@ -171,7 +207,23 @@ export function memHub(issues: RawIssue[] = [issueOf()], repo: { labels?: string
     },
   };
 
-  return { hub, store, posted, statuses, closed, pulls, checks, required, bases, reruns, milestoneOf, assignees, people };
+  return {
+    hub,
+    store,
+    posted,
+    statuses,
+    closed,
+    pulls,
+    checks,
+    required,
+    bases,
+    reruns,
+    milestoneOf,
+    assignees,
+    people,
+    blockedBy,
+    parentOf,
+  };
 }
 
 /** The stand-in subagent's light pass, in-process: a criterion with a vague word in it is not checkable. */

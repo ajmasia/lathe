@@ -69,7 +69,7 @@ function setup(t: T) {
     call(() => startTask(mem.hub, n, repo, opts.after, opts.worktree === true, opts.apart === true));
   const open = (n: string, launcher?: Launcher) => call(() => done(openTask(claude, REPO_ID, n, launcher)));
   const remove = (n: string, cwd = repo) => call(() => done(removeWorktree(cwd, REPO_ID, n)));
-  const status = (local = false) => call(() => done(board(local ? undefined : mem.hub, REPO_ID)));
+  const status = (local = false) => call(() => done(board(local ? undefined : mem.hub, REPO_ID, local ? undefined : () => mem.hub)));
   const move = (n: string, ...states: string[]) => states.map((s) => call(() => moveCommand(n, s, repo, () => mem.hub))).at(-1)!;
 
   /** Its criteria checked and moved all the way to done. */
@@ -156,6 +156,104 @@ test("starting a task that shares an area with an open one stops before making a
   assert.equal(stacked.code, 0, JSON.stringify(stacked));
   assert.equal(stacked.data.task.base, "feat/6-task-6");
   assert.equal(start("8", { worktree: true }).code, 0, "another area goes ahead");
+});
+
+test("starting a task with an open blocker stops before making anything, proposing to stack on one with a task, or to go apart", (t) => {
+  const { mem, start } = setup(t);
+
+  start("6", { worktree: true });
+  mem.hub.block("8", "6", false);
+  mem.hub.block("8", "7", false);
+
+  const blocked = start("8", { worktree: true });
+
+  assert.equal(blocked.code, 3);
+  assert.deepEqual(blocked.data.blockers, [
+    { id: "6", branch: "feat/6-task-6" },
+    { id: "7", branch: null },
+  ]);
+  assert.match(blocked.hint ?? "", /--after 6/);
+  assert.match(blocked.hint ?? "", /finish 7 first/);
+  assert.match(blocked.hint ?? "", /--apart --worktree/);
+  assert.ok(!existsSync(taskDir(REPO_ID, "8")), "no task made");
+
+  // Stacked on one, the others still block it.
+  const still = start("8", { worktree: true, after: "6" });
+
+  assert.equal(still.code, 3);
+  assert.deepEqual(still.data.blockers, [{ id: "7", branch: null }]);
+  assert.match(still.hint ?? "", /lth work start 8 --after 6 --apart --worktree/, "started apart, it stays stacked on 6");
+
+  mem.store.get("7")!.state = "closed";
+
+  const stacked = start("8", { worktree: true, after: "6" });
+
+  assert.equal(stacked.code, 0, JSON.stringify(stacked));
+  assert.equal(stacked.data.task.base, "feat/6-task-6");
+});
+
+test("a task started apart starts with its open blockers named in a warning", (t) => {
+  const { mem, start } = setup(t);
+
+  start("6", { worktree: true });
+  mem.hub.block("7", "8", false);
+
+  const r = start("7", { worktree: true, apart: true });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.match(r.data.warning ?? "", /open issues block it \(8\)/);
+});
+
+test("a closed blocker blocks nothing", (t) => {
+  const { mem, start } = setup(t);
+
+  mem.hub.block("8", "7", false);
+  mem.store.get("7")!.state = "closed";
+
+  assert.equal(start("8").code, 0);
+});
+
+test("blockers that cannot be read are a warning, and the task starts", (t) => {
+  const { mem, start } = setup(t);
+  const hub = mem.hub as { relations: (id: string) => unknown };
+
+  hub.relations = () => {
+    throw new Error("tool:x does not know issue.relations");
+  };
+
+  const r = start("8");
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.match(r.data.warning ?? "", /blockers.*issue\.relations/);
+});
+
+test("lth status shows each active task's open blockers, and reads none for a done task or locally", (t) => {
+  const { mem, start, status, toDone } = setup(t);
+
+  start("6");
+  start("8", { apart: true });
+  mem.hub.block("6", "7", false);
+  toDone("8");
+  mem.hub.block("8", "7", false);
+
+  const rows = status().data.tasks as { issue: string; blockers: string[] | null }[];
+
+  assert.deepEqual(
+    rows.map((r) => [r.issue, r.blockers]),
+    [
+      ["6", ["7"]],
+      ["8", null],
+    ],
+  );
+  assert.ok((status(true).data.tasks as { blockers: unknown }[]).every((r) => r.blockers === null));
+
+  // A tracker that cannot be reached leaves the board as it is, and says so.
+  const unreachable = board(mem.hub, REPO_ID, () => {
+    throw new Error("this repo has no tracker set");
+  });
+
+  assert.equal(unreachable.tasks.length, 2);
+  assert.match(unreachable.warnings.join(" "), /no tracker set/);
 });
 
 test("apart starts a task that shares an area, as asked", (t) => {

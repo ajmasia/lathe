@@ -11,6 +11,7 @@ import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
 import { assignIssue, editIssue, labelIssue, listIssues, screenedIssue, testAdapter } from "./publish.ts";
+import { blockIssue, parentIssue, relationsOf } from "./blockers.ts";
 import { commentFrom, issueCreateFrom } from "./publications.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
@@ -109,21 +110,23 @@ const commands: Command[] = [
   {
     name: "issue",
     usage:
-      "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--assignee <person>]... [--approve <hash>] | lth issue list [--state open|closed|all] [--label <l>]... | lth issue edit <number> [--title <t>] [--body-file <f>] [--milestone <m>|none] [--approve <hash>] | lth issue label <number> [--add <l>]... [--remove <l>]... | lth issue assign <number> [--add <person>]... [--remove <person>]...",
+      "lth issue <number> | lth issue create --title <t> --body-file <f> [--label <l>]... [--assignee <person>]... [--blocked-by <n>]... [--parent <n>] [--approve <hash>] | lth issue list [--state open|closed|all] [--label <l>]... | lth issue edit <number> [--title <t>] [--body-file <f>] [--milestone <m>|none] [--approve <hash>] | lth issue label <number> [--add <l>]... [--remove <l>]... | lth issue assign <number> [--add <person>]... [--remove <person>]... | lth issue block <number> [--by <n>]... [--remove <n>]... [--approve <hash>] | lth issue parent <number> --to <n> | --remove <n>",
     summary:
-      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; create a new one or edit a title or body (the scanner and a preview of the exact text first, then the approved hash), with the milestone in what is approved; list issues one line each; label one, assign people to it (by name, email, id or me; GitHub: by login) or set its milestone, directly",
-    values: ["title", "body-file", "approve", "state", "milestone"],
-    lists: ["label", "add", "remove", "assignee"],
+      "an issue from the repo's tracker, with its labels and every comment, what others wrote only as a summary, its instructions flagged; create a new one or edit a title or body (the scanner and a preview of the exact text first, then the approved hash), with the milestone in what is approved; list issues one line each; label one, assign people to it (by name, email, id or me; GitHub: by login) or set its milestone, directly; with its blockers (each open or closed), parent and children, which block and parent record directly (a Blocked by line in the body, where the tracker has nothing else, through the preview)",
+    values: ["title", "body-file", "approve", "state", "milestone", "to", "parent"],
+    lists: ["label", "add", "remove", "assignee", "by", "blocked-by"],
     positional: 2,
     run: ([id, number], options) => {
       const { title, "body-file": file, approve, state, milestone } = options.values;
       // Every action declares its own options: one meant for another is refused, never dropped.
       const allowed: Record<string, string[]> = {
-        create: ["title", "body-file", "approve", "label", "assignee"],
+        create: ["title", "body-file", "approve", "label", "assignee", "blocked-by", "parent"],
         list: ["state", "label"],
         edit: ["title", "body-file", "milestone", "approve"],
         label: ["add", "remove"],
         assign: ["add", "remove"],
+        block: ["by", "remove", "approve"],
+        parent: ["to", "remove"],
       };
       const given = [...Object.keys(options.values), ...Object.keys(options.lists)];
       const action = id !== undefined && Object.hasOwn(allowed, id) ? id : undefined;
@@ -159,7 +162,14 @@ const commands: Command[] = [
       if (id === "assign" && number !== undefined)
         return assignIssue(trackerFor(process.cwd()), number, options.lists.add ?? [], options.lists.remove ?? []);
 
-      if (id === "edit" || id === "label" || id === "assign") return fail(`which issue to ${id}?`, `lth issue ${id} <number>`);
+      if (id === "block" && number !== undefined)
+        return blockIssue(trackerFor(process.cwd()), number, options.lists.by ?? [], options.lists.remove ?? [], approve, process.cwd());
+
+      if (id === "parent" && number !== undefined)
+        return parentIssue(trackerFor(process.cwd()), number, options.values.to, options.lists.remove ?? []);
+
+      if (id === "edit" || id === "label" || id === "assign" || id === "block" || id === "parent")
+        return fail(`which issue to ${id}?`, `lth issue ${id} <number>`);
 
       if (number !== undefined) return fail(`unexpected argument: ${number}`, "lth issue <number>");
 
@@ -172,6 +182,8 @@ const commands: Command[] = [
           file,
           labels: options.lists.label ?? [],
           assignees: options.lists.assignee ?? [],
+          blockedBy: options.lists["blocked-by"] ?? [],
+          parent: options.values.parent,
           approve,
         });
       }
@@ -183,8 +195,10 @@ const commands: Command[] = [
       const read = screenedIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), process.cwd(), subagent(adapterFor()));
       const wiki = wikiIndex(process.cwd());
 
-      // The project wiki's index, for the grill to read before any task is started.
-      return wiki && read.data && typeof read.data === "object" ? { ...read, data: { ...read.data, wiki } } : read;
+      // Its blockers, parent and children beside it; the project wiki's index, for the grill to read before any task is started.
+      return read.data && typeof read.data === "object"
+        ? { ...read, data: { ...read.data, ...relationsOf(tracker, id), ...(wiki ? { wiki } : {}) } }
+        : read;
     },
   },
   {
@@ -302,7 +316,7 @@ const commands: Command[] = [
     name: "status",
     usage: "lth status [--local] [--wait [--timeout <s>]]",
     summary:
-      "every task at a glance: its state, worktree, pull request, CI and whether it waits for the user; --local skips the forge; --wait returns once a task waits for the user with something new (built, blocked, an open decision, a preview) and notifies them, naming its window or session",
+      "every task at a glance: its state, worktree, pull request, CI, the open issues that block it and whether it waits for the user; --local skips the forge and the tracker; --wait returns once a task waits for the user with something new (built, blocked, an open decision, a preview) and notifies them, naming its window or session",
     flags: ["local", "wait"],
     values: ["timeout"],
     run: (_args, options) => {
@@ -317,7 +331,7 @@ const commands: Command[] = [
         return waitStatus(id, { timeout });
       }
 
-      return done(board(options.flags.local ? undefined : forgeFor(cwd), id));
+      return done(board(options.flags.local ? undefined : forgeFor(cwd), id, options.flags.local ? undefined : () => trackerFor(cwd)));
     },
   },
   {

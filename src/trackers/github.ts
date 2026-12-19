@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import type { CheckRun, Forge, IssueLine, Person, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
 import { LthError } from "../output.ts";
+import { linesToRead } from "../relations.ts";
 
 interface Options {
   /** The GitHub host, `github.com` or an Enterprise server. */
@@ -81,6 +82,50 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
     if (!/^[1-9]\d*$/.test(id)) throw new LthError(`not an issue number: ${id}`, "give the issue's number, as in lth issue 6");
 
     return id;
+  };
+
+  /** An issue's number and GitHub's own id for it, which sub-issues and dependencies take. */
+  const issueIds = (id: string) => {
+    const raw = gh([`repos/${repo}/issues/${number(id)}`]) as { id: unknown; number: unknown; body?: unknown; state?: unknown };
+
+    return { n: String(raw.number), dbId: Number(raw.id), body: String(raw.body ?? ""), state: raw.state === "closed" ? "closed" : "open" };
+  };
+
+  /** Whether an issue GitHub answers lives in this repo: sub-issues and dependencies may live in another. */
+  const ours = (i: { repository_url?: unknown }) =>
+    String(i.repository_url ?? "")
+      .toLowerCase()
+      .endsWith(`/repos/${repo.toLowerCase()}`);
+
+  const notFound = (e: unknown) => e instanceof LthError && e.code === 3;
+
+  /** The issues blocking one, from the dependencies API; undefined where the server has none. */
+  const blockedBy = (n: string) => {
+    try {
+      return (
+        gh(["--paginate", "--slurp", `repos/${repo}/issues/${n}/dependencies/blocked_by?per_page=100`]) as Record<string, unknown>[][]
+      )
+        .flat()
+        .filter(ours)
+        .map((i) => ({ id: String(i.number), dbId: Number(i.id), state: i.state === "closed" ? ("closed" as const) : ("open" as const) }));
+    } catch (e) {
+      if (notFound(e)) return undefined;
+
+      throw e;
+    }
+  };
+
+  /** The issue's parent, or undefined when it has none. */
+  const parentOf = (n: string) => {
+    try {
+      const p = gh([`repos/${repo}/issues/${n}/parent`]) as Record<string, unknown>;
+
+      return ours(p) ? String(p.number) : undefined;
+    } catch (e) {
+      if (notFound(e)) return undefined;
+
+      throw e;
+    }
   };
 
   return {
@@ -305,6 +350,91 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       if (found === undefined) throw new LthError(`the repo has no milestone ${milestone}`, "use a milestone the repo has", 3);
 
       gh(["-X", "PATCH", `repos/${repo}/issues/${n}`, "--input", "-"], JSON.stringify({ milestone: found }));
+    },
+
+    /** The dependencies API and sub-issues; where the server has no dependencies API, the body's `Blocked by #N` lines. */
+    relations(id) {
+      const issue = issueIds(id);
+      const api = blockedBy(issue.n);
+      const blockers =
+        api?.map(({ id, state }) => ({ id, state })) ??
+        linesToRead(issue.body).flatMap((b) => {
+          try {
+            return [{ id: b, state: issueIds(b).state as "open" | "closed" }];
+          } catch (e) {
+            // A line naming an issue the repo does not have blocks nothing.
+            if (notFound(e)) return [];
+
+            throw e;
+          }
+        });
+      let children: string[] = [];
+
+      try {
+        children = (gh(["--paginate", "--slurp", `repos/${repo}/issues/${issue.n}/sub_issues?per_page=100`]) as Record<string, unknown>[][])
+          .flat()
+          .filter(ours)
+          .map((i) => String(i.number));
+      } catch (e) {
+        if (!notFound(e)) throw e;
+      }
+
+      return { blockers, parent: parentOf(issue.n) ?? null, children };
+    },
+
+    block(id, blocker, remove) {
+      const issue = issueIds(id);
+
+      if (number(blocker) === issue.n) throw new LthError(`issue ${issue.n} cannot block itself`, "name another issue", 3);
+
+      const now = blockedBy(issue.n);
+
+      // A line naming an issue the repo does not have can still be taken away, never written.
+      if (now === undefined) {
+        if (!remove) issueIds(blocker);
+
+        return "body";
+      }
+
+      const by = issueIds(blocker);
+
+      const has = now.some((b) => b.id === by.n);
+
+      if (has === !remove) return "recorded";
+
+      if (remove) gh(["-X", "DELETE", `repos/${repo}/issues/${issue.n}/dependencies/blocked_by/${by.dbId}`]);
+      else
+        gh(
+          ["-X", "POST", `repos/${repo}/issues/${issue.n}/dependencies/blocked_by`, "--input", "-"],
+          JSON.stringify({ issue_id: by.dbId }),
+        );
+
+      return "recorded";
+    },
+
+    /** A sub-issue of the parent, which GitHub moves from the parent it had. */
+    setParent(id, parent) {
+      const child = issueIds(id);
+
+      if (parent === null) {
+        const now = parentOf(child.n);
+
+        if (now !== undefined)
+          gh(["-X", "DELETE", `repos/${repo}/issues/${now}/sub_issue`, "--input", "-"], JSON.stringify({ sub_issue_id: child.dbId }));
+
+        return;
+      }
+
+      const p = issueIds(parent);
+
+      if (p.n === child.n) throw new LthError(`issue ${child.n} cannot be its own parent`, "name another issue", 3);
+
+      if (parentOf(child.n) === p.n) return;
+
+      gh(
+        ["-X", "POST", `repos/${repo}/issues/${p.n}/sub_issues`, "--input", "-"],
+        JSON.stringify({ sub_issue_id: child.dbId, replace_parent: true }),
+      );
     },
 
     pullRequest(head) {

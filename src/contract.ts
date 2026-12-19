@@ -23,6 +23,16 @@ export interface RawIssue {
   comments: RawComment[];
 }
 
+/**
+ * How an issue stands among the others of the same repo: the issues that block it, each open or
+ * closed, its parent and its children. An issue elsewhere is left out: a bare id would name one here.
+ */
+export interface Relations {
+  blockers: { id: string; state: "open" | "closed" }[];
+  parent: string | null;
+  children: string[];
+}
+
 /** Someone who can be mentioned in, or assigned to, an issue. */
 export interface Person {
   /** What the tracker knows them by: a GitHub login, a ClickUp user id. */
@@ -80,6 +90,16 @@ export interface Tracker {
   milestones(): string[];
   /** Sets the issue's milestone by title, or clears it with null. */
   setMilestone(id: string, milestone: string | null): void;
+  /** The issue's blockers with their state, its parent and its children. */
+  relations(id: string): Relations;
+  /**
+   * Records that `blocker` blocks the issue, or with `remove` takes it away; nothing changes when it
+   * already stands so. `body` when the tracker records it only as a `Blocked by #N` line in the body
+   * (GitHub without its dependencies API): it changed nothing, and lathe writes the line, through the preview.
+   */
+  block(id: string, blocker: string, remove: boolean): "recorded" | "body";
+  /** Makes the issue a child of `parent`, replacing the one it had, or with null leaves it with none. */
+  setParent(id: string, parent: string | null): void;
 }
 
 /** One issue in a list: no body and no comments. */
@@ -154,6 +174,9 @@ export type Operation =
   | "issue.labels"
   | "issue.milestone"
   | "issue.assign"
+  | "issue.relations"
+  | "issue.block"
+  | "issue.parent"
   | "repo.members"
   | "repo.milestones"
   | "repo.labels"
@@ -260,4 +283,26 @@ export function checkRuns(value: unknown): CheckRun[] {
 
     return { name: c.name, state: c.state as CheckRun["state"], ...(isString(c.url) ? { url: c.url } : {}) };
   });
+}
+
+/** Checks an adapter's relations against the contract; throws naming the first field that is wrong. */
+export function checkRelations(value: unknown): Relations {
+  const o = value as Record<string, unknown> | null;
+
+  if (o === null || typeof o !== "object") throw new Error("relations is not an object");
+
+  const blockers = o.blockers as { id?: unknown; state?: unknown }[];
+
+  if (!Array.isArray(blockers) || !blockers.every((b) => isString(b?.id) && (b.state === "open" || b.state === "closed")))
+    throw new Error("relations.blockers is not a list of {id, state}");
+
+  if (o.parent !== null && !isString(o.parent)) throw new Error("relations.parent is neither text nor null");
+
+  if (!Array.isArray(o.children) || !o.children.every(isString)) throw new Error("relations.children is not a list of text");
+
+  return {
+    blockers: blockers.map((b) => ({ id: b.id as string, state: b.state as "open" | "closed" })),
+    parent: o.parent as string | null,
+    children: [...(o.children as string[])],
+  };
 }

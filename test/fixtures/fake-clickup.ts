@@ -33,6 +33,10 @@ interface Task {
   markdown_description?: string;
   checklists?: { name: string; items: { name: string; resolved: boolean }[] }[];
   comments: Comment[];
+  /** The tasks this one waits on, by raw id; ClickUp lists them, both ways, as `dependencies`. */
+  dependsOn?: string[];
+  /** Its parent's raw id. */
+  parent?: string;
 }
 
 export interface ClickUpState {
@@ -210,9 +214,23 @@ const server = createServer((req, res) => {
     if (sub === undefined && req.method === "GET") {
       const shown: Partial<Task> = { ...task };
       const list = task.list;
+      // Both sides, as ClickUp answers: what this task waits on and what waits on it.
+      const dependencies = [
+        ...(task.dependsOn ?? []).map((on) => ({ task_id: task.id, depends_on: on, type: 1 })),
+        ...state.tasks.filter((x) => (x.dependsOn ?? []).includes(task.id)).map((x) => ({ task_id: x.id, depends_on: task.id, type: 1 })),
+      ];
+      const subtasks = url.searchParams.get("include_subtasks") === "true" ? state.tasks.filter((x) => x.parent === task.id) : undefined;
 
       delete shown.comments;
       delete shown.list;
+      delete shown.dependsOn;
+      delete shown.parent;
+
+      Object.assign(shown, {
+        dependencies,
+        parent: task.parent ?? null,
+        ...(subtasks ? { subtasks: subtasks.map((x) => ({ id: x.id, custom_id: x.custom_id, name: x.name, list: { id: x.list } })) } : {}),
+      });
 
       const space = state.lists[list]?.space;
 
@@ -226,7 +244,7 @@ const server = createServer((req, res) => {
 
     if (sub === undefined && req.method === "PUT") {
       const fields = Object.keys(body ?? {});
-      const stray = fields.filter((f) => !["status", "name", "markdown_content", "description", "assignees"].includes(f));
+      const stray = fields.filter((f) => !["status", "name", "markdown_content", "description", "assignees", "parent"].includes(f));
 
       // Update Task takes no tags: ClickUp ignores them, so the fake refuses them to catch it.
       if (stray.length > 0) return send(400, { err: `Unexpected fields: ${stray.join(", ")}` });
@@ -254,9 +272,33 @@ const server = createServer((req, res) => {
 
       if (body?.name !== undefined) task.name = String(body.name);
 
+      if (body?.parent !== undefined) {
+        if (!state.tasks.some((x) => x.id === body.parent)) return send(400, { err: "Parent not found" });
+
+        task.parent = String(body.parent);
+      }
+
       if (body?.markdown_content !== undefined) task.markdown_description = String(body.markdown_content);
 
       return send(200, { id: task.id, custom_id: task.custom_id, url: task.url, name: task.name });
+    }
+
+    if (sub === "dependency" && req.method === "POST") {
+      const on = String(body?.depends_on ?? "");
+
+      if (!state.tasks.some((x) => x.id === on)) return send(400, { err: "Dependency not found" });
+
+      task.dependsOn = [...new Set([...(task.dependsOn ?? []), on])];
+
+      return send(200, {});
+    }
+
+    if (sub === "dependency" && req.method === "DELETE") {
+      const on = url.searchParams.get("depends_on") ?? "";
+
+      task.dependsOn = (task.dependsOn ?? []).filter((x) => x !== on);
+
+      return send(200, {});
     }
 
     if (sub === "tag" && (req.method === "POST" || req.method === "DELETE")) {

@@ -19,8 +19,8 @@ Only on the user's word: never start one they did not name.
    worktree. Align it (grill skill), build it here (build skill) and deliver it (deliver skill).
 2. **A task while another is in progress**: `lth work start <id> --worktree`. Past the limit
    (`tasks.max`, three by default) it is refused naming them: tell the user which to finish first. A
-   warning that another open task shares an area: tell the user, and stack it (`--after <id>`) or
-   keep it apart (`--apart`) as they say.
+   warning that another open task shares an area, or that an open issue blocks it (alone too): tell
+   the user, and stack it (`--after <id>`), finish the blocker first or keep it apart (`--apart`).
    1. Align it here, with the grill skill: its round of questions, the agreement published from this
       session, the light pass and `lth work move <id> aligned`.
    2. Install its dependencies in its worktree when the repo needs them (`npm ci`, say).

@@ -314,6 +314,12 @@ export function clickupTracker({
     throw new LthError("ClickUp is a tracker, not a forge", "set the repo's forge: lth config set forge github");
   };
 
+  /** Refuses a task outside the repo's list, when the repo names one. */
+  const inTheList = (t: Record<string, unknown>, id: string) => {
+    if (list !== undefined && String((t.list as { id?: unknown } | undefined)?.id ?? "") !== list)
+      throw new LthError(`${id} is not in the repo's ClickUp list`, "name a task of the repo's list", 3);
+  };
+
   const later = (what: string) => () => {
     throw new NotSupported("clickup", what);
   };
@@ -503,6 +509,89 @@ export function clickupTracker({
 
     milestones: later("milestones"),
     setMilestone: later("milestones"),
+
+    /** The task's dependencies it waits on, its parent and its subtasks, each by the id lathe gives tasks. */
+    relations(id) {
+      const t = call("GET", withQuery(task(id), "include_subtasks=true")) as Record<string, unknown>;
+
+      // A task elsewhere has no relations here: it is refused, as recording one with it is.
+      inTheList(t, id);
+
+      const self = String(t.id);
+      const waitsOn = ((t.dependencies as { task_id?: unknown; depends_on?: unknown }[] | undefined) ?? [])
+        .filter((d) => String(d.task_id) === self)
+        .map((d) => String(d.depends_on));
+      // Only tasks of the repo's list, as only issues of the repo on GitHub: one elsewhere, or one the token cannot see, is left out.
+      const ours = (x: Record<string, unknown> | undefined): x is Record<string, unknown> =>
+        x !== undefined && (list === undefined || String((x.list as { id?: unknown } | undefined)?.id ?? "") === list);
+
+      const shown = (raw: string) => {
+        try {
+          return call("GET", task(raw)) as Record<string, unknown>;
+        } catch (e) {
+          if (e instanceof LthError && e.code === 3) return undefined;
+
+          throw e;
+        }
+      };
+
+      const idOf = (x: Record<string, unknown>) => String(x.custom_id ?? x.id);
+      const blockers = [...new Set(waitsOn)]
+        .map(shown)
+        .filter(ours)
+        .map((b) => ({ id: idOf(b), state: closedStatus(b) ? ("closed" as const) : ("open" as const) }));
+      const up = typeof t.parent === "string" && t.parent !== "" ? shown(t.parent) : undefined;
+      const parent = ours(up) ? idOf(up) : null;
+      const children = ((t.subtasks as Record<string, unknown>[] | undefined) ?? []).filter(ours).map(idOf);
+
+      return { blockers, parent, children };
+    },
+
+    /** A dependency: the task waits on the blocker. */
+    block(id, blocker, remove) {
+      const t = rawTask(id);
+      const b = rawTask(blocker);
+      const by = String(b.id);
+
+      // One recorded elsewhere would never be shown or stop a start: refused, as relations leave it out.
+      if (!remove) inTheList(b, blocker);
+
+      if (by === String(t.id)) throw new LthError(`${id} cannot block itself`, "name another task", 3);
+
+      const has = ((t.dependencies as { task_id?: unknown; depends_on?: unknown }[] | undefined) ?? []).some(
+        (d) => String(d.task_id) === String(t.id) && String(d.depends_on) === by,
+      );
+
+      if (has === !remove) return "recorded";
+
+      // By raw ids on both sides: ClickUp does not say whether custom_task_ids reaches the ids in the body or query.
+      const path = `task/${encodeURIComponent(String(t.id))}/dependency`;
+
+      if (remove) call("DELETE", `${path}?depends_on=${encodeURIComponent(by)}`, undefined, true);
+      else call("POST", path, { depends_on: by }, true);
+
+      return "recorded";
+    },
+
+    /** A subtask of the parent; ClickUp cannot make a subtask a task again through its API. */
+    setParent(id, parent) {
+      const t = rawTask(id);
+
+      if (parent === null) {
+        if (typeof t.parent === "string" && t.parent !== "") throw new NotSupported("clickup", "make a subtask a task again");
+
+        return;
+      }
+
+      const up = rawTask(parent);
+      const p = String(up.id);
+
+      inTheList(up, parent);
+
+      if (p === String(t.id)) throw new LthError(`${id} cannot be its own parent`, "name another task", 3);
+
+      if (t.parent !== p) call("PUT", task(id), { parent: p }, true);
+    },
 
     pullRequest: notForge,
     createPullRequest: notForge,
