@@ -56,6 +56,13 @@ test("a doubt that names a --proposal: flag is not split there: the separator is
   assert.deepEqual([q!.doubt, q!.proposal], ["Rename the --proposal: flag?", "keep it"]);
 });
 
+test("a [queue] line with no proposal whose doubt says proposal: blocks", () => {
+  const d = decisionsOf(work("- [queue] Should the API take a proposal: field?", "- [queue] Rename --Proposal: too?"));
+
+  assert.equal(d.queued.length, 0);
+  assert.equal(d.blocking.length, 2);
+});
+
 test("a queued doubt that mentions [blocking] stays queued", () => {
   const d = decisionsOf(work("- [queue] Should old lines keep their [blocking] tag? — Proposal: yes"));
 

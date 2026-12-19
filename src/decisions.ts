@@ -42,8 +42,11 @@ const ANSWERED = /^\s*[-*]?\s*\[answered\]/i;
  */
 const SEPARATOR = /\s[—–-]\s+Proposal:\s*/;
 
-/** Without that separator, the line's last `Proposal:`: a doubt may say the word itself. */
-const PROPOSAL = /^(.*)\bProposal:\s*(.*)$/i;
+/**
+ * Without that separator, the line's last `Proposal:`, capitalised and standing alone: a doubt may say the
+ * word itself, and a `proposal:` or `--Proposal:` in it is no proposal.
+ */
+const PROPOSAL = /^(.*)(?<![\w-])Proposal:\s*(.*)$/;
 
 const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
 
