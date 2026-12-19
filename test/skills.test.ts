@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { claude } from "../src/agent/claude.ts";
 import { installer } from "./harness.ts";
 import { git, isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 
@@ -59,6 +60,22 @@ test("the orchestrate skill starts a task in its worktree and session, and the b
   );
   assert.ok(steps[0]! < steps[1]!);
   assert.match(handover, /stops at built/);
+});
+
+test("the build and orchestrate skills, and the task session's prompt, say when a doubt is queued and when it blocks", () => {
+  const build = readFileSync(join(skills, "build", "SKILL.md"), "utf8");
+  const orchestrate = readFileSync(join(skills, "orchestrate", "SKILL.md"), "utf8");
+  const prompt = claude.subagentBrief({ issue: "6", worktree: "/w", lth: "lth" });
+
+  for (const text of [build, prompt]) {
+    assert.match(text, /`- \[queue\] <the doubt> — Proposal: <what you do>`/, "the queued line's shape");
+    assert.match(text, /go(es)? on with (the|your) proposal/);
+    assert.match(text, /\[blocking\]/);
+  }
+
+  assert.match(build, /costly to undo/, "when it blocks");
+  assert.match(orchestrate, /`lth decisions`/);
+  assert.match(orchestrate, /queued/);
 });
 
 test("the grill finds a criterion that is still a design question with risks, and proposes its own issue or its design settled before any code", () => {
