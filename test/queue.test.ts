@@ -2,7 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerQueued, decisionsOf } from "../src/decisions.ts";
+import { answerQueued, decisionsOf, listDecisions } from "../src/decisions.ts";
+import { done } from "../src/output.ts";
+import { startTask } from "../src/work.ts";
+import { call, cycle, issueOf, REPO_ID } from "./harness.ts";
 import { tempDir } from "./helpers.ts";
 
 const work = (...lines: string[]) =>
@@ -48,4 +51,33 @@ test("answering a queued decision marks it answered with the answer, and leaves 
     [second!.id],
   );
   assert.match(after, /## Summary\n\n- \[queue\] not a decision/, "outside Decisions nothing changes");
+});
+
+test("lth decisions lists the queued decisions of every task not done, each with its task and proposal", (t) => {
+  const c = cycle(t, [
+    issueOf(),
+    { ...issueOf(), id: "7", title: "Second", url: "https://github.com/owner/repo/issues/7" },
+    { ...issueOf(), id: "8", title: "Third", url: "https://github.com/owner/repo/issues/8" },
+  ]);
+
+  for (const n of ["6", "7", "8"]) {
+    assert.equal(call(() => startTask(c.mem.hub, n, c.repo, undefined, true, true)).code, 0);
+    c.criteria(n);
+  }
+
+  writeFileSync(join(c.dir("6"), "work.md"), work("- [queue] Name the flag? — Proposal: --all", "- [blocking] Ship it?"));
+  writeFileSync(join(c.dir("7"), "work.md"), work("- [queue] Sort by date? — Proposal: yes", "- [answered] Drop it? — Answer: no"));
+  writeFileSync(join(c.dir("8"), "work.md"), work("- [queue] Keep the cache? — Proposal: keep it"));
+  c.move("8", "aligned", "building", "built", "delivering", "in_review", "done");
+
+  const r = call(() => done(listDecisions(REPO_ID)));
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.deepEqual(
+    r.data.decisions.map((d: { issue: string; title: string; doubt: string; proposal: string }) => [d.issue, d.title, d.doubt, d.proposal]),
+    [
+      ["6", "GitHub on the contract", "Name the flag?", "--all"],
+      ["7", "Second", "Sort by date?", "yes"],
+    ],
+  );
 });

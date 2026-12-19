@@ -13,6 +13,7 @@ import { repoConfigFile, repoStateDir } from "./paths.ts";
 import { assignIssue, editIssue, labelIssue, listIssues, screenedIssue, testAdapter } from "./publish.ts";
 import { blockIssue, parentIssue, relationsOf } from "./blockers.ts";
 import { commentFrom, issueCreateFrom } from "./publications.ts";
+import { listDecisions } from "./decisions.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
@@ -334,6 +335,14 @@ const commands: Command[] = [
 
       return done(board(options.flags.local ? undefined : forgeFor(cwd), id, options.flags.local ? undefined : () => trackerFor(cwd)));
     },
+  },
+  {
+    name: "decisions",
+    usage: "lth decisions",
+    summary:
+      "the queued decisions of every task not done, each with its task and the proposal it goes on with, to bring the user together; reads only",
+    positional: 0,
+    run: () => done(listDecisions(repoIdentity(process.cwd()).id)),
   },
   {
     name: "metrics",
