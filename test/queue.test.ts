@@ -39,6 +39,17 @@ test("a doubt that itself says proposal: is split at the line's last Proposal:",
   assert.equal(q!.proposal, "no");
 });
 
+test("a proposal that itself says Proposal: is split at the first separator, and a line without one at its last Proposal:", () => {
+  const [q] = decisionsOf(work("- [queue] Name the new field? — Proposal: call it Proposal: draft")).queued;
+
+  assert.equal(q!.doubt, "Name the new field?");
+  assert.equal(q!.proposal, "call it Proposal: draft");
+
+  const [bare] = decisionsOf(work("- [queue] Take a proposal: field? Proposal: no")).queued;
+
+  assert.deepEqual([bare!.doubt, bare!.proposal], ["Take a proposal: field?", "no"]);
+});
+
 test("a queued doubt that mentions [blocking] stays queued", () => {
   const d = decisionsOf(work("- [queue] Should old lines keep their [blocking] tag? — Proposal: yes"));
 

@@ -24,7 +24,10 @@ export interface Decisions {
 
 const QUEUE = /^\s*[-*]?\s*\[queue\]\s*/i;
 
-/** The doubt, then its proposal after the line's last `Proposal:`: a doubt may say the word itself. */
+/** The separator the skills write, ` — Proposal:`: the first one splits, so a proposal may say the word. */
+const SEPARATOR = /\s+[—–-]+\s*Proposal:\s*/i;
+
+/** Without that separator, the line's last `Proposal:`: a doubt may say the word itself. */
 const PROPOSAL = /^(.*)\bProposal:\s*(.*)$/i;
 
 const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
@@ -33,12 +36,14 @@ const bare = (line: string) => line.replace(/^\s*[-*]\s*/, "").trim();
 
 /** A `[queue]` line split into its doubt and its proposal; null when it has no proposal. */
 function queuedOf(line: string): Queued | null {
-  const split = PROPOSAL.exec(line.replace(QUEUE, ""));
-  const proposal = split?.[2]?.trim() ?? "";
+  const rest = line.replace(QUEUE, "");
+  const sep = SEPARATOR.exec(rest);
+  const split = sep ? [rest.slice(0, sep.index), rest.slice(sep.index + sep[0].length)] : PROPOSAL.exec(rest)?.slice(1);
+  const proposal = split?.[1]?.trim() ?? "";
 
   if (!split || proposal === "") return null;
 
-  return { id: digest(bare(line)), doubt: split[1]!.replace(/[\s—–-]+$/, "").trim(), proposal };
+  return { id: digest(bare(line)), doubt: split[0]!.replace(/[\s—–-]+$/, "").trim(), proposal };
 }
 
 /** The decisions of a work file's text. */
