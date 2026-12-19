@@ -487,6 +487,21 @@ test("status shows each task with its worktree, pull request, CI and whether it 
   assert.equal(status(true).data.tasks[0].pr, null, "local asks no forge");
 });
 
+test("status says a task waits for a blocking decision, not for a queued one with its proposal", (t) => {
+  const { repo, mem, start, move, status } = setup(t);
+  const work = join(taskDir(REPO_ID, "6"), "work.md");
+
+  start("6", { worktree: true });
+  call(() => checkCriteria(mem.hub, "6", repo, ask));
+  move("6", "aligned", "building");
+  writeFileSync(work, "# 6\n\n## Decisions\n\n- [queue] Name the flag? — Proposal: --all\n");
+  assert.equal(status(true).data.tasks[0].waits, null);
+  writeFileSync(work, "# 6\n\n## Decisions\n\n- [queue] Keep the old output?\n");
+  assert.equal(status(true).data.tasks[0].waits, "a blocking decision in its work file", "queued without a proposal, it blocks");
+  writeFileSync(work, "# 6\n\n## Decisions\n\n- [blocking] Ship to everyone?\n");
+  assert.equal(status(true).data.tasks[0].waits, "a blocking decision in its work file");
+});
+
 test("removing a done task's worktree deletes its merged branch, and refuses one not done or with changes", (t) => {
   const { worktrees, start, remove, toDone, status } = setup(t);
   const path = join(worktrees, "feat", "6-task-6");

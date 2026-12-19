@@ -12,6 +12,7 @@ import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
 import type { Forge } from "./contract.ts";
 import { CI_ATTEMPTS, prChecks } from "./deliver.ts";
+import { taskDecisions } from "./decisions.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
@@ -22,7 +23,7 @@ import { LENSES, readReview } from "./review.ts";
 import { readReport, refuseInTaskSession } from "./sessions.ts";
 import type { Ask } from "./subagent.ts";
 import type { Tracker } from "./contract.ts";
-import { appendEvent, moveTask, readState, section, taskDir, taskFiles, type TaskState } from "./task.ts";
+import { appendEvent, moveTask, readState, taskDir, taskFiles, type TaskState } from "./task.ts";
 import { alive, listTasks, openTask, taskWindows } from "./worktree.ts";
 
 type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled";
@@ -135,15 +136,8 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
     if (ready) found.push({ reason: "built", detail: "built: ready to deliver", key: ready });
   }
 
-  const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
-
-  for (const line of section(work, "Decisions").split("\n")) {
-    if (/\[blocking\]/.test(line)) {
-      const text = line.replace(/^\s*[-*]\s*/, "").trim();
-
-      found.push({ reason: "decision", detail: text, key: `decision:${digest(text)}` });
-    }
-  }
+  // A queued decision with its proposal does not wait: the task goes on with it (a milestone, #142).
+  for (const text of taskDecisions(dir).blocking) found.push({ reason: "decision", detail: text, key: `decision:${digest(text)}` });
 
   // A review's decision is left for the preview: its session goes on building, so it hands nothing over.
   const reviewDecisions: Found[] = LENSES.flatMap((lens) =>
@@ -303,10 +297,19 @@ export function milestonesOf(dir: string): { at: string; milestone: string; deta
   });
 }
 
+/** The task's queued decisions as milestones: the user hears of them without being asked yet (#142). */
+const queuedMilestones = (dir: string) =>
+  taskDecisions(dir).queued.map((q) => ({
+    at: new Date().toISOString(),
+    milestone: "queued",
+    detail: `${q.doubt} — Proposal: ${q.proposal}`,
+    key: `queued:${q.id}`,
+  }));
+
 /** The milestones not said before, every open task in order. */
 function newMilestones(repoId: string, seen: Set<string>): (Milestone & { key: string })[] {
   return openTasks(repoId).flatMap(({ dir, task }) =>
-    milestonesOf(dir)
+    [...milestonesOf(dir), ...queuedMilestones(dir)]
       .map((m) => ({ ...m, key: `${task.issue}:${m.key}` }))
       .filter((m) => !seen.has(m.key))
       .map((m) => ({ issue: task.issue, title: task.title, ...m })),

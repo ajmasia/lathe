@@ -147,6 +147,37 @@ test("lth status --wait returns a task that reached built or blocked, once, and 
   );
 });
 
+test("a queued decision with its proposal does not wait for the user: it is a milestone; a blocking one waits", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  o.wait();
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [queue] Name the flag --all? — Proposal: --all, as git does\n");
+
+  const queued = o.wait();
+
+  assert.equal(queued.code, 0, JSON.stringify(queued));
+  assert.deepEqual(queued.data.waits, [], "the task goes on with its proposal");
+  assert.deepEqual(
+    queued.data.progress.map((p: { milestone: string; detail: string }) => [p.milestone, p.detail]),
+    [["queued", "Name the flag --all? — Proposal: --all, as git does"]],
+  );
+  assert.equal(o.notes(), "", "no notification for a queued decision");
+  assert.equal(o.wait().code, 3, "said once");
+
+  writeFileSync(
+    join(o.dir("6"), "work.md"),
+    "# 6\n\n## Decisions\n\n- [queue] Name the flag --all? — Proposal: --all, as git does\n- [queue] Keep the old output?\n",
+  );
+  assert.deepEqual(
+    o.waits().map((w: { reason: string; detail: string }) => [w.reason, w.detail]),
+    [["decision", "[queue] Keep the old output?"]],
+    "queued without a proposal, it blocks",
+  );
+});
+
 test("lth status --wait returns an open decision: a blocking line in the work file or a review decision for the user", (t) => {
   const o = orchestrator(t);
 

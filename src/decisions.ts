@@ -1,0 +1,125 @@
+/**
+ * A task's decisions, from its work file's `## Decisions` (#142): a `[blocking]` one stops the task until
+ * the user answers; a `[queue]` one with its proposal does not, the task goes on with the proposal and
+ * the user answers it later, in `lth decisions` or in the pull request's preview.
+ */
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { headingLines, section, taskFiles } from "./task.ts";
+import { listTasks } from "./worktree.ts";
+
+export interface Queued {
+  /** Stable while the line is unchanged. */
+  id: string;
+  doubt: string;
+  proposal: string;
+}
+
+export interface Decisions {
+  /** The lines that stop the task, as written: `[blocking]`, or `[queue]` without a proposal. */
+  blocking: string[];
+  /** The queued ones not answered yet, each with its proposal. */
+  queued: Queued[];
+}
+
+const QUEUE = /^\s*[-*]?\s*\[queue\]\s*/i;
+
+const PROPOSAL = /\bProposal:\s*/i;
+
+const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
+
+const bare = (line: string) => line.replace(/^\s*[-*]\s*/, "").trim();
+
+/** A `[queue]` line split into its doubt and its proposal; null when it has no proposal. */
+function queuedOf(line: string): Queued | null {
+  const rest = line.replace(QUEUE, "");
+  const at = rest.search(PROPOSAL);
+
+  if (at < 0) return null;
+
+  const proposal = rest.slice(at).replace(PROPOSAL, "").trim();
+
+  if (proposal === "") return null;
+
+  return {
+    id: digest(bare(line)),
+    doubt: rest
+      .slice(0, at)
+      .replace(/[\s—–-]+$/, "")
+      .trim(),
+    proposal,
+  };
+}
+
+/** The decisions of a work file's text. */
+export function decisionsOf(work: string): Decisions {
+  const out: Decisions = { blocking: [], queued: [] };
+
+  for (const line of section(work, "Decisions").split("\n")) {
+    if (/\[blocking\]/i.test(line)) {
+      out.blocking.push(bare(line));
+      continue;
+    }
+
+    if (!QUEUE.test(line)) continue;
+
+    const queued = queuedOf(line);
+
+    // A doubt queued without a proposal leaves the task nothing to go on with: it blocks.
+    if (queued) out.queued.push(queued);
+    else out.blocking.push(bare(line));
+  }
+
+  return out;
+}
+
+const workOf = (dir: string) => (existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "");
+
+/** The decisions in a task's work file. */
+export const taskDecisions = (dir: string): Decisions => decisionsOf(workOf(dir));
+
+/**
+ * Marks queued decisions `[answered]` in the task's work file with the answer, by id; the rest of the
+ * file is left as it is. Returns the ids it marked.
+ */
+export function answerQueued(dir: string, ids: string[], answer: string): string[] {
+  const file = taskFiles(dir).work;
+  const work = workOf(dir);
+
+  if (work === "" || ids.length === 0) return [];
+
+  const wanted = new Set(ids);
+  const marked: string[] = [];
+  const lines = work.split("\n");
+  const heading = headingLines(lines);
+  const at = lines.findIndex((l, i) => heading[i] && l.trim().toLowerCase() === "## decisions");
+
+  if (at < 0) return [];
+
+  for (let i = at + 1; i < lines.length && !heading[i]; i++) {
+    const line = lines[i]!;
+
+    if (!QUEUE.test(line)) continue;
+
+    const queued = queuedOf(line);
+
+    if (!queued || !wanted.has(queued.id)) continue;
+
+    lines[i] = `${line.replace(/\[queue\]/i, "[answered]").trimEnd()} — Answer: ${answer}`;
+    marked.push(queued.id);
+  }
+
+  if (marked.length > 0) writeFileSync(file, lines.join("\n"));
+
+  return marked;
+}
+
+/** `lth decisions`: the queued decisions of every task not done, each with its task and proposal. Reads only. */
+export function listDecisions(repoId: string): { decisions: (Queued & { issue: string; title: string })[] } {
+  const decisions = listTasks(repoId)
+    .filter(({ task }) => task.state !== "done")
+    .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }))
+    .flatMap(({ dir, task }) => taskDecisions(dir).queued.map((q) => ({ issue: task.issue, title: task.title, ...q })));
+
+  return { decisions };
+}
