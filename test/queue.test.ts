@@ -204,3 +204,14 @@ test("a queued decision lathe saw whose line the session rewrote stays open, mar
   );
   assert.match(queuedRefusal(dir, "6")!.error!, /--all, no longer in the work file/);
 });
+
+test("a queued decision named twice in one answer is recorded once", (t) => {
+  const dir = tempDir(t);
+
+  writeFileSync(join(dir, "work.md"), work("- [queue] Name the flag? — Proposal: --all"));
+
+  const [q] = openQueued(dir);
+
+  answerQueued(dir, [q!.id, q!.id], "accepted", "accept");
+  assert.equal(readFileSync(join(dir, "events.jsonl"), "utf8").match(new RegExp(q!.id, "g"))!.length, 2, "once seen, once answered");
+});

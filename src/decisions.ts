@@ -171,7 +171,8 @@ export function openQueued(dir: string, note = true): Queued[] {
 export function answerQueued(dir: string, ids: string[], answer: string, by: "preview" | "accept" | "send"): void {
   if (ids.length === 0) return;
 
-  appendEvent(dir, { event: "queued-answered", ids, by });
+  // An id named twice is one answer.
+  appendEvent(dir, { event: "queued-answered", ids: [...new Set(ids)], by });
 
   const file = taskFiles(dir).work;
   const work = workOf(dir);
