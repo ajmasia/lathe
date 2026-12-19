@@ -895,6 +895,37 @@ test("a task's session leaves a comment and an issue pending; the orchestrating 
   assert.match(got[1].text, /duplicate of #5/);
 });
 
+test("a new issue left pending keeps its blockers and parent, shown in its preview and recorded once published", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+
+  const report = join(o.home, "issue.md");
+
+  writeFileSync(report, "Steps: run it twice.\n");
+  call(() =>
+    issueCreateFrom(o.mem.hub, o.wt("6"), o.home, ask, {
+      title: "The flag is read twice",
+      file: report,
+      labels: [],
+      assignees: [],
+      blockedBy: ["6"],
+      parent: "6",
+    }),
+  );
+
+  const shown = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", {}));
+
+  assert.deepEqual([shown.data.blockedBy, shown.data.parent], [["6"], "6"]);
+
+  const published = call(() => publishPending(() => o.mem.hub, o.agent, o.repo, o.home, ask, "6", "1", { approve: shown.data.hash }));
+
+  assert.equal(published.code, 0, JSON.stringify(published));
+  assert.deepEqual(o.mem.hub.relations(published.data.id), { blockers: [{ id: "6", state: "open" }], parent: "6", children: [] });
+});
+
 test("a publication with a finding is stopped in the task's session and is not left pending", (t) => {
   const o = orchestrator(t);
 

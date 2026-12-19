@@ -10,6 +10,7 @@ import type { MarkedIssue } from "./others.ts";
 import { ownNames } from "./outbound.ts";
 import { repoStateDir } from "./paths.ts";
 import { act, done, LthError, NotSupported, type Result } from "./output.ts";
+import { withBlockedLine } from "./relations.ts";
 import { gitleaks, privateOf, scanChunk, type Finding } from "./scanner.ts";
 import { reviewText, screenIssue, type Review } from "./screen.ts";
 import type { Ask } from "./subagent.ts";
@@ -311,24 +312,28 @@ const createdBefore = (repo: string, hash: string) => publishedBefore(repo, "iss
  */
 export function publishIssue(
   tracker: Tracker,
-  issue: { title: string; file: string; labels: string[]; assignees?: string[] },
+  issue: { title: string; file: string; labels: string[]; assignees?: string[]; blockedBy?: string[]; parent?: string },
   approve: string | undefined,
   cwd: string,
   home: string,
   ask: Ask,
 ): Result {
-  const { title, file, labels, assignees: asked = [] } = issue;
+  const { title, file, labels, assignees: asked = [], blockedBy = [], parent } = issue;
   const text = readBody(file, "the issue's body");
   const repo = repoIdentity(cwd).id;
   // The people, as ids, are part of what is approved: a name that later meant someone else would not match.
   const assignees = resolvePeople(tracker, asked);
   const ids = assignees.map((p) => p.id);
-  // With nobody assigned, the form it had (NUL-separated, which a JSON text never holds), so one created before is found.
+  // Its blockers and parent are part of what is approved too, each only when given.
+  const links = { ...(blockedBy.length > 0 ? { blockedBy } : {}), ...(parent === undefined ? {} : { parent }) };
+  // With nobody assigned and no links, the form it had (NUL-separated, which a JSON text never holds), so one created before is found.
   const hash = hashOf(
     tracker.name,
     repo,
     "new",
-    ids.length > 0 ? JSON.stringify({ title, labels, text, assignees: ids }) : `${title}\0${labels.join("\n")}\0${text}`,
+    ids.length > 0 || Object.keys(links).length > 0
+      ? JSON.stringify({ title, labels, text, ...(ids.length > 0 ? { assignees: ids } : {}), ...links })
+      : `${title}\0${labels.join("\n")}\0${text}`,
   );
   const before = createdBefore(repo, hash);
 
@@ -360,7 +365,7 @@ export function publishIssue(
     return act(`the repo has no label ${unknown.join(", ")}`, "use labels the repo has, or create them in the tracker first");
   }
 
-  const again = `lth issue create --title ${quoted(title)} --body-file ${quoted(file)}${labels.map((l) => ` --label ${quoted(l)}`).join("")}${asked.map((a) => ` --assignee ${quoted(a)}`).join("")}`;
+  const again = `lth issue create --title ${quoted(title)} --body-file ${quoted(file)}${labels.map((l) => ` --label ${quoted(l)}`).join("")}${asked.map((a) => ` --assignee ${quoted(a)}`).join("")}${blockedBy.map((b) => ` --blocked-by ${quoted(b)}`).join("")}${parent === undefined ? "" : ` --parent ${quoted(parent)}`}`;
   const who = assignees.length > 0 ? { assignees: assignees.map((p) => p.label) } : {};
   const inText = tracker.textMentions ? mentionsInText(`${title}\n${text}`) : [];
 
@@ -387,6 +392,7 @@ export function publishIssue(
         text,
         labels,
         ...who,
+        ...links,
         ...(inText.length > 0 ? { mentionedInText: inText } : {}),
         hash,
         ...(before ? { exists: before } : {}),
@@ -398,9 +404,9 @@ export function publishIssue(
 
   if (approve !== hash) {
     return act(
-      "the title, text, labels, assignees, tracker or repo changed since its preview, so nothing was created",
+      "the title, text, labels, assignees, blockers, parent, tracker or repo changed since its preview, so nothing was created",
       `preview it again: ${again}`,
-      { tracker: tracker.name, repo, title, text, labels, ...who, hash },
+      { tracker: tracker.name, repo, title, text, labels, ...who, ...links, hash },
     );
   }
 
@@ -422,12 +428,15 @@ export function publishIssue(
       `created without the assignees ${unassigned.map((p) => p.label).join(", ")}: the tracker dropped them (no right to assign?)`,
     );
 
+  notes.push(...linkCreated(tracker, made.id, text, blockedBy, parent));
+
   const answer = {
     tracker: tracker.name,
     id: made.id,
     url: made.url,
     labels: made.labels ?? asNamed,
     ...(assignees.length > 0 ? { assignees: assigned.map((p) => p.label) } : {}),
+    ...links,
     hash,
     created: true,
   };
@@ -442,6 +451,48 @@ export function publishIssue(
   }
 
   return done({ ...answer, ...(notes.length > 0 ? { warning: notes.join(" ") } : {}) });
+}
+
+/**
+ * The blockers and parent of an issue just created, as the user approved them in its preview: a
+ * blocker the tracker keeps only in the body becomes its line there. The issue exists already, so
+ * what fails is said, never a failure.
+ */
+function linkCreated(tracker: Tracker, id: string, text: string, blockedBy: string[], parent: string | undefined): string[] {
+  const notes: string[] = [];
+  const inBody: string[] = [];
+
+  for (const b of blockedBy) {
+    try {
+      if (tracker.block(id, b, false) === "body") inBody.push(b);
+    } catch (e) {
+      notes.push(
+        `created, but not marked as blocked by ${b} (${e instanceof Error ? e.message : String(e)}): lth issue block ${id} --by ${b}`,
+      );
+    }
+  }
+
+  if (inBody.length > 0) {
+    try {
+      tracker.editIssue(id, { body: inBody.reduce((body, b) => withBlockedLine(body, b, false), text) });
+    } catch (e) {
+      notes.push(
+        `created, but its Blocked by lines were not written (${e instanceof Error ? e.message : String(e)}): lth issue block ${id}${inBody.map((b) => ` --by ${b}`).join("")}`,
+      );
+    }
+  }
+
+  if (parent !== undefined) {
+    try {
+      tracker.setParent(id, parent);
+    } catch (e) {
+      notes.push(
+        `created, but not made a child of ${parent} (${e instanceof Error ? e.message : String(e)}): lth issue parent ${id} --to ${parent}`,
+      );
+    }
+  }
+
+  return notes;
 }
 
 /** `lth issue list`: one line per issue, reading only; a title by someone else is marked, never summarised (it is one line). */

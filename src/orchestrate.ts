@@ -690,7 +690,14 @@ export function publishPending(
         ? publishComment(tracker(), p.issue!, body, opts.approve, cwd, home, ask, p.mentions ?? [])
         : publishIssue(
             tracker(),
-            { title: p.title!, file: body, labels: p.labels ?? [], assignees: p.assignees ?? [] },
+            {
+              title: p.title!,
+              file: body,
+              labels: p.labels ?? [],
+              assignees: p.assignees ?? [],
+              blockedBy: p.blockedBy ?? [],
+              ...(p.parent === undefined ? {} : { parent: p.parent }),
+            },
             opts.approve,
             cwd,
             home,

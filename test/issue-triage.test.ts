@@ -252,7 +252,7 @@ function lthSetup(t: T) {
   return { home, issues, run };
 }
 
-test("the whole cycle through lth on GitHub: list without pull requests and by state and labels, edit with a milestone, label", (t) => {
+test("the whole cycle through lth on GitHub: list without pull requests and by state and labels, edit with a milestone, label, block and parent", (t) => {
   const { home, issues, run } = lthSetup(t);
   const listed = (...args: string[]) => run("issue", "list", ...args).json.data.issues.map((i: { id: string }) => i.id);
 
@@ -277,6 +277,10 @@ test("the whole cycle through lth on GitHub: list without pull requests and by s
 
   assert.equal(labelled.code, 0, JSON.stringify(labelled.json));
   assert.deepEqual(issues()["owner/repo#7"]!.labels, ["area/forge"]);
+
+  assert.equal(run("issue", "block", "7", "--by", "6").code, 0);
+  assert.equal(run("issue", "parent", "7", "--to", "6").code, 0);
+  assert.deepEqual(run("issue", "7").json.data.relations, { blockers: [{ id: "6", state: "open" }], parent: "6", children: [] });
 });
 
 test("an option of another issue action is refused, naming it, never silently dropped; edit and label need an issue", (t) => {
@@ -291,6 +295,8 @@ test("an option of another issue action is refused, naming it, never silently dr
     [["issue", "edit", "7", "--title", "T", "--add", "type/bug"], "--add"],
     [["issue", "list", "--milestone", "v0.1"], "--milestone"],
     [["issue", "label", "7", "--add", "type/bug", "--title", "T"], "--title"],
+    [["issue", "block", "7", "--by", "6", "--to", "8"], "--to"],
+    [["issue", "parent", "7", "--to", "6", "--by", "8"], "--by"],
     // An action name that is an object's own key is an issue id, never a crash.
     [["issue", "constructor", "--state", "open"], "--state"],
   ] as const) {
@@ -308,5 +314,5 @@ test("lth help says every issue action", (t) => {
   const { run } = lthSetup(t);
   const issue = (run("help").json.data.commands as { name: string; summary: string }[]).find((c) => c.name === "issue")!;
 
-  for (const word of ["list", "edit", "label", "milestone"]) assert.match(issue.summary, new RegExp(word));
+  for (const word of ["list", "edit", "label", "milestone", "block", "parent"]) assert.match(issue.summary, new RegExp(word));
 });

@@ -29,6 +29,9 @@ export interface Publication {
   title?: string;
   labels?: string[];
   assignees?: string[];
+  /** An issue: the issues blocking it and its parent, as the session named them. */
+  blockedBy?: string[];
+  parent?: string;
   /** What the preview said beside the text: who it notifies, the second review, a warning. */
   preview: Record<string, unknown>;
   status: "pending" | "published" | "refused";
@@ -63,7 +66,9 @@ function parse(dir: string, n: number): Publication | undefined {
       ["pending", "published", "refused"].includes(p.status) &&
       strings(p.mentions) &&
       strings(p.labels) &&
-      strings(p.assignees);
+      strings(p.assignees) &&
+      strings(p.blockedBy) &&
+      (p.parent === undefined || typeof p.parent === "string");
 
     return sound ? p : undefined;
   } catch {
@@ -119,7 +124,8 @@ export function writePublication(dir: string, p: Publication): void {
 }
 
 type Request =
-  { kind: "comment"; issue: string; mentions: string[] } | { kind: "issue"; title: string; labels: string[]; assignees: string[] };
+  | { kind: "comment"; issue: string; mentions: string[] }
+  | { kind: "issue"; title: string; labels: string[]; assignees: string[]; blockedBy: string[]; parent?: string };
 
 /**
  * A preview made in a task's session becomes a pending publication: stored with its exact text and
@@ -135,7 +141,7 @@ function hold(cwd: string, issue: string, request: Request, preview: Result): Re
   const all = publications(dir);
   const same = all.find((p) => p.hash === data.hash && p.status === "pending");
   // Beside the text: what else the preview said, without what the publication already names.
-  const said = ["text", "hash", "tracker", "repo", "issue", "title", "labels"];
+  const said = ["text", "hash", "tracker", "repo", "issue", "title", "labels", "blockedBy", "parent"];
   const rest = Object.fromEntries(Object.entries(data).filter(([key]) => !said.includes(key)));
   const p: Publication = same ?? {
     n: (all.at(-1)?.n ?? 0) + 1,
@@ -145,7 +151,13 @@ function hold(cwd: string, issue: string, request: Request, preview: Result): Re
     hash: data.hash,
     ...(request.kind === "comment"
       ? { issue: request.issue, mentions: request.mentions }
-      : { title: request.title, labels: request.labels, assignees: request.assignees }),
+      : {
+          title: request.title,
+          labels: request.labels,
+          assignees: request.assignees,
+          ...(request.blockedBy.length > 0 ? { blockedBy: request.blockedBy } : {}),
+          ...(request.parent === undefined ? {} : { parent: request.parent }),
+        }),
     preview: rest,
     status: "pending",
   };
@@ -189,12 +201,13 @@ export function issueCreateFrom(
   cwd: string,
   home: string,
   ask: Ask,
-  opts: { title: string; file: string; labels: string[]; assignees: string[]; approve?: string },
+  opts: { title: string; file: string; labels: string[]; assignees: string[]; blockedBy?: string[]; parent?: string; approve?: string },
 ): Result {
   const session = sessionFor(cwd, opts.approve, "lth issue create --approve");
+  const { blockedBy = [], parent } = opts;
   const r = publishIssue(
     tracker,
-    { title: opts.title, file: opts.file, labels: opts.labels, assignees: opts.assignees },
+    { title: opts.title, file: opts.file, labels: opts.labels, assignees: opts.assignees, blockedBy, parent },
     opts.approve,
     cwd,
     home,
@@ -203,7 +216,7 @@ export function issueCreateFrom(
 
   return session === undefined
     ? r
-    : hold(cwd, session, { kind: "issue", title: opts.title, labels: opts.labels, assignees: opts.assignees }, r);
+    : hold(cwd, session, { kind: "issue", title: opts.title, labels: opts.labels, assignees: opts.assignees, blockedBy, parent }, r);
 }
 
 /** A publication of the task by its number, or a refusal naming the ones it has. */
