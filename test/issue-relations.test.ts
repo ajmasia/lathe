@@ -99,6 +99,7 @@ test("lth issue create records its blockers and parent after the preview, and th
 
   assert.equal(preview.code, 3);
   assert.deepEqual([preview.data.blockedBy, preview.data.parent], [["8"], "6"]);
+  assert.match(preview.data.blockedByLines, /Blocked by #N/, "the line it may add is said before the OK");
   assert.notEqual(create({ blockedBy: ["7"], parent: "6" }).data.hash, preview.data.hash, "another blocker is another approval");
   assert.equal(mem.store.size, 3, "nothing created before the OK");
 

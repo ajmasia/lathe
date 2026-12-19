@@ -393,6 +393,12 @@ export function publishIssue(
         labels,
         ...who,
         ...links,
+        // Known only once the issue exists: said before the OK, so the line is never a surprise.
+        ...(blockedBy.length > 0
+          ? {
+              blockedByLines: `where ${tracker.name} has no dependencies API, a line "Blocked by #N" for each blocker is added at the end of the body`,
+            }
+          : {}),
         ...(inText.length > 0 ? { mentionedInText: inText } : {}),
         hash,
         ...(before ? { exists: before } : {}),
