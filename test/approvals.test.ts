@@ -6,7 +6,8 @@ import { approvals, approvalsSetProblem } from "../src/approvals.ts";
 import { closeTask } from "../src/deliver.ts";
 import { readiness } from "../src/doctor.ts";
 import type { Tracker } from "../src/contract.ts";
-import { ask, call, cycle, issueOf } from "./harness.ts";
+import { ask, call, cycle, issueOf, useHome } from "./harness.ts";
+import { makeRepo, tempDir } from "./helpers.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -145,4 +146,13 @@ test("with policy, a scanner finding stops the summary and a second review's fin
   assert.equal(clean.code, 0, JSON.stringify(clean));
   assert.equal(clean.data.byPolicy, true, "a clean second review lets the policy post it");
   assert.equal(c.mem.posted.length, 1);
+});
+
+test("doctor shows approvals as all in a repo with no config yet", (t) => {
+  const { env } = useHome(t);
+  const repo = makeRepo(tempDir(t), env, "git@github.com:owner/other.git");
+  const check = readiness(repo).find((r) => r.name === "approvals");
+
+  assert.equal(check?.ok, true);
+  assert.match(check!.detail, /^all/);
 });

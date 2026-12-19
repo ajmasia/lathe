@@ -75,7 +75,8 @@ export function readiness(cwd: string): Check[] {
     throw e;
   }
 
-  if (!existsSync(file)) return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }, readHook(cwd)];
+  if (!existsSync(file))
+    return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }, approvalsCheck(cwd), readHook(cwd)];
 
   try {
     readRepoConfig(identity.id);
