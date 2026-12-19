@@ -629,6 +629,10 @@ test("github: without its dependencies API, a blocker is a line in the body, rea
   // Recording it changes nothing: lathe writes the line, through the preview; a line naming no issue can still go.
   assert.equal(tracker.block("8", "6", false), "body");
   assert.equal(tracker.block("6", "99", true), "body");
+  assert.throws(
+    () => tracker.block("6", "99", false),
+    (e: unknown) => e instanceof LthError && e.code === 3,
+  );
 });
 
 test("github: blockers, a parent and children in another repo are left out", (t) => {
@@ -674,4 +678,26 @@ test("clickup: a blocker, parent or subtask in another list, or one the token ca
   const tracker = clickupTracker({ workspace: "W1", list: "L1", statuses: {}, env });
 
   assert.deepEqual(tracker.relations("PD-7"), { blockers: [{ id: "PD-9", state: "open" }], parent: null, children: [] });
+});
+
+test("clickup: a dependency names both tasks by their raw ids, never a custom id beside a raw one", (t) => {
+  const state = clickupState(0);
+
+  state.tasks.push({ ...state.tasks[0]!, id: "86c9", custom_id: "PD-9", comments: [] });
+
+  const { env, read } = clickupEnv(t, clickup.port, state);
+  const tracker = clickupTracker({ workspace: "W1", list: "L1", statuses: {}, env });
+
+  tracker.block("PD-7", "PD-9", false);
+  tracker.block("PD-7", "PD-9", true);
+
+  const asked = read().requests.filter((r) => r.path.includes("/dependency"));
+
+  assert.deepEqual(
+    asked.map((r) => [r.method, r.path, r.body]),
+    [
+      ["POST", "task/86c7/dependency", { depends_on: "86c9" }],
+      ["DELETE", "task/86c7/dependency?depends_on=86c9", undefined],
+    ],
+  );
 });

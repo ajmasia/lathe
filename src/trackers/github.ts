@@ -389,8 +389,12 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
       const now = blockedBy(issue.n);
 
-      // Before the blocker is looked up: a line naming an issue the repo does not have can still be taken away.
-      if (now === undefined) return "body";
+      // A line naming an issue the repo does not have can still be taken away, never written.
+      if (now === undefined) {
+        if (!remove) issueIds(blocker);
+
+        return "body";
+      }
 
       const by = issueIds(blocker);
 

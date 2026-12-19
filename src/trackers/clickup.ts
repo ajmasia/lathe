@@ -550,8 +550,11 @@ export function clickupTracker({
 
       if (has === !remove) return "recorded";
 
-      if (remove) call("DELETE", withQuery(task(id, "/dependency"), `depends_on=${encodeURIComponent(by)}`), undefined, true);
-      else call("POST", task(id, "/dependency"), { depends_on: by }, true);
+      // By raw ids on both sides: ClickUp does not say whether custom_task_ids reaches the ids in the body or query.
+      const path = `task/${encodeURIComponent(String(t.id))}/dependency`;
+
+      if (remove) call("DELETE", `${path}?depends_on=${encodeURIComponent(by)}`, undefined, true);
+      else call("POST", path, { depends_on: by }, true);
 
       return "recorded";
     },
