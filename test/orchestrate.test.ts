@@ -217,7 +217,12 @@ test("a different answer to a queued decision goes to the task's session and sen
 
   writeFileSync(file, "Call it --every.\n");
 
-  const sent = call(() => sendTo(() => o.mem.hub, claude, o.repo, "6", { file, ci: false, queued: [q!.id] }));
+  // A built task has no pull request yet: the forge is not asked, so a repo without one sends it too.
+  const noForge = () => {
+    throw new Error("no forge configured");
+  };
+
+  const sent = call(() => sendTo(noForge, claude, o.repo, "6", { file, ci: false, queued: [q!.id] }));
 
   assert.equal(sent.code, 0, JSON.stringify(sent));
   assert.equal(o.state("6").state, "building");

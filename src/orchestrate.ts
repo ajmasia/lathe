@@ -572,7 +572,10 @@ export function sendTo(
     );
 
   // Once merged, what was merged stays as it is: a different answer becomes a follow-up issue (#142).
-  if (ids.length > 0 && forge().pullRequest(task.branch)?.state === "merged")
+  // The forge only where a pull request can be: a task still building has none to ask about.
+  const prMayExist = task.pr !== undefined || ["delivering", "in_review"].includes(task.state);
+
+  if (ids.length > 0 && prMayExist && forge().pullRequest(task.branch)?.state === "merged")
     return act(`task ${issue}'s pull request is merged: a different answer cannot send it back to building`, mergedHint(issue));
 
   const answers = open.filter((q) => ids.includes(q.id));
