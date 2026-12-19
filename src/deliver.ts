@@ -836,8 +836,12 @@ export function closeTask(
 
     if (logged(dir, { event: "summary-posted", hash })) summary = "already";
     else {
-      // ADR 0023: with policy, a clean preview of a merged pull request's summary is its own approval.
-      policy = opts.approve === undefined && approvals(cwd) === "policy" && cleanPreview(preview.data);
+      // ADR 0023: with policy, a clean preview of a merged pull request's summary is its own approval, once per task.
+      policy =
+        opts.approve === undefined &&
+        approvals(cwd) === "policy" &&
+        cleanPreview(preview.data) &&
+        !logged(dir, { event: "summary-posted" });
 
       if (opts.approve === undefined && !policy) return { ...preview, hint: `after the user's OK: ${again} --approve ${hash}` };
 

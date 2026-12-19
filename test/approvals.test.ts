@@ -82,6 +82,12 @@ test("with policy, a merged pull request's closing summary is posted after the s
   assert.equal(c.state().state, "done");
   assert.equal(c.close().data.summary, "already", "a second close posts nothing more");
   assert.equal(c.mem.posted.length, 1);
+
+  const other = c.close({ text: "Another summary.\n" });
+
+  assert.equal(other.code, 3, "the policy posts a task's summary once: another one goes through the preview");
+  assert.ok(other.data.hash);
+  assert.equal(c.mem.posted.length, 1);
 });
 
 test("with all, the closing summary of a merged pull request still goes through the preview", (t) => {
