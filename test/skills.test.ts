@@ -72,6 +72,9 @@ test("the grill raises splitting and hands over to the split skill, which writes
   assert.match(split, /A `warning` in the answer/);
   // Mentions are named as the preview gives them, and each child's own relations are checked (C3-1, C3-2).
   assert.match(split, /`mentionedInText`/);
+  // A parent already split goes on from there; a parent already started is never opened or built (C5-1, C5-2).
+  assert.match(split, /Never post a second spec/);
+  assert.match(split, /its session is not\s+opened, nothing is installed or built for it/);
   // The spec's preview shows its warning and mentions too (S3-1).
   assert.match(split.slice(0, split.indexOf("## 2. The slice")), /any `warning`, and the people its text notifies/);
   assert.match(split, /read each child with `lth issue <child>`: its `relations.parent` and `relations.blockers`/);
