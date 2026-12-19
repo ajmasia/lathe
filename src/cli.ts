@@ -28,6 +28,7 @@ import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { moveCommand, resumeTask, startTask } from "./work.ts";
 import { vaultSetProblem, wikiIndex } from "./vault.ts";
+import { approvalsSetProblem } from "./approvals.ts";
 import { install, uninstall } from "./runtime.ts";
 
 interface Command {
@@ -83,7 +84,7 @@ const commands: Command[] = [
       }
 
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
-        const unusable = vaultSetProblem(user, key, value);
+        const unusable = vaultSetProblem(user, key, value) ?? (user ? undefined : approvalsSetProblem(key, value));
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 
