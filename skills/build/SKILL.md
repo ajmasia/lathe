@@ -44,8 +44,8 @@ For each criterion, in order:
 
 A doubt about product or scope is not decided by you; a technical choice the repo answers is yours.
 When the work can go on with a proposal easy to change later, queue it in the work file's `## Decisions`
-as `- [queue] <the doubt> — Proposal: <what you do>` and go on with the proposal: the user answers it
-with `lth decisions` or in the pull request's preview. One whose proposal is costly to undo, or that
+as `- [queue] <the doubt> — Proposal: <what you do>` and go on with the proposal; lathe records the user's
+answer, so never mark a `[queue]` line answered yourself. One whose proposal is costly to undo, or that
 stops the work, blocks: a `[blocking]` line, and ask the user.
 
 When every criterion has its evidence: run the whole suite with `lth test <id>` (it runs the repo's test
@@ -96,7 +96,7 @@ issue is left pending for it), and the user is never asked here.
 What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from `lth work wait <id>`:
 
 - `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change the
-  decision's `[blocking]` or `[queue]` to `[answered]` with the answer, then go on with it. One that
+  decision's `[blocking]` to `[answered]` with the answer (lathe marks a `[queue]` one), and go on. One that
   differs from a proposal already built on: `lth work move <id> building`, change it, then as for `ci`.
 - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
   `lth work move <id> built`, run both lenses, then the judge, and report again.

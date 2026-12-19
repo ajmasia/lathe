@@ -55,9 +55,9 @@ a task needs, the user answers here.
 - Exit 3: nothing new by the timeout. Wait again.
 - Exit 0: `progress` lists each task's new milestones (aligned, building, a judge or review round
   and what it found, blocked, built, a queued decision): sum them up for the user in a line per task, then wait again.
-  A `queued` decision is a doubt the task went on with, by its proposal: it waits for no one. At the end of a
-  batch, or when the user asks, bring them every queued one together with `lth decisions`, each with its
-  proposal, and take each answer back (section 3), an acceptance too; the rest the pull request's preview asks.
+  A `queued` decision is a doubt the task went on with, by its proposal: it waits for no one. At the end of a batch,
+  or when the user asks, bring them every queued one with `lth decisions`, each with its proposal; take each answer
+  back, an acceptance too, with `lth work send <id> --file <f> --queued <id>` (section 3): only lathe answers one.
   `waits` lists each task that waits for the user, why and where. Act on each:
   - `built`: its session reported on the branch's HEAD, and `report` holds what it handed over: what
     was done (`summary`), the pull request's draft (`pullRequest`, its title on the first line) and
