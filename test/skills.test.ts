@@ -70,6 +70,9 @@ test("the grill raises splitting and hands over to the split skill, which writes
   assert.match(split, /the second review's findings or that it did not run/);
   assert.match(split, /`blockedByLines`/);
   assert.match(split, /A `warning` in the answer/);
+  // Mentions are named as the preview gives them, and each child's own relations are checked (C3-1, C3-2).
+  assert.match(split, /`mentionedInText`/);
+  assert.match(split, /read each child with `lth issue <child>`: its `relations.parent` and `relations.blockers`/);
   // The allow list is out of reach in every step (S2-2).
   assert.match(split.slice(split.indexOf("## Rules")), /Never add anything to the scanner's allow list/);
 });

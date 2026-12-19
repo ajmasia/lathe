@@ -35,7 +35,7 @@ an unknown label, a blocker it cannot link): fix that child and preview it again
 Then show the user every child in one message: its title, labels (one `type/*`, its `area/*`), parent,
 blockers (another child, by its place in the order, or an issue that already exists) and exact body,
 with what its preview said beside it: the second review's findings or that it did not run, any
-warning, who it notifies, and `blockedByLines` (the `Blocked by #N` lines a tracker without a
+warning, the people its text notifies (`mentionedInText`), and `blockedByLines` (the `Blocked by #N` lines a tracker without a
 dependencies API adds). Their OK covers the batch; a correction comes back as a new batch.
 
 ## 3. Create them
@@ -49,9 +49,10 @@ After the OK, in the order of the slice:
    `lth issue block <child> --by <blocker>`. It changes directly; an exit 3 with a `hash` is a tracker
    that keeps blockers only as `Blocked by #N` lines in the body, which the batch did not show: show the
    user the lines `added` and `removed`, and after their OK run it again with `--approve <hash>`.
-3. Read the parent with `lth issue <parent>`: its `relations` list the children. Check every child is
-   there with its blockers, and tell the user each child's number, title and blockers, and anything
-   that is still missing.
+3. Read the parent with `lth issue <parent>`: its `relations.children` must list every child. Then
+   read each child with `lth issue <child>`: its `relations.parent` and `relations.blockers` must be
+   the ones the batch showed. Tell the user each child's number, title and blockers, and anything
+   still missing.
 
 ## 4. The parent
 
