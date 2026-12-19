@@ -22,7 +22,7 @@ function setup(t: T) {
 test("each skill stays under 120 lines and names itself as lathe's", () => {
   const names = readdirSync(skills);
 
-  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "orchestrate", "setup"]);
+  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "orchestrate", "setup", "split"]);
 
   for (const name of names) {
     const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
@@ -30,6 +30,36 @@ test("each skill stays under 120 lines and names itself as lathe's", () => {
     assert.ok(text.split("\n").length < 120, `${name}: ${text.split("\n").length} lines`);
     assert.match(text, new RegExp(`^---\\nname: lth-${name}\\ndescription: `));
   }
+});
+
+test("the grill raises splitting and hands over to the split skill, which writes the spec, then creates the children and records their blockers", () => {
+  const grill = readFileSync(join(skills, "grill", "SKILL.md"), "utf8");
+  const split = readFileSync(join(skills, "split", "SKILL.md"), "utf8");
+
+  assert.match(grill, /too large for one pull request/);
+  assert.match(grill, /`lth-split`/);
+
+  const steps = [
+    "`## Spec`",
+    "`lth comment <parent> --body-file <file>`",
+    "one message",
+    "`lth issue create",
+    "--parent <parent>",
+    "`lth issue block",
+  ];
+  const at = steps.map((step) => split.indexOf(step));
+
+  assert.ok(
+    at.every((i) => i >= 0),
+    `every step is named: ${steps.filter((_, i) => at[i]! < 0).join(", ")}`,
+  );
+  assert.deepEqual(
+    [...at].sort((a, b) => a - b),
+    at,
+    "in this order",
+  );
+  assert.match(split, /Part of #<parent> \(see its spec\)/);
+  assert.match(split, /not built/);
 });
 
 test("the orchestrate skill starts a task in its worktree and session, and the build skill stops at built and hands over", () => {

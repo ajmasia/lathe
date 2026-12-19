@@ -45,6 +45,10 @@ From the issue, its comments and the repo, list what is not settled:
   either to take it to its own issue, or to settle its rule and its edge cases in the agreement
   before any code.
 
+- A feature too large for one pull request: several deliveries that could be reviewed apart, or
+  unrelated areas. Propose splitting it; on the user's yes, hand over to `lth-split`, which writes its
+  spec and slices it into child issues, and grill each child against that spec when it starts.
+
 Technical choices the repo already answers are not open points.
 
 ## 3. One round
