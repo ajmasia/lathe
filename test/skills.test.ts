@@ -324,6 +324,14 @@ test("lth repo says where the repo's config lives, for the setup skill to tell t
   assert.equal(lth(repo, env, "repo").json.data.config, join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"));
 });
 
+test("after a merge, the deliver skill installs by policy only what the user merged", () => {
+  const text = readFileSync(join(skills, "deliver", "SKILL.md"), "utf8");
+  const after = text.slice(text.indexOf("After the merge"), text.indexOf("## Rules"));
+
+  assert.match(after, /only when\s+the checkout is on the base, clean, at `origin\/<base>`/);
+  assert.match(after, /holds only pull requests the user merged; anything else, and with `all`, ask first/);
+});
+
 test("after a merge, the deliver and orchestrate skills run lth install with policy and ask first with all", () => {
   for (const name of ["deliver", "orchestrate"]) {
     const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
@@ -332,6 +340,9 @@ test("after a merge, the deliver and orchestrate skills run lth install with pol
     assert.match(after, /`lth install`/, `${name} installs after the merge`);
     assert.match(after, /`policy`[^.]*(run it|go ahead)/, `${name} runs it with policy`);
     assert.match(after, /`all`[^.]*ask first/, `${name} asks first with all`);
-    assert.match(text.slice(text.indexOf("## Rules")), /`policy`/, `${name}'s rules leave room for what the policy lets go ahead`);
+
+    const rules = text.slice(text.indexOf("## Rules")).replace(/\s+/g, " ");
+
+    assert.match(rules, /`policy`[^.]*only[^.]*the closing summary[^.]*`lth install`/, `${name}'s rules name the policy's two exceptions`);
   }
 });
