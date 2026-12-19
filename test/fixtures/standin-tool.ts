@@ -3,7 +3,7 @@
  * keeps one issue in memory; STANDIN_READONLY=1 makes it refuse writes, STANDIN_BROKEN=1 makes it
  * answer something that is not the contract.
  */
-import { appendFileSync, readFileSync, writeSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 
 const request = JSON.parse(readFileSync(0, "utf8")) as { op: string; args: Record<string, string> };
 
@@ -73,7 +73,25 @@ else if (request.op === "issue.fetch") {
       { id: "u2", name: "Second", email: "second@example.invalid", label: "second" },
     ],
   });
-} else if (["issue.edit", "issue.labels", "issue.milestone", "issue.assign"].includes(request.op) && readOnly) {
+} else if (["issue.relations", "issue.block", "issue.parent"].includes(request.op) && process.env.STANDIN_NO_RELATIONS === "1") {
+  answer({ ok: false, error: `unknown operation ${request.op}` });
+} else if (request.op === "issue.relations") {
+  // STANDIN_RELATIONS names a file that keeps what was recorded: { blockers, parent } by issue id.
+  const kept = relationsKept();
+  const own = kept[request.args.id!] ?? { blockers: [], parent: null };
+
+  answer({
+    ok: true,
+    data: {
+      blockers: own.blockers.map((b) => ({ id: b, state: b === "1" ? "closed" : "open" })),
+      parent: own.parent,
+      children: Object.keys(kept).filter((k) => kept[k]!.parent === request.args.id),
+    },
+  });
+} else if (
+  ["issue.edit", "issue.labels", "issue.milestone", "issue.assign", "issue.block", "issue.parent"].includes(request.op) &&
+  readOnly
+) {
   answer({ ok: false, error: "this adapter is read-only" });
 } else if (request.op === "issue.edit") {
   answer({ ok: true, data: { url: issue.url } });
@@ -88,6 +106,22 @@ else if (request.op === "issue.fetch") {
 
   answer({ ok: true, data: add.filter((a) => !remove.includes(a)) });
 } else if (request.op === "issue.milestone") {
+  answer({ ok: true, data: null });
+} else if (request.op === "issue.block") {
+  const kept = relationsKept();
+  const own = (kept[request.args.id!] ??= { blockers: [], parent: null });
+
+  own.blockers =
+    request.args.remove === "true"
+      ? own.blockers.filter((b) => b !== request.args.blocker)
+      : [...new Set([...own.blockers, request.args.blocker!])];
+  keepRelations(kept);
+  answer({ ok: true, data: "recorded" });
+} else if (request.op === "issue.parent") {
+  const kept = relationsKept();
+
+  (kept[request.args.id!] ??= { blockers: [], parent: null }).parent = request.args.parent || null;
+  keepRelations(kept);
   answer({ ok: true, data: null });
 } else if (request.op === "pr.view") {
   // STANDIN_PR=open|merged gives the branch a pull request; unset, it has none.
@@ -114,3 +148,13 @@ else if (request.op === "issue.fetch") {
 } else if (request.op === "pr.rerun") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: 0 });
 } else answer({ ok: false, error: `unknown operation ${request.op}` });
+
+function relationsKept(): Record<string, { blockers: string[]; parent: string | null }> {
+  const file = process.env.STANDIN_RELATIONS;
+
+  return file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
+
+function keepRelations(kept: Record<string, { blockers: string[]; parent: string | null }>) {
+  if (process.env.STANDIN_RELATIONS) writeFileSync(process.env.STANDIN_RELATIONS, JSON.stringify(kept));
+}

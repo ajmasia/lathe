@@ -68,8 +68,14 @@ interface State {
       milestone?: number | null;
       pull?: boolean;
       assignees?: string[];
+      /** The issues blocking it, by `owner/name#N`. */
+      blockedBy?: string[];
+      /** Its parent, by `owner/name#N`. */
+      parent?: string;
     }
   >;
+  /** The server has no issue dependencies API: every call to it answers 404. */
+  noDependencies?: boolean;
 }
 
 const file = process.env.FAKE_GH_STATE!;
@@ -107,7 +113,104 @@ const issueOf = (path: string) => {
   return { key: `${m![1]}#${m![2]}`, issue, repo: m![1]! };
 };
 
+/** GitHub's own id of an issue, which sub-issues and dependencies take. */
+function dbIdOf(key: string) {
+  return 5000 + Object.keys(state.issues).indexOf(key);
+}
+
+const keyOfDbId = (id: number) => Object.keys(state.issues)[id - 5000];
+
+/** An issue as the sub-issues and dependencies APIs list it, with the repo it lives in. */
+const linked = (key: string) => {
+  const issue = state.issues[key]!;
+
+  return {
+    number: issue.number,
+    id: dbIdOf(key),
+    state: issue.state,
+    repository_url: `https://api.${state.host}/repos/${key.split("#")[0]}`,
+  };
+};
+
 if (rest.length === 1 && rest[0] === "user") out({ login: state.login });
+
+{
+  const save = () => writeFileSync(file, JSON.stringify(state));
+  const path = rest.find((r) => r.startsWith("repos/")) ?? "";
+  const dependencies = /^repos\/[^/]+\/[^/]+\/issues\/\d+\/dependencies\/blocked_by(?:\/(\d+)|\?per_page=100)?$/.exec(path);
+
+  if (dependencies) {
+    if (state.noDependencies) die(1, "gh: Not Found (HTTP 404)");
+
+    const { issue, key } = issueOf(path);
+
+    if (rest[0] === "--paginate") out([(issue.blockedBy ?? []).map(linked)]);
+
+    if (rest[1] === "POST") {
+      const asked = keyOfDbId((JSON.parse(readFileSync(0, "utf8")) as { issue_id: number }).issue_id);
+
+      if (!asked) die(1, "gh: Validation Failed (HTTP 422)");
+
+      issue.blockedBy = [...new Set([...(issue.blockedBy ?? []), asked])];
+      state.issues[key] = issue;
+      save();
+      out(linked(asked));
+    }
+
+    if (rest[1] === "DELETE") {
+      const gone = keyOfDbId(Number(dependencies[1]));
+
+      if (!gone || !(issue.blockedBy ?? []).includes(gone)) die(1, "gh: Not Found (HTTP 404)");
+
+      issue.blockedBy = issue.blockedBy!.filter((b) => b !== gone);
+      state.issues[key] = issue;
+      save();
+      out(linked(key));
+    }
+  }
+
+  if (rest.length === 1 && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/parent$/.test(path)) {
+    const { issue } = issueOf(path);
+
+    if (!issue.parent) die(1, "gh: Not Found (HTTP 404)");
+
+    out(linked(issue.parent));
+  }
+
+  if (rest[0] === "--paginate" && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/sub_issues\?per_page=100$/.test(path)) {
+    const { key } = issueOf(path);
+
+    out([
+      Object.keys(state.issues)
+        .filter((k) => state.issues[k]!.parent === key)
+        .map(linked),
+    ]);
+  }
+
+  if (rest[0] === "-X" && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/sub_issues?$/.test(path)) {
+    const { key } = issueOf(path);
+    const asked = JSON.parse(readFileSync(0, "utf8")) as { sub_issue_id: number; replace_parent?: boolean };
+    const child = keyOfDbId(asked.sub_issue_id);
+
+    if (!child) die(1, "gh: Validation Failed (HTTP 422)");
+
+    if (rest[1] === "POST" && path.endsWith("/sub_issues")) {
+      if (state.issues[child]!.parent && !asked.replace_parent) die(1, "gh: Validation Failed (HTTP 422)");
+
+      state.issues[child]!.parent = key;
+      save();
+      out(linked(key));
+    }
+
+    if (rest[1] === "DELETE" && path.endsWith("/sub_issue")) {
+      if (state.issues[child]!.parent !== key) die(1, "gh: Not Found (HTTP 404)");
+
+      delete state.issues[child]!.parent;
+      save();
+      out(linked(key));
+    }
+  }
+}
 
 if (rest.length === 1 && /^repos\/[^/]+\/[^/]+$/.test(rest[0]!)) {
   const visibility = state.visibility?.[rest[0]!.slice(6)];
@@ -129,6 +232,7 @@ if (rest.length === 1 && /^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(rest[0]!)) {
     body: issue.body,
     labels: issue.labels.map((name) => ({ name })),
     assignees: (issue.assignees ?? []).map((login) => ({ login })),
+    id: dbIdOf(`${repo}#${issue.number}`),
   });
 }
 

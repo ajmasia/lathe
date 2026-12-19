@@ -504,6 +504,62 @@ export function clickupTracker({
     milestones: later("milestones"),
     setMilestone: later("milestones"),
 
+    /** The task's dependencies it waits on, its parent and its subtasks, each by the id lathe gives tasks. */
+    relations(id) {
+      const t = call("GET", withQuery(task(id), "include_subtasks=true")) as Record<string, unknown>;
+      const self = String(t.id);
+      const waitsOn = ((t.dependencies as { task_id?: unknown; depends_on?: unknown }[] | undefined) ?? [])
+        .filter((d) => String(d.task_id) === self)
+        .map((d) => String(d.depends_on));
+      const shown = (raw: string) => call("GET", task(raw)) as Record<string, unknown>;
+      const idOf = (x: Record<string, unknown>) => String(x.custom_id ?? x.id);
+      const blockers = [...new Set(waitsOn)].map((raw) => {
+        const b = shown(raw);
+
+        return { id: idOf(b), state: closedStatus(b) ? ("closed" as const) : ("open" as const) };
+      });
+      const parent = typeof t.parent === "string" && t.parent !== "" ? idOf(shown(t.parent)) : null;
+      const children = ((t.subtasks as Record<string, unknown>[] | undefined) ?? []).map(idOf);
+
+      return { blockers, parent, children };
+    },
+
+    /** A dependency: the task waits on the blocker. */
+    block(id, blocker, remove) {
+      const t = rawTask(id);
+      const by = String(rawTask(blocker).id);
+
+      if (by === String(t.id)) throw new LthError(`${id} cannot block itself`, "name another task", 3);
+
+      const has = ((t.dependencies as { task_id?: unknown; depends_on?: unknown }[] | undefined) ?? []).some(
+        (d) => String(d.task_id) === String(t.id) && String(d.depends_on) === by,
+      );
+
+      if (has === !remove) return "recorded";
+
+      if (remove) call("DELETE", withQuery(task(id, "/dependency"), `depends_on=${encodeURIComponent(by)}`), undefined, true);
+      else call("POST", task(id, "/dependency"), { depends_on: by }, true);
+
+      return "recorded";
+    },
+
+    /** A subtask of the parent; ClickUp cannot make a subtask a task again through its API. */
+    setParent(id, parent) {
+      const t = rawTask(id);
+
+      if (parent === null) {
+        if (typeof t.parent === "string" && t.parent !== "") throw new NotSupported("clickup", "make a subtask a task again");
+
+        return;
+      }
+
+      const p = String(rawTask(parent).id);
+
+      if (p === String(t.id)) throw new LthError(`${id} cannot be its own parent`, "name another task", 3);
+
+      if (t.parent !== p) call("PUT", task(id), { parent: p }, true);
+    },
+
     pullRequest: notForge,
     createPullRequest: notForge,
     checks: notForge,

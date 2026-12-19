@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   checkIssue,
+  checkRelations,
   checkPullRequest,
   checkRuns,
   type Capabilities,
@@ -292,6 +293,29 @@ export function toolTracker(
 
     setMilestone(id, milestone) {
       call("issue.milestone", { id, milestone: milestone ?? "" });
+    },
+
+    /** An adapter that does not implement relations answers its own error: lathe has no other way to record them. */
+    relations(id) {
+      try {
+        return checkRelations(call("issue.relations", { id }));
+      } catch (e) {
+        if (e instanceof LthError) throw e;
+
+        throw outside(e instanceof Error ? e.message : String(e));
+      }
+    },
+
+    block(id, blocker, remove) {
+      const answer = call("issue.block", { id, blocker, remove: String(remove) });
+
+      if (answer !== "recorded" && answer !== "body") throw outside("issue.block");
+
+      return answer;
+    },
+
+    setParent(id, parent) {
+      call("issue.parent", { id, parent: parent ?? "" });
     },
 
     /** An adapter answers `null` when the branch has no pull request. */

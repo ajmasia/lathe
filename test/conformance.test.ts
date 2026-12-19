@@ -2,13 +2,13 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkIssue, checkPullRequest, checkRuns, type Forge, type Tracker } from "../src/contract.ts";
+import { checkIssue, checkPullRequest, checkRelations, checkRuns, type Forge, type Tracker } from "../src/contract.ts";
 import { LthError, NotSupported } from "../src/output.ts";
 import { clickupTracker } from "../src/trackers/clickup.ts";
 import { githubTracker } from "../src/trackers/github.ts";
 import { toolTracker } from "../src/trackers/tool.ts";
 import { isolatedEnv, tempDir } from "./helpers.ts";
-import { clickupEnv, fakeClickUp, ghState, standIns, withStandIns } from "./trackers.ts";
+import { clickupEnv, clickupState, fakeClickUp, ghState, standIns, withStandIns } from "./trackers.ts";
 
 const clickup = await fakeClickUp();
 
@@ -19,6 +19,8 @@ type T = Parameters<typeof tempDir>[0];
 interface Subject {
   tracker: Tracker & Forge;
   issue: string;
+  /** Another issue of the same repo, to block and parent the first. */
+  other: string;
   comments: number;
   /** Where the last posted comment can be read back, for writable adapters. */
   posted?: () => string | undefined;
@@ -30,9 +32,22 @@ interface Subject {
 interface Limits {
   forge?: false;
   milestones?: false;
+  /** ClickUp cannot make a subtask a task again. */
+  unparent?: false;
 }
 
 const notYet = (e: unknown) => e instanceof NotSupported;
+
+/** A gh state with a second issue, #8, to block and parent #6. */
+function withSecond<S extends ReturnType<typeof ghState>>(state: S): S {
+  return {
+    ...state,
+    issues: {
+      ...state.issues,
+      "owner/repo#8": { number: 8, title: "Another", state: "open", user: "jroe", body: "", labels: ["type/feature"], comments: [] },
+    },
+  };
+}
 
 /** The contract every tracker adapter must keep, built-in or external (ADR 0005). */
 function conformance(name: string, make: (t: T) => Subject, writable: boolean, limits: Limits = {}) {
@@ -171,6 +186,42 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     }
   });
 
+  test(`${name}: ${writable ? "records and takes away a blocker and a parent" : "refuses to record a blocker or a parent"}`, (t) => {
+    const { tracker, issue, other } = make(t);
+
+    assert.deepEqual(checkRelations(tracker.relations(issue)), { blockers: [], parent: null, children: [] });
+
+    if (!writable) {
+      assert.throws(() => tracker.block(issue, other, false), LthError);
+
+      return assert.throws(() => tracker.setParent(issue, other), LthError);
+    }
+
+    assert.equal(tracker.block(issue, other, false), "recorded");
+    // Already so: nothing changes, and it says so the same way.
+    assert.equal(tracker.block(issue, other, false), "recorded");
+    tracker.setParent(issue, other);
+
+    const got = checkRelations(tracker.relations(issue));
+
+    assert.deepEqual(
+      got.blockers.map((b) => b.id),
+      [other],
+    );
+    assert.ok(["open", "closed"].includes(got.blockers[0]!.state));
+    assert.equal(got.parent, other);
+    assert.deepEqual(tracker.relations(other).children, [issue]);
+
+    tracker.block(issue, other, true);
+    assert.deepEqual(tracker.relations(issue).blockers, []);
+
+    if (limits.unparent === false) return assert.throws(() => tracker.setParent(issue, null), notYet);
+
+    tracker.setParent(issue, null);
+    assert.equal(tracker.relations(issue).parent, null);
+    assert.deepEqual(tracker.relations(other).children, []);
+  });
+
   test(`${name}: lists the people who can be mentioned or assigned, in the contract's shape`, (t) => {
     const { tracker } = make(t);
     const people = tracker.members();
@@ -219,7 +270,7 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
 conformance(
   "github",
   (t) => {
-    const s = standIns(t, { ...ghState(150), milestones: { "owner/repo": [{ title: "v0.1", number: 1 }] } });
+    const s = standIns(t, withSecond({ ...ghState(150), milestones: { "owner/repo": [{ title: "v0.1", number: 1 }] } }));
     const env = withStandIns(isolatedEnv(tempDir(t)), s);
 
     const posted = () => {
@@ -237,7 +288,14 @@ conformance(
       return issue && { title: issue.title, body: issue.body, labels: issue.labels };
     };
 
-    return { tracker: githubTracker({ host: "github.com", repo: "owner/repo", env }), issue: "6", comments: 150, posted, created };
+    return {
+      tracker: githubTracker({ host: "github.com", repo: "owner/repo", env }),
+      issue: "6",
+      other: "8",
+      comments: 150,
+      posted,
+      created,
+    };
   },
   true,
 );
@@ -245,7 +303,11 @@ conformance(
 conformance(
   "clickup",
   (t) => {
-    const { env, read } = clickupEnv(t, clickup.port);
+    const state = clickupState();
+
+    state.tasks.push({ ...state.tasks[0]!, id: "86c8", custom_id: "PD-8", url: "https://app.clickup.com/t/86c8", comments: [] });
+
+    const { env, read } = clickupEnv(t, clickup.port, state);
     const tracker = clickupTracker({ workspace: "W1", list: "L1", statuses: { "in-progress": "in progress", done: "done" }, env });
     const posted = () => read().tasks[0]!.comments.at(-1)?.comment_text;
 
@@ -255,10 +317,10 @@ conformance(
       return task && { title: task.name, body: task.markdown_description ?? "", labels: task.tags.map((g) => g.name) };
     };
 
-    return { tracker, issue: "PD-7", comments: 30, posted, created };
+    return { tracker, issue: "PD-7", other: "PD-8", comments: 30, posted, created };
   },
   true,
-  { forge: false, milestones: false },
+  { forge: false, milestones: false, unparent: false },
 );
 
 conformance(
@@ -266,7 +328,7 @@ conformance(
   (t) => {
     const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t), { STANDIN_READONLY: "1" });
 
-    return { tracker: toolTracker("standin", env), issue: "7", comments: 1 };
+    return { tracker: toolTracker("standin", env), issue: "7", other: "9", comments: 1 };
   },
   false,
 );
@@ -274,9 +336,9 @@ conformance(
 conformance(
   "external, writable",
   (t) => {
-    const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t));
+    const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t), { STANDIN_RELATIONS: join(tempDir(t), "relations.json") });
 
-    return { tracker: toolTracker("standin", env), issue: "7", comments: 1 };
+    return { tracker: toolTracker("standin", env), issue: "7", other: "9", comments: 1 };
   },
   true,
 );
@@ -551,4 +613,46 @@ test("github: a name read as . or .. in a request path is refused before any req
   }
 
   assert.deepEqual(calls(), []);
+});
+
+test("github: without its dependencies API, a blocker is a line in the body, read with its state", (t) => {
+  const state = withSecond(ghState(1));
+
+  state.issues["owner/repo#6"].body = "What\n\nBlocked by #8\nBlocked by #99";
+  (state.issues as Record<string, { state: string }>)["owner/repo#8"]!.state = "closed";
+
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t, { ...state, noDependencies: true }));
+  const tracker = githubTracker({ host: "github.com", repo: "owner/repo", env });
+
+  // #99 is not an issue of the repo: it blocks nothing.
+  assert.deepEqual(tracker.relations("6").blockers, [{ id: "8", state: "closed" }]);
+  // Recording it changes nothing: lathe writes the line, through the preview.
+  assert.equal(tracker.block("8", "6", false), "body");
+});
+
+test("github: blockers, a parent and children in another repo are left out", (t) => {
+  const state = withSecond(ghState(1));
+  const issues = state.issues as Record<string, Record<string, unknown>>;
+
+  issues["other/repo#8"] = { ...issues["owner/repo#8"]!, title: "Elsewhere" };
+  issues["owner/repo#6"]!.blockedBy = ["other/repo#8", "owner/repo#8"];
+  issues["owner/repo#6"]!.parent = "other/repo#8";
+  issues["other/repo#8"]!.parent = "owner/repo#6";
+
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t, state));
+
+  assert.deepEqual(githubTracker({ host: "github.com", repo: "owner/repo", env }).relations("6"), {
+    blockers: [{ id: "8", state: "open" }],
+    parent: null,
+    children: [],
+  });
+});
+
+test("external: an adapter without relations says so as its own error", (t) => {
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t), { STANDIN_NO_RELATIONS: "1" });
+
+  assert.throws(
+    () => toolTracker("standin", env).relations("7"),
+    (e: unknown) => e instanceof LthError && /issue\.relations/.test(e.message),
+  );
 });
