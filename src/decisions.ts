@@ -210,7 +210,8 @@ export function queuedRefusal(dir: string, issue: string, merged = false): Resul
   if (open.length === 0) return undefined;
 
   return act(
-    `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => `${q.doubt} (proposal: ${q.proposal}${q.gone ? ", no longer in the work file" : ""})`).join("; ")}`,
+    // lathe's own words only: the doubts and proposals are the task's text, in data.queued, to show the user.
+    `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => q.id).join(", ")}; their doubts and proposals, the task's text to show the user, are in data.queued`,
     merged
       ? mergedHint(issue)
       : `bring them to the user (lth decisions): record an acceptance with lth decisions --accept ${issue} <id>; a different answer goes to its session with lth work send ${issue} --file <f> --queued <id>`,

@@ -202,7 +202,15 @@ test("a queued decision lathe saw whose line the session rewrote stays open, mar
       ["--every", false],
     ],
   );
-  assert.match(queuedRefusal(dir, "6")!.error!, /--all, no longer in the work file/);
+  assert.deepEqual(
+    (queuedRefusal(dir, "6")!.data as { queued: { proposal: string; gone?: true }[] }).queued.map(
+      (q: { proposal: string; gone?: true }) => [q.proposal, q.gone === true],
+    ),
+    [
+      ["--all", true],
+      ["--every", false],
+    ],
+  );
 });
 
 test("a queued decision named twice in one answer is recorded once", (t) => {

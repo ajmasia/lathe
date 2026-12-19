@@ -1112,14 +1112,16 @@ test("a task with a queued decision unanswered cannot be closed, and the refusal
   const refused = c.close();
 
   assert.equal(refused.code, 3, JSON.stringify(refused));
-  assert.match(refused.error!, /Name the flag --all or --every\?/);
+  assert.equal(refused.data.queued[0].doubt, "Name the flag --all or --every?", "the task's text, as data");
+  assert.doesNotMatch(refused.error!, /Name the flag/, "never in lathe's own words");
+  assert.match(refused.error!, new RegExp(refused.data.queued[0].id));
   assert.deepEqual(c.mem.closed, [], "nothing closed");
   assert.equal(c.state().state, "in_review");
 
   const moved = c.move("6", "done");
 
   assert.equal(moved.code, 3, "nor moved to done by hand");
-  assert.match(moved.error!, /Name the flag --all or --every\?/);
+  assert.equal(moved.data.queued[0].doubt, "Name the flag --all or --every?");
   assert.equal(c.state().state, "in_review");
 
   // Only lathe marks it answered: the session's own [answered] still leaves it open.
