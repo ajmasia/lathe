@@ -24,6 +24,8 @@ export interface Decisions {
 
 const QUEUE = /^\s*[-*]?\s*\[queue\]\s*/i;
 
+const ANSWERED = /^\s*[-*]?\s*\[answered\]/i;
+
 /** The separator the skills write, ` — Proposal:`: the first one splits, so a proposal may say the word. */
 const SEPARATOR = /\s+[—–-]+\s*Proposal:\s*/i;
 
@@ -51,7 +53,9 @@ export function decisionsOf(work: string): Decisions {
   const out: Decisions = { blocking: [], queued: [] };
 
   for (const line of section(work, "Decisions").split("\n")) {
-    // A queued line first: its doubt may name the tags themselves.
+    // The line's leading tag first: its doubt or answer may name the tags themselves.
+    if (ANSWERED.test(line)) continue;
+
     if (!QUEUE.test(line)) {
       if (/\[blocking\]/i.test(line)) out.blocking.push(bare(line));
 

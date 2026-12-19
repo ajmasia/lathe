@@ -57,6 +57,12 @@ test("a queued doubt that mentions [blocking] stays queued", () => {
   assert.equal(d.queued[0]!.doubt, "Should old lines keep their [blocking] tag?");
 });
 
+test("an answered line never blocks, whatever its doubt or answer says", () => {
+  const d = decisionsOf(work("- [answered] Should old lines keep their [blocking] tag? — Proposal: yes — Answer: [blocking] stays"));
+
+  assert.deepEqual(d, { blocking: [], queued: [] });
+});
+
 test("a queued decision in a work file with CRLF line endings is answered too", (t) => {
   const dir = tempDir(t);
   const file = join(dir, "work.md");
