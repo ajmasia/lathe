@@ -182,6 +182,7 @@ test("starting a task with an open blocker stops before making anything, proposi
 
   assert.equal(still.code, 3);
   assert.deepEqual(still.data.blockers, [{ id: "7", branch: null }]);
+  assert.match(still.hint ?? "", /lth work start 8 --after 6 --apart --worktree/, "started apart, it stays stacked on 6");
 
   mem.store.get("7")!.state = "closed";
 

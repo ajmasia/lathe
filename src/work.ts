@@ -199,15 +199,16 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     : found;
 
   if (blocking.blockers.length > 0) {
+    // Already stacked on one, it cannot be stacked on another too: the others are finished first.
     const ways = blocking.blockers.map((b) =>
-      b.branch === null
+      b.branch === null || after !== undefined
         ? `finish ${b.id} first`
         : `stack it on ${b.id}: lth work start ${issue} --after ${b.id}${inWorktree ? " --worktree" : ""}`,
     );
 
     return act(
       `open issues block this one (${blocking.blockers.map((b) => b.id).join(", ")})`,
-      `${ways.join("; ")}; or start it apart: lth work start ${issue} --apart${inWorktree ? " --worktree" : ""}`,
+      `${ways.join("; ")}; or start it apart: lth work start ${issue}${after === undefined ? "" : ` --after ${after}`} --apart${inWorktree ? " --worktree" : ""}`,
       { blockers: blocking.blockers },
     );
   }

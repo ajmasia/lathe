@@ -314,6 +314,12 @@ export function clickupTracker({
     throw new LthError("ClickUp is a tracker, not a forge", "set the repo's forge: lth config set forge github");
   };
 
+  /** Refuses a task outside the repo's list, when the repo names one. */
+  const inTheList = (t: Record<string, unknown>, id: string) => {
+    if (list !== undefined && String((t.list as { id?: unknown } | undefined)?.id ?? "") !== list)
+      throw new LthError(`${id} is not in the repo's ClickUp list`, "name a task of the repo's list", 3);
+  };
+
   const later = (what: string) => () => {
     throw new NotSupported("clickup", what);
   };
@@ -540,7 +546,11 @@ export function clickupTracker({
     /** A dependency: the task waits on the blocker. */
     block(id, blocker, remove) {
       const t = rawTask(id);
-      const by = String(rawTask(blocker).id);
+      const b = rawTask(blocker);
+      const by = String(b.id);
+
+      // One recorded elsewhere would never be shown or stop a start: refused, as relations leave it out.
+      if (!remove) inTheList(b, blocker);
 
       if (by === String(t.id)) throw new LthError(`${id} cannot block itself`, "name another task", 3);
 
@@ -569,7 +579,10 @@ export function clickupTracker({
         return;
       }
 
-      const p = String(rawTask(parent).id);
+      const up = rawTask(parent);
+      const p = String(up.id);
+
+      inTheList(up, parent);
 
       if (p === String(t.id)) throw new LthError(`${id} cannot be its own parent`, "name another task", 3);
 

@@ -678,6 +678,12 @@ test("clickup: a blocker, parent or subtask in another list, or one the token ca
   const tracker = clickupTracker({ workspace: "W1", list: "L1", statuses: {}, env });
 
   assert.deepEqual(tracker.relations("PD-7"), { blockers: [{ id: "PD-9", state: "open" }], parent: null, children: [] });
+
+  // Recorded there, it would never be shown: refused.
+  const outside = (e: unknown) => e instanceof LthError && e.code === 3 && /not in the repo's ClickUp list/.test(e.message);
+
+  assert.throws(() => tracker.block("PD-9", "PD-8", false), outside);
+  assert.throws(() => tracker.setParent("PD-9", "PD-8"), outside);
 });
 
 test("clickup: a dependency names both tasks by their raw ids, never a custom id beside a raw one", (t) => {
