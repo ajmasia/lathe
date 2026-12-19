@@ -564,7 +564,21 @@ export function sendTo(
   if (unknown.length > 0)
     return act(`task ${issue} has no open queued decision ${unknown.join(", ")}`, "the open ones and their ids: lth decisions");
 
-  const text = opts.file !== undefined ? readFileSync(opts.file, "utf8") : "";
+  // A different answer sends the task back to building: a blocked task cannot go there until what blocks it is solved.
+  if (ids.length > 0 && !["building", "built", "delivering", "in_review"].includes(task.state))
+    return act(
+      `task ${issue} is ${task.state}: a different answer to a queued decision sends it back to building, which it cannot reach now`,
+      `solve what blocks it first (lth resume ${issue}), then send the answer`,
+    );
+
+  const answers = open.filter((q) => ids.includes(q.id));
+  // The answer says itself which doubts it answers and what follows: a subagent is continued with this same text.
+  const said =
+    answers.length === 0
+      ? ""
+      : answers.map((q) => `Your queued decision "${q.doubt}" (proposal: ${q.proposal}) is answered.\n`).join("") +
+        "The task is back in building: change the work, then both lenses, the judge and the report again. The user's answer:\n\n";
+  const text = said + (opts.file !== undefined ? readFileSync(opts.file, "utf8") : "");
   // The forge only for a CI failure: an answer reaches a task whatever its tracker.
   const ci = opts.ci ? ciFailure(forge(), cwd, task) : undefined;
 
@@ -572,7 +586,6 @@ export function sendTo(
     return act(`task ${issue} is ${task.state}: a CI failure goes back to a task in review`, `lth resume ${issue}`);
 
   // Back to building from built too: a failure sent again before the fix was pushed finds it built.
-  const answers = open.filter((q) => ids.includes(q.id));
   const sent = post(
     agent,
     cwd,

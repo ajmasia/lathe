@@ -226,7 +226,33 @@ test("a different answer to a queued decision goes to the task's session and sen
     [q!.id],
     "the session is told which decision",
   );
+  assert.match(
+    sent.data.sent.text,
+    /^Your queued decision "Name the flag\?" \(proposal: --all\) is answered\.\nThe task is back in building/,
+  );
+  assert.match(sent.data.sent.text, /Call it --every\.\n$/, "the user's words after it, for a subagent continued with this text too");
   assert.match(o.inbox("6").data.messages[0].text, /--every/);
+});
+
+test("a different answer to a queued decision is refused while the task is blocked, and nothing is recorded", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [queue] Name the flag? — Proposal: --all\n");
+  o.move("6", "blocked");
+
+  const [q] = openQueued(o.dir("6"));
+  const file = join(o.home, "answer.md");
+
+  writeFileSync(file, "Call it --every.\n");
+
+  const sent = call(() => sendTo(() => o.mem.hub, claude, o.repo, "6", { file, ci: false, queued: [q!.id] }));
+
+  assert.equal(sent.code, 3, JSON.stringify(sent));
+  assert.match(sent.error!, /blocked/);
+  assert.equal(openQueued(o.dir("6")).length, 1, "still open");
 });
 
 test("lth status --wait returns an open decision: a blocking line in the work file or a review decision for the user", (t) => {
