@@ -578,7 +578,8 @@ export function sendTo(
       ? ""
       : answers.map((q) => `Your queued decision "${q.doubt}" (proposal: ${q.proposal}) is answered.\n`).join("") +
         "The task is back in building: change the work, then both lenses, the judge and the report again. The user's answer:\n\n";
-  const text = said + (opts.file !== undefined ? readFileSync(opts.file, "utf8") : "");
+  const words = opts.file !== undefined ? readFileSync(opts.file, "utf8") : "";
+  const text = said + words;
   // The forge only for a CI failure: an answer reaches a task whatever its tracker.
   const ci = opts.ci ? ciFailure(forge(), cwd, task) : undefined;
 
@@ -598,7 +599,7 @@ export function sendTo(
 
       if (ids.length > 0 && ["built", "delivering", "in_review"].includes(task.state)) moveTask(dir, "building");
 
-      answerQueued(dir, ids, `the user's, sent with lth work send: ${text.trim().split("\n")[0]}`, "send");
+      answerQueued(dir, ids, `the user's, sent with lth work send: ${words.trim().split("\n")[0]}`, "send");
     },
   );
 

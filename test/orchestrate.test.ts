@@ -231,6 +231,11 @@ test("a different answer to a queued decision goes to the task's session and sen
     /^Your queued decision "Name the flag\?" \(proposal: --all\) is answered\.\nThe task is back in building/,
   );
   assert.match(sent.data.sent.text, /Call it --every\.\n$/, "the user's words after it, for a subagent continued with this text too");
+  assert.match(
+    readFileSync(join(o.dir("6"), "work.md"), "utf8"),
+    /\[answered\] Name the flag\? — Proposal: --all — Answer: .*Call it --every\./,
+    "the user's words in the work file",
+  );
   assert.match(o.inbox("6").data.messages[0].text, /--every/);
 });
 
