@@ -323,3 +323,14 @@ test("lth repo says where the repo's config lives, for the setup skill to tell t
 
   assert.equal(lth(repo, env, "repo").json.data.config, join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"));
 });
+
+test("after a merge, the deliver and orchestrate skills run lth install with policy and ask first with all", () => {
+  for (const name of ["deliver", "orchestrate"]) {
+    const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
+    const after = text.slice(text.indexOf("After the merge"), text.indexOf("## Rules"));
+
+    assert.match(after, /`lth install`/, `${name} installs after the merge`);
+    assert.match(after, /`policy`[^.]*(run it|go ahead)/, `${name} runs it with policy`);
+    assert.match(after, /`all`[^.]*ask first/, `${name} asks first with all`);
+  }
+});
