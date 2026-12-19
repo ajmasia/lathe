@@ -34,8 +34,9 @@ They refuse inside the task's worktree, and need the task session's fresh report
    - The judge or the review refuse it: do what the hint says, back in the build skill.
    - Exit 3 with a `hash`: this is the preview. Show the user the exact title and description, the
      second review when it ran, the criteria the judge could not verify, the review's decisions
-     and declined findings, and the task's `queued` decisions with their proposals. Their OK answers
-     all of them; a different answer to a queued one goes back with `lth work send <id> --file <f> --queued <id>`.
+     and declined findings, the task's `queued` decisions with their proposals, and those already `answered`
+     (each with how and when). Their OK answers all of them; a different answer to a queued one goes back
+     with `lth work send <id> --file <f> --queued <id>`.
    - After their OK: the same command with `--approve <hash>`. A changed text needs a new preview.
 
 ## 3. CI
