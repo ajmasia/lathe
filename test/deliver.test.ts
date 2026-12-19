@@ -7,7 +7,9 @@ import { git, lth } from "./helpers.ts";
 import { BODY as CYCLE_BODY, built } from "./cycle.ts";
 import { call, cycle, issueOf, prBody } from "./harness.ts";
 import { ciState, shapeProblems } from "../src/deliver.ts";
+import { claude } from "../src/agent/claude.ts";
 import { acceptDecisions } from "../src/decisions.ts";
+import { sendTo } from "../src/orchestrate.ts";
 import { allowScanTime } from "../src/outbound.ts";
 import { appendEvent } from "../src/task.ts";
 
@@ -1164,4 +1166,23 @@ test("a decision queued after the pull request opened is shown before it goes ba
   assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
   assert.equal(c.state().state, "in_review");
   assert.match(readFileSync(join(c.dir(), "work.md"), "utf8"), /\[answered\] Name the flag/);
+});
+
+test("a different answer to a queued decision once the branch is pushed takes the task from delivering back to building", (t) => {
+  const c = cycle(t);
+
+  c.ready();
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+  assert.equal(c.state().state, "delivering");
+
+  const [q] = c.pr().data.queued;
+  const file = join(c.home, "answer.md");
+
+  writeFileSync(file, "Call it --every.\n");
+
+  const sent = call(() => sendTo(() => c.mem.hub, claude, c.repo, "6", { file, ci: false, queued: [q.id] }));
+
+  assert.equal(sent.code, 0, JSON.stringify(sent));
+  assert.equal(c.state().state, "building");
+  assert.equal(c.move("6", "built").code, 0, "and on to built once changed");
 });
