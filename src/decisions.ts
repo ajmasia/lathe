@@ -36,8 +36,11 @@ const QUEUE = /^\s*[-*]?\s*\[queue\]\s*/i;
 
 const ANSWERED = /^\s*[-*]?\s*\[answered\]/i;
 
-/** The separator the skills write, ` — Proposal:`: the first one splits, so a proposal may say the word. */
-const SEPARATOR = /\s+[—–-]+\s*Proposal:\s*/i;
+/**
+ * The separator the skills write, ` — Proposal:` (a lone dash between spaces, `Proposal` capitalised): the
+ * first one splits, so a proposal may say the word, and a `--proposal:` in the doubt is no separator.
+ */
+const SEPARATOR = /\s[—–-]\s+Proposal:\s*/;
 
 /** Without that separator, the line's last `Proposal:`: a doubt may say the word itself. */
 const PROPOSAL = /^(.*)\bProposal:\s*(.*)$/i;

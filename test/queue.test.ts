@@ -50,6 +50,12 @@ test("a proposal that itself says Proposal: is split at the first separator, and
   assert.deepEqual([bare!.doubt, bare!.proposal], ["Take a proposal: field?", "no"]);
 });
 
+test("a doubt that names a --proposal: flag is not split there: the separator is a lone dash with spaces and Proposal:", () => {
+  const [q] = decisionsOf(work("- [queue] Rename the --proposal: flag? — Proposal: keep it")).queued;
+
+  assert.deepEqual([q!.doubt, q!.proposal], ["Rename the --proposal: flag?", "keep it"]);
+});
+
 test("a queued doubt that mentions [blocking] stays queued", () => {
   const d = decisionsOf(work("- [queue] Should old lines keep their [blocking] tag? — Proposal: yes"));
 
