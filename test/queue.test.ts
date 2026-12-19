@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerQueued, decisionsOf, listDecisions, openQueued } from "../src/decisions.ts";
+import { acceptDecisions, answerQueued, decisionsOf, listDecisions, openQueued } from "../src/decisions.ts";
 import { done } from "../src/output.ts";
 import { startTask } from "../src/work.ts";
 import { call, cycle, issueOf, REPO_ID } from "./harness.ts";
@@ -142,4 +142,32 @@ test("lth decisions lists the queued decisions of every task not done, each with
       ["7", "Second", "Sort by date?", "yes"],
     ],
   );
+});
+
+test("lth decisions --accept records the acceptance alone: nothing reaches the task's session, and its own session cannot", (t) => {
+  const c = cycle(t);
+
+  assert.equal(call(() => startTask(c.mem.hub, "6", c.repo, undefined, true)).code, 0);
+  c.criteria("6");
+  c.move("6", "aligned", "building");
+  writeFileSync(join(c.dir(), "work.md"), work("- [queue] Name the flag? — Proposal: --all", "- [queue] Sort by date? — Proposal: yes"));
+
+  const [first, second] = openQueued(c.dir());
+  const accept = (cwd: string, ...ids: string[]) => call(() => acceptDecisions(cwd, "6", ids));
+
+  assert.equal(accept(c.repo, "0000").code, 3, "an id the task has not queued");
+  assert.match(accept(c.state().worktree, first!.id).error!, /orchestrating session/, "never from the task's own session");
+  assert.equal(openQueued(c.dir()).length, 2, "nothing recorded by a refusal");
+
+  const r = accept(c.repo, first!.id);
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.deepEqual(
+    openQueued(c.dir()).map((q) => q.id),
+    [second!.id],
+  );
+  assert.match(c.events(), new RegExp(`"event":"queued-answered","ids":\\["${first!.id}"\\],"by":"accept"`));
+  assert.match(readFileSync(join(c.dir(), "work.md"), "utf8"), /\[answered\] Name the flag\?/);
+  assert.equal(existsSync(join(c.dir(), "inbox.jsonl")), false, "nothing sent to its session");
+  assert.equal(c.state().state, "building", "and the task stays where it was");
 });

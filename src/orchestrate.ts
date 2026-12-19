@@ -580,7 +580,8 @@ export function sendTo(
     task,
     { kind: ci ? "ci" : "answer", text, ...(ci ?? {}), ...(answers.length > 0 ? { queued: answers } : {}) },
     () => {
-      if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
+      // A different answer to a doubt the task went on with changes what it built: back to building too.
+      if ((ci || ids.length > 0) && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
 
       answerQueued(dir, ids, `the user's, sent with lth work send: ${text.trim().split("\n")[0]}`, "send");
     },

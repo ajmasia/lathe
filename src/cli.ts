@@ -13,7 +13,7 @@ import { repoConfigFile, repoStateDir } from "./paths.ts";
 import { assignIssue, editIssue, labelIssue, listIssues, screenedIssue, testAdapter } from "./publish.ts";
 import { blockIssue, parentIssue, relationsOf } from "./blockers.ts";
 import { commentFrom, issueCreateFrom } from "./publications.ts";
-import { listDecisions } from "./decisions.ts";
+import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
@@ -343,11 +343,21 @@ const commands: Command[] = [
   },
   {
     name: "decisions",
-    usage: "lth decisions",
+    usage: "lth decisions | lth decisions --accept <issue> <id>...",
     summary:
-      "the queued decisions of every task not done, each with its task and the proposal it goes on with, to bring the user together; reads only",
-    positional: 0,
-    run: () => done(listDecisions(repoIdentity(process.cwd()).id)),
+      "the queued decisions of every task not done, each with its id, its task and the proposal it goes on with, to bring the user together (reads only); --accept records the user's acceptance of a task's queued decisions, by id, and sends nothing to its session",
+    values: ["accept"],
+    // The ids the user accepts, with --accept; without it, the command refuses any.
+    positional: 64,
+    run: (args, options) => {
+      const cwd = process.cwd();
+
+      if (options.values.accept !== undefined) return acceptDecisions(cwd, options.values.accept, args);
+
+      if (args.length > 0) return fail("lth decisions takes no arguments without --accept", "lth decisions --accept <issue> <id>...");
+
+      return done(listDecisions(repoIdentity(cwd).id));
+    },
   },
   {
     name: "metrics",

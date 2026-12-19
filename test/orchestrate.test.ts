@@ -202,6 +202,33 @@ test("only the orchestrating session records the user's answer to a queued decis
   assert.deepEqual(openQueued(o.dir("6")), []);
 });
 
+test("a different answer to a queued decision goes to the task's session and sends the task back to building", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  o.commitIn("6", "a.txt");
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [queue] Name the flag? — Proposal: --all\n");
+  o.move("6", "built");
+
+  const [q] = openQueued(o.dir("6"));
+  const file = join(o.home, "answer.md");
+
+  writeFileSync(file, "Call it --every.\n");
+
+  const sent = call(() => sendTo(() => o.mem.hub, claude, o.repo, "6", { file, ci: false, queued: [q!.id] }));
+
+  assert.equal(sent.code, 0, JSON.stringify(sent));
+  assert.equal(o.state("6").state, "building");
+  assert.deepEqual(
+    sent.data.sent.queued.map((d: { id: string }) => d.id),
+    [q!.id],
+    "the session is told which decision",
+  );
+  assert.match(o.inbox("6").data.messages[0].text, /--every/);
+});
+
 test("lth status --wait returns an open decision: a blocking line in the work file or a review decision for the user", (t) => {
   const o = orchestrator(t);
 

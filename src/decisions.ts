@@ -10,8 +10,10 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { act, type Result } from "./output.ts";
-import { appendEvent, headingLines, section, taskFiles } from "./task.ts";
+import { repoIdentity } from "./identity.ts";
+import { act, done, type Result } from "./output.ts";
+import { taskSessionOf } from "./sessions.ts";
+import { appendEvent, headingLines, readState, section, taskDir, taskFiles } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
 export interface Queued {
@@ -127,10 +129,11 @@ export function openQueued(dir: string, note = true): Queued[] {
 }
 
 /**
- * Records the user's answer to queued decisions, by id (`by`: the preview's OK or `lth work send`), and
+ * Records the user's answer to queued decisions, by id (`by`: the preview's OK, an acceptance with
+ * `lth decisions --accept` or a different answer with `lth work send`), and
  * marks their lines `[answered]` in the work file for whoever reads it; the rest of the file is left.
  */
-export function answerQueued(dir: string, ids: string[], answer: string, by: "preview" | "send"): void {
+export function answerQueued(dir: string, ids: string[], answer: string, by: "preview" | "accept" | "send"): void {
   if (ids.length === 0) return;
 
   appendEvent(dir, { event: "queued-answered", ids, by });
@@ -172,7 +175,7 @@ export function queuedRefusal(dir: string, issue: string): Result | undefined {
 
   return act(
     `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => `${q.doubt} (proposal: ${q.proposal})`).join("; ")}`,
-    `bring them to the user (lth decisions), and send each answer, an acceptance too, with lth work send ${issue} --file <f> --queued <id>`,
+    `bring them to the user (lth decisions): record an acceptance with lth decisions --accept ${issue} <id>; a different answer goes to its session with lth work send ${issue} --file <f> --queued <id>`,
     { queued: open },
   );
 }
@@ -185,4 +188,35 @@ export function listDecisions(repoId: string): { decisions: (Queued & { issue: s
     .flatMap(({ dir, task }) => openQueued(dir, false).map((q) => ({ issue: task.issue, title: task.title, ...q })));
 
   return { decisions };
+}
+
+/**
+ * `lth decisions --accept <task> <id>...`: the user accepts the proposals of these queued decisions.
+ * lathe records it alone: nothing reaches the task's session or its inbox, and the task stays where it is.
+ * Only the orchestrating session records it, never the task's own.
+ */
+export function acceptDecisions(cwd: string, issue: string, ids: string[]): Result {
+  const own = taskSessionOf(cwd);
+
+  if (own !== undefined)
+    return act(
+      `this is the session of task ${own}: only the orchestrating session records the user's acceptance of a queued decision`,
+      "leave it queued; the orchestrating session brings it to the user",
+    );
+
+  const dir = taskDir(repoIdentity(cwd).id, issue);
+
+  if (!readState(dir)) return act(`no task for ${issue}`, "the open queued decisions and their tasks: lth decisions");
+
+  if (ids.length === 0) return act("name the decisions the user accepts", `lth decisions --accept ${issue} <id>...`);
+
+  const open = openQueued(dir);
+  const unknown = ids.filter((id) => !open.some((q) => q.id === id));
+
+  if (unknown.length > 0)
+    return act(`task ${issue} has no open queued decision ${unknown.join(", ")}`, "the open ones and their ids: lth decisions");
+
+  answerQueued(dir, ids, "the proposal, accepted with lth decisions --accept", "accept");
+
+  return done({ accepted: open.filter((q) => ids.includes(q.id)), open: openQueued(dir, false) });
 }

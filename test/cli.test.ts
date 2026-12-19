@@ -451,3 +451,15 @@ test("config set refuses an approvals value lathe cannot use, and writes nothing
   assert.equal(lth(repo, env, "config", "get", "approvals").code, 3);
   assert.equal(lth(repo, env, "config", "set", "approvals", "policy").code, 0);
 });
+
+test("lth decisions --accept takes the task and the ids the user accepts; without --accept, no argument", (t) => {
+  const home = tempDir(t);
+  const env = isolatedEnv(home);
+  const repo = makeRepo(tempDir(t), env, "git@github.com:owner/repo.git");
+  const accept = lth(repo, env, "decisions", "--accept", "6", "abc", "def");
+
+  assert.equal(accept.code, 3, JSON.stringify(accept.json));
+  assert.match(accept.json.error!, /no task for 6/, "the ids reach the command");
+  assert.equal(lth(repo, env, "decisions", "abc").code, 1);
+  assert.deepEqual(lth(repo, env, "decisions").json.data, { decisions: [] });
+});

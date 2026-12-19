@@ -7,8 +7,7 @@ import { git, lth } from "./helpers.ts";
 import { BODY as CYCLE_BODY, built } from "./cycle.ts";
 import { call, cycle, issueOf, prBody } from "./harness.ts";
 import { ciState, shapeProblems } from "../src/deliver.ts";
-import { claude } from "../src/agent/claude.ts";
-import { sendTo } from "../src/orchestrate.ts";
+import { acceptDecisions } from "../src/decisions.ts";
 import { allowScanTime } from "../src/outbound.ts";
 import { appendEvent } from "../src/task.ts";
 
@@ -1125,21 +1124,11 @@ test("a task with a queued decision unanswered cannot be closed, and the refusal
   writeFileSync(join(c.dir(), "work.md"), readFileSync(join(c.dir(), "work.md"), "utf8").replace("[queue]", "[answered]"));
   assert.equal(c.close().code, 3, "the work file's text is not the user's answer");
 
-  // The user's answer, sent with lth work send naming the decision, is.
-  const file = join(c.home, "answer.md");
+  // The user's acceptance, recorded by lathe alone, is.
   const id = refused.data.queued[0].id;
 
-  writeFileSync(file, "Keep --all.\n");
-  assert.equal(
-    call(() => sendTo(() => c.mem.hub, claude, c.repo, "6", { file, ci: false, queued: ["0000"] })).code,
-    3,
-    "an id the task has not queued",
-  );
-
-  const sent = call(() => sendTo(() => c.mem.hub, claude, c.repo, "6", { file, ci: false, queued: [id] }));
-
-  assert.equal(sent.code, 0, JSON.stringify(sent));
-  assert.match(c.events(), new RegExp(`"event":"queued-answered","ids":\\["${id}"\\],"by":"send"`));
+  assert.match(refused.hint!, /lth decisions --accept 6 <id>/, "the refusal says how to accept");
+  assert.equal(call(() => acceptDecisions(c.repo, "6", [id])).code, 0);
   assert.equal(c.close().code, 0);
 });
 
