@@ -1,4 +1,4 @@
-import { queuedRefusal } from "./decisions.ts";
+import { openQueued, queuedRefusal } from "./decisions.ts";
 import { createHash } from "node:crypto";
 import { alignedGate } from "./judge.ts";
 import { type Lens, readReview } from "./review.ts";
@@ -308,7 +308,8 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
 
   if (approve !== undefined) return approveUnblock(dir, repo, issue, to, approve);
 
-  const queued = to === "done" ? queuedRefusal(dir, issue) : undefined;
+  // Every move records the queued decisions lathe has not seen yet; a move to done needs them answered.
+  const queued = to === "done" ? queuedRefusal(dir, issue) : (openQueued(dir), undefined);
 
   if (queued) return queued;
 

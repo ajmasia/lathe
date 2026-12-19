@@ -12,7 +12,7 @@ import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
 import type { Forge } from "./contract.ts";
 import { CI_ATTEMPTS, prChecks } from "./deliver.ts";
-import { taskDecisions } from "./decisions.ts";
+import { answerQueued, openQueued, taskDecisions } from "./decisions.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
@@ -299,7 +299,7 @@ export function milestonesOf(dir: string): { at: string; milestone: string; deta
 
 /** The task's queued decisions as milestones: the user hears of them without being asked yet (#142). */
 const queuedMilestones = (dir: string) =>
-  taskDecisions(dir).queued.map((q) => ({
+  openQueued(dir).map((q) => ({
     at: new Date().toISOString(),
     milestone: "queued",
     detail: `${q.doubt} — Proposal: ${q.proposal}`,
@@ -427,6 +427,8 @@ interface Message {
   text: string;
   failing?: string[];
   pr?: string;
+  /** With an answer to queued decisions: which, each with its doubt and proposal. */
+  queued?: { id: string; doubt: string; proposal: string }[];
   /** With a publication's result: its number, and its URL once published. */
   publication?: number;
   url?: string;
@@ -529,12 +531,29 @@ function ciFailure(forge: Forge, cwd: string, task: TaskState): { failing: strin
  * has ended is opened again, continuing its conversation, to read it; otherwise it is left in the inbox
  * (ADR 0018).
  */
-export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, issue: string, opts: { file?: string; ci: boolean }): Result {
+export function sendTo(
+  forge: () => Forge,
+  agent: AgentAdapter,
+  cwd: string,
+  issue: string,
+  opts: { file?: string; ci: boolean; queued?: string[] },
+): Result {
   const { dir, task } = taskOf(cwd, issue);
 
   if (task.state === "done") return act(`task ${issue} is done: its session is gone`, "nothing to send");
 
   if (!opts.ci && opts.file === undefined) throw new LthError("an answer needs its text", `lth work send ${issue} --file <f>`);
+
+  // The user's answer to queued decisions, named by id: lathe records it, never the task's session (#142).
+  const ids = opts.queued ?? [];
+  const open = ids.length > 0 ? openQueued(dir) : [];
+  const unknown = ids.filter((id) => !open.some((q) => q.id === id));
+
+  if (opts.ci && ids.length > 0)
+    throw new LthError("--queued goes with an answer, not a CI failure", `lth work send ${issue} --file <f> --queued <id>`);
+
+  if (unknown.length > 0)
+    return act(`task ${issue} has no open queued decision ${unknown.join(", ")}`, "the open ones and their ids: lth decisions");
 
   const text = opts.file !== undefined ? readFileSync(opts.file, "utf8") : "";
   // The forge only for a CI failure: an answer reaches a task whatever its tracker.
@@ -544,9 +563,19 @@ export function sendTo(forge: () => Forge, agent: AgentAdapter, cwd: string, iss
     return act(`task ${issue} is ${task.state}: a CI failure goes back to a task in review`, `lth resume ${issue}`);
 
   // Back to building from built too: a failure sent again before the fix was pushed finds it built.
-  const sent = post(agent, cwd, dir, task, { kind: ci ? "ci" : "answer", text, ...(ci ?? {}) }, () => {
-    if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
-  });
+  const answers = open.filter((q) => ids.includes(q.id));
+  const sent = post(
+    agent,
+    cwd,
+    dir,
+    task,
+    { kind: ci ? "ci" : "answer", text, ...(ci ?? {}), ...(answers.length > 0 ? { queued: answers } : {}) },
+    () => {
+      if (ci && ["built", "in_review"].includes(task.state)) moveTask(dir, "building");
+
+      answerQueued(dir, ids, `the user's, sent with lth work send: ${text.trim().split("\n")[0]}`, "send");
+    },
+  );
 
   return done({ ...sent, task: readState(dir) });
 }

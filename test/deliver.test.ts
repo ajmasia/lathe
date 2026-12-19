@@ -5,8 +5,10 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { git, lth } from "./helpers.ts";
 import { BODY as CYCLE_BODY, built } from "./cycle.ts";
-import { cycle, issueOf, prBody } from "./harness.ts";
+import { call, cycle, issueOf, prBody } from "./harness.ts";
 import { ciState, shapeProblems } from "../src/deliver.ts";
+import { claude } from "../src/agent/claude.ts";
+import { sendTo } from "../src/orchestrate.ts";
 import { allowScanTime } from "../src/outbound.ts";
 import { appendEvent } from "../src/task.ts";
 
@@ -1119,8 +1121,42 @@ test("a task with a queued decision unanswered cannot be closed, and the refusal
   assert.match(moved.error!, /Name the flag --all or --every\?/);
   assert.equal(c.state().state, "in_review");
 
+  // Only lathe marks it answered: the session's own [answered] still leaves it open.
   writeFileSync(join(c.dir(), "work.md"), readFileSync(join(c.dir(), "work.md"), "utf8").replace("[queue]", "[answered]"));
+  assert.equal(c.close().code, 3, "the work file's text is not the user's answer");
+
+  // The user's answer, sent with lth work send naming the decision, is.
+  const file = join(c.home, "answer.md");
+  const id = refused.data.queued[0].id;
+
+  writeFileSync(file, "Keep --all.\n");
+  assert.equal(
+    call(() => sendTo(() => c.mem.hub, claude, c.repo, "6", { file, ci: false, queued: ["0000"] })).code,
+    3,
+    "an id the task has not queued",
+  );
+
+  const sent = call(() => sendTo(() => c.mem.hub, claude, c.repo, "6", { file, ci: false, queued: [id] }));
+
+  assert.equal(sent.code, 0, JSON.stringify(sent));
+  assert.match(c.events(), new RegExp(`"event":"queued-answered","ids":\\["${id}"\\],"by":"send"`));
   assert.equal(c.close().code, 0);
+});
+
+test("a queued line changed to [answered] by the session is still named in the pull request's preview", (t) => {
+  const c = cycle(t);
+
+  c.ready();
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+  c.move("6", "built");
+  writeFileSync(join(c.dir(), "work.md"), readFileSync(join(c.dir(), "work.md"), "utf8").replace("[queue]", "[answered]"));
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.queued[0].doubt, "Name the flag --all or --every?");
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
+  assert.match(c.events(), /"event":"queued-answered","ids":\["[0-9a-f]+"\],"by":"preview"/);
 });
 
 test("a decision queued after the pull request opened is shown before it goes back to review, and its OK answers it", (t) => {

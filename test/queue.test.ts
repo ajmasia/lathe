@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerQueued, decisionsOf, listDecisions } from "../src/decisions.ts";
+import { answerQueued, decisionsOf, listDecisions, openQueued } from "../src/decisions.ts";
 import { done } from "../src/output.ts";
 import { startTask } from "../src/work.ts";
 import { call, cycle, issueOf, REPO_ID } from "./harness.ts";
@@ -72,7 +72,7 @@ test("a queued decision in a work file with CRLF line endings is answered too", 
 
   const [q] = decisionsOf(text).queued;
 
-  assert.deepEqual(answerQueued(dir, [q!.id], "accepted"), [q!.id]);
+  answerQueued(dir, [q!.id], "accepted", "preview");
   assert.match(readFileSync(file, "utf8"), /- \[answered\] Name the flag\? — Proposal: --all — Answer: accepted\r\n/);
 });
 
@@ -85,7 +85,13 @@ test("answering a queued decision marks it answered with the answer, and leaves 
 
   const [first, second] = decisionsOf(text).queued;
 
-  assert.deepEqual(answerQueued(dir, [first!.id], "the proposal, accepted in the preview"), [first!.id]);
+  answerQueued(dir, [first!.id], "the proposal, accepted in the preview", "preview");
+
+  assert.deepEqual(
+    openQueued(dir).map((q) => q.id),
+    [second!.id],
+    "lathe's record answers it",
+  );
 
   const after = readFileSync(file, "utf8");
 

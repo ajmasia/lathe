@@ -11,7 +11,7 @@ import { getValue, readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
-import { answerQueued, queuedRefusal, taskDecisions, type Queued } from "./decisions.ts";
+import { answerQueued, openQueued, queuedRefusal, type Queued } from "./decisions.ts";
 import { writeNote } from "./vault.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, publishComment, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
@@ -319,6 +319,7 @@ const acceptQueued = (dir: string, queued: Queued[]) =>
     dir,
     queued.map((q) => q.id),
     "the proposal, accepted in the pull request's preview",
+    "preview",
   );
 
 const QUEUED_ASK =
@@ -363,7 +364,7 @@ function adoptPr(
   const before = answeredBefore(dir, pr.number);
   const newUnverifiable = unverifiable.filter((c) => !before.unverifiable.has(c.criterion));
   const newDecisions = decisions.filter((d) => !before.decisions.has(d.id));
-  // A queued decision still in the work file was never answered: an answered one is marked so there.
+  // A queued decision open in lathe's record was never answered: the record holds every answer.
   const asked = newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0;
   const repo = repoIdentity(cwd).id;
   const hash = hashOf(
@@ -464,7 +465,7 @@ export function createPr(
   const unverifiable = gate.unverifiable.map((c) => ({ n: c.n, criterion: c.criterion, ...(c.why ? { why: c.why } : {}) }));
 
   // The doubts the task went on with, each with its proposal: the user's OK accepts them (#142).
-  const queued = taskDecisions(dir).queued;
+  const queued = openQueued(dir);
 
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),

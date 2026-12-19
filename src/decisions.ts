@@ -2,11 +2,16 @@
  * A task's decisions, from its work file's `## Decisions` (#142): a `[blocking]` one stops the task until
  * the user answers; a `[queue]` one with its proposal does not, the task goes on with the proposal and
  * the user answers it later, in `lth decisions` or in the pull request's preview.
+ *
+ * Only lathe answers a queued decision, and its event log is the record: every queued decision lathe
+ * has seen (`queued-seen`) and every answer the user gave (`queued-answered`, on the preview's OK or
+ * with `lth work send`). The work file's text is never the answer: a `[queue]` line the task's session
+ * changed or removed after lathe saw it is still open.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { act, type Result } from "./output.ts";
-import { headingLines, section, taskFiles } from "./task.ts";
+import { appendEvent, headingLines, section, taskFiles } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
 export interface Queued {
@@ -19,7 +24,7 @@ export interface Queued {
 export interface Decisions {
   /** The lines that stop the task, as written: `[blocking]`, or `[queue]` without a proposal. */
   blocking: string[];
-  /** The queued ones not answered yet, each with its proposal. */
+  /** The `[queue]` lines with their proposal, as the work file has them now. */
   queued: Queued[];
 }
 
@@ -78,42 +83,81 @@ const workOf = (dir: string) => (existsSync(taskFiles(dir).work) ? readFileSync(
 /** The decisions in a task's work file. */
 export const taskDecisions = (dir: string): Decisions => decisionsOf(workOf(dir));
 
+type Logged = { event?: string; decisions?: Queued[]; ids?: string[] };
+
+/** What the task's event log records of its queued decisions: those seen, and the ids answered. */
+function record(dir: string): { seen: Queued[]; answered: Set<string> } {
+  const file = taskFiles(dir).events;
+  const seen: Queued[] = [];
+  const answered = new Set<string>();
+
+  if (!existsSync(file)) return { seen, answered };
+
+  for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+    let e: Logged;
+
+    try {
+      e = JSON.parse(line) as Logged;
+    } catch {
+      continue;
+    }
+
+    if (e.event === "queued-seen") seen.push(...(e.decisions ?? []));
+
+    if (e.event === "queued-answered") (e.ids ?? []).forEach((id) => answered.add(id));
+  }
+
+  return { seen, answered };
+}
+
 /**
- * Marks queued decisions `[answered]` in the task's work file with the answer, by id; the rest of the
- * file is left as it is. Returns the ids it marked.
+ * The task's queued decisions the user has not answered: those its work file queues now and those
+ * lathe saw before, whatever the work file says of them since. With `note`, the ones seen for the
+ * first time are recorded, so a later change to their line cannot answer them.
  */
-export function answerQueued(dir: string, ids: string[], answer: string): string[] {
+export function openQueued(dir: string, note = true): Queued[] {
+  const { seen, answered } = record(dir);
+  const known = new Set(seen.map((q) => q.id));
+  const fresh = taskDecisions(dir).queued.filter((q) => !known.has(q.id));
+
+  if (note && fresh.length > 0) appendEvent(dir, { event: "queued-seen", decisions: fresh });
+
+  return [...seen, ...fresh].filter((q, i, all) => !answered.has(q.id) && all.findIndex((o) => o.id === q.id) === i);
+}
+
+/**
+ * Records the user's answer to queued decisions, by id (`by`: the preview's OK or `lth work send`), and
+ * marks their lines `[answered]` in the work file for whoever reads it; the rest of the file is left.
+ */
+export function answerQueued(dir: string, ids: string[], answer: string, by: "preview" | "send"): void {
+  if (ids.length === 0) return;
+
+  appendEvent(dir, { event: "queued-answered", ids, by });
+
   const file = taskFiles(dir).work;
   const work = workOf(dir);
-
-  if (work === "" || ids.length === 0) return [];
-
   const wanted = new Set(ids);
-  const marked: string[] = [];
   const lines = work.split("\n");
   const heading = headingLines(lines);
   const at = lines.findIndex((l, i) => heading[i] && l.trim().toLowerCase() === "## decisions");
 
-  if (at < 0) return [];
+  if (at < 0) return;
+
+  let marked = false;
 
   for (let i = at + 1; i < lines.length && !heading[i]; i++) {
     // A work file with CRLF endings keeps them: the line is read without its `\r`, and written with it.
     const cr = lines[i]!.endsWith("\r") ? "\r" : "";
     const line = lines[i]!.slice(0, lines[i]!.length - cr.length);
-
-    if (!QUEUE.test(line)) continue;
-
-    const queued = queuedOf(line);
+    const queued = QUEUE.test(line) ? queuedOf(line) : null;
 
     if (!queued || !wanted.has(queued.id)) continue;
 
     lines[i] = `${line.replace(/\[queue\]/i, "[answered]").trimEnd()} — Answer: ${answer}${cr}`;
-    marked.push(queued.id);
+    marked = true;
   }
 
-  if (marked.length > 0) writeFileSync(file, lines.join("\n"));
-
-  return marked;
+  if (marked) writeFileSync(file, lines.join("\n"));
 }
 
 /**
@@ -121,13 +165,14 @@ export function answerQueued(dir: string, ids: string[], answer: string): string
  * `lth work close` and a move to done alike; undefined when none is open.
  */
 export function queuedRefusal(dir: string, issue: string): Result | undefined {
-  const open = taskDecisions(dir).queued;
+  const open = openQueued(dir);
 
   if (open.length === 0) return undefined;
 
   return act(
     `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => `${q.doubt} (proposal: ${q.proposal})`).join("; ")}`,
-    "bring them to the user (lth decisions) and mark each answered in the task's work file, or send a different answer to its session with lth work send",
+    `bring them to the user (lth decisions), and send each answer, an acceptance too, with lth work send ${issue} --file <f> --queued <id>`,
+    { queued: open },
   );
 }
 
@@ -136,7 +181,7 @@ export function listDecisions(repoId: string): { decisions: (Queued & { issue: s
   const decisions = listTasks(repoId)
     .filter(({ task }) => task.state !== "done")
     .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }))
-    .flatMap(({ dir, task }) => taskDecisions(dir).queued.map((q) => ({ issue: task.issue, title: task.title, ...q })));
+    .flatMap(({ dir, task }) => openQueued(dir, false).map((q) => ({ issue: task.issue, title: task.title, ...q })));
 
   return { decisions };
 }
