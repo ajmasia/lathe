@@ -3,6 +3,7 @@ import { reviewGate } from "./review.ts";
 import { checkoutFor } from "./sessions.ts";
 import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { spawnSync } from "node:child_process";
+import { approvals } from "./approvals.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckRun, Forge, Tracker } from "./contract.ts";
@@ -821,6 +822,8 @@ export function closeTask(
   }
 
   let summary: "posted" | "already" | "none" = "none";
+  let summaryUrl: string | undefined;
+  let policy = false;
   // A tracker apart from the forge knows nothing of the pull request: the closing note links it.
   const file = tracker.name === forge.name || tracker.readOnly ? opts.file : withPrLink(dir, opts.file, pr.url);
 
@@ -832,13 +835,18 @@ export function closeTask(
     if (!hash) return preview;
 
     if (logged(dir, { event: "summary-posted", hash })) summary = "already";
-    else if (opts.approve === undefined) return { ...preview, hint: `after the user's OK: ${again} --approve ${hash}` };
     else {
-      const posted = publishComment(tracker, issue, file, opts.approve, cwd, home, ask);
+      // ADR 0023: with policy, a clean preview of a merged pull request's summary is its own approval.
+      policy = opts.approve === undefined && approvals(cwd) === "policy" && cleanPreview(preview.data);
+
+      if (opts.approve === undefined && !policy) return { ...preview, hint: `after the user's OK: ${again} --approve ${hash}` };
+
+      const posted = publishComment(tracker, issue, file, policy ? hash : opts.approve, cwd, home, ask);
 
       if (posted.code !== 0) return { ...posted, hint: `preview it again: ${again}` };
 
-      appendEvent(dir, { event: "summary-posted", hash });
+      summaryUrl = (posted.data as { url?: string } | undefined)?.url;
+      appendEvent(dir, { event: "summary-posted", hash, ...(policy ? { policy: true, url: summaryUrl } : {}) });
       summary = "posted";
     }
   }
@@ -877,5 +885,24 @@ export function closeTask(
     note,
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr,
+    ...(summaryUrl ? { summaryUrl } : {}),
+    ...(policy ? { byPolicy: true, told: "posted by the approval policy (ADR 0023) without a preview: tell the user what it posted" } : {}),
   });
+}
+
+/**
+ * Whether a comment's preview leaves nothing for the user to weigh: no warning (a scanner or a second review that
+ * did not run), no second review finding, and nobody it would notify.
+ */
+function cleanPreview(data: unknown): boolean {
+  const preview = (data ?? {}) as {
+    warning?: string;
+    review?: { ran: boolean; findings?: string[] };
+    notifies?: unknown;
+    mentionedInText?: unknown;
+  };
+
+  if (preview.warning || preview.notifies || preview.mentionedInText) return false;
+
+  return !preview.review || (preview.review.ran && (preview.review.findings ?? []).length === 0);
 }
