@@ -203,17 +203,26 @@ export function answerQueued(dir: string, ids: string[], answer: string, by: "pr
  * Why the task cannot end yet: a doubt it went on with is the user's to answer first (#142). For
  * `lth work close` and a move to done alike; undefined when none is open.
  */
-export function queuedRefusal(dir: string, issue: string): Result | undefined {
+export function queuedRefusal(dir: string, issue: string, merged = false): Result | undefined {
   const open = openQueued(dir);
 
   if (open.length === 0) return undefined;
 
   return act(
     `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => `${q.doubt} (proposal: ${q.proposal}${q.gone ? ", no longer in the work file" : ""})`).join("; ")}`,
-    `bring them to the user (lth decisions): record an acceptance with lth decisions --accept ${issue} <id>; a different answer goes to its session with lth work send ${issue} --file <f> --queued <id>`,
+    merged
+      ? mergedHint(issue)
+      : `bring them to the user (lth decisions): record an acceptance with lth decisions --accept ${issue} <id>; a different answer goes to its session with lth work send ${issue} --file <f> --queued <id>`,
     { queued: open },
   );
 }
+
+/**
+ * What to do with a queued decision once the task's pull request is merged: what was merged stays as it
+ * is, so a different answer becomes a follow-up issue, and the proposal is accepted for the task to close.
+ */
+export const mergedHint = (issue: string) =>
+  `the pull request is merged, and what was merged stays as it is: bring them to the user (lth decisions); a different answer becomes a follow-up issue with it (lth issue create, through its preview), then accept the proposal so the task can close: lth decisions --accept ${issue} <id>`;
 
 /** `lth decisions`: the queued decisions of every task not done, each with its task and proposal. Reads only. */
 export function listDecisions(repoId: string): { decisions: (Queued & { issue: string; title: string })[] } {

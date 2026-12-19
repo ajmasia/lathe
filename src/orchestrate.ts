@@ -12,7 +12,7 @@ import type { AgentAdapter } from "./agent/adapter.ts";
 import { getValue, readUserConfig } from "./config.ts";
 import type { Forge } from "./contract.ts";
 import { CI_ATTEMPTS, prChecks } from "./deliver.ts";
-import { answerQueued, openQueued, taskDecisions } from "./decisions.ts";
+import { answerQueued, mergedHint, openQueued, taskDecisions } from "./decisions.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
@@ -570,6 +570,10 @@ export function sendTo(
       `task ${issue} is ${task.state}: a different answer to a queued decision sends it back to building, which it cannot reach now`,
       `solve what blocks it first (lth resume ${issue}), then send the answer`,
     );
+
+  // Once merged, what was merged stays as it is: a different answer becomes a follow-up issue (#142).
+  if (ids.length > 0 && forge().pullRequest(task.branch)?.state === "merged")
+    return act(`task ${issue}'s pull request is merged: a different answer cannot send it back to building`, mergedHint(issue));
 
   const answers = open.filter((q) => ids.includes(q.id));
   // The answer says itself which doubts it answers and what follows: a subagent is continued with this same text.

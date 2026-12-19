@@ -1240,3 +1240,28 @@ test("a queued decision answered outside the preview after the pull request open
   c.review("security");
   assert.equal(c.pr().code, 0);
 });
+
+test("once the pull request is merged, a different answer to a queued decision is refused and a follow-up issue proposed", (t) => {
+  const c = inReview(t);
+
+  c.merge();
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+
+  const refused = c.close();
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.hint!, /merged.*lth issue create.*lth decisions --accept 6 <id>/s, "close proposes the follow-up too");
+
+  const [q] = openQueued(c.dir());
+  const file = join(c.home, "answer.md");
+
+  writeFileSync(file, "Keep the old output.\n");
+
+  const sent = call(() => sendTo(() => c.mem.hub, claude, c.repo, "6", { file, ci: false, queued: [q!.id] }));
+
+  assert.equal(sent.code, 3, JSON.stringify(sent));
+  assert.match(sent.error!, /merged/);
+  assert.match(sent.hint!, /lth issue create.*lth decisions --accept 6 /s);
+  assert.equal(openQueued(c.dir()).length, 1, "nothing recorded");
+  assert.equal(c.state().state, "in_review", "what was merged stays as it is");
+});

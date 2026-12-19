@@ -876,11 +876,10 @@ export function closeTask(
   ask: Ask,
 ): Result {
   const { dir, task } = currentTask(cwd, issue);
-  const open = queuedRefusal(dir, issue);
+  const pr = forge.pullRequest(task.branch);
+  const open = queuedRefusal(dir, issue, pr?.state === "merged");
 
   if (open) return open;
-
-  const pr = forge.pullRequest(task.branch);
 
   if (!pr || pr.state !== "merged") {
     return act(
