@@ -332,5 +332,6 @@ test("after a merge, the deliver and orchestrate skills run lth install with pol
     assert.match(after, /`lth install`/, `${name} installs after the merge`);
     assert.match(after, /`policy`[^.]*(run it|go ahead)/, `${name} runs it with policy`);
     assert.match(after, /`all`[^.]*ask first/, `${name} asks first with all`);
+    assert.match(text.slice(text.indexOf("## Rules")), /`policy`/, `${name}'s rules leave room for what the policy lets go ahead`);
   }
 });

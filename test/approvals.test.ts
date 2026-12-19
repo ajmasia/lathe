@@ -38,13 +38,15 @@ function closing(t: T, setting?: string) {
   return { ...c, file, merge, close };
 }
 
-test("approvals is all or policy: any other value, or a key under it, is refused when set", () => {
-  assert.equal(approvalsSetProblem("approvals", "all"), undefined);
-  assert.equal(approvalsSetProblem("approvals", "policy"), undefined);
-  assert.ok(approvalsSetProblem("approvals", "some"));
-  assert.ok(approvalsSetProblem("approvals", "Policy"));
-  assert.ok(approvalsSetProblem("approvals.close", "policy"));
-  assert.equal(approvalsSetProblem("tracker.kind", "github"), undefined);
+test("approvals is all or policy, per repo: any other value, a key under it, or one on this machine is refused when set", () => {
+  assert.equal(approvalsSetProblem(false, "approvals", "all"), undefined);
+  assert.equal(approvalsSetProblem(false, "approvals", "policy"), undefined);
+  assert.ok(approvalsSetProblem(false, "approvals", "some"));
+  assert.ok(approvalsSetProblem(false, "approvals", "Policy"));
+  assert.ok(approvalsSetProblem(false, "approvals.close", "policy"));
+  assert.equal(approvalsSetProblem(false, "tracker.kind", "github"), undefined);
+  assert.ok(approvalsSetProblem(true, "approvals", "policy"), "there is no setting on this machine: it would never be read");
+  assert.equal(approvalsSetProblem(true, "vault", "notes"), undefined);
 });
 
 test("approvals is all when unset, refused when the config holds another value, and doctor shows which", (t) => {

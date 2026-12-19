@@ -12,8 +12,11 @@ const WHAT: Record<Approvals, string> = {
   policy: "lathe posts a merged pull request's closing summary and installs from the base after a merge, then reports them",
 };
 
-/** Why `lth config set <key> <value>` cannot set approvals so, or nothing when it can. */
-export function approvalsSetProblem(key: string, value: string): string | undefined {
+/** Why `lth config [--user] set <key> <value>` cannot set approvals so, or nothing when it can. */
+export function approvalsSetProblem(user: boolean, key: string, value: string): string | undefined {
+  if (user && (key === "approvals" || key.startsWith("approvals.")))
+    return "approvals is a repo setting only: one on this machine would never be read";
+
   if (key.startsWith("approvals.")) return `${key} would turn approvals into a map lathe cannot use: set approvals itself`;
 
   if (key !== "approvals" || SETTINGS.includes(value as Approvals)) return undefined;
