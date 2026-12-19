@@ -343,7 +343,7 @@ const commands: Command[] = [
   },
   {
     name: "decisions",
-    usage: "lth decisions | lth decisions --accept <issue> <id>...",
+    usage: "lth decisions [--accept <issue> <id>...]",
     summary:
       "the queued decisions of every task not done, each with its id, its task and the proposal it goes on with, to bring the user together (reads only); --accept records the user's acceptance of a task's queued decisions, by id, and sends nothing to its session",
     values: ["accept"],
