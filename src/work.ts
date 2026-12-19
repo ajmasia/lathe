@@ -79,6 +79,34 @@ function fromRef(cwd: string, base: string): string {
  * branch from the base, and the issue moved to in progress. Starting a task again keeps what is there
  * and switches back to its branch.
  */
+/**
+ * The issue's open blockers, each with the branch of its task when one is under way; blockers that
+ * cannot be read stop nothing, and are said.
+ */
+function openBlockers(
+  tracker: Tracker,
+  repoId: string,
+  issue: string,
+): { blockers: { id: string; branch: string | null }[]; warning?: string } {
+  try {
+    const blockers = tracker
+      .relations(issue)
+      .blockers.filter((b) => b.state === "open")
+      .map((b) => {
+        const task = readState(taskDir(repoId, b.id));
+
+        return { id: b.id, branch: task && task.state !== "done" ? task.branch : null };
+      });
+
+    return { blockers };
+  } catch (e) {
+    return {
+      blockers: [],
+      warning: `its blockers could not be read (${e instanceof Error ? e.message : String(e)}): started without checking them`,
+    };
+  }
+}
+
 export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string, inWorktree = false, apart = false): Result {
   const { id } = repoIdentity(cwd);
   const dir = taskDir(id, issue);
@@ -155,6 +183,22 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     );
   }
 
+  const blocking = after === undefined && !apart ? openBlockers(tracker, id, issue) : { blockers: [] };
+
+  if (blocking.blockers.length > 0) {
+    const ways = blocking.blockers.map((b) =>
+      b.branch === null
+        ? `finish ${b.id} first`
+        : `stack it on ${b.id}: lth work start ${issue} --after ${b.id}${inWorktree ? " --worktree" : ""}`,
+    );
+
+    return act(
+      `open issues block this one (${blocking.blockers.map((b) => b.id).join(", ")})`,
+      `${ways.join("; ")}; or start it apart: lth work start ${issue} --apart${inWorktree ? " --worktree" : ""}`,
+      { blockers: blocking.blockers },
+    );
+  }
+
   const branch = inWorktree ? "worktree" : switchTo(cwd, state.branch, base);
 
   writeState(dir, state);
@@ -165,9 +209,11 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
 
   const setup = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
 
-  const warnings = [moveIssue(tracker, dir, readState(dir)!), setup === "worktree" || setup === undefined ? undefined : setup].filter(
-    Boolean,
-  );
+  const warnings = [
+    blocking.warning,
+    moveIssue(tracker, dir, readState(dir)!),
+    setup === "worktree" || setup === undefined ? undefined : setup,
+  ].filter(Boolean);
   const task = readState(dir)!;
 
   return done({
