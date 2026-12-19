@@ -74,6 +74,9 @@ test("the grill raises splitting and hands over to the split skill, which writes
   assert.match(split, /`mentionedInText`/);
   // A parent already split goes on from there; a parent already started is never opened or built (C5-1, C5-2).
   assert.match(split, /Never post a second spec/);
+  // Only children the user's spec names are the split's; others are named and left alone (C8-1, S6-1).
+  assert.match(split, /its children are only the ones that spec names/);
+  assert.match(split, /not the split's: name\s+it to the user and leave it alone/);
   // A resumed split still records the blockers between its children (C7-1).
   assert.match(split, /always through steps 3\.2 and 3\.3 for the children that exist/);
   assert.match(split, /its session is not opened and nothing is installed\s+or built for it/);
