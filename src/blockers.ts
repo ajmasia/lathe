@@ -3,7 +3,7 @@ import { recordEvent } from "./events.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, quoted } from "./publish.ts";
-import { withBlockedLine } from "./relations.ts";
+import { blockedLines, withBlockedLine } from "./relations.ts";
 
 /**
  * An issue's blockers, parent and children (#147): read beside the issue, recorded directly, as labels
@@ -51,7 +51,16 @@ export function blockIssue(tracker: Tracker, id: string, by: string[], remove: s
       by.reduce((body, b) => withBlockedLine(body, b, false), before),
     );
 
-    return { before, after, hash: hashOf(tracker.name, repo, id, `block\0${after}`) };
+    // Only the lines that change are shown: the rest of the body may be someone else's text, never
+    // handed to the agent unscreened. The hash still covers the whole body.
+    const was = blockedLines(before);
+    const now = blockedLines(after);
+    const change = {
+      added: now.filter((b) => !was.includes(b)).map((b) => `Blocked by #${b}`),
+      removed: was.filter((b) => !now.includes(b)).map((b) => `Blocked by #${b}`),
+    };
+
+    return { before, after, change, hash: hashOf(tracker.name, repo, id, `block\0${after}`) };
   };
 
   if (approve === undefined) {
@@ -59,25 +68,25 @@ export function blockIssue(tracker: Tracker, id: string, by: string[], remove: s
 
     if (!inBody) return done({ tracker: tracker.name, issue: id, ...relationsOf(tracker, id) });
 
-    const { before, after, hash } = lines();
+    const { before, after, change, hash } = lines();
 
     if (after === before) return done({ tracker: tracker.name, issue: id, ...relationsOf(tracker, id) });
 
     return act(
-      `${tracker.name} keeps blockers here only as Blocked by lines in the body: preview: show this exact body to the user and change it only after their OK`,
+      `${tracker.name} keeps blockers here only as Blocked by lines in the body: preview: show the user these lines, added at the end of the body or taken out of it, and change it only after their OK`,
       `after the user's OK: ${again} --approve ${hash}`,
-      { tracker: tracker.name, repo, issue: id, text: after, hash },
+      { tracker: tracker.name, repo, issue: id, ...change, hash },
     );
   }
 
-  const { before, after, hash } = lines();
+  const { before, after, change, hash } = lines();
 
   if (approve !== hash)
     return act("the body, issue, tracker or repo differs from its preview, so nothing was changed", `preview it again: ${again}`, {
       tracker: tracker.name,
       repo,
       issue: id,
-      text: after,
+      ...change,
       hash,
     });
 

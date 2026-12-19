@@ -60,7 +60,9 @@ test("where the tracker keeps blockers only in the body, the body with the line 
   const preview = call(() => blockIssue(mem.hub, "6", ["8"], [], undefined, cwd));
 
   assert.equal(preview.code, 3);
-  assert.equal(preview.data.text, `${before}\n\nBlocked by #8`);
+  assert.deepEqual([preview.data.added, preview.data.removed], [["Blocked by #8"], []]);
+  // The rest of the body may be someone else's: never handed back unscreened.
+  assert.doesNotMatch(JSON.stringify(preview.data), /## What/);
   assert.equal(mem.store.get("6")!.body, before, "nothing changed before the OK");
   assert.equal(call(() => blockIssue(mem.hub, "6", ["8"], [], "0".repeat(64), cwd)).code, 3, "a wrong hash changes nothing");
   assert.equal(mem.store.get("6")!.body, before);
@@ -72,7 +74,7 @@ test("where the tracker keeps blockers only in the body, the body with the line 
 
   const removed = call(() => blockIssue(mem.hub, "6", [], ["8"], undefined, cwd));
 
-  assert.equal(removed.data.text, before);
+  assert.deepEqual([removed.data.added, removed.data.removed], [[], ["Blocked by #8"]]);
   call(() => blockIssue(mem.hub, "6", [], ["8"], removed.data.hash, cwd));
   assert.equal(mem.store.get("6")!.body, before);
 });
