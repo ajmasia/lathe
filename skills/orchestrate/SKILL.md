@@ -115,4 +115,4 @@ That frees a place for the next task the user names.
 - Start a task only on the user's word; never more than the limit.
 - The user talks only to this session: the grill, every preview and every decision happen here, and
   each answer is taken back to the task.
-- Never merge, never push the base branch, never publish without the user's OK.
+- Never merge, never push the base branch, never publish without the user's OK (but what `policy` lets go ahead after a merge, then reported).

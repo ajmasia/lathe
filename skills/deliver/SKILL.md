@@ -86,4 +86,5 @@ if it has one; one lth itself runs in is left, and the answer says so.
 ## Rules
 
 - Never merge, never push the base branch, never force-push without the user's yes.
-- Never publish anything that did not go through its preview and the user's OK.
+- Never publish anything that did not go through its preview and the user's OK, but what `policy` lets go
+  ahead after a merge (section 4, ADR 0023), which you report.
