@@ -3,11 +3,14 @@
  * way of its own to record it (GitHub without its dependencies API).
  */
 
-const LINE = /^Blocked by #(\d+)[ \t]*$/gm;
+const LINE = /^Blocked by #([1-9]\d*)[ \t]*$/gm;
 
-/** The issues the body's lines name as blockers, once each, in order. */
+/** The most lines read from one body: each costs a request, and the body may be anyone's. */
+const MOST = 50;
+
+/** The issues the body's lines name as blockers, once each, in order, at most MOST of them. */
 export function blockedLines(body: string): string[] {
-  return [...new Set([...body.matchAll(LINE)].map((m) => m[1]!))];
+  return [...new Set([...body.matchAll(LINE)].map((m) => m[1]!))].slice(0, MOST);
 }
 
 /** The body with the line for `blocker` added at its end, or every line for it taken away. */

@@ -88,7 +88,7 @@ test("lth issue parent sets a parent and removes only the one it has", (t) => {
   const wrong = call(() => parentIssue(mem.hub, "6", undefined, ["7"]));
 
   assert.equal(wrong.code, 3);
-  assert.match(wrong.hint ?? "", /--remove 8/);
+  assert.match(wrong.hint ?? "", /--remove '8'/);
   assert.equal(mem.parentOf["6"], "8");
   assert.equal(call(() => parentIssue(mem.hub, "6", undefined, ["8"])).data.relations.parent, null);
 });
@@ -129,4 +129,21 @@ test("a Blocked by line is found and taken away whatever the body's line endings
   assert.deepEqual(blockedLines(crlf), ["8", "9"]);
   assert.deepEqual(blockedLines(withBlockedLine(crlf, "8", true)), ["9"]);
   assert.equal(withBlockedLine("What\n\nBlocked by #8", "8", true), "What");
+  // Not an issue number: not a line, never a failed read.
+  assert.deepEqual(blockedLines("Blocked by #0\nBlocked by #08\nBlocked by #9"), ["9"]);
+  // Anyone's body sets how many requests a read makes: at most 50.
+  assert.equal(blockedLines(Array.from({ length: 80 }, (_, i) => `Blocked by #${i + 1}`).join("\n")).length, 50);
+});
+
+test("lth issue create refuses a blocker or a parent the tracker does not have, before the preview", (t) => {
+  const { home, cwd, mem, body } = setup(t);
+
+  for (const links of [{ blockedBy: ["#8"] }, { parent: "99" }]) {
+    const r = call(() =>
+      publishIssue(mem.hub, { title: "A follow-up", file: body, labels: [], ...links }, undefined, cwd, home, subagent(claude)),
+    );
+
+    assert.equal(r.code, 3, JSON.stringify(links));
+    assert.equal(r.data?.hash, undefined);
+  }
 });

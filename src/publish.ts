@@ -355,6 +355,20 @@ export function publishIssue(
     return act(`This issue would publish ${list}`, RECOVER);
   }
 
+  // Each blocker and the parent must be an issue the tracker has, before anything is shown or approved.
+  if (!before) {
+    for (const link of [...blockedBy, ...(parent === undefined ? [] : [parent])]) {
+      try {
+        tracker.fetchIssue(link);
+      } catch (e) {
+        return act(
+          `${JSON.stringify(link)} is not an issue of ${tracker.name}: ${e instanceof Error ? e.message : String(e)}`,
+          "name each blocker and the parent by an issue the tracker has, such as 8",
+        );
+      }
+    }
+  }
+
   // An issue already created keeps its labels: one renamed since must not hide that it exists.
   const known = labels.length > 0 && !before ? tracker.labels() : labels;
   // GitHub names labels without case: `Bug` is the repo's `bug`, and the issue gets the repo's own name.
@@ -473,7 +487,7 @@ function linkCreated(tracker: Tracker, id: string, text: string, blockedBy: stri
       if (tracker.block(id, b, false) === "body") inBody.push(b);
     } catch (e) {
       notes.push(
-        `created, but not marked as blocked by ${b} (${e instanceof Error ? e.message : String(e)}): lth issue block ${id} --by ${b}`,
+        `created, but not marked as blocked by ${b} (${e instanceof Error ? e.message : String(e)}): lth issue block ${quoted(id)} --by ${quoted(b)}`,
       );
     }
   }
@@ -483,7 +497,7 @@ function linkCreated(tracker: Tracker, id: string, text: string, blockedBy: stri
       tracker.editIssue(id, { body: inBody.reduce((body, b) => withBlockedLine(body, b, false), text) });
     } catch (e) {
       notes.push(
-        `created, but its Blocked by lines were not written (${e instanceof Error ? e.message : String(e)}): lth issue block ${id}${inBody.map((b) => ` --by ${b}`).join("")}`,
+        `created, but its Blocked by lines were not written (${e instanceof Error ? e.message : String(e)}): lth issue block ${quoted(id)}${inBody.map((b) => ` --by ${quoted(b)}`).join("")}`,
       );
     }
   }
@@ -493,7 +507,7 @@ function linkCreated(tracker: Tracker, id: string, text: string, blockedBy: stri
       tracker.setParent(id, parent);
     } catch (e) {
       notes.push(
-        `created, but not made a child of ${parent} (${e instanceof Error ? e.message : String(e)}): lth issue parent ${id} --to ${parent}`,
+        `created, but not made a child of ${parent} (${e instanceof Error ? e.message : String(e)}): lth issue parent ${quoted(id)} --to ${quoted(parent)}`,
       );
     }
   }

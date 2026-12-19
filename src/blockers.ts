@@ -125,7 +125,7 @@ export function parentIssue(tracker: Tracker, id: string, to: string | undefined
   if (now !== remove[0])
     return act(
       `issue ${id}'s parent is ${now ?? "none"}, not ${remove[0]}`,
-      now === null ? "it has no parent to remove" : `lth issue parent ${id} --remove ${now}`,
+      now === null ? "it has no parent to remove" : `lth issue parent ${quoted(id)} --remove ${quoted(now)}`,
     );
 
   tracker.setParent(id, null);
