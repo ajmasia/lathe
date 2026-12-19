@@ -355,14 +355,14 @@ export function publishIssue(
     return act(`This issue would publish ${list}`, RECOVER);
   }
 
-  // Each blocker and the parent must be an issue the tracker has, before anything is shown or approved.
+  // Each blocker and the parent must be an issue the tracker can link, before anything is shown or approved.
   if (!before) {
     for (const link of [...blockedBy, ...(parent === undefined ? [] : [parent])]) {
       try {
-        tracker.fetchIssue(link);
+        tracker.relations(link);
       } catch (e) {
         return act(
-          `${JSON.stringify(link)} is not an issue of ${tracker.name}: ${e instanceof Error ? e.message : String(e)}`,
+          `${JSON.stringify(link)} cannot be linked on ${tracker.name}: ${e instanceof Error ? e.message : String(e)}`,
           "name each blocker and the parent by an issue the tracker has, such as 8",
         );
       }

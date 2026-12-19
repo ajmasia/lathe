@@ -683,6 +683,7 @@ test("clickup: a blocker, parent or subtask in another list, or one the token ca
   const outside = (e: unknown) => e instanceof LthError && e.code === 3 && /not in the repo's ClickUp list/.test(e.message);
 
   assert.throws(() => tracker.block("PD-9", "PD-8", false), outside);
+  assert.throws(() => tracker.relations("PD-8"), outside, "what lth issue create checks before its preview");
   assert.throws(() => tracker.setParent("PD-9", "PD-8"), outside);
 });
 

@@ -156,6 +156,8 @@ export function memHub(
       milestoneOf[id] = milestone;
     },
     relations(id) {
+      issue(id);
+
       const ids = repo.noDependencies ? blockedLines(issue(id).body) : (blockedBy[id] ?? []);
 
       return {

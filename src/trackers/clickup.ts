@@ -513,6 +513,10 @@ export function clickupTracker({
     /** The task's dependencies it waits on, its parent and its subtasks, each by the id lathe gives tasks. */
     relations(id) {
       const t = call("GET", withQuery(task(id), "include_subtasks=true")) as Record<string, unknown>;
+
+      // A task elsewhere has no relations here: it is refused, as recording one with it is.
+      inTheList(t, id);
+
       const self = String(t.id);
       const waitsOn = ((t.dependencies as { task_id?: unknown; depends_on?: unknown }[] | undefined) ?? [])
         .filter((d) => String(d.task_id) === self)
