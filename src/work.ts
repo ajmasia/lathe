@@ -185,7 +185,18 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
   }
 
   // Stacked on one, that one blocks it no longer; the others still do.
-  const blocking = apart ? { blockers: [] } : openBlockers(tracker, id, issue, after);
+  const found = openBlockers(tracker, id, issue, after);
+  // Started apart, as asked: its open blockers are said, never a stop, whichever stop it was asked for.
+  const blocking = apart
+    ? {
+        blockers: [],
+        warning:
+          found.warning ??
+          (found.blockers.length > 0
+            ? `started apart while open issues block it (${found.blockers.map((b) => b.id).join(", ")})`
+            : undefined),
+      }
+    : found;
 
   if (blocking.blockers.length > 0) {
     const ways = blocking.blockers.map((b) =>

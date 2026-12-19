@@ -191,6 +191,18 @@ test("starting a task with an open blocker stops before making anything, proposi
   assert.equal(stacked.data.task.base, "feat/6-task-6");
 });
 
+test("a task started apart starts with its open blockers named in a warning", (t) => {
+  const { mem, start } = setup(t);
+
+  start("6", { worktree: true });
+  mem.hub.block("7", "8", false);
+
+  const r = start("7", { worktree: true, apart: true });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.match(r.data.warning ?? "", /open issues block it \(8\)/);
+});
+
 test("a closed blocker blocks nothing", (t) => {
   const { mem, start } = setup(t);
 
