@@ -32,6 +32,13 @@ test("a queued decision with its proposal does not block; a blocking one, or one
   assert.equal(d.queued[0]!.proposal, "--all, as git does");
 });
 
+test("a doubt that itself says proposal: is split at the line's last Proposal:", () => {
+  const [q] = decisionsOf(work("- [queue] Should the API take a proposal: field? — Proposal: no")).queued;
+
+  assert.equal(q!.doubt, "Should the API take a proposal: field?");
+  assert.equal(q!.proposal, "no");
+});
+
 test("answering a queued decision marks it answered with the answer, and leaves the rest of the work file", (t) => {
   const dir = tempDir(t);
   const file = join(dir, "work.md");

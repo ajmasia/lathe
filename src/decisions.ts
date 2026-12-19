@@ -24,7 +24,8 @@ export interface Decisions {
 
 const QUEUE = /^\s*[-*]?\s*\[queue\]\s*/i;
 
-const PROPOSAL = /\bProposal:\s*/i;
+/** The doubt, then its proposal after the line's last `Proposal:`: a doubt may say the word itself. */
+const PROPOSAL = /^(.*)\bProposal:\s*(.*)$/i;
 
 const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
 
@@ -32,23 +33,12 @@ const bare = (line: string) => line.replace(/^\s*[-*]\s*/, "").trim();
 
 /** A `[queue]` line split into its doubt and its proposal; null when it has no proposal. */
 function queuedOf(line: string): Queued | null {
-  const rest = line.replace(QUEUE, "");
-  const at = rest.search(PROPOSAL);
+  const split = PROPOSAL.exec(line.replace(QUEUE, ""));
+  const proposal = split?.[2]?.trim() ?? "";
 
-  if (at < 0) return null;
+  if (!split || proposal === "") return null;
 
-  const proposal = rest.slice(at).replace(PROPOSAL, "").trim();
-
-  if (proposal === "") return null;
-
-  return {
-    id: digest(bare(line)),
-    doubt: rest
-      .slice(0, at)
-      .replace(/[\s—–-]+$/, "")
-      .trim(),
-    proposal,
-  };
+  return { id: digest(bare(line)), doubt: split[1]!.replace(/[\s—–-]+$/, "").trim(), proposal };
 }
 
 /** The decisions of a work file's text. */
