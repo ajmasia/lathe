@@ -21,6 +21,8 @@ export interface Queued {
   id: string;
   doubt: string;
   proposal: string;
+  /** Seen by lathe, but its line is no longer in the work file: the session changed or removed it. */
+  gone?: true;
 }
 
 export interface Decisions {
@@ -121,11 +123,16 @@ function record(dir: string): { seen: Queued[]; answered: Set<string> } {
 export function openQueued(dir: string, note = true): Queued[] {
   const { seen, answered } = record(dir);
   const known = new Set(seen.map((q) => q.id));
-  const fresh = taskDecisions(dir).queued.filter((q) => !known.has(q.id));
+  const current = taskDecisions(dir).queued;
+  const now = new Set(current.map((q) => q.id));
+  const fresh = current.filter((q) => !known.has(q.id));
 
   if (note && fresh.length > 0) appendEvent(dir, { event: "queued-seen", decisions: fresh });
 
-  return [...seen, ...fresh].filter((q, i, all) => !answered.has(q.id) && all.findIndex((o) => o.id === q.id) === i);
+  // One the session rewrote or removed stays open, said so: the user sees which the work no longer follows.
+  return [...seen, ...fresh]
+    .filter((q, i, all) => !answered.has(q.id) && all.findIndex((o) => o.id === q.id) === i)
+    .map(({ id, doubt, proposal }) => ({ id, doubt, proposal, ...(now.has(id) ? {} : { gone: true as const }) }));
 }
 
 /**
@@ -174,7 +181,7 @@ export function queuedRefusal(dir: string, issue: string): Result | undefined {
   if (open.length === 0) return undefined;
 
   return act(
-    `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => `${q.doubt} (proposal: ${q.proposal})`).join("; ")}`,
+    `task ${issue} has ${open.length} queued decision(s) not answered: ${open.map((q) => `${q.doubt} (proposal: ${q.proposal}${q.gone ? ", no longer in the work file" : ""})`).join("; ")}`,
     `bring them to the user (lth decisions): record an acceptance with lth decisions --accept ${issue} <id>; a different answer goes to its session with lth work send ${issue} --file <f> --queued <id>`,
     { queued: open },
   );

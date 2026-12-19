@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { acceptDecisions, answerQueued, decisionsOf, listDecisions, openQueued } from "../src/decisions.ts";
+import { acceptDecisions, answerQueued, decisionsOf, listDecisions, openQueued, queuedRefusal } from "../src/decisions.ts";
 import { done } from "../src/output.ts";
 import { startTask } from "../src/work.ts";
 import { call, cycle, issueOf, REPO_ID } from "./harness.ts";
@@ -170,4 +170,24 @@ test("lth decisions --accept records the acceptance alone: nothing reaches the t
   assert.match(readFileSync(join(c.dir(), "work.md"), "utf8"), /\[answered\] Name the flag\?/);
   assert.equal(existsSync(join(c.dir(), "inbox.jsonl")), false, "nothing sent to its session");
   assert.equal(c.state().state, "building", "and the task stays where it was");
+});
+
+test("a queued decision lathe saw whose line the session rewrote stays open, marked as no longer in the work file", (t) => {
+  const dir = tempDir(t);
+  const file = join(dir, "work.md");
+
+  writeFileSync(file, work("- [queue] Name the flag? — Proposal: --all"));
+  openQueued(dir);
+  writeFileSync(file, work("- [queue] Name the flag? — Proposal: --every"));
+
+  const open = openQueued(dir);
+
+  assert.deepEqual(
+    open.map((q) => [q.proposal, q.gone === true]),
+    [
+      ["--all", true],
+      ["--every", false],
+    ],
+  );
+  assert.match(queuedRefusal(dir, "6")!.error!, /--all, no longer in the work file/);
 });
