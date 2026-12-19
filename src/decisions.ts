@@ -91,15 +91,19 @@ const workOf = (dir: string) => (existsSync(taskFiles(dir).work) ? readFileSync(
 /** The decisions in a task's work file. */
 export const taskDecisions = (dir: string): Decisions => decisionsOf(workOf(dir));
 
-type Logged = { event?: string; decisions?: Queued[]; ids?: string[] };
+type Logged = { at?: string; event?: string; decisions?: Queued[]; ids?: string[]; by?: string };
 
-/** What the task's event log records of its queued decisions: those seen, and the ids answered. */
-function record(dir: string): { seen: Queued[]; answered: Set<string> } {
+/** A queued decision the user answered, with how (the preview's OK, `accept` or `send`) and when. */
+export type Answered = Queued & { by: string; at: string };
+
+/** What the task's event log records of its queued decisions: those seen, and each answer given. */
+function record(dir: string): { seen: Queued[]; answered: Set<string>; answers: { id: string; by: string; at: string }[] } {
   const file = taskFiles(dir).events;
   const seen: Queued[] = [];
   const answered = new Set<string>();
+  const answers: { id: string; by: string; at: string }[] = [];
 
-  if (!existsSync(file)) return { seen, answered };
+  if (!existsSync(file)) return { seen, answered, answers };
 
   for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
     let e: Logged;
@@ -112,10 +116,28 @@ function record(dir: string): { seen: Queued[]; answered: Set<string> } {
 
     if (e.event === "queued-seen") seen.push(...(e.decisions ?? []));
 
-    if (e.event === "queued-answered") (e.ids ?? []).forEach((id) => answered.add(id));
+    if (e.event === "queued-answered")
+      for (const id of e.ids ?? []) {
+        answered.add(id);
+        answers.push({ id, by: String(e.by), at: String(e.at) });
+      }
   }
 
-  return { seen, answered };
+  return { seen, answered, answers };
+}
+
+/**
+ * The task's queued decisions already answered, each with how and when, in the order answered: the
+ * pull request's preview lists them, so an answer recorded outside it still reaches the user (#142).
+ */
+export function answeredQueued(dir: string): Answered[] {
+  const { seen, answers } = record(dir);
+
+  return answers.flatMap((a) => {
+    const q = seen.find((s) => s.id === a.id);
+
+    return q ? [{ id: q.id, doubt: q.doubt, proposal: q.proposal, by: a.by, at: a.at }] : [];
+  });
 }
 
 /**

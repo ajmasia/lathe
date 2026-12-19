@@ -8,7 +8,7 @@ import { BODY as CYCLE_BODY, built } from "./cycle.ts";
 import { call, cycle, issueOf, prBody } from "./harness.ts";
 import { ciState, shapeProblems } from "../src/deliver.ts";
 import { claude } from "../src/agent/claude.ts";
-import { acceptDecisions } from "../src/decisions.ts";
+import { acceptDecisions, openQueued } from "../src/decisions.ts";
 import { sendTo } from "../src/orchestrate.ts";
 import { allowScanTime } from "../src/outbound.ts";
 import { appendEvent } from "../src/task.ts";
@@ -1185,4 +1185,58 @@ test("a different answer to a queued decision once the branch is pushed takes th
   assert.equal(sent.code, 0, JSON.stringify(sent));
   assert.equal(c.state().state, "building");
   assert.equal(c.move("6", "built").code, 0, "and on to built once changed");
+});
+
+test("the pull request's preview lists the queued decisions answered outside it too, each with how and when", (t) => {
+  const c = cycle(t);
+
+  c.ready();
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+
+  const [q] = c.pr().data.queued;
+
+  assert.equal(call(() => acceptDecisions(c.repo, "6", [q.id])).code, 0);
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.equal(preview.data.queued, undefined, "none open");
+  assert.deepEqual(
+    preview.data.answered.map((a: { id: string; doubt: string; by: string }) => [a.id, a.doubt, a.by]),
+    [[q.id, "Name the flag --all or --every?", "accept"]],
+  );
+  assert.match(preview.data.answered[0].at, /^\d{4}-\d\d-\d\dT/);
+  assert.match(preview.error!, /already answered/);
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
+});
+
+test("a queued decision answered outside the preview after the pull request opened is shown before it goes back to review", (t) => {
+  const c = ciFix(t);
+
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+
+  const [q] = openQueued(c.dir());
+
+  assert.equal(call(() => acceptDecisions(c.repo, "6", [q!.id])).code, 0);
+  c.judge();
+  c.review("code");
+  c.review("security");
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.equal(preview.data.answered[0].by, "accept");
+  assert.notEqual(c.state().state, "in_review");
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
+  assert.equal(c.state().state, "in_review");
+
+  // Shown once: after another fix, it is not asked again.
+  c.move("6", "building");
+  c.commit("c.txt", "c\n", "fix(forge): another check");
+  c.move("6", "built");
+  c.push();
+  c.judge();
+  c.review("code");
+  c.review("security");
+  assert.equal(c.pr().code, 0);
 });

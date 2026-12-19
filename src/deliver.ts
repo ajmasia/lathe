@@ -11,7 +11,7 @@ import { getValue, readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
-import { answerQueued, openQueued, queuedRefusal, type Queued } from "./decisions.ts";
+import { answeredQueued, answerQueued, openQueued, queuedRefusal, type Answered, type Queued } from "./decisions.ts";
 import { writeNote } from "./vault.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, publishComment, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
@@ -305,12 +305,13 @@ type Asked = { unverifiable: { n: number; criterion: string; why?: string }[]; d
 
 /**
  * What a preview's OK answered: the criteria the judge could not verify, the review's decisions and the
- * task's queued decisions (#142), by number and id.
+ * task's queued decisions (#142), by number and id; and the queued decisions answered before it, shown.
  */
-const answeredNow = (unverifiable: Asked["unverifiable"], decisions: Asked["decisions"], queued: Queued[]) => ({
+const answeredNow = (unverifiable: Asked["unverifiable"], decisions: Asked["decisions"], queued: Queued[], shown: Answered[]) => ({
   unverifiable: unverifiable.map((c) => c.criterion),
   decisions: decisions.map((d) => d.id),
   queued: queued.map((q) => q.id),
+  shown: shown.map((a) => a.id),
 });
 
 /** The user's OK on a preview accepts the proposals of the task's queued decisions it named. */
@@ -325,19 +326,28 @@ const acceptQueued = (dir: string, queued: Queued[]) =>
 const QUEUED_ASK =
   "; and the task's queued decisions with the proposal it went on with: their OK accepts those, and a different answer goes back to the task's session with lth work send";
 
+const ANSWERED_SHOW =
+  "; and the task's queued decisions already answered (with lth decisions --accept, lth work send or an earlier preview), each with how and when: show them too";
+
 /** What the user already answered for this pull request: in the preview that opened it, or in an adoption of it. */
-function answeredBefore(dir: string, number: string): { unverifiable: Set<string>; decisions: Set<string> } {
+function answeredBefore(dir: string, number: string): { unverifiable: Set<string>; decisions: Set<string>; queued: Set<string> } {
   const file = taskFiles(dir).events;
-  const out = { unverifiable: new Set<string>(), decisions: new Set<string>() };
+  const out = { unverifiable: new Set<string>(), decisions: new Set<string>(), queued: new Set<string>() };
 
   if (!existsSync(file)) return out;
 
   for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
-    const e = JSON.parse(line) as { event: string; number?: string; answered?: { unverifiable: string[]; decisions: string[] } };
+    const e = JSON.parse(line) as {
+      event: string;
+      number?: string;
+      answered?: { unverifiable: string[]; decisions: string[]; queued?: string[]; shown?: string[] };
+    };
 
     if ((e.event === "pr-opened" || e.event === "pr-adopted") && e.number === number && e.answered) {
       e.answered.unverifiable.forEach((c) => out.unverifiable.add(c));
       e.answered.decisions.forEach((d) => out.decisions.add(d));
+      // A queued decision this pull request's preview answered, or showed answered: the user saw it.
+      [...(e.answered.queued ?? []), ...(e.answered.shown ?? [])].forEach((q) => out.queued.add(q));
     }
   }
 
@@ -358,6 +368,7 @@ function adoptPr(
   unverifiable: Asked["unverifiable"],
   decisions: Asked["decisions"],
   queued: Queued[],
+  answered: Answered[],
   approve: string | undefined,
   cwd: string,
 ): Result {
@@ -365,7 +376,9 @@ function adoptPr(
   const newUnverifiable = unverifiable.filter((c) => !before.unverifiable.has(c.criterion));
   const newDecisions = decisions.filter((d) => !before.decisions.has(d.id));
   // A queued decision open in lathe's record was never answered: the record holds every answer.
-  const asked = newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0;
+  // One answered outside the preview since the pull request opened reaches the user here, before the merge.
+  const newAnswered = answered.filter((a) => !before.queued.has(a.id));
+  const asked = newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0 || newAnswered.length > 0;
   const repo = repoIdentity(cwd).id;
   const hash = hashOf(
     forge.name,
@@ -376,13 +389,14 @@ function adoptPr(
       unverifiable: newUnverifiable.map((c) => c.criterion),
       decisions: newDecisions.map((d) => d.id),
       ...(queued.length > 0 ? { queued: queued.map((q) => q.id) } : {}),
+      ...(newAnswered.length > 0 ? { answered: newAnswered.map((a) => `${a.id}:${a.by}:${a.at}`) } : {}),
     }),
   );
 
   if (asked && approve === undefined) {
     return act(
       `the pull request #${pr.number} is open: show the user what the judge and the review gave since it opened` +
-        " (criteria the judge could not verify, decisions, declined findings with the author's reason, the task's queued decisions with their proposals), and take it back to review only after their OK",
+        " (criteria the judge could not verify, decisions, declined findings with the author's reason, the task's queued decisions with their proposals, and those already answered with how and when), and take it back to review only after their OK",
       `after the user's OK: the same lth pr create with --approve ${hash}`,
       {
         pr: pr.number,
@@ -391,6 +405,7 @@ function adoptPr(
         ...(newUnverifiable.length > 0 ? { unverifiable: newUnverifiable } : {}),
         ...(newDecisions.length > 0 ? { decisions: newDecisions } : {}),
         ...(queued.length > 0 ? { queued } : {}),
+        ...(newAnswered.length > 0 ? { answered: newAnswered } : {}),
       },
     );
   }
@@ -405,7 +420,12 @@ function adoptPr(
   if (task.state !== "in_review" || asked) {
     writeState(dir, { ...advance(dir, task, ["built", "delivering", "in_review"]), pr: pr.number });
     acceptQueued(dir, queued);
-    appendEvent(dir, { event: "pr-adopted", number: pr.number, url: pr.url, answered: answeredNow(newUnverifiable, newDecisions, queued) });
+    appendEvent(dir, {
+      event: "pr-adopted",
+      number: pr.number,
+      url: pr.url,
+      answered: answeredNow(newUnverifiable, newDecisions, queued, newAnswered),
+    });
   }
 
   return done({ task: readState(dir), pr, created: false });
@@ -466,6 +486,8 @@ export function createPr(
 
   // The doubts the task went on with, each with its proposal: the user's OK accepts them (#142).
   const queued = openQueued(dir);
+  // Those answered already, by any way: the preview shows each, with how and when (#142).
+  const answered = answeredQueued(dir);
 
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
@@ -481,7 +503,7 @@ export function createPr(
   }
 
   if (existing && adopting) {
-    return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, queued, opts.approve, cwd);
+    return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, queued, answered, opts.approve, cwd);
   }
 
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
@@ -521,7 +543,8 @@ export function createPr(
   const asked =
     (unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "") +
     (decisions.length > 0 ? `\n\ndecisions: ${decisions.map((d) => d.id).join(",")} @ ${head}` : "") +
-    (queued.length > 0 ? `\n\nqueued: ${queued.map((q) => q.id).join(",")} @ ${head}` : "");
+    (queued.length > 0 ? `\n\nqueued: ${queued.map((q) => q.id).join(",")} @ ${head}` : "") +
+    (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "");
   const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
   const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
 
@@ -541,6 +564,7 @@ export function createPr(
       reviews: reviewed.summary,
       ...(decisions.length > 0 ? { decisions } : {}),
       ...(queued.length > 0 ? { queued } : {}),
+      ...(answered.length > 0 ? { answered } : {}),
     };
     const warnings = [
       ...(scanWarning ? [scanWarning] : []),
@@ -557,7 +581,8 @@ export function createPr(
         (decisions.length > 0
           ? "; and the review's findings that need their decision, the declined ones with the author's reason: their OK answers those"
           : "") +
-        (queued.length > 0 ? QUEUED_ASK : ""),
+        (queued.length > 0 ? QUEUED_ASK : "") +
+        (answered.length > 0 ? ANSWERED_SHOW : ""),
       `after the user's OK: ${again} --approve ${hash}`,
       preview,
     );
@@ -585,7 +610,7 @@ export function createPr(
     hash,
     number: opened.number,
     url: opened.url,
-    answered: answeredNow(unverifiable, decisions, queued),
+    answered: answeredNow(unverifiable, decisions, queued, answered),
   });
 
   return done({
