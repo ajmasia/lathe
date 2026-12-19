@@ -78,7 +78,8 @@ test("the build and orchestrate skills, and the task session's prompt, say when 
   assert.match(prompt, /A different answer sent back later: `lth work move 6 building`/);
   assert.match(build, /never mark a `\[queue\]` line answered yourself/, "only lathe answers a queued decision");
   assert.match(prompt, /never mark a `\[queue\]` line answered yourself/);
-  assert.match(orchestrate, /`lth work send <id> --file <f> --queued <id>`/);
+  for (const text of [orchestrate, readFileSync(join(skills, "deliver", "SKILL.md"), "utf8")])
+    assert.match(text, /`lth work send <id> --file <f> --queued <id>`/, "the whole command, its text too");
   assert.match(orchestrate, /`lth decisions`/);
   assert.match(orchestrate, /queued/);
 });
