@@ -443,3 +443,11 @@ test("issue 3 review 1: config set takes values that start with a dash", (t) => 
   assert.equal(lth(repo, env, "config", "set", "some.key", "-1").code, 0);
   assert.equal(lth(repo, env, "config", "get", "some.key").json.data.value, "-1");
 });
+
+test("config set refuses an approvals value lathe cannot use, and writes nothing", (t) => {
+  const { env, repo } = setup(t, "git@github.com:owner/repo.git");
+
+  assert.notEqual(lth(repo, env, "config", "set", "approvals", "sometimes").code, 0);
+  assert.equal(lth(repo, env, "config", "get", "approvals").code, 3);
+  assert.equal(lth(repo, env, "config", "set", "approvals", "policy").code, 0);
+});

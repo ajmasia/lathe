@@ -1,6 +1,6 @@
 # 0003. Security against accidents: four small pieces
 
-- Status: accepted · 2026-12-14
+- Status: accepted · 2026-12-14 · preview amended by ADR 0023
 
 ## Context
 ai-rig grew a mechanism for every possible leak: shell parsers in front of git, permission policies,

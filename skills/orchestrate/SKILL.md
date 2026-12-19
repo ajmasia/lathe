@@ -104,8 +104,8 @@ or a rerun just started are not sent: they are refused.
 
 ## 5. After the merge
 
-Only once the user says it is merged: `lth work close <id>` as the deliver skill says, then
-`lth work done <id>`, which closes the task's window or background session and removes its worktree.
+Once the user says it is merged: `lth work close <id>` and `lth install` as the deliver skill says (`policy`: they
+go ahead, then tell the user; `all`: ask first), then `lth work done <id>` (it closes the task's window or session and removes its worktree).
 If it says processes still run there, show the user the list; `--stop` stops this session's, and is
 run only with their OK. Anything else only they stop.
 That frees a place for the next task the user names.
@@ -115,4 +115,4 @@ That frees a place for the next task the user names.
 - Start a task only on the user's word; never more than the limit.
 - The user talks only to this session: the grill, every preview and every decision happen here, and
   each answer is taken back to the task.
-- Never merge, never push the base branch, never publish without the user's OK.
+- Never merge, never push the base branch, never publish without the user's OK (with `policy`, only the deliver skill's two exceptions go ahead: the closing summary and `lth install`).

@@ -1,5 +1,6 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
 import { adapterFor } from "./agent/index.ts";
+import { approvals, describeApprovals } from "./approvals.ts";
 import { readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
@@ -74,7 +75,8 @@ export function readiness(cwd: string): Check[] {
     throw e;
   }
 
-  if (!existsSync(file)) return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }, readHook(cwd)];
+  if (!existsSync(file))
+    return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }, approvalsCheck(cwd), readHook(cwd)];
 
   try {
     readRepoConfig(identity.id);
@@ -84,5 +86,16 @@ export function readiness(cwd: string): Check[] {
     throw e;
   }
 
-  return [repo, { name: "repo config", ok: true, detail: file }, readHook(cwd)];
+  return [repo, { name: "repo config", ok: true, detail: file }, approvalsCheck(cwd), readHook(cwd)];
+}
+
+/** Which approval policy the repo uses (ADR 0023); a value lathe cannot use is not ready. */
+function approvalsCheck(cwd: string): Check {
+  try {
+    return { name: "approvals", ok: true, detail: describeApprovals(approvals(cwd)) };
+  } catch (e) {
+    if (e instanceof LthError) return { name: "approvals", ok: false, detail: `${e.message}: ${e.hint}` };
+
+    throw e;
+  }
 }

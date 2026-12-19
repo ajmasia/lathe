@@ -76,11 +76,17 @@ They refuse inside the task's worktree, and need the task session's fresh report
 
 Only once the user says it is merged: write a closing summary to a temporary file (what was done, the
 criteria, the review), then `lth work close <id> --summary-file <file>`. It previews it: show it, then
-the same command with `--approve <hash>`.
+the same command with `--approve <hash>`. With `approvals` set to `policy` (`lth doctor` shows it, ADR
+0023) and a clean preview, it posts it at once instead (`byPolicy`): tell the user what it posted and its URL.
+When the merged change is to lathe itself (the checkout `lth` runs from), bring the base up to date in the main
+checkout (`git pull --ff-only`), then `lth install` from it: with `policy` run it and tell the user, but only when
+the checkout is on the base, clean, at `origin/<base>`, and `git log --first-parent <hook copy>..HEAD` (the commit
+`lth doctor` says the hook runs) holds only pull requests the user merged; anything else, and with `all`, ask first.
 Then `lth work done <id>` closes the task's window and background session and removes its worktree,
 if it has one; one lth itself runs in is left, and the answer says so.
 
 ## Rules
 
 - Never merge, never push the base branch, never force-push without the user's yes.
-- Never publish anything that did not go through its preview and the user's OK.
+- Never publish anything that did not go through its preview and the user's OK, but with `policy` (ADR 0023)
+  only these two, then reported: the closing summary `lth work close` posts, and `lth install` as section 4 says.
