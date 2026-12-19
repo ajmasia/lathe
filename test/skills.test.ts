@@ -74,6 +74,8 @@ test("the build and orchestrate skills, and the task session's prompt, say when 
   }
 
   assert.match(build, /costly to undo/, "when it blocks");
+  assert.match(build, /differs from a proposal already built on: `lth work move <id> building`/, "a different answer builds again");
+  assert.match(prompt, /A different answer sent back later: `lth work move 6 building`/);
   assert.match(orchestrate, /`lth decisions`/);
   assert.match(orchestrate, /queued/);
 });
