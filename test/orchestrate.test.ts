@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateUserConfig } from "../src/config.ts";
+import { openQueued } from "../src/decisions.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { createPr, pushTask } from "../src/deliver.ts";
 import { notify, publishPending, sendTo, waitFor, waitingDir, waitStatus } from "../src/orchestrate.ts";
@@ -176,6 +177,29 @@ test("a queued decision with its proposal does not wait for the user: it is a mi
     [["decision", "[queue] Keep the old output?"]],
     "queued without a proposal, it blocks",
   );
+});
+
+test("only the orchestrating session records the user's answer to a queued decision: a task's own session cannot", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  o.criteria("6");
+  o.move("6", "aligned", "building");
+  writeFileSync(join(o.dir("6"), "work.md"), "# 6\n\n## Decisions\n\n- [queue] Name the flag? — Proposal: --all\n");
+
+  const [q] = openQueued(o.dir("6"));
+  const file = join(o.home, "answer.md");
+  const send = (cwd: string) => call(() => sendTo(() => o.mem.hub, claude, cwd, "6", { file, ci: false, queued: [q!.id] }));
+
+  writeFileSync(file, "Accepted.\n");
+
+  const own = send(o.wt("6"));
+
+  assert.equal(own.code, 3, JSON.stringify(own));
+  assert.match(own.error!, /orchestrating session/);
+  assert.equal(openQueued(o.dir("6")).length, 1, "nothing recorded");
+  assert.equal(send(o.repo).code, 0);
+  assert.deepEqual(openQueued(o.dir("6")), []);
 });
 
 test("lth status --wait returns an open decision: a blocking line in the work file or a review decision for the user", (t) => {

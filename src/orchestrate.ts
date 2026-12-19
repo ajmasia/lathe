@@ -20,7 +20,7 @@ import { repoStateDir } from "./paths.ts";
 import { publicationOf, publications, writePublication, type Publication } from "./publications.ts";
 import { publishComment, publishedBefore, publishIssue, readBody } from "./publish.ts";
 import { LENSES, readReview } from "./review.ts";
-import { readReport, refuseInTaskSession } from "./sessions.ts";
+import { readReport, refuseInTaskSession, taskSessionOf } from "./sessions.ts";
 import type { Ask } from "./subagent.ts";
 import type { Tracker } from "./contract.ts";
 import { appendEvent, moveTask, readState, taskDir, taskFiles, type TaskState } from "./task.ts";
@@ -548,6 +548,15 @@ export function sendTo(
   const ids = opts.queued ?? [];
   const open = ids.length > 0 ? openQueued(dir) : [];
   const unknown = ids.filter((id) => !open.some((q) => q.id === id));
+
+  const own = ids.length > 0 ? taskSessionOf(cwd) : undefined;
+
+  // The user's answer comes from the orchestrating session: a task's session never answers its own doubts.
+  if (own !== undefined)
+    return act(
+      `this is the session of task ${own}: only the orchestrating session records the user's answer to a queued decision`,
+      "leave it queued; the orchestrating session brings it to the user",
+    );
 
   if (opts.ci && ids.length > 0)
     throw new LthError("--queued goes with an answer, not a CI failure", `lth work send ${issue} --file <f> --queued <id>`);
