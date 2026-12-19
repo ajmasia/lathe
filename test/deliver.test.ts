@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, lth } from "./helpers.ts";
 import { BODY as CYCLE_BODY, built } from "./cycle.ts";
@@ -1064,4 +1064,73 @@ test("the shape check names each missing part: a reference to another issue does
 test("with the repo's own title pattern the title need not be Conventional Commits, but still fits in 100 characters", () => {
   assert.deepEqual(shapeProblems("[CC] Paste images - PD-7", prBody(), "Closes #6", undefined, false), []);
   assert.equal(shapeProblems(`[CC] ${"a".repeat(100)} - PD-7`, prBody(), "Closes #6", undefined, false).length, 1);
+});
+
+const QUEUED = "\n- [queue] Name the flag --all or --every? — Proposal: --all, as git does\n";
+
+test("the pull request's preview names the task's queued decisions, and its OK marks them answered", (t) => {
+  const c = cycle(t);
+
+  c.ready();
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.queued.map((q: { doubt: string; proposal: string }) => [q.doubt, q.proposal]),
+    [["Name the flag --all or --every?", "--all, as git does"]],
+  );
+  assert.match(preview.error!, /queued decisions/);
+
+  // The hash covers them: one queued after the preview needs a new one.
+  appendFileSync(join(c.dir(), "work.md"), "- [queue] Sort by date? — Proposal: yes\n");
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 3, "a decision queued after the preview opens nothing");
+  assert.deepEqual(c.mem.pulls, []);
+
+  const again = c.pr();
+
+  assert.equal(again.data.queued.length, 2);
+  assert.equal(c.pr({ approve: again.data.hash }).code, 0);
+
+  const work = readFileSync(join(c.dir(), "work.md"), "utf8");
+
+  assert.doesNotMatch(work, /\[queue\]/);
+  assert.match(work, /- \[answered\] Name the flag --all or --every\? — Proposal: --all, as git does — Answer: /);
+  assert.match(c.events(), /"queued":\["[0-9a-f]+","[0-9a-f]+"\]/);
+});
+
+test("a task with a queued decision unanswered cannot be closed, and the refusal names it", (t) => {
+  const c = inReview(t);
+
+  c.merge();
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+
+  const refused = c.close();
+
+  assert.equal(refused.code, 3, JSON.stringify(refused));
+  assert.match(refused.error!, /Name the flag --all or --every\?/);
+  assert.deepEqual(c.mem.closed, [], "nothing closed");
+  assert.equal(c.state().state, "in_review");
+
+  writeFileSync(join(c.dir(), "work.md"), readFileSync(join(c.dir(), "work.md"), "utf8").replace("[queue]", "[answered]"));
+  assert.equal(c.close().code, 0);
+});
+
+test("a decision queued after the pull request opened is shown before it goes back to review, and its OK answers it", (t) => {
+  const c = ciFix(t);
+
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+  c.judge();
+  c.review("code");
+  c.review("security");
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.equal(preview.data.queued[0].proposal, "--all, as git does");
+  assert.notEqual(c.state().state, "in_review");
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 0);
+  assert.equal(c.state().state, "in_review");
+  assert.match(readFileSync(join(c.dir(), "work.md"), "utf8"), /\[answered\] Name the flag/);
 });
