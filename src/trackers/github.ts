@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import type { CheckRun, Forge, IssueLine, Person, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
 import { LthError } from "../output.ts";
-import { blockedLines } from "../relations.ts";
+import { linesToRead } from "../relations.ts";
 
 interface Options {
   /** The GitHub host, `github.com` or an Enterprise server. */
@@ -358,7 +358,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       const api = blockedBy(issue.n);
       const blockers =
         api?.map(({ id, state }) => ({ id, state })) ??
-        blockedLines(issue.body).flatMap((b) => {
+        linesToRead(issue.body).flatMap((b) => {
           try {
             return [{ id: b, state: issueIds(b).state as "open" | "closed" }];
           } catch (e) {

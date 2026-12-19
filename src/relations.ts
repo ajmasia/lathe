@@ -10,10 +10,13 @@ const LINE = /^Blocked by #([1-9]\d*)[ \t]*$/gm;
 /** The most lines read from one body: each costs a request, and the body may be anyone's. */
 const MOST = 50;
 
-/** The issues the body's lines name as blockers, once each, in order, at most MOST of them. */
+/** The issues the body's lines name as blockers, once each, in order. */
 export function blockedLines(body: string): string[] {
-  return [...new Set([...body.matchAll(LINE)].map((m) => m[1]!))].slice(0, MOST);
+  return [...new Set([...body.matchAll(LINE)].map((m) => m[1]!))];
 }
+
+/** The ones whose state a read looks up: at most MOST, since each costs a request; editing the lines sees them all. */
+export const linesToRead = (body: string) => blockedLines(body).slice(0, MOST);
 
 /** The body with the line for `blocker` added at its end, or every line for it taken away. */
 export function withBlockedLine(body: string, blocker: string, remove: boolean): string {

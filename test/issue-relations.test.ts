@@ -6,7 +6,7 @@ import { claude } from "../src/agent/claude.ts";
 import { blockIssue, parentIssue } from "../src/blockers.ts";
 import type { RawIssue } from "../src/contract.ts";
 import { publishIssue } from "../src/publish.ts";
-import { blockedLines, withBlockedLine } from "../src/relations.ts";
+import { blockedLines, linesToRead, withBlockedLine } from "../src/relations.ts";
 import { subagent } from "../src/subagent.ts";
 import { call, issueOf, memHub, useHome } from "./harness.ts";
 import { makeRepo, tempDir } from "./helpers.ts";
@@ -135,8 +135,14 @@ test("a Blocked by line is found and taken away whatever the body's line endings
   assert.equal(withBlockedLine("What\n\nBlocked by #8", "8", true), "What");
   // Not an issue number: not a line, never a failed read.
   assert.deepEqual(blockedLines("Blocked by #0\nBlocked by #08\nBlocked by #9"), ["9"]);
+
   // Anyone's body sets how many requests a read makes: at most 50.
-  assert.equal(blockedLines(Array.from({ length: 80 }, (_, i) => `Blocked by #${i + 1}`).join("\n")).length, 50);
+  const many = Array.from({ length: 80 }, (_, i) => `Blocked by #${i + 1}`).join("\n");
+
+  assert.equal(linesToRead(many).length, 50);
+  // Editing sees them all: the 80th can be taken away, and none is added twice.
+  assert.equal(blockedLines(withBlockedLine(many, "80", true)).length, 79);
+  assert.equal(withBlockedLine(many, "70", false), many);
 });
 
 test("lth issue create refuses a blocker or a parent the tracker does not have, before the preview", (t) => {
