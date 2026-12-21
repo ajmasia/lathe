@@ -36,9 +36,10 @@ lathe builds itself. Each issue goes through `lth` and its skills, which `lth in
 level:
 
 - `lth-setup` configures a repo once; `lth doctor` says whether it is ready.
-- lathe's code and skills are tier 2, so they get the security lens: on each machine, run
-  `lth config set risk.tier2 "src/**, skills/**, bin/**, hooks/**"` from the main checkout (a task
-  session may not set config); `lth doctor` warns until a repo sets its `risk.tier2`.
+- lathe's code, skills, agent instructions and CI are tier 2, so they get the security lens: on each
+  machine, run `lth config set risk.tier2 "src/**, skills/**, bin/**, hooks/**, AGENTS.md, CLAUDE.md, .github/**"`
+  from the main checkout (a task session may not set config); `lth doctor` warns until a repo sets its
+  `risk.tier2`.
 - `lth work start <issue> --worktree` starts a task: its branch, its own worktree and its work file.
 - `lth-grill` aligns the issue with the user before any code; `lth-split` writes a feature too large for one
   pull request as a spec and slices it into child issues, and runs them one by one, stacked, from
