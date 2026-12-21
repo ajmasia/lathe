@@ -82,10 +82,9 @@ test("the plan says where each lens it asks for stands on HEAD", (t) => {
 
   c.review("code");
   assert.deepEqual(c.plan().data.reviews, [
-    { lens: "code", review: "passed on an estimated base" },
+    { lens: "code", review: "passed" },
     { lens: "security", review: "not run" },
   ]);
-  assert.match(c.plan().data.next, /code read an estimated base: once pushed, run it again if lth pr create asks for it/, "C8-2");
   assert.match(c.plan().data.next, /lth review 6 --lens security/);
 
   // Criteria changed since a review: the gate refuses it, so the plan asks for it again (C1-2).
@@ -209,6 +208,8 @@ test("the lenses read the diff from the forge's base commit, whatever this check
 test("with no forge answer the lenses read this checkout's base as an estimate, and the gate still checks their files", (t) => {
   const c = builtWith(t, "src/a.ts");
 
+  delete c.mem.bases.main;
+
   c.commit("more.md", "more\n", "docs(forge): more");
   c.judge();
 
@@ -230,6 +231,9 @@ test("with no forge answer the lenses read this checkout's base as an estimate, 
 
 test("a lens that read from another commit than where the pull request starts does not pass, even shown every file (S8-1)", (t) => {
   const c = builtWith(t, "src/a.ts");
+
+  delete c.mem.bases.main;
+
   const main = git(c.repo, c.env, "rev-parse", "refs/remotes/origin/main");
 
   // The payload, then a commit touching the same file and a doc: from the payload, a lens sees only the touch.
@@ -286,6 +290,72 @@ test("adopting an open pull request shows and hashes a risk.tier2 changed during
   assert.deepEqual(preview.data.tier2Changed, { atStart: LATHE_TIER2.split(", "), now: [] });
   assert.match(preview.data.warning, /risk\.tier2 changed during this task/);
   assert.equal(c.pr({ approve: preview.data.hash }).code, 0, "adopted with the user's OK");
+});
+
+test("a lens read from this checkout's base passes only as an estimate (C8-2)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  delete c.mem.bases.main;
+  c.review("code");
+  assert.equal(c.plan().data.reviews[0].review, "passed on an estimated base");
+  assert.match(c.plan().data.next, /code read an estimated base: once pushed, run it again if lth pr create asks for it/);
+});
+
+test("when the forge lists the files but cannot say where the pull request starts, every lens is needed (S9-1)", (t) => {
+  const c = builtWith(t, "test/a.test.ts");
+
+  delete c.mem.bases.main;
+  c.review("code");
+  c.push();
+  assert.match(c.pr().error ?? "", /no security review/);
+
+  c.review("security");
+
+  const preview = c.pr();
+
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+  assert.match(preview.data.warning, /could not say where this pull request starts/);
+});
+
+test("a risk warning approved for an open pull request asks nothing again on the next commit (C9-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+  const adopt = () =>
+    c.mem.pulls.push({
+      number: "55",
+      url: "u",
+      state: "open",
+      head: c.state().branch,
+      base: "main",
+      headSha: git(c.repo, c.env, "rev-parse", "HEAD"),
+      title: "t",
+      body: "b",
+      draft: false,
+      assignee: "",
+    });
+
+  c.review("code");
+  c.review("security");
+  c.push();
+  adopt();
+  c.config("risk.tier2", "");
+
+  const first = c.pr();
+
+  assert.equal(c.pr({ approve: first.data.hash }).code, 0);
+
+  // A CI fix: a new commit, built, reviewed, judged and pushed; the same warning stands.
+  c.move("6", "building");
+  c.commit("src/b.ts", "b\n", "fix(forge): b");
+  c.move("6", "built");
+  c.judge();
+  c.review("code");
+  c.review("security");
+  c.push();
+
+  const again = c.pr();
+
+  assert.equal(again.code, 0, JSON.stringify(again));
+  assert.equal(again.data.created, false);
 });
 
 test("when the forge cannot say its base, every lens is needed", (t) => {

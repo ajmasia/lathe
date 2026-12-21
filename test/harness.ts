@@ -358,6 +358,9 @@ export function cycle(t: T, issues?: RawIssue[]) {
 
   const config = (key: string, value: string) => updateRepoConfig(REPO_ID, (doc) => setValue(doc, key, value));
 
+  // The forge names its base, as a real one does: a test that needs it silent removes it.
+  mem.bases.main = { baseSha: git(repo, env, "rev-parse", "main"), behindBy: 0 };
+
   // The forge's files are what was pushed, in the bare repo, which no checkout's refs, replaces or grafts reach.
   mem.forgeFiles.of = (base, head) => {
     try {

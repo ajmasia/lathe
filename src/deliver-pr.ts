@@ -178,9 +178,12 @@ const ANSWERED_SHOW =
   "; and the task's queued decisions already answered (with lth decisions --accept, lth work send or an earlier preview), each with how and when: show them too";
 
 /** What the user already answered for this pull request: in the preview that opened it, or in an adoption of it. */
-function answeredBefore(dir: string, number: string): { unverifiable: Set<string>; decisions: Set<string>; queued: Set<string> } {
+function answeredBefore(
+  dir: string,
+  number: string,
+): { unverifiable: Set<string>; decisions: Set<string>; queued: Set<string>; warnings: Set<string> } {
   const file = taskFiles(dir).events;
-  const out = { unverifiable: new Set<string>(), decisions: new Set<string>(), queued: new Set<string>() };
+  const out = { unverifiable: new Set<string>(), decisions: new Set<string>(), queued: new Set<string>(), warnings: new Set<string>() };
 
   if (!existsSync(file)) return out;
 
@@ -188,7 +191,7 @@ function answeredBefore(dir: string, number: string): { unverifiable: Set<string
     const e = JSON.parse(line) as {
       event: string;
       number?: string;
-      answered?: { unverifiable: string[]; decisions: string[]; queued?: string[]; shown?: string[] };
+      answered?: { unverifiable: string[]; decisions: string[]; queued?: string[]; shown?: string[]; warnings?: string[] };
     };
 
     if ((e.event === "pr-opened" || e.event === "pr-adopted") && e.number === number && e.answered) {
@@ -196,6 +199,8 @@ function answeredBefore(dir: string, number: string): { unverifiable: Set<string
       e.answered.decisions.forEach((d) => out.decisions.add(d));
       // A queued decision this pull request's preview answered, or showed answered: the user saw it.
       [...(e.answered.queued ?? []), ...(e.answered.shown ?? [])].forEach((q) => out.queued.add(q));
+      // A risk warning the user saw and approved for this pull request asks nothing again (C9-1).
+      (e.answered.warnings ?? []).forEach((w) => out.warnings.add(w));
     }
   }
 
@@ -227,9 +232,11 @@ function adoptPr(
   // A queued decision open in lathe's record was never answered: the record holds every answer.
   // One answered outside the preview since the pull request opened reaches the user here, before the merge.
   const newAnswered = answered.filter((a) => !before.queued.has(a.id));
-  // A risk.tier2 changed during the task, or files the forge could not list, are the user's to see too (C8-1).
+  // A risk.tier2 changed during the task, or files the forge could not list, are the user's to see too (C8-1),
+  // once per pull request (C9-1).
+  const newWarnings = gate.warnings.filter((w) => !before.warnings.has(w));
   const asked =
-    newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0 || newAnswered.length > 0 || gate.warnings.length > 0;
+    newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0 || newAnswered.length > 0 || newWarnings.length > 0;
   const repo = repoIdentity(cwd).id;
   const hash = hashOf(
     forge.name,
@@ -242,7 +249,7 @@ function adoptPr(
       ...(queued.length > 0 ? { queued: queued.map((q) => q.id) } : {}),
       ...(newAnswered.length > 0 ? { answered: newAnswered.map((a) => `${a.id}:${a.by}:${a.at}`) } : {}),
       ...(gate.tier2Changed ? { tier2: gate.tier2Changed } : {}),
-      ...(gate.warnings.length > 0 ? { warnings: gate.warnings } : {}),
+      ...(newWarnings.length > 0 ? { warnings: newWarnings } : {}),
     }),
   );
 
@@ -260,7 +267,7 @@ function adoptPr(
         ...(queued.length > 0 ? { queued } : {}),
         ...(newAnswered.length > 0 ? { answered: newAnswered } : {}),
         ...(gate.tier2Changed ? { tier2Changed: gate.tier2Changed } : {}),
-        ...(gate.warnings.length > 0 ? { warning: gate.warnings.join(" ") } : {}),
+        ...(newWarnings.length > 0 ? { warning: newWarnings.join(" ") } : {}),
       },
     );
   }
@@ -279,7 +286,7 @@ function adoptPr(
       event: "pr-adopted",
       number: pr.number,
       url: pr.url,
-      answered: answeredNow(newUnverifiable, newDecisions, queued, newAnswered),
+      answered: { ...answeredNow(newUnverifiable, newDecisions, queued, newAnswered), warnings: newWarnings },
     });
   }
 
@@ -345,11 +352,18 @@ export function createPr(
       : [
           "WARNING: the forge could not list the files this pull request changes; the Risk section is an estimate, and every lens was needed.",
         ]),
+    // The forge lists the files but cannot say where the pull request starts: as when it cannot say at all (S9-1).
+    ...(files && !point.commit && !point.problem
+      ? [
+          "WARNING: the forge could not say where this pull request starts; the lenses read this checkout's base, an estimate, and every lens was needed.",
+        ]
+      : []),
   ];
 
   if (point.problem) return act(point.problem, back(point.hint!));
 
-  const reviewed = reviewGate(dir, task.issue, head, spec, lenses, files, point.commit);
+  const required = point.commit ? lenses : LENSES;
+  const reviewed = reviewGate(dir, task.issue, head, spec, required, files, point.commit);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
@@ -499,7 +513,7 @@ export function createPr(
     hash,
     number: opened.number,
     url: opened.url,
-    answered: answeredNow(unverifiable, decisions, queued, answered),
+    answered: { ...answeredNow(unverifiable, decisions, queued, answered), warnings: riskWarnings },
   });
 
   return done({
