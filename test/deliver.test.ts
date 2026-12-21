@@ -674,8 +674,13 @@ test("a retarget the forge refuses leaves the stacked task's base on the merged 
   assert.equal(c.stacked.base, BRANCH);
 });
 
-test("a forge failure on one stacked task does not drop the others' report (C2-3)", (t) => {
+test("a forge failure on one stacked task does not drop the others' report (C2-3, C3-2)", (t) => {
   const c = stackedOpen(t);
+
+  // Task 8 stacked on 6 too, with no pull request yet.
+  c.mem.store.set("8", { ...issueOf(), id: "8", title: "More stacked work", url: "https://github.com/owner/repo/issues/8" });
+  assert.equal(c.start("8", "6").code, 0);
+
   const pullRequest = c.mem.hub.pullRequest;
 
   c.mem.hub.pullRequest = (head) => {
@@ -685,10 +690,27 @@ test("a forge failure on one stacked task does not drop the others' report (C2-3
   };
 
   const r = c.close();
+  const by = Object.fromEntries(r.data.stacked.map((s: { issue: string }) => [s.issue, s]));
 
   assert.equal(r.code, 0, JSON.stringify(r));
-  assert.match(r.data.stacked[0].retargeted, /^not retargeted \(gh did not answer/);
+  assert.match(by["7"].retargeted, /^not retargeted \(gh did not answer/);
   assert.equal(c.state("7").base, BRANCH, "its base stays, so closing again retries it");
+  assert.equal(by["8"].retargeted, "no open pull request");
+  assert.equal(c.state("8").base, "main", "the other is still moved and reported");
+});
+
+test("a compare that fails after the move leaves the rebase unknown, and the move reported (C3-1)", (t) => {
+  const c = stackedOpen(t);
+
+  c.mem.hub.compare = () => {
+    throw new LthError("gh did not answer", "try again");
+  };
+
+  const r = c.close();
+
+  assert.equal(r.data.stacked[0].retargeted, "retargeted");
+  assert.match(r.data.stacked[0].rebase, /^unknown: gh did not answer/);
+  assert.equal(c.state("7").base, "main");
 });
 
 test("a stacked branch behind its new base is said to need a rebase, and nothing is forced", (t) => {

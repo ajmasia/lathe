@@ -914,12 +914,20 @@ function restackOne(forge: Forge, dir: string, task: TaskState, merged: { branch
     }
   }
 
-  if (to !== undefined) writeState(dir, { ...task, base: to });
-
   appendEvent(dir, { event: "retargeted", from: merged.branch, to: to ?? null, retargeted, ...(pull ? { pr: pull.number } : {}) });
 
-  // The forge compares commits: the pull request's head, when it has one.
-  const behind = to !== undefined && pull ? (forge.compare(to, pull.headSha)?.behindBy ?? 0) : 0;
+  if (to !== undefined) writeState(dir, { ...task, base: to });
+
+  // The forge compares commits: the pull request's head, when it has one. The move is done by now: a
+  // compare that fails only leaves the rebase unknown.
+  let behind = 0;
+  let unknown: string | undefined;
+
+  try {
+    behind = to !== undefined && pull ? (forge.compare(to, pull.headSha)?.behindBy ?? 0) : 0;
+  } catch (e) {
+    unknown = `unknown: ${e instanceof Error ? e.message : String(e)}; check whether ${task.branch} is behind ${to}`;
+  }
 
   return {
     issue: task.issue,
@@ -927,6 +935,7 @@ function restackOne(forge: Forge, dir: string, task: TaskState, merged: { branch
     from: merged.branch,
     to: to ?? null,
     retargeted,
+    ...(unknown ? { rebase: unknown } : {}),
     ...(behind > 0 && to !== undefined
       ? {
           rebase: {
