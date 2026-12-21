@@ -94,6 +94,9 @@ test("each publishing command refuses from a task's worktree, saying to run it f
     ["issue", "edit", "6", "--title", "x"],
     ["issue", "label", "6", "--add", "x"],
     ["issue", "assign", "6", "--add", "me"],
+    // The wiki steers every later agent: only the orchestrating session writes it, after the user's OK.
+    ["vault", "wiki", "forge", "--body-file", body, "--summary", "x", "--source", "y", "--approve", "0".repeat(64)],
+    ["vault", "source", "x", "--body-file", body],
   ]) {
     const r = lth(c.wt, c.env, ...args);
 

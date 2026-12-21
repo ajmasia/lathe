@@ -105,7 +105,7 @@ or a rerun just started are not sent: they are refused.
 
 ## 5. After the merge
 
-Once the user says it is merged: `lth work close <id>` and `lth install` as the deliver skill says (`policy`: they
+Once the user says it is merged: `lth work close <id>` with its retro, the note ingested into the wiki in one preview, and `lth install` as the deliver skill says (`policy`: they
 go ahead, then tell the user; `all`: ask first), then `lth work done <id>` (it closes the task's window or session and removes its worktree).
 If it says processes still run there, show the user the list; `--stop` stops this session's, and is
 run only with their OK. Anything else only they stop. That frees a place for the next task the user names.

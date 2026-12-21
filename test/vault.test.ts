@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { TaskState } from "../src/task.ts";
@@ -285,4 +285,213 @@ test("a task folder ai-rig keeps for the task, with no note yet, gets the note i
   mkdirSync(folder, { recursive: true });
 
   assert.equal(c.close().data.note.note, join(folder, "6 - notes.md"));
+});
+
+test("a retro given at close is shown in the closing preview, bound to its hash, and added to the note as its Retro", (t) => {
+  const c = merged(t, true);
+  const summary = join(c.root, "summary.md");
+  const retro = join(c.root, "retro.md");
+
+  writeFileSync(summary, "Shipped.\n");
+  writeFileSync(retro, "The review caught a path that left the vault.\n");
+
+  const preview = c.close({ file: summary, retro });
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.retro, "The review caught a path that left the vault.\n");
+  assert.match(preview.hint ?? "", /--retro-file/);
+
+  // The summary's own hash, without the retro, does not approve the close.
+  const plain = c.close({ file: summary });
+
+  assert.notEqual(plain.data.hash, preview.data.hash);
+  assert.notEqual(c.close({ file: summary, retro, approve: plain.data.hash }).code, 0);
+
+  const r = c.close({ file: summary, retro, approve: preview.data.hash });
+
+  assert.equal(r.code, 0);
+  assert.equal(r.data.retro, "in the note");
+  assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nThe review caught a path that left the vault\./);
+});
+
+test("without a retro the task closes with none, and says so; a retro with a secret stops the close before anything", (t) => {
+  const c = merged(t, true);
+  const retro = join(c.root, "retro.md");
+
+  writeFileSync(retro, `token ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}\n`);
+
+  writeFileSync(join(c.root, "clean.md"), "Shipped.\n");
+  assert.equal(c.close({ retro: join(c.root, "clean.md") }).data.retro, "Shipped.\n", "a retro with no summary has a preview of its own");
+  assert.equal(c.state().state, "in_review");
+
+  const refused = c.close({ retro });
+
+  assert.notEqual(refused.code, 0);
+  assert.equal(c.state().state, "in_review");
+  assert.equal(c.files().length, 2, "only the retro files themselves");
+
+  const r = c.close();
+
+  assert.equal(r.code, 0);
+  assert.match(r.data.retro, /^none/);
+  assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nnone/);
+});
+
+test("a retro given after the summary was posted is shown first, then added to the note that close wrote, only once", (t) => {
+  const c = merged(t, true);
+  const summary = join(c.root, "summary.md");
+  const retro = join(c.root, "retro.md");
+
+  writeFileSync(summary, "Shipped.\n");
+  writeFileSync(retro, "A lesson.\n");
+  assert.equal(c.close({ file: summary, approve: c.close({ file: summary }).data.hash }).code, 0);
+
+  const preview = c.close({ file: summary, retro });
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.retro, "A lesson.\n");
+
+  const r = c.close({ file: summary, retro, approve: preview.data.hash });
+
+  assert.equal(r.code, 0);
+  assert.equal(r.data.retro, "in the note");
+
+  const text = readFileSync(r.data.note.note, "utf8");
+
+  assert.match(text, /## Retro\n\nA lesson\.\n/);
+  assert.equal(text.match(/^## Retro$/gm)?.length, 1);
+
+  writeFileSync(retro, "Another lesson.\n");
+
+  // Known before the preview: a note that holds a retro is not asked to take another.
+  const again = c.close({ file: summary, retro });
+
+  assert.equal(again.code, 3);
+  assert.equal(again.data, undefined, "no preview, no hash");
+  assert.match(again.error ?? "", /already holds a retro/);
+  assert.equal(readFileSync(r.data.note.note, "utf8"), text);
+});
+
+test("a retro the scanner could not check in full says so in its preview and in the close's answer", (t) => {
+  const c = merged(t, true);
+  const bin = join(c.home, "bin");
+  const summary = join(c.root, "summary.md");
+  const retro = join(c.root, "retro.md");
+
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gitleaks"), "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  writeFileSync(summary, "Shipped.\n");
+  writeFileSync(retro, "A lesson.\n");
+
+  const preview = c.close({ file: summary, retro });
+
+  assert.match(preview.data.retroWarning, /the scanner failed/);
+  assert.match(c.close({ file: summary, retro, approve: preview.data.hash }).data.retroWarning, /the scanner failed/);
+});
+
+test("with the approval policy, the retro goes with the closing summary and the answer names what it wrote and where", (t) => {
+  const c = merged(t, true);
+  const summary = join(c.root, "summary.md");
+  const retro = join(c.root, "retro.md");
+
+  c.config("approvals", "policy");
+  writeFileSync(summary, "Shipped.\n");
+  writeFileSync(retro, "A lesson.\n");
+
+  const r = c.close({ file: summary, retro });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.byPolicy, true);
+  assert.deepEqual(r.data.retroByPolicy, { text: "A lesson.\n", note: r.data.note.note });
+  assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nA lesson\./);
+});
+
+test("a retro is never added to a note reached through a linked folder outside the vault", (t) => {
+  const c = merged(t, true);
+  const outside = tempDir(t);
+  const note = join(outside, "6 - Elsewhere.md");
+
+  writeFileSync(note, "# 6\n");
+  mkdirSync(join(c.root, "lathe", "raw"), { recursive: true });
+  symlinkSync(outside, join(c.root, "lathe", "raw", "Features"));
+  writeFileSync(join(c.root, "summary.md"), "Shipped.\n");
+  writeFileSync(join(c.root, "retro.md"), "A lesson.\n");
+
+  const opts = { file: join(c.root, "summary.md"), retro: join(c.root, "retro.md") };
+  const refused = c.close(opts);
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.error ?? "", /link/);
+  assert.equal(readFileSync(note, "utf8"), "# 6\n");
+
+  // On a first close, a new note is not written through a linked category either.
+  rmSync(note);
+
+  const first = c.close(opts);
+
+  assert.equal(first.code, 3);
+  assert.equal(first.data, undefined, "a retro the new note could not take is refused before its preview");
+  assert.match(first.error ?? "", /link/);
+
+  const r = c.close({ file: opts.file, approve: c.close({ file: opts.file }).data.hash });
+
+  assert.equal(r.data.note.note, "not written");
+  assert.match(r.data.note.findings[0], /link/);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test("on a read-only tracker, the retro alone is previewed, then written to the note with its own hash", (t) => {
+  const c = merged(t, true);
+  const retro = join(c.root, "retro.md");
+  const readOnly = { ...c.mem.hub, readOnly: true };
+
+  writeFileSync(retro, "A lesson.\n");
+
+  const preview = c.close({ retro }, readOnly);
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.retro, "A lesson.\n");
+  assert.equal(c.state().state, "in_review", "nothing closed by the preview");
+
+  const r = c.close({ retro, approve: preview.data.hash }, readOnly);
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.retro, "in the note");
+  assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nA lesson\./);
+});
+
+test("a retro is refused before its preview when the new note it would go in holds what the scanner refuses", (t) => {
+  const c = merged(t, true);
+  const retro = join(c.root, "retro.md");
+
+  writeFileSync(join(c.dir(), "work.md"), `# 6\n\n## Evidence\n\ntoken ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}\n`);
+  writeFileSync(join(c.root, "summary.md"), "Shipped.\n");
+  writeFileSync(retro, "A lesson.\n");
+
+  const r = c.close({ file: join(c.root, "summary.md"), retro });
+
+  assert.equal(r.code, 3);
+  assert.equal(r.data, undefined, "no preview");
+  assert.match(r.error ?? "", /work file/);
+  assert.equal(c.state().state, "in_review");
+});
+
+test("on a tracker apart from the forge, a retro without a summary is bound to the closing note's preview and approved with it", (t) => {
+  const c = merged(t, true);
+  const retro = join(c.root, "retro.md");
+  const apart = { ...c.mem.hub, name: "elsewhere" };
+
+  writeFileSync(retro, "A lesson.\n");
+
+  const preview = c.close({ retro }, apart);
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.retro, "A lesson.\n");
+  assert.match(preview.data.text, /Pull request: /, "the closing note with the pull request's link");
+
+  const r = c.close({ retro, approve: preview.data.hash }, apart);
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.retro, "in the note");
 });

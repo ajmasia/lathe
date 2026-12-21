@@ -461,7 +461,7 @@ export function cycle(t: T, issues?: RawIssue[]) {
       }),
     );
 
-  const close = (opts: { file?: string; approve?: string } = {}, tracker: Tracker = mem.hub, issue = "6") =>
+  const close = (opts: { file?: string; approve?: string; retro?: string } = {}, tracker: Tracker = mem.hub, issue = "6") =>
     call(() => closeTask(mem.hub, tracker, issue, opts, repo, home, ask));
 
   /** The task started, its criteria checked, a commit with `a.txt`, moved to built, with evidence in its work file. */

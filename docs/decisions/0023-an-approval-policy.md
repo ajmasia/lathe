@@ -1,6 +1,6 @@
 # 0023. An approval policy: the user approves what is new, lathe reports what derives from it
 
-- Status: accepted · 2026-12-19 · amends ADR 0003
+- Status: accepted · 2026-12-19 · amends ADR 0003 · its exceptions amended by ADR 0024
 
 ## Context
 ADR 0003 makes the user's preview the fourth piece of security: nothing is published before the user
