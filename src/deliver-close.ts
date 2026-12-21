@@ -248,6 +248,8 @@ export function closeTask(
         opts.approve === undefined &&
         approvals(cwd) === "policy" &&
         cleanPreview(preview.data) &&
+        // A retro the scanner could not check in full goes through the preview, as such a summary does.
+        retroWarning === undefined &&
         !logged(dir, { event: "summary-posted" });
 
       if (opts.approve === undefined && !policy) return { ...shown, hint: `after the user's OK: ${again} --approve ${bound}` };
@@ -313,6 +315,8 @@ export function closeTask(
           ? "in the note"
           : `not in the note: ${"retro" in note && note.retro ? note.retro : "the note was not written"}`,
     ...(retroWarning ? { retroWarning } : {}),
+    // ADR 0024: by policy the retro goes with the summary, unseen, so the answer names what it wrote and where.
+    ...(policy && retro !== undefined ? { retroByPolicy: { text: retro, note: "note" in note ? note.note : null } } : {}),
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr: pr ?? null,
     ...(pr ? {} : { children, ...droppedOf(repoIdentity(cwd).id, children) }),
@@ -320,7 +324,7 @@ export function closeTask(
     ...(policy
       ? {
           byPolicy: true,
-          told: `posted by the approval policy (ADR 0023) without a preview: tell the user what it posted${retro === undefined ? "" : ", and the retro it wrote to the note"}`,
+          told: `posted by the approval policy (ADR 0023) without a preview: tell the user what it posted${retro === undefined ? "" : ", and the retro (retroByPolicy) and the note it went to"}`,
         }
       : {}),
   });

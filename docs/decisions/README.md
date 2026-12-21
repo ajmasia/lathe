@@ -30,4 +30,5 @@ consequences.
 | [0020](0020-run-work-in-three-ways.md) | Three ways to run work: one task, a split feature, tasks in parallel (supersedes part of 0019) |
 | [0021](0021-the-judge-takes-a-recorded-test-run.md) | The judge takes a test run lathe recorded on the same commit (amends 0012) |
 | [0022](0022-changelog-fragments.md) | Changelog entries are fragments, gathered at a release (amends 0011) |
-| [0023](0023-an-approval-policy.md) | An approval policy: the user approves what is new, lathe reports what derives from it (amends 0003) |
+| [0023](0023-an-approval-policy.md) | An approval policy: the user approves what is new, lathe reports what derives from it (amends 0003; the retro joins it in 0024) |
+| [0024](0024-the-retro-joins-the-approval-policy.md) | The retro joins the approval policy with the closing summary (amends 0023) |

@@ -386,3 +386,20 @@ test("a retro the scanner could not check in full says so in its preview and in 
   assert.match(preview.data.retroWarning, /the scanner failed/);
   assert.match(c.close({ file: summary, retro, approve: preview.data.hash }).data.retroWarning, /the scanner failed/);
 });
+
+test("with the approval policy, the retro goes with the closing summary and the answer names what it wrote and where", (t) => {
+  const c = merged(t, true);
+  const summary = join(c.root, "summary.md");
+  const retro = join(c.root, "retro.md");
+
+  c.config("approvals", "policy");
+  writeFileSync(summary, "Shipped.\n");
+  writeFileSync(retro, "A lesson.\n");
+
+  const r = c.close({ file: summary, retro });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.byPolicy, true);
+  assert.deepEqual(r.data.retroByPolicy, { text: "A lesson.\n", note: r.data.note.note });
+  assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nA lesson\./);
+});

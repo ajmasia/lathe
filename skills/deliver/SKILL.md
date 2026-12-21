@@ -83,7 +83,8 @@ criteria, the review), and the retro to another (what went wrong, what changed f
 work file's review rounds and `## Decisions`; then `lth work close <id> --summary-file <file> --retro-file <retro>`.
 It previews both: show them, then the same command with `--approve <hash>`. The retro goes to the task's note in the
 vault as its `## Retro`; without `--retro-file` the task closes with none, and the answer says so. With `approvals` set to `policy` (`lth doctor` shows it, ADR
-0023) and a clean preview, it posts it at once instead (`byPolicy`): tell the user what it posted and its URL.
+0023, 0024) and a clean preview, it posts it at once instead (`byPolicy`), the retro with it: tell the user what it
+posted and its URL, and the retro and its note (`retroByPolicy`).
 Its `stacked` lists the tasks stacked on the merged branch, their pull requests retargeted onto its base:
 tell the user. A `rebase` there is said to that task's session (`lth work send <id> --file <file>`, or
 here in a split's run); its command runs, and the push with `--force`, only on the user's yes.
