@@ -31,7 +31,7 @@ import { board } from "./status.ts";
 import { publishPending } from "./orchestrate-publish.ts";
 import { sendTo, waitFor } from "./orchestrate-send.ts";
 import { waitStatus } from "./orchestrate-wait.ts";
-import { refuseInTaskSession, reportTask } from "./sessions.ts";
+import { refuseInTaskSession, reportTask, taskSessionOf } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { dropTask, moveCommand, resumeTask, startTask } from "./work.ts";
@@ -93,6 +93,15 @@ const commands: Command[] = [
       }
 
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
+        const session = taskSessionOf(process.cwd());
+
+        // The config steers every gate (risk.tier2 picks the review lenses): a task session reads it, never sets it.
+        if (session !== undefined)
+          return act(
+            `lth config set changes how lathe gates every task, and this is the session of task ${session}`,
+            `ask the orchestrating session: it runs lth config${flag} set ${key} from the main checkout`,
+          );
+
         const unusable = vaultSetProblem(user, key, value) ?? approvalsSetProblem(user, key, value);
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
