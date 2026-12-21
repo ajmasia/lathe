@@ -321,7 +321,7 @@ test("without a retro the task closes with none, and says so; a retro with a sec
   writeFileSync(retro, `token ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}\n`);
 
   writeFileSync(join(c.root, "clean.md"), "Shipped.\n");
-  assert.equal(c.close({ retro: join(c.root, "clean.md") }).code, 3, "a retro with no summary has no preview to be shown in");
+  assert.equal(c.close({ retro: join(c.root, "clean.md") }).data.retro, "Shipped.\n", "a retro with no summary has a preview of its own");
   assert.equal(c.state().state, "in_review");
 
   const refused = c.close({ retro });
@@ -363,9 +363,12 @@ test("a retro given after the summary was posted is shown first, then added to t
 
   writeFileSync(retro, "Another lesson.\n");
 
-  const again = c.close({ file: summary, retro, approve: c.close({ file: summary, retro }).data.hash });
+  // Known before the preview: a note that holds a retro is not asked to take another.
+  const again = c.close({ file: summary, retro });
 
-  assert.match(again.data.retro, /^not in the note: .*already holds a retro/);
+  assert.equal(again.code, 3);
+  assert.equal(again.data, undefined, "no preview, no hash");
+  assert.match(again.error ?? "", /already holds a retro/);
   assert.equal(readFileSync(r.data.note.note, "utf8"), text);
 });
 
@@ -416,9 +419,38 @@ test("a retro is never added to a note reached through a linked folder outside t
   writeFileSync(join(c.root, "retro.md"), "A lesson.\n");
 
   const opts = { file: join(c.root, "summary.md"), retro: join(c.root, "retro.md") };
-  const r = c.close({ ...opts, approve: c.close(opts).data.hash });
+  const refused = c.close(opts);
 
-  assert.equal(r.code, 0);
-  assert.match(r.data.retro, /^not in the note: .*link/);
+  assert.equal(refused.code, 3);
+  assert.match(refused.error ?? "", /link/);
   assert.equal(readFileSync(note, "utf8"), "# 6\n");
+
+  // On a first close, a new note is not written through a linked category either.
+  rmSync(note);
+
+  const r = c.close({ file: opts.file, approve: c.close({ file: opts.file }).data.hash });
+
+  assert.equal(r.data.note.note, "not written");
+  assert.match(r.data.note.findings[0], /link/);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test("on a read-only tracker, the retro alone is previewed, then written to the note with its own hash", (t) => {
+  const c = merged(t, true);
+  const retro = join(c.root, "retro.md");
+  const readOnly = { ...c.mem.hub, readOnly: true };
+
+  writeFileSync(retro, "A lesson.\n");
+
+  const preview = c.close({ retro }, readOnly);
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.retro, "A lesson.\n");
+  assert.equal(c.state().state, "in_review", "nothing closed by the preview");
+
+  const r = c.close({ retro, approve: preview.data.hash }, readOnly);
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.retro, "in the note");
+  assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nA lesson\./);
 });

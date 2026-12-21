@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { ownCommits } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { queuedRefusal } from "./decisions.ts";
-import { writeNote } from "./vault.ts";
+import { retroProblem, writeNote } from "./vault.ts";
 import { act, done, fail, type Result } from "./output.ts";
 import type { Ask } from "./subagent.ts";
 import { advance, currentTask, eventsOf } from "./deliver-push.ts";
@@ -165,12 +165,10 @@ export function closeTask(
         "take it out of the retro and close again",
       );
 
-    // The retro is approved in the closing summary's preview: with no summary, there is no preview to show it in.
-    if (!opts.file)
-      return act(
-        "a retro is shown in the closing summary's preview, and there is no summary",
-        `lth work close ${quoted(issue)} --summary-file <file> --retro-file ${quoted(opts.retro!)}`,
-      );
+    // Known before its preview: a retro the note cannot take is never asked to be approved.
+    const problem = retroProblem(cwd, issue);
+
+    if (problem) return act(`the retro cannot reach the task's note: ${problem}`, "close without --retro-file, or fix the vault first");
   }
 
   const pr = forge.pullRequest(task.branch);
@@ -209,6 +207,18 @@ export function closeTask(
       `the pull request of ${task.branch} is ${pr ? pr.state : "not opened"}, not merged`,
       "close a task after the user merges its pull request",
     );
+  }
+
+  // With no summary (a read-only tracker takes none), the retro has a preview of its own.
+  if (retro !== undefined && !opts.file) {
+    const hash = createHash("sha256").update(`retro\0${issue}\0${retro}`, "utf8").digest("hex");
+
+    if (opts.approve !== hash)
+      return act(
+        opts.approve === undefined ? "preview of the retro for the task's note" : "the approved hash is not this preview's",
+        `after the user's OK: lth work close ${quoted(issue)} --retro-file ${quoted(opts.retro!)} --approve ${hash}`,
+        { retro, hash, ...(retroWarning ? { retroWarning } : {}) },
+      );
   }
 
   let summary: "posted" | "already" | "none" = "none";

@@ -219,11 +219,9 @@ export function noteText(dir: string, task: TaskState, prUrl?: string, retro?: s
  * that holds a retro keeps it. The retro went through the scanner and the user's preview at close.
  */
 function addRetro(project: string, note: string, retro: string): string {
-  // A note that is a link, or reached through a linked folder, would have the retro written wherever it points.
-  const rel = relative(realpathSync(project), realpathSync(note));
+  const problem = retroProblemIn(project, note);
 
-  if (lstatSync(note).isSymbolicLink() || rel.startsWith("..") || isAbsolute(rel))
-    return `not added: ${note} leads outside the vault through a link`;
+  if (problem) return `not added: ${problem}`;
 
   const text = readFileSync(note, "utf8");
   const empty = /^## Retro\n\nnone\n/m;
@@ -237,11 +235,47 @@ function addRetro(project: string, note: string, retro: string): string {
     return "added";
   }
 
-  if (/^## Retro$/m.test(text)) return "not added: the note already holds a retro";
-
   writeFileSync(note, `${text.trimEnd()}\n\n## Retro\n\n${retro.trim()}\n`);
 
   return "added";
+}
+
+/** Whether `path`, once its links are followed, is inside `project`; a path not there yet is judged by its nearest folder. */
+function within(project: string, path: string): boolean {
+  let at = path;
+
+  while (!existsSync(at) && join(at, "..") !== at) at = join(at, "..");
+
+  const rel = relative(realpathSync(project), realpathSync(at));
+
+  return !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/** Why a retro cannot be added to the note already there: it leads outside the vault through a link, or holds a retro. */
+function retroProblemIn(project: string, note: string): string | undefined {
+  // A note that is a link, or reached through a linked folder, would have the retro written wherever it points.
+  if (lstatSync(note).isSymbolicLink() || !within(project, note)) return `${note} leads outside the vault through a link`;
+
+  const text = readFileSync(note, "utf8");
+
+  if (/^## Retro$/m.test(text) && !/^## Retro\n\nnone\n/m.test(text)) return `${note} already holds a retro`;
+
+  return undefined;
+}
+
+/**
+ * Why a retro given at close could not reach the task's note, known before its preview; nothing when it can, or when
+ * the repo has no vault (the close says there is no note).
+ */
+export function retroProblem(cwd: string, issue: string): string | undefined {
+  try {
+    const project = vaultProject(cwd);
+    const found = project && isDir(project) ? findNote(project, issue) : undefined;
+
+    return project && found ? retroProblemIn(project, found) : undefined;
+  } catch (e) {
+    return `the vault could not be read: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 /**
@@ -281,6 +315,10 @@ export function writeNote(
     const { findings, warning } = scan(text, cwd, home, "the task note");
 
     if (findings.length > 0) return { note: "not written", findings: findings.map((f) => `${f.kind} in ${f.where}`) };
+
+    // A linked raw/, category or task folder would have the note, and its retro, written wherever it points.
+    if (isDir(project) && !within(project, file))
+      return { note: "not written", findings: [`${join(file, "..")} leads outside the vault through a link`] };
 
     mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
     writeFileSync(file, text, { flag: "wx", mode: 0o600 });

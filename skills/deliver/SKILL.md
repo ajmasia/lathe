@@ -82,7 +82,7 @@ Only once the user says it is merged: write a closing summary to a temporary fil
 criteria, the review), and the retro to another (what went wrong, what changed from the plan, the lessons), from the
 work file's review rounds and `## Decisions`; then `lth work close <id> --summary-file <file> --retro-file <retro>`.
 It previews both: show them, then the same command with `--approve <hash>`. The retro goes to the task's note in the
-vault as its `## Retro`; without `--retro-file` the task closes with none, and the answer says so. With `approvals` set to `policy` (`lth doctor` shows it, ADR
+vault as its `## Retro` (a read-only tracker takes no summary: give the retro alone); without it, none, and it says so. With `approvals` set to `policy` (`lth doctor` shows it, ADR
 0023, 0024) and a clean preview, it posts it at once instead (`byPolicy`), the retro with it: tell the user what it
 posted and its URL, and the retro and its note (`retroByPolicy`).
 Its `stacked` lists the tasks stacked on the merged branch, their pull requests retargeted onto its base:
@@ -94,7 +94,7 @@ When the merged change is to lathe itself (the checkout `lth` runs from), bring 
 checkout (`git pull --ff-only`), then `lth install` from it: with `policy` run it and tell the user, but only when
 the checkout is on the base, clean, at `origin/<base>`, and `git log --first-parent <hook copy>..HEAD` (the commit
 `lth doctor` says the hook runs) holds only pull requests the user merged; anything else, and with `all`, ask first.
-When the close wrote a `note` (the repo has a vault), ingest it into the wiki, section 5, before `lth work done`.
+When the close names a note (`note.note` is a path, new or not), ingest it, section 5, before `lth work done`.
 Then `lth work done <id>` closes the task's window and background session and removes its worktree,
 if it has one; one lth itself runs in is left, and the answer says so.
 
