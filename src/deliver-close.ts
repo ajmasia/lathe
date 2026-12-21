@@ -1,5 +1,6 @@
 import type { Forge, Tracker } from "./contract.ts";
-import { quoted, readBody } from "./publish.ts";
+import { createHash } from "node:crypto";
+import { quoted, readBody, scan } from "./publish.ts";
 import { publishComment } from "./publish-comment.ts";
 import { appendEvent, droppedTask, mergedTask, taskDir, tasksOn, writeState, type TaskState, toDone } from "./task.ts";
 import { approvals } from "./approvals.ts";
@@ -9,7 +10,7 @@ import { ownCommits } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { queuedRefusal } from "./decisions.ts";
 import { writeNote } from "./vault.ts";
-import { act, done, type Result } from "./output.ts";
+import { act, done, fail, type Result } from "./output.ts";
 import type { Ask } from "./subagent.ts";
 import { advance, currentTask, eventsOf } from "./deliver-push.ts";
 
@@ -134,20 +135,30 @@ function withPrLink(dir: string, file: string | undefined, url: string): string 
 }
 
 /**
- * `lth work close <issue> [--summary-file <f>] [--approve <hash>]`: after the user merged the pull
- * request, the summary posted through the preview, the issue closed if still open, its status cleared
- * and the task done. Running it again does nothing twice and says what it found.
+ * `lth work close <issue> [--summary-file <f>] [--retro-file <f>] [--approve <hash>]`: after the user merged
+ * the pull request, the summary posted through the preview, the issue closed if still open, its status cleared
+ * and the task done, its retro in the task's note. Running it again does nothing twice and says what it found.
  */
 export function closeTask(
   forge: Forge,
   tracker: Tracker,
   issue: string,
-  opts: { file?: string; approve?: string },
+  opts: { file?: string; approve?: string; retro?: string },
   cwd: string,
   home: string,
   ask: Ask,
 ): Result {
   const { dir, task } = currentTask(cwd, issue);
+  // The retro goes to the vault: through the scanner before anything is closed, and shown in the summary's preview.
+  const retro = opts.retro ? readBody(opts.retro, "the retro") : undefined;
+
+  if (retro !== undefined) {
+    const { findings } = scan(retro, cwd, home, "the retro");
+
+    if (findings.length > 0)
+      return fail(`the retro would write ${findings.map((f) => f.kind).join(", ")} to the vault`, "take it out of the retro and close again");
+  }
+
   const pr = forge.pullRequest(task.branch);
   // A split parent has no pull request of its own: it closes once every child is merged (#165).
   const children = pr ? [] : childrenOf(tracker, issue);
@@ -195,9 +206,13 @@ export function closeTask(
   if (file) {
     const preview = publishComment(tracker, issue, file, undefined, cwd, home, ask);
     const hash = (preview.data as { hash?: string } | undefined)?.hash;
-    const again = `lth work close ${quoted(issue)}${opts.file ? ` --summary-file ${quoted(opts.file)}` : ""}`;
+    const again = `lth work close ${quoted(issue)}${opts.file ? ` --summary-file ${quoted(opts.file)}` : ""}${opts.retro ? ` --retro-file ${quoted(opts.retro)}` : ""}`;
 
     if (!hash) return preview;
+
+    // The user approves the summary and the retro together: one hash for both.
+    const bound = retro === undefined ? hash : createHash("sha256").update(`${hash}\0${retro}`, "utf8").digest("hex");
+    const shown = { ...preview, data: { ...(preview.data as object), hash: bound, ...(retro === undefined ? {} : { retro }) } };
 
     if (logged(dir, { event: "summary-posted", hash })) summary = "already";
     else {
@@ -209,9 +224,13 @@ export function closeTask(
         cleanPreview(preview.data) &&
         !logged(dir, { event: "summary-posted" });
 
-      if (opts.approve === undefined && !policy) return { ...preview, hint: `after the user's OK: ${again} --approve ${hash}` };
+      if (opts.approve === undefined && !policy) return { ...shown, hint: `after the user's OK: ${again} --approve ${bound}` };
 
-      const posted = publishComment(tracker, issue, file, policy ? hash : opts.approve, cwd, home, ask);
+      // A hash for another text, or for the summary without its retro, approves nothing.
+      if (!policy && opts.approve !== bound)
+        return { ...shown, ok: false, code: 3, error: "the approved hash is not this preview's", hint: `preview it again: ${again}` };
+
+      const posted = publishComment(tracker, issue, file, hash, cwd, home, ask);
 
       if (posted.code !== 0) return { ...posted, hint: `preview it again: ${again}` };
 
@@ -251,7 +270,7 @@ export function closeTask(
   // What was learned outlives the task: its note in the vault, when the repo has one.
   // Only once the task is done: a note written earlier would hold an unfinished task, and never be written again.
   const note =
-    final.state === "done" ? writeNote(dir, final, cwd, home, pr?.url ?? task.url) : { note: "not written: the task is not done" };
+    final.state === "done" ? writeNote(dir, final, cwd, home, pr?.url ?? task.url, retro) : { note: "not written: the task is not done" };
 
   if ("written" in note && note.written) appendEvent(dir, { event: "note-written", note: note.note });
 
@@ -261,6 +280,12 @@ export function closeTask(
     status,
     stacked,
     note,
+    retro:
+      retro === undefined
+        ? "none: no --retro-file was given"
+        : "written" in note && note.written
+          ? "in the note"
+          : "not in the note: the note was not written by this close",
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr: pr ?? null,
     ...(pr ? {} : { children, ...droppedOf(repoIdentity(cwd).id, children) }),

@@ -286,3 +286,49 @@ test("a task folder ai-rig keeps for the task, with no note yet, gets the note i
 
   assert.equal(c.close().data.note.note, join(folder, "6 - notes.md"));
 });
+
+test("a retro given at close is shown in the closing preview, bound to its hash, and added to the note as its Retro", (t) => {
+  const c = merged(t, true);
+  const summary = join(c.root, "summary.md");
+  const retro = join(c.root, "retro.md");
+
+  writeFileSync(summary, "Shipped.\n");
+  writeFileSync(retro, "The review caught a path that left the vault.\n");
+
+  const preview = c.close({ file: summary, retro });
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.retro, "The review caught a path that left the vault.\n");
+  assert.match(preview.hint ?? "", /--retro-file/);
+
+  // The summary's own hash, without the retro, does not approve the close.
+  const plain = c.close({ file: summary });
+
+  assert.notEqual(plain.data.hash, preview.data.hash);
+  assert.notEqual(c.close({ file: summary, retro, approve: plain.data.hash }).code, 0);
+
+  const r = c.close({ file: summary, retro, approve: preview.data.hash });
+
+  assert.equal(r.code, 0);
+  assert.equal(r.data.retro, "in the note");
+  assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nThe review caught a path that left the vault\./);
+});
+
+test("without a retro the task closes with none, and says so; a retro with a secret stops the close before anything", (t) => {
+  const c = merged(t, true);
+  const retro = join(c.root, "retro.md");
+
+  writeFileSync(retro, `token ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}\n`);
+
+  const refused = c.close({ retro });
+
+  assert.notEqual(refused.code, 0);
+  assert.equal(c.state().state, "in_review");
+  assert.equal(c.files().length, 1, "only the retro file itself");
+
+  const r = c.close();
+
+  assert.equal(r.code, 0);
+  assert.match(r.data.retro, /^none/);
+  assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nnone/);
+});

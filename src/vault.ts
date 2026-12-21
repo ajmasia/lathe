@@ -122,16 +122,16 @@ const isDir = (path: string) => {
  * A title as a file name, as ai-rig names it: no folder separators, no characters a disk or a wiki link
  * refuses, cut to 80 characters, in NFC.
  */
-export const fileName = (issue: string, title: string) => {
-  const clean = nfc(title)
+export const fileName = (issue: string, title: string) => `${nfc(issue)} - ${cleanName(title)}.md`;
+
+/** A name a disk and a wiki link take, as ai-rig writes it: no folder separators, cut to 80 characters, in NFC. */
+export const cleanName = (name: string) =>
+  nfc(name)
     .replace(/[\\/:*?"<>|#^[\]]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80)
-    .trimEnd();
-
-  return `${nfc(issue)} - ${clean || "untitled"}.md`;
-};
+    .trimEnd() || "untitled";
 
 /**
  * The task's note already in the vault, whoever wrote it and wherever it was filed: a `<issue> - ` file
@@ -190,8 +190,8 @@ export function notePath(project: string, task: TaskState): string {
   return join(project, "raw", category, fileName(task.issue, task.title));
 }
 
-/** The note's text: intent, criteria with their evidence, decisions, review rounds and links. */
-export function noteText(dir: string, task: TaskState, prUrl?: string): string {
+/** The note's text: intent, criteria with their evidence, decisions, review rounds, the retro and links. */
+export function noteText(dir: string, task: TaskState, prUrl?: string, retro?: string): string {
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
   const verdict = readVerdict(dir);
   const rounds = LENSES.flatMap((lens) => {
@@ -209,6 +209,7 @@ export function noteText(dir: string, task: TaskState, prUrl?: string): string {
     part("Judge", verdict ? `${verdict.round} rounds; ${verdict.criteria.map((c) => `${c.n} ${c.verdict}`).join(", ")}` : ""),
     part("Review", rounds.join("\n")),
     part("Decisions", section(work, "Decisions")),
+    part("Retro", retro ?? ""),
     part("Links", [`- Issue: ${task.url}`, `- Branch: \`${task.branch}\``, ...(prUrl ? [`- Pull request: ${prUrl}`] : [])].join("\n")),
   ].join("\n");
 }
@@ -224,6 +225,7 @@ export function writeNote(
   cwd: string,
   home: string,
   prUrl?: string,
+  retro?: string,
 ): { note: string; written: boolean; warning?: string } | { note: "none" } | { note: "not written"; findings: string[] } {
   try {
     const settings = vault(cwd);
@@ -244,7 +246,7 @@ export function writeNote(
     // A big task's folder holds its note, as ai-rig keeps it.
     const folder = taskFolder(project, task.issue);
     const file = folder ? join(folder, `${nfc(task.issue)} - notes.md`) : notePath(project, task);
-    const text = noteText(dir, task, prUrl);
+    const text = noteText(dir, task, prUrl, retro);
     const { findings, warning } = scan(text, cwd, home, "the task note");
 
     if (findings.length > 0) return { note: "not written", findings: findings.map((f) => `${f.kind} in ${f.where}`) };
