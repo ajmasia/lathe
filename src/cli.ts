@@ -56,6 +56,17 @@ interface Command {
   run(args: string[], options: Parsed): Result;
 }
 
+/** The task whose session runs here, if any: outside a git repository, none (C6-1). */
+function sessionHere(): string | undefined {
+  try {
+    return taskSessionOf(process.cwd());
+  } catch (e) {
+    if (e instanceof LthError) return undefined;
+
+    throw e;
+  }
+}
+
 const commands: Command[] = [
   {
     name: "help",
@@ -93,7 +104,7 @@ const commands: Command[] = [
       }
 
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
-        const session = taskSessionOf(process.cwd());
+        const session = sessionHere();
 
         // The config steers every gate (risk.tier2 picks the review lenses): a task session reads it, never sets it.
         if (session !== undefined)
