@@ -91,10 +91,21 @@ function openBlockers(
   after: string | undefined,
 ): { blockers: { id: string; branch: string | null }[]; warning?: string } {
   try {
+    // Stacked on `after`, the task holds its whole stack: `after`, what it goes on, down to the base.
+    const stack = new Set<string>();
+
+    for (let at = after; at !== undefined && !stack.has(at);) {
+      stack.add(at);
+
+      const base = readState(taskDir(repoId, at))?.base;
+
+      at = base === undefined ? undefined : taskOfBranch(repoId, base);
+    }
+
     // A blocker whose task is done is merged, though its issue may stay open (merged onto a stacked branch).
     const blockers = tracker
       .relations(issue)
-      .blockers.filter((b) => b.state === "open" && b.id !== after)
+      .blockers.filter((b) => b.state === "open" && !stack.has(b.id))
       .map((b) => ({ id: b.id, task: readState(taskDir(repoId, b.id)) }))
       .filter((b) => b.task?.state !== "done")
       .map((b) => ({ id: b.id, branch: b.task ? b.task.branch : null }));

@@ -207,6 +207,20 @@ test("a blocker whose task is done is merged: it no longer stops a start, though
   assert.equal(started.code, 0, JSON.stringify(started));
 });
 
+test("stacked on a task, a start is not stopped by the tasks under it in its stack (C3-1)", (t) => {
+  const { mem, start } = setup(t);
+
+  start("6", { worktree: true });
+  assert.equal(start("7", { worktree: true, after: "6" }).code, 0);
+  mem.hub.block("8", "6", false);
+  mem.hub.block("8", "7", false);
+
+  const stacked = start("8", { worktree: true, after: "7" });
+
+  assert.equal(stacked.code, 0, JSON.stringify(stacked));
+  assert.equal(stacked.data.task.base, "feat/7-task-7");
+});
+
 test("a task started apart starts with its open blockers named in a warning", (t) => {
   const { mem, start } = setup(t);
 
