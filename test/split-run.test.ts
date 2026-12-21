@@ -370,3 +370,22 @@ test("a child written by someone other than the user is marked, and --next says 
   assert.equal(r.data.children[1].byOthers, undefined);
   assert.deepEqual(r.data.next, { issue: "21", after: null, command: "lth work start 21", byOthers: true });
 });
+
+test("a dropped child is stopped, never stacked on, and stops the ones that depend on it (#165)", (t) => {
+  const { plan } = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22")],
+    links: [["22", "21"]],
+    tasks: { "21": "done" },
+  });
+
+  appendFileSync(taskFiles(taskDir(REPO_ID, "21")).events, JSON.stringify({ event: "dropped", reason: "not needed" }) + "\n");
+
+  const r = plan(true);
+  const by = Object.fromEntries(r.data.children.map((c: { id: string }) => [c.id, c]));
+
+  assert.equal(by["21"].dropped, true);
+  assert.deepEqual(by["22"].stopped, { by: "21", why: "its task was dropped: nothing to stack on" });
+  assert.equal(r.data.next, null);
+  assert.equal(r.data.stop.reason, "stopped");
+  assert.deepEqual(r.data.stop.issues, ["21", "22"]);
+});

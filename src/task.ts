@@ -88,14 +88,20 @@ export function taskDir(repoId: string, issue: string): string {
  * Whether the task's pull request is merged, as lathe knows it: the task is done and `lth work close`,
  * which refuses a pull request that is not merged, closed it. A task moved to done by hand is not.
  */
-export function mergedTask(dir: string): boolean {
+export const mergedTask = (dir: string): boolean => doneWith(dir, "closed");
+
+/** Whether the task was given up with lth work drop (#165): done, and nothing merged. */
+export const droppedTask = (dir: string): boolean => doneWith(dir, "dropped");
+
+/** Whether the task is done and its log holds the event. */
+function doneWith(dir: string, event: string): boolean {
   if (readState(dir)?.state !== "done") return false;
 
   try {
     return readFileSync(taskFiles(dir).events, "utf8")
       .split("\n")
       .filter(Boolean)
-      .some((line) => (JSON.parse(line) as { event?: string }).event === "closed");
+      .some((line) => (JSON.parse(line) as { event?: string }).event === event);
   } catch {
     return false;
   }

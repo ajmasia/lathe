@@ -1,7 +1,7 @@
 import type { Tracker } from "./contract.ts";
 import { done, LthError, type Result } from "./output.ts";
 import { flatten } from "./others.ts";
-import { criteriaOf, mergedTask, readState, type State, taskDir, taskOfBranch } from "./task.ts";
+import { criteriaOf, droppedTask, mergedTask, readState, type State, taskDir, taskOfBranch } from "./task.ts";
 
 /**
  * A split feature's run (ADR 0020, way 2; #160): its parent's open children in dependency order, each
@@ -21,6 +21,8 @@ interface Child {
   waitsFor?: string[];
   /** The blocked child that stops it, itself or one it depends on, and why. */
   stopped?: { by: string; why: string };
+  /** Its task was given up with lth work drop: done, and nothing merged (#165). */
+  dropped?: true;
   /** Written by someone other than the user: the spec is not its agreement, and it is grilled as any issue. */
   byOthers?: true;
 }
@@ -161,7 +163,10 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
     if (waits.length > 0) child.waitsFor = waits;
 
     if (task?.state === "blocked") child.stopped = { by: id, why: "its task is blocked" };
-    else if (outside.get(id)!.length > 0)
+    else if (droppedTask(taskDir(repoId, id))) {
+      child.dropped = true;
+      child.stopped = { by: id, why: "its task was dropped: nothing to stack on" };
+    } else if (outside.get(id)!.length > 0)
       child.stopped = {
         by: id,
         why: `blocked by ${outside
@@ -217,7 +222,9 @@ function nextOf(parent: string, children: Child[], siblingsOf: Map<string, strin
   }
 
   // Stopped: a child that still needs the user (its own task blocked, or not started), not one already in review.
-  const stopped = children.filter((c) => c.stopped !== undefined && (c.task === null || c.task === "blocked")).map((c) => c.id);
+  const stopped = children
+    .filter((c) => c.stopped !== undefined && (c.task === null || c.task === "blocked" || c.dropped))
+    .map((c) => c.id);
   const waiting = fresh.filter((c) => c.stopped === undefined).map((c) => c.id);
 
   if (stopped.length > 0)

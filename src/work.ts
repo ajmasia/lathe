@@ -596,7 +596,12 @@ function dropBranch(cwd: string, branch: string, base: string): string {
   if (git(cwd, "symbolic-ref", "--short", "HEAD").out === branch)
     return `kept: it is checked out here; switch to ${base}, then git branch -d ${branch}`;
 
-  const own = git(cwd, "rev-list", "--count", `${base}..${branch}`);
+  // Its own commits: those in neither the base nor the forge's copy of it, which a new branch may start from.
+  const bases = [base, `origin/${base}`].filter((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
+
+  if (bases.length === 0) return `kept: its base ${base} is gone, so its own commits cannot be told; delete it by hand if it holds nothing`;
+
+  const own = git(cwd, "rev-list", "--count", branch, "--not", ...bases);
 
   if (!own.ok || own.out !== "0") return `kept: it has commits of its own${own.ok ? ` (${own.out})` : ""}`;
 

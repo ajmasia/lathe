@@ -128,3 +128,18 @@ test("a dropped task's branch with commits of its own, or checked out, is kept a
   assert.match(call(() => dropTask(repo, "8", "later", again.data.hash)).data.branch, /^kept: it has commits of its own \(1\)/);
   assert.match(git(repo, env, "branch", "--list", six), /6/);
 });
+
+test("a dropped branch started from the forge's base, ahead of the local one, has no commits of its own and goes (C2-2)", (t) => {
+  const { env, repo, start } = setup(t);
+
+  // The forge's main is a commit ahead of the local one: a new branch starts from it.
+  git(repo, env, "commit", "-q", "--allow-empty", "-m", "chore: ahead");
+  git(repo, env, "update-ref", "refs/remotes/origin/main", git(repo, env, "rev-parse", "HEAD"));
+  git(repo, env, "reset", "-q", "--hard", "HEAD~1");
+
+  start("6", { worktree: true });
+
+  const preview = call(() => dropTask(repo, "6", "not needed"));
+
+  assert.equal(call(() => dropTask(repo, "6", "not needed", preview.data.hash)).data.branch, "deleted");
+});
