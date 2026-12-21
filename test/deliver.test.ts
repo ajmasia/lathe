@@ -642,12 +642,12 @@ test("closing a merged task retargets the pull request stacked on it onto its ba
 test("a stacked pull request the forge already retargeted is left as it is, and a task with none stacked on it changes nothing", (t) => {
   const c = stackedOpen(t);
 
-  c.stacked.base = "main";
+  c.stacked.base = "develop";
 
   const r = c.close();
 
   assert.equal(r.data.stacked[0].retargeted, "already");
-  assert.equal(c.state("7").base, "main", "its task's base still follows");
+  assert.equal(c.state("7").base, "develop", "its task's base follows where the forge moved it (C2-1)");
 
   const alone = inReview(t);
 
@@ -674,6 +674,23 @@ test("a retarget the forge refuses leaves the stacked task's base on the merged 
   assert.equal(c.stacked.base, BRANCH);
 });
 
+test("a forge failure on one stacked task does not drop the others' report (C2-3)", (t) => {
+  const c = stackedOpen(t);
+  const pullRequest = c.mem.hub.pullRequest;
+
+  c.mem.hub.pullRequest = (head) => {
+    if (head === c.stacked.head) throw new LthError("gh did not answer", "try again");
+
+    return pullRequest(head);
+  };
+
+  const r = c.close();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.match(r.data.stacked[0].retargeted, /^not retargeted \(gh did not answer/);
+  assert.equal(c.state("7").base, BRANCH, "its base stays, so closing again retries it");
+});
+
 test("a stacked branch behind its new base is said to need a rebase, and nothing is forced", (t) => {
   const c = stackedOpen(t);
   const branch = c.state("7").branch;
@@ -691,7 +708,8 @@ test("a stacked branch behind its new base is said to need a rebase, and nothing
   assert.deepEqual(compared, [c.stacked.headSha], "the forge compares the pull request's head commit, not a branch name (C1-1)");
   assert.equal(said.rebase.behindBy, 2);
   // From the forge's base, fetched, every name quoted (C1-3, S1-1).
-  assert.equal(said.rebase.command, `git fetch origin 'main' && git rebase --onto 'origin/main' '${BRANCH}' '${branch}'`);
+  // From the merged pull request's last commit, not the local branch (C2-2).
+  assert.equal(said.rebase.command, `git fetch origin 'main' && git rebase --onto 'origin/main' '${c.mem.pulls[0]!.headSha}' '${branch}'`);
   assert.match(said.rebase.detail, /never forced: push it with --force only on the user's yes/);
   assert.equal(git(c.repo, c.env, "rev-parse", branch), before, "the branch is untouched");
 });
