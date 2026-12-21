@@ -157,6 +157,8 @@ export interface Forge {
   compare(base: string, head: string): { baseSha: string; behindBy: number } | undefined;
   /** Starts again the failed jobs of the CI runs on a commit; how many runs it started again. */
   rerunFailed(sha: string): number;
+  /** Moves an open pull request onto another base branch (#161: the next in a stack, once the one under it merged). */
+  retarget(number: string, base: string): void;
 }
 
 /** The operations an external adapter answers, one JSON request per run. */
@@ -185,7 +187,8 @@ export type Operation =
   | "pr.checks"
   | "pr.required"
   | "pr.compare"
-  | "pr.rerun";
+  | "pr.rerun"
+  | "pr.retarget";
 
 export interface Request {
   op: Operation;

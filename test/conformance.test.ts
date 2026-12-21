@@ -101,6 +101,18 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     assert.ok(base === undefined || (typeof base.baseSha === "string" && Number.isInteger(base.behindBy)));
   });
 
+  test(
+    `${name}: ${writable ? "retargets a pull request" : "refuses to retarget a pull request"}`,
+    // GitHub's own test retargets a pull request its stand-in holds; the tool stand-ins answer any number.
+    { skip: limits.forge === false || name === "github" },
+    (t) => {
+      const { tracker } = make(t);
+
+      if (writable) assert.doesNotThrow(() => tracker.retarget("12", "main"));
+      else assert.throws(() => tracker.retarget("12", "main"), LthError);
+    },
+  );
+
   test(`${name}: ${writable ? "closes an issue" : "refuses to close an issue"}`, (t) => {
     const { tracker, issue } = make(t);
 
@@ -508,6 +520,27 @@ test("github: checks come from check runs and commit statuses, typed", (t) => {
     forge.checks(sha).map((c) => c.completedAt),
     ["2026-12-01T10:05:00.000Z", undefined, undefined, undefined, "2026-12-01T10:07:00.000Z"],
   );
+});
+
+test("github: a retarget moves an open pull request onto another base; a missing one is an error", (t) => {
+  const pull = {
+    number: 101,
+    title: "x",
+    body: "",
+    head: "feat/7-x",
+    base: "feat/6-y",
+    draft: false,
+    sha: "f".repeat(40),
+    state: "open",
+    merged: false,
+    assignees: [],
+  };
+  const { s, forge } = ghForge(t, { pulls: { "owner/repo": [pull] } });
+
+  forge.retarget("101", "main");
+
+  assert.equal(JSON.parse(readFileSync(s.stateFile, "utf8")).pulls["owner/repo"][0].base, "main");
+  assert.throws(() => forge.retarget("999", "main"), LthError);
 });
 
 test("github: a compare gives the base's last commit and how far behind the head is; an unknown one says nothing", (t) => {

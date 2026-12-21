@@ -614,6 +614,66 @@ test("a stacked task whose parent merged targets where the parent went, with no 
   assert.equal(preview().data.base, "trunk");
 });
 
+/** Task 7 stacked on task 6 with its pull request open, then 6 merged onto `base`. */
+function stackedOpen(t: T, base = "main") {
+  const c = inReview(t);
+  const preview = stackedPreview(c);
+
+  assert.equal(preview().code, 3);
+  assert.equal(preview().data.base, BRANCH);
+  assert.equal(c.pr({ title: "feat(forge): stacked", body: prBody("7"), approve: preview().data.hash }).code, 0);
+  c.merge(base);
+
+  return { ...c, stacked: c.mem.pulls[1]! };
+}
+
+test("closing a merged task retargets the pull request stacked on it onto its base, and updates that task's base", (t) => {
+  const c = stackedOpen(t);
+  const r = c.close();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(c.stacked.base, "main", "the forge was asked to retarget it");
+  assert.equal(c.state("7").base, "main");
+  assert.deepEqual(r.data.stacked, [{ issue: "7", pr: c.stacked.number, from: BRANCH, to: "main", retargeted: "retargeted" }]);
+  assert.match(c.events("7"), /"event":"retargeted"/);
+});
+
+test("a stacked pull request the forge already retargeted is left as it is, and a task with none stacked on it changes nothing", (t) => {
+  const c = stackedOpen(t);
+
+  c.stacked.base = "main";
+
+  const r = c.close();
+
+  assert.equal(r.data.stacked[0].retargeted, "already");
+  assert.equal(c.state("7").base, "main", "its task's base still follows");
+
+  const alone = inReview(t);
+
+  alone.merge();
+
+  const plain = alone.close();
+
+  assert.equal(plain.code, 0, JSON.stringify(plain));
+  assert.deepEqual(plain.data.stacked, []);
+});
+
+test("a stacked branch behind its new base is said to need a rebase, and nothing is forced", (t) => {
+  const c = stackedOpen(t);
+  const branch = c.state("7").branch;
+  const before = git(c.repo, c.env, "rev-parse", branch);
+
+  c.mem.bases.main = { baseSha: "a".repeat(40), behindBy: 2 };
+
+  const r = c.close();
+  const said = r.data.stacked[0];
+
+  assert.equal(said.rebase.behindBy, 2);
+  assert.match(said.rebase.command, /^git rebase --onto main /);
+  assert.match(said.rebase.detail, /never forced: push it with --force only on the user's yes/);
+  assert.equal(git(c.repo, c.env, "rev-parse", branch), before, "the branch is untouched");
+});
+
 test("lth pr checks answers green only when every required check has reported and passed, and only those it requires", (t) => {
   const c = inReview(t);
 

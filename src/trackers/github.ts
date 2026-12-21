@@ -561,6 +561,10 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
     },
 
     /** Actions runs on the commit that failed, each started again on its failed jobs only. */
+    retarget(number, base) {
+      gh(["-X", "PATCH", `repos/${repo}/pulls/${Number(number)}`, "--input", "-"], JSON.stringify({ base }));
+    },
+
     rerunFailed(sha) {
       if (!/^[0-9a-f]{7,64}$/.test(sha)) throw new LthError(`not a commit: ${sha}`, "this is a bug in lth");
 

@@ -82,6 +82,9 @@ Only once the user says it is merged: write a closing summary to a temporary fil
 criteria, the review), then `lth work close <id> --summary-file <file>`. It previews it: show it, then
 the same command with `--approve <hash>`. With `approvals` set to `policy` (`lth doctor` shows it, ADR
 0023) and a clean preview, it posts it at once instead (`byPolicy`): tell the user what it posted and its URL.
+Its `stacked` lists the tasks stacked on the merged branch, their pull requests retargeted onto its base:
+tell the user. A `rebase` there is said to that task's session (`lth work send <id> --file <file>`, or
+here in a split's run); its command runs, and the push with `--force`, only on the user's yes.
 When the merged change is to lathe itself (the checkout `lth` runs from), bring the base up to date in the main
 checkout (`git pull --ff-only`), then `lth install` from it: with `policy` run it and tell the user, but only when
 the checkout is on the base, clean, at `origin/<base>`, and `git log --first-parent <hook copy>..HEAD` (the commit

@@ -200,6 +200,13 @@ export function memHub(
     checks: (sha) => checks[sha] ?? [],
     requiredChecks: (base) => required[base],
     compare: (base) => bases[base],
+    retarget(number, base) {
+      const pull = pulls.find((p) => p.number === number && p.state === "open");
+
+      if (!pull) throw new LthError(`no open pull request ${number}`, "retarget an open one");
+
+      pull.base = base;
+    },
     rerunFailed(sha) {
       reruns.push(sha);
 

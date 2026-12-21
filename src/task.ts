@@ -101,6 +101,27 @@ export function mergedTask(dir: string): boolean {
   }
 }
 
+/** The tasks stacked on `branch`: those whose base it is, read from the tasks' own state files. */
+export function tasksOn(repoId: string, branch: string): { dir: string; task: TaskState }[] {
+  const tasks = join(repoStateDir(repoId), "tasks");
+
+  if (!existsSync(tasks)) return [];
+
+  const out: { dir: string; task: TaskState }[] = [];
+
+  for (const name of readdirSync(tasks)) {
+    try {
+      const task = readState(join(tasks, name));
+
+      if (task?.base === branch) out.push({ dir: join(tasks, name), task });
+    } catch {
+      // A broken state names no base; lth resume <issue> reports it.
+    }
+  }
+
+  return out;
+}
+
 /** The task whose branch is `branch`, read from the tasks' own state files. */
 export function taskOfBranch(repoId: string, branch: string): string | undefined {
   const tasks = join(repoStateDir(repoId), "tasks");
