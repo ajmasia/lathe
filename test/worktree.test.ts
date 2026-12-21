@@ -10,7 +10,7 @@ import type { RawIssue } from "../src/contract.ts";
 import { checkCriteria } from "../src/judge.ts";
 import { done } from "../src/output.ts";
 import { board } from "../src/status.ts";
-import { readState, taskDir, writeState } from "../src/task.ts";
+import { readState, taskDir, taskFiles, writeState } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
 import { alive, leftHint, openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
 import { ask, call, memHub, REPO_ID, useHome } from "./harness.ts";
@@ -201,6 +201,11 @@ test("a blocker whose task is done is merged: it no longer stops a start, though
   const state = readState(taskDir(REPO_ID, "6"))!;
 
   writeState(taskDir(REPO_ID, "6"), { ...state, state: "done" });
+
+  // Moved to done by hand, it is not merged: it still stops the start (S3-1).
+  assert.equal(start("7", { worktree: true }).code, 3);
+
+  appendFileSync(taskFiles(taskDir(REPO_ID, "6")).events, JSON.stringify({ event: "closed", issue: "already" }) + "\n");
 
   const started = start("7", { worktree: true });
 

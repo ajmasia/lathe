@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { RawIssue } from "../src/contract.ts";
 import { runPlan } from "../src/run.ts";
-import { type State, taskDir, writeState } from "../src/task.ts";
+import { appendFileSync } from "node:fs";
+import { type State, taskDir, taskFiles, writeState } from "../src/task.ts";
 import { call, issueOf, memHub, REPO_ID, useHome } from "./harness.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -21,7 +22,14 @@ const child = (id: string, state: RawIssue["state"] = "open", criteria = true): 
  * A parent 20 with children 21 to 24 in an in-memory tracker: `links` are [child, blocker] pairs and
  * `tasks` the state of each child's task, when it has one.
  */
-function setup(t: T, opts: { links?: [string, string][]; tasks?: Record<string, State>; issues?: RawIssue[] } = {}) {
+/**
+ * `merged` is a task done through lth work close (its `closed` event); `done` alone is one moved there by
+ * hand. `bases` stacks a started child's task on another's branch.
+ */
+function setup(
+  t: T,
+  opts: { links?: [string, string][]; tasks?: Record<string, State | "merged">; issues?: RawIssue[]; bases?: Record<string, string> } = {},
+) {
   useHome(t);
 
   const mem = memHub(opts.issues ?? [{ ...child("20"), title: "Parent" }, child("21"), child("22"), child("23"), child("24")]);
@@ -30,16 +38,22 @@ function setup(t: T, opts: { links?: [string, string][]; tasks?: Record<string, 
 
   for (const [c, b] of opts.links ?? []) mem.hub.block(c, b, false);
 
-  for (const [issue, state] of Object.entries(opts.tasks ?? {}))
-    writeState(taskDir(REPO_ID, issue), {
+  for (const [issue, state] of Object.entries(opts.tasks ?? {})) {
+    const dir = taskDir(REPO_ID, issue);
+    const on = opts.bases?.[issue];
+
+    writeState(dir, {
       issue,
       title: `Child ${issue}`,
       url: "",
       branch: `feat/${issue}-child`,
-      base: "main",
-      state,
+      base: on === undefined ? "main" : `feat/${on}-child`,
+      state: state === "merged" ? "done" : state,
       updatedAt: "2026-12-21T00:00:00Z",
     });
+
+    if (state === "merged") appendFileSync(taskFiles(dir).events, JSON.stringify({ event: "closed", issue: "already" }) + "\n");
+  }
 
   const plan = (next = false) => call(() => runPlan(mem.hub, REPO_ID, "20", "main", next));
 
@@ -200,6 +214,15 @@ test("an open blocker outside the split stops the child and those that depend on
   assert.deepEqual(by["21"].stopped, { by: "21", why: "blocked by #40, outside the split" });
   assert.deepEqual(by["22"].stopped, { by: "21", why: "blocked by #40, outside the split" });
 
+  // Its task merged through lth work close, the issue still open: it stops nothing (C4-2).
+  const mergedOutside = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), { ...child("40"), title: "Elsewhere" }],
+    links: [["21", "40"]],
+    tasks: { "40": "merged" },
+  });
+
+  assert.equal(mergedOutside.plan().data.children[0].stopped, undefined);
+
   mem.hub.closeIssue("40");
 
   assert.equal(plan().data.children[0].stopped, undefined, "a closed outside blocker stops nothing");
@@ -214,7 +237,7 @@ test("--next names the next child and its start command, stacked on its blocker 
 
   assert.deepEqual(stacked.plan(true).data.next, { issue: "22", after: "21", command: "lth work start 22 --after 21" });
 
-  const merged = setup(t, { links: [["22", "21"]], tasks: { "21": "done" } });
+  const merged = setup(t, { links: [["22", "21"]], tasks: { "21": "merged" } });
 
   assert.deepEqual(
     merged.plan(true).data.next,
@@ -223,13 +246,46 @@ test("--next names the next child and its start command, stacked on its blocker 
   );
   assert.deepEqual(merged.plan().data.merged, ["21"]);
 
+  // Moved to done by hand, without lth work close seeing it merged: not merged, the next stacks on it (S3-1).
+  const byHand = setup(t, { links: [["22", "21"]], tasks: { "21": "done" } }).plan(true);
+
+  assert.deepEqual(byHand.data.next, { issue: "22", after: "21", command: "lth work start 22 --after 21" });
+
+  // A started child stacks where its task really is: 22 went from the base, so 23 waits for 21 (C4-1).
+  const real = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22"), child("23")],
+    links: [
+      ["22", "21"],
+      ["23", "21"],
+      ["23", "22"],
+    ],
+    tasks: { "21": "in_review", "22": "in_review" },
+  }).plan(true);
+  const by = Object.fromEntries(real.data.children.map((c: { id: string }) => [c.id, c]));
+
+  assert.equal(by["22"].stacksOn, null);
+  assert.deepEqual(by["23"].waitsFor, ["21"]);
+  assert.equal(real.data.stop.reason, "waiting");
+
+  const stackedReal = setup(t, {
+    links: [
+      ["22", "21"],
+      ["23", "21"],
+      ["23", "22"],
+    ],
+    tasks: { "21": "in_review", "22": "in_review" },
+    bases: { "22": "21" },
+  }).plan(true);
+
+  assert.deepEqual(stackedReal.data.next, { issue: "23", after: "22", command: "lth work start 23 --after 22" });
+
   // Two blockers apart, one merged: no more waiting, it stacks on the other (C1-2).
   const one = setup(t, {
     links: [
       ["23", "21"],
       ["23", "22"],
     ],
-    tasks: { "21": "done", "22": "in_review" },
+    tasks: { "21": "merged", "22": "in_review" },
   }).plan(true);
 
   assert.deepEqual(one.data.next, { issue: "23", after: "22", command: "lth work start 23 --after 22" });
@@ -305,6 +361,7 @@ test("a child written by someone other than the user is marked, and --next says 
   const r = plan(true);
 
   assert.equal(r.data.children[0].byOthers, true);
+  assert.equal(r.data.children[0].title, "An issue by someone-else", "its title never reaches the session (S3-2)");
   assert.equal(r.data.children[1].byOthers, undefined);
   assert.deepEqual(r.data.next, { issue: "21", after: null, command: "lth work start 21", byOthers: true });
 });

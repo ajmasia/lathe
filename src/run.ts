@@ -1,6 +1,7 @@
 import type { Tracker } from "./contract.ts";
 import { done, LthError, type Result } from "./output.ts";
-import { criteriaOf, readState, type State, taskDir } from "./task.ts";
+import { flatten } from "./others.ts";
+import { criteriaOf, mergedTask, readState, type State, taskDir, taskOfBranch } from "./task.ts";
 
 /**
  * A split feature's run (ADR 0020, way 2; #160): its parent's open children in dependency order, each
@@ -86,8 +87,9 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
 
   const issues = new Map(kids.map((id) => [id, tracker.fetchIssue(id)]));
   const tasks = new Map(kids.map((id) => [id, readState(taskDir(repoId, id))]));
-  // Merged: its issue is closed, or its task is done (a pull request merged onto a stacked branch leaves the issue open).
-  const open = kids.filter((id) => issues.get(id)!.state === "open" && tasks.get(id)?.state !== "done");
+  // Merged: its issue is closed, or lth work close saw its pull request merged (onto a stacked branch, the issue may stay open).
+  const isMerged = (id: string) => mergedTask(taskDir(repoId, id));
+  const open = kids.filter((id) => issues.get(id)!.state === "open" && !isMerged(id));
   const merged = kids.filter((id) => !open.includes(id));
   const viewer = tracker.viewer();
   const vague = open.filter((id) => criteriaOf(issues.get(id)!.body).length === 0);
@@ -115,7 +117,7 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
       id,
       blockers
         .get(id)!
-        .filter((b) => !kids.includes(b.id) && b.state === "open")
+        .filter((b) => !kids.includes(b.id) && b.state === "open" && !isMerged(b.id))
         .map((b) => b.id),
     ]),
   );
@@ -126,20 +128,33 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
     const task = tasks.get(id);
     const on = siblingsOf.get(id)!.sort((a, b) => order.indexOf(a) - order.indexOf(b));
     const below = on.at(-1);
+    // A started child stacks where its task really is: the task of its base branch, or the base.
+    const real = task ? taskOfBranch(repoId, task.base) : undefined;
+    const byOthers = issues.get(id)!.author !== viewer;
     const child: Child = {
       id,
-      title: issues.get(id)!.title,
+      // A title by someone else never reaches the session: it is grilled as any issue (lth issue <id>).
+      title: byOthers ? `An issue by ${flatten(issues.get(id)!.author, 60)}` : issues.get(id)!.title,
       task: task?.state ?? null,
       branch: task?.branch ?? null,
-      stacksOn: below === undefined ? null : { issue: below, branch: plan.get(below)!.branch },
+      stacksOn: task
+        ? real === undefined
+          ? null
+          : { issue: real, branch: task.base }
+        : below === undefined
+          ? null
+          : { issue: below, branch: plan.get(below)!.branch },
     };
 
-    if (issues.get(id)!.author !== viewer) child.byOthers = true;
+    if (byOthers) child.byOthers = true;
 
-    // The stack under it: what it goes on, and what that goes on, down to the base.
+    // The stack under it: what it goes on, and what that goes on, down to the base, as each really stands.
     const stack = new Set<string>();
 
-    for (let at = below; at !== undefined; at = plan.get(at)!.stacksOn?.issue) stack.add(at);
+    for (let at = child.stacksOn?.issue; at !== undefined && !stack.has(at);) {
+      stack.add(at);
+      at = plan.get(at)?.stacksOn?.issue ?? (tasks.get(at) ? taskOfBranch(repoId, tasks.get(at)!.base) : undefined);
+    }
 
     const waits = on.filter((b) => !stack.has(b));
 

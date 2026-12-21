@@ -84,6 +84,23 @@ export function taskDir(repoId: string, issue: string): string {
   return join(repoStateDir(repoId), "tasks", taskId(issue));
 }
 
+/**
+ * Whether the task's pull request is merged, as lathe knows it: the task is done and `lth work close`,
+ * which refuses a pull request that is not merged, closed it. A task moved to done by hand is not.
+ */
+export function mergedTask(dir: string): boolean {
+  if (readState(dir)?.state !== "done") return false;
+
+  try {
+    return readFileSync(taskFiles(dir).events, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .some((line) => (JSON.parse(line) as { event?: string }).event === "closed");
+  } catch {
+    return false;
+  }
+}
+
 /** The task whose branch is `branch`, read from the tasks' own state files. */
 export function taskOfBranch(repoId: string, branch: string): string | undefined {
   const tasks = join(repoStateDir(repoId), "tasks");
