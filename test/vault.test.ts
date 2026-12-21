@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import type { TaskState } from "../src/task.ts";
@@ -402,4 +402,23 @@ test("with the approval policy, the retro goes with the closing summary and the 
   assert.equal(r.data.byPolicy, true);
   assert.deepEqual(r.data.retroByPolicy, { text: "A lesson.\n", note: r.data.note.note });
   assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nA lesson\./);
+});
+
+test("a retro is never added to a note reached through a linked folder outside the vault", (t) => {
+  const c = merged(t, true);
+  const outside = tempDir(t);
+  const note = join(outside, "6 - Elsewhere.md");
+
+  writeFileSync(note, "# 6\n");
+  mkdirSync(join(c.root, "lathe", "raw"), { recursive: true });
+  symlinkSync(outside, join(c.root, "lathe", "raw", "Features"));
+  writeFileSync(join(c.root, "summary.md"), "Shipped.\n");
+  writeFileSync(join(c.root, "retro.md"), "A lesson.\n");
+
+  const opts = { file: join(c.root, "summary.md"), retro: join(c.root, "retro.md") };
+  const r = c.close({ ...opts, approve: c.close(opts).data.hash });
+
+  assert.equal(r.code, 0);
+  assert.match(r.data.retro, /^not in the note: .*link/);
+  assert.equal(readFileSync(note, "utf8"), "# 6\n");
 });
