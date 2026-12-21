@@ -189,10 +189,11 @@ export function parseDeclined(text: string | undefined): Record<string, string> 
  * `lth review <issue>`: the change's tier, why, and the lenses it asks for, each with where its review
  * stands on HEAD; runs none. A lens the tier does not ask for may still be run, and no gate needs it.
  */
-export function reviewPlan(issue: string, cwd: string): Result {
+export function reviewPlan(tracker: Tracker, issue: string, cwd: string): Result {
   const { dir, task } = taskOf(cwd, issue);
   const checkout = checkoutOf(cwd, task, "lth review");
   const head = git(checkout, "rev-parse", "HEAD").out;
+  const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
   const { tier, why, lenses } = tierOf(checkout, task.base);
 
   const standing = (lens: Lens) => {
@@ -200,7 +201,8 @@ export function reviewPlan(issue: string, cwd: string): Result {
 
     if (!sealed) return "not run";
 
-    if (sealed.head !== head) return "stale";
+    // As the gate: another commit, or criteria and agreement changed since, ask for the lens again.
+    if (sealed.head !== head || sealed.spec !== spec) return "stale";
 
     return sealed.findings.some((f) => f.kind === "technical") ? "findings to fix" : "passed";
   };

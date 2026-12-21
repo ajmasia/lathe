@@ -444,7 +444,7 @@ const commands: Command[] = [
 
       if (issue === undefined) return fail("which issue?", "lth review <issue> [--lens code|security]");
 
-      if (lens === "" && options.values.declined === undefined) return reviewPlan(issue, cwd);
+      if (lens === "" && options.values.declined === undefined) return reviewPlan(trackerFor(cwd), issue, cwd);
 
       if (!isLens(lens)) return fail("which lens?", "lth review <issue> --lens code|security");
 

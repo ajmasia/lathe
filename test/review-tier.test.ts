@@ -35,7 +35,7 @@ function builtWith(t: T, file: string, worktree = false) {
   );
   assert.equal(c.judge({}, "6", cwd).code, 0, "the judge runs on every tier");
 
-  const plan = () => call(() => reviewPlan("6", cwd));
+  const plan = () => call(() => reviewPlan(c.mem.hub, "6", cwd));
   const review = (lens: "code" | "security", findings: unknown[] = []) =>
     assert.equal(c.review(lens, findings, {}, {}, "6", cwd).code, findings.length > 0 ? 3 : 0);
 
@@ -75,6 +75,18 @@ test("the plan says where each lens it asks for stands on HEAD", (t) => {
     { lens: "security", review: "not run" },
   ]);
   assert.match(c.plan().data.next, /lth review 6 --lens security/);
+
+  // Criteria changed since a review: the gate refuses it, so the plan asks for it again (C1-2).
+  c.review("security");
+
+  const issue = c.mem.store.get("6")!;
+
+  issue.body = issue.body.replace("It says so.", "It says so, loudly.");
+  assert.deepEqual(
+    c.plan().data.reviews.map((r: { review: string }) => r.review),
+    ["stale", "stale"],
+  );
+  assert.match(c.plan().data.next, /lth review 6 --lens code, lth review 6 --lens security/);
 });
 
 test("a docs-only change opens its pull request with no lens", (t) => {
