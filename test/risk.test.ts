@@ -72,7 +72,23 @@ test("agent instructions and CI configuration are never documentation, in any re
   }
 
   assert.equal(riskOf(["notes/RULES.md"], [], ["**/RULES.md"]).tier, 1, "whatever the adapter names");
+
+  // Whatever their case, as a case-insensitive filesystem reads them, and AGENTS.override.md too (S16-1).
+  for (const file of ["claude.md", "pkg/Agents.md", "AGENTS.override.md", ".Claude/commands/x.md"]) {
+    assert.equal(riskOf([file], []).tier, 1, file);
+  }
+
   assert.equal(riskOf(["README.md", "docs/guide.md"], []).tier, 0, "documentation is still tier 0");
+});
+
+test("the files of a change list a submodule bump, whatever diff.ignoreSubmodules says (C15-1)", (t) => {
+  const { repo, env } = branch(t, ["docs/a.md"]);
+  const sha = git(repo, env, "rev-parse", "HEAD");
+
+  git(repo, env, "update-index", "--add", "--cacheinfo", `160000,${sha},vendor/dep`);
+  git(repo, env, "commit", "-q", "-m", "chore: bump dep");
+  git(repo, env, "config", "diff.ignoreSubmodules", "all");
+  assert.ok(changedFiles(repo, "main").includes("vendor/dep"));
 });
 
 test("a sensitive glob reaches hidden files and folders: ** takes .github/workflows to tier 2 (S1-2)", () => {

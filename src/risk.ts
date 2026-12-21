@@ -93,7 +93,10 @@ export function changedFilesFrom(cwd: string, from: string): string[] {
     throw new LthError(`the branch and ${from} share no commit here`, "fetch more history (git fetch --unshallow), then preview again");
 
   // -z: names as they are, quotes and backslashes included, not C-quoted.
-  return gitRaw(cwd, "diff", "--name-only", "-z", "--no-renames", `${point.out}..HEAD`).out.split("\0").filter(Boolean);
+  // A submodule bump too, whatever the checkout's settings say (C15-1).
+  return gitRaw(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", `${point.out}..HEAD`)
+    .out.split("\0")
+    .filter(Boolean);
 }
 
 /**
@@ -107,14 +110,15 @@ const globMatch = (file: string, glob: string) => matchesGlob(file, glob) || mat
  * Never documentation, whatever their extension, in any repo: the instructions every agent reads, and CI's
  * configuration. The agent's own instruction files come from its adapter (ADR 0009).
  */
-const NEVER_DOCS = ["**/AGENTS.md", ".github/**"];
+const NEVER_DOCS = ["**/AGENTS.md", "**/AGENTS.override.md", ".github/**"];
 
 /**
  * Tier 0 when only documentation changes, 2 when a file matches the repo's `risk.tier2`, else 1. Agent
  * instructions (`instructions`, the adapter's own files by default) and CI configuration are never documentation.
  */
 export function riskOf(files: string[], sensitive: string[], instructions: string[] = adapterFor().instructionFiles): Risk {
-  const doc = (f: string) => isDoc(f) && ![...NEVER_DOCS, ...instructions].some((g) => globMatch(f, g));
+  // Whatever their case: a case-insensitive filesystem reads claude.md as CLAUDE.md (S16-1).
+  const doc = (f: string) => isDoc(f) && ![...NEVER_DOCS, ...instructions].some((g) => globMatch(f.toLowerCase(), g.toLowerCase()));
   const hits = files.filter((f) => sensitive.some((g) => globMatch(f, g)));
   const areas = new Map<string, string[]>();
 
