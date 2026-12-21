@@ -157,6 +157,30 @@ test("a lens the tier does not ask for still brings its decisions to the preview
   assert.match(JSON.stringify(after.data), /greet whom\?/, JSON.stringify(after));
 });
 
+test("an open finding of a lens the tier does not ask for is shown in the preview, and blocks nothing", (t) => {
+  const c = builtWith(t, "test/a.test.ts");
+  const defect = {
+    title: "the greeting leaks a path",
+    severity: "P2",
+    kind: "technical",
+    quote: { path: "test/a.test.ts", line: 1, text: "hello world" },
+    confirm: "read it",
+    scenario: "a reader sees the path",
+  };
+
+  c.review("code");
+  c.review("security", [defect]);
+  c.push();
+
+  const preview = c.pr();
+
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+  assert.deepEqual(
+    preview.data.decisions.map((d: { id: string; title: string; open?: string }) => [d.id, d.title, Boolean(d.open)]),
+    [["S1-1", "the greeting leaks a path", true]],
+  );
+});
+
 test("lth work report asks for exactly the lenses of the change's tier", (t) => {
   const tier1 = builtWith(t, "test/a.test.ts", true);
   const report = (cwd: string) => call(() => reportTask(cwd));

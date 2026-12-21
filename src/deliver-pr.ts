@@ -287,6 +287,13 @@ export function createPr(
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
     ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
+    // Never hidden: an open defect of a lens the tier does not ask for, which the user's OK covers.
+    ...reviewed.unrequired.map((f) => ({
+      id: f.id,
+      title: f.title,
+      scenario: f.scenario,
+      open: "still open, in a lens this tier does not ask for",
+    })),
   ];
 
   // What the forge says the pull request carries, not the local copy of the branch, which may be stale.

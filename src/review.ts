@@ -502,26 +502,39 @@ export function reviewGate(
   hint?: string;
   decisions: Finding[];
   declined: (Finding & { status: string })[];
+  /** Open defects of a lens the tier does not ask for: shown to the user, never blocking (#137). */
+  unrequired: Finding[];
   summary: { lens: Lens; round: number; head: string; dropped: number }[];
 } {
   const decisions: Finding[] = [];
   const declined: (Finding & { status: string })[] = [];
+  const unrequired: Finding[] = [];
   const summary: { lens: Lens; round: number; head: string; dropped: number }[] = [];
 
   for (const lens of LENSES) {
     const review = readReview(dir, lens);
     const again = `lth review ${issue} --lens ${lens}`;
 
-    // A lens the tier does not ask for: nothing is asked of it, but its open decisions and declines are
-    // shown, on whatever commit it ran: the other lens counts them as raised and does not raise them again.
+    // A lens the tier does not ask for: nothing is asked of it, but all it found is shown, on whatever
+    // commit it ran: its open defects (never hidden, never blocking), its declines and its decisions, which
+    // the other lens counts as raised and does not raise again.
     if (!lenses.includes(lens)) {
       decisions.push(...(review?.findings.filter((f) => f.kind === "decision") ?? []));
+      unrequired.push(...(review?.findings.filter((f) => f.kind === "technical") ?? []));
       declined.push(...(review?.earlier.filter((f) => f.kind === "technical" && f.status.startsWith("declined")) ?? []));
 
       continue;
     }
 
-    if (!review) return { problem: `the task has no ${lens} review`, hint: `review it: ${again}`, decisions: [], declined: [], summary };
+    if (!review)
+      return {
+        problem: `the task has no ${lens} review`,
+        hint: `review it: ${again}`,
+        decisions: [],
+        declined: [],
+        unrequired: [],
+        summary,
+      };
 
     if (review.head !== head) {
       return {
@@ -529,6 +542,7 @@ export function reviewGate(
         hint: `review it again: ${again}`,
         decisions: [],
         declined: [],
+        unrequired: [],
         summary,
       };
     }
@@ -539,6 +553,7 @@ export function reviewGate(
         hint: `review it again: ${again}`,
         decisions: [],
         declined: [],
+        unrequired: [],
         summary,
       };
 
@@ -550,6 +565,7 @@ export function reviewGate(
         hint: `fix them, then ${again}`,
         decisions: [],
         declined: [],
+        unrequired: [],
         summary,
       };
     }
@@ -560,5 +576,5 @@ export function reviewGate(
     summary.push({ lens, round: review.round, head: review.head, dropped: review.dropped.length });
   }
 
-  return { decisions, declined, summary };
+  return { decisions, declined, unrequired, summary };
 }
