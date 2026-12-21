@@ -99,23 +99,15 @@ if it has one; one lth itself runs in is left, and the answer says so.
 
 ## 5. Ingest the note into the wiki
 
-The project wiki is kept as an LLM wiki: its schema is `AGENTS.md` in the vault's project folder, written once by
-`lth vault init` (run it when it is missing). Read it, the wiki's `index.md` and the task's note (the close's
-`note.note`), then:
-
-1. Choose every page the note touches: one whose topic the task changed, and a new one only for a topic no page
-   holds. Write each page's whole new text to a temporary file, as the schema shapes a page; lathe sets its
-   `Sources` (the note) and moves the earlier ones to `Earlier sources`.
-2. Preview each one: `lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`.
-   Each answers its text, new or updated, its index and log lines, and a hash.
-3. Show the user all of them in one preview: first a summary (each page, new or changed, and what changes in it),
-   then each page's text. Ask nothing else in it.
-4. Only after their OK, run each approved page's command again with `--approve <hash>`: all of them, or only the
-   ones they pick. A page they turn down is not written; a changed text needs a new preview.
-
-A source that is not a task (research, a decision taken outside one) goes to `raw/` with
-`lth vault source <name> --body-file <file> [--kind research|decision]`, never overwriting; cite it as a page's
-source the same way. With no vault set, each step answers `skipped`: say so and go on.
+The wiki's schema is `AGENTS.md` in the vault's project folder (`lth vault init` writes it once when missing). Read
+it, the wiki's `index.md` and the task's note (the close's `note.note`). Choose every page the note touches (a new
+one only for a topic no page holds) and write each page's whole new text to a temporary file, shaped as the schema
+says; lathe sets its `Sources` and `Earlier sources`. Preview each with
+`lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`, then show the user
+all of them in one preview: first a summary (each page, new or changed, and what changes), then each page's text.
+After their OK, run each approved page's command again with `--approve <hash>`: all, or only the ones they pick.
+A source that is not a task goes to `raw/` with `lth vault source <name> --body-file <file> [--kind research|decision]`.
+With no vault set, each step answers `skipped`: say so and go on.
 
 ## Rules
 
