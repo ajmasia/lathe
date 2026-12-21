@@ -209,6 +209,9 @@ test("lth vault source adds a source to raw/Research or raw/Decisions, never ove
     "a name raw/ has",
   );
   assert.equal(call(() => addSource(c.repo, c.home, "x", { file: c.body("# x\n"), kind: "bug" })).code, 1);
+
+  for (const kind of ["constructor", "toString", "__proto__"])
+    assert.match(call(() => addSource(c.repo, c.home, "z", { file: c.body("# z\n"), kind })).error ?? "", /research or a decision/, kind);
   assert.equal(call(() => addSource(c.repo, c.home, "y", { file: c.body(`${SECRET}\n`) })).code, 1);
   assert.ok(!existsSync(join(c.project, "raw", "Research", "y.md")));
 });

@@ -283,7 +283,8 @@ export function addSource(cwd: string, home: string, name: string, opts: { file:
 
   const kind = opts.kind ?? "research";
 
-  if (!(kind in KINDS)) return fail(`a source is research or a decision, not ${JSON.stringify(kind)}`, "--kind research | --kind decision");
+  if (!Object.hasOwn(KINDS, kind))
+    return fail(`a source is research or a decision, not ${JSON.stringify(kind)}`, "--kind research | --kind decision");
 
   const clean = cleanName(name);
 

@@ -268,7 +268,7 @@ function retroProblemIn(project: string, note: string): string | undefined {
  * take it, or a new one could not be written where it goes. Nothing when it can, or when the repo has no vault (the
  * close says there is no note).
  */
-export function retroProblem(cwd: string, task: TaskState): string | undefined {
+export function retroProblem(cwd: string, home: string, dir: string, task: TaskState, retro: string): string | undefined {
   try {
     const settings = vault(cwd);
 
@@ -287,7 +287,14 @@ export function retroProblem(cwd: string, task: TaskState): string | undefined {
     const folder = isDir(project) ? taskFolder(project, task.issue) : undefined;
     const file = folder ? join(folder, "note.md") : notePath(project, task);
 
-    return isDir(project) && !within(project, file) ? `${join(file, "..")} leads outside the vault through a link` : undefined;
+    if (isDir(project) && !within(project, file)) return `${join(file, "..")} leads outside the vault through a link`;
+
+    // The new note goes through the scanner whole: one it would refuse would leave the retro nowhere.
+    const { findings } = scan(noteText(dir, task, task.url, retro), cwd, home, "the task note");
+
+    return findings.length > 0
+      ? `the task's note would hold ${findings.map((f) => f.kind).join(", ")}: take it out of the work file`
+      : undefined;
   } catch (e) {
     return `the vault could not be read: ${e instanceof Error ? e.message : String(e)}`;
   }

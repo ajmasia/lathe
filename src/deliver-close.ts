@@ -166,7 +166,7 @@ export function closeTask(
       );
 
     // Known before its preview: a retro the note cannot take is never asked to be approved.
-    const problem = retroProblem(cwd, task);
+    const problem = retroProblem(cwd, home, dir, task, retro);
 
     if (problem) return act(`the retro cannot reach the task's note: ${problem}`, "close without --retro-file, or fix the vault first");
   }

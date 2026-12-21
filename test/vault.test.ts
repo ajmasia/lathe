@@ -460,3 +460,19 @@ test("on a read-only tracker, the retro alone is previewed, then written to the 
   assert.equal(r.data.retro, "in the note");
   assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nA lesson\./);
 });
+
+test("a retro is refused before its preview when the new note it would go in holds what the scanner refuses", (t) => {
+  const c = merged(t, true);
+  const retro = join(c.root, "retro.md");
+
+  writeFileSync(join(c.dir(), "work.md"), `# 6\n\n## Evidence\n\ntoken ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}\n`);
+  writeFileSync(join(c.root, "summary.md"), "Shipped.\n");
+  writeFileSync(retro, "A lesson.\n");
+
+  const r = c.close({ file: join(c.root, "summary.md"), retro });
+
+  assert.equal(r.code, 3);
+  assert.equal(r.data, undefined, "no preview");
+  assert.match(r.error ?? "", /work file/);
+  assert.equal(c.state().state, "in_review");
+});
