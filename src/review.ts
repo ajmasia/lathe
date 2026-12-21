@@ -81,7 +81,7 @@ export interface SealedReview {
   newIgnored?: string[];
   /** What the reviewer's own run left in the checkout and lth removed. */
   removed?: string[];
-  /** The files of the diff it was shown: the gate checks they hold every file the forge lists (S7-1). */
+  /** The files of the diff it was shown, for whoever reads the review. */
   files?: string[];
   /** The commit its diff came from, where the branch left it (the diff's start), and whether the forge named it or it is the local estimate. */
   base?: { commit: string; point?: string; from: string };
@@ -573,8 +573,8 @@ export function reviewGate(
   head: string,
   spec: string,
   lenses: readonly Lens[],
-  forgeFiles?: string[],
   forgePoint?: string,
+  relaxed = false,
 ): {
   problem?: string;
   hint?: string;
@@ -639,11 +639,12 @@ export function reviewGate(
         summary,
       };
 
-    // The diff it read must start where the pull request does, by the forge's base (S8-1), and hold every file
-    // the forge says the pull request changes (S7-1).
-    if (forgePoint !== undefined && review.base?.point !== forgePoint) {
+    // The diff it read must start where the pull request does, by the forge's base (S7-1, S8-1): then it holds
+    // every file the forge says the pull request changes.
+    // A gate the tier relaxes counts no lens sealed on an estimated base (#137).
+    if (relaxed && review.base?.from !== "the forge") {
       return {
-        problem: `the ${lens} review read the change from ${review.base?.point?.slice(0, 7) ?? "an unknown commit"}, not from where the pull request starts (${forgePoint.slice(0, 7)})`,
+        problem: `the ${lens} review read this checkout's base, an estimate, and the tier relaxes this gate only on the forge's`,
         hint: `it now reads from the forge's base: ${again}`,
         decisions: [],
         declined: [],
@@ -652,12 +653,10 @@ export function reviewGate(
       };
     }
 
-    const unseen = (forgeFiles ?? []).filter((f) => !(review.files ?? []).includes(f));
-
-    if (unseen.length > 0) {
+    if (forgePoint !== undefined && review.base?.point !== forgePoint) {
       return {
-        problem: `the ${lens} review was not shown ${unseen.slice(0, 5).join(", ")}${unseen.length > 5 ? ` and ${unseen.length - 5} more` : ""}, which the pull request changes`,
-        hint: `fetch the base so the diff matches the pull request, then ${again}`,
+        problem: `the ${lens} review read the change from ${review.base?.point?.slice(0, 7) ?? "an unknown commit"}, not from where the pull request starts (${forgePoint.slice(0, 7)})`,
+        hint: `it now reads from the forge's base: ${again}`,
         decisions: [],
         declined: [],
         unrequired: [],

@@ -77,6 +77,8 @@ export function memHub(
   const bases: Record<string, { baseSha: string; behindBy: number }> = {};
   /** The files a pull request changes as the forge has them: `cycle` reads them from its bare repo; unset, the forge cannot say. */
   const forgeFiles: { of?: (base: string, head: string) => string[] | undefined } = {};
+  /** Where a base stands when `bases` does not say: `cycle` reads it from its bare repo; unset, the forge cannot say. */
+  const forgeBase: { of?: (base: string) => { baseSha: string; behindBy: number } | undefined } = {};
   const reruns: string[] = [];
   /** The issues blocking each, and each one's parent, by id. */
   const blockedBy: Record<string, string[]> = {};
@@ -204,7 +206,7 @@ export function memHub(
     },
     checks: (sha) => checks[sha] ?? [],
     requiredChecks: (base) => required[base],
-    compare: (base) => bases[base],
+    compare: (base) => bases[base] ?? forgeBase.of?.(base),
     changedFiles: (base, head) => forgeFiles.of?.(base, head),
     retarget(number, base) {
       const pull = pulls.find((p) => p.number === number && p.state === "open");
@@ -231,6 +233,7 @@ export function memHub(
     required,
     bases,
     forgeFiles,
+    forgeBase,
     reruns,
     milestoneOf,
     assignees,
@@ -358,8 +361,14 @@ export function cycle(t: T, issues?: RawIssue[]) {
 
   const config = (key: string, value: string) => updateRepoConfig(REPO_ID, (doc) => setValue(doc, key, value));
 
-  // The forge names its base, as a real one does: a test that needs it silent removes it.
-  mem.bases.main = { baseSha: git(repo, env, "rev-parse", "main"), behindBy: 0 };
+  // The forge names any base's last commit, as a real one does: a test that needs it silent unsets this.
+  mem.forgeBase.of = (base) => {
+    try {
+      return { baseSha: git(bare, env, "rev-parse", `refs/heads/${base}`), behindBy: 0 };
+    } catch {
+      return undefined;
+    }
+  };
 
   // The forge's files are what was pushed, in the bare repo, which no checkout's refs, replaces or grafts reach.
   mem.forgeFiles.of = (base, head) => {

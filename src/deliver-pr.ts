@@ -97,7 +97,7 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
  * The change's risk for the pull request's gate and its Risk section (#137): from the files the forge says the
  * pull request changes, between its base and the pushed head, never from local history, which refs, replaces
  * and grafts can move; under the sensitive paths the task is held to. When the forge cannot say, the Risk
- * section estimates from this checkout and every lens is needed.
+ * section estimates from this checkout, and the gate lowers no lens on it.
  */
 function prRisk(
   forge: Forge,
@@ -122,7 +122,7 @@ function prRisk(
 
   return {
     risk,
-    lenses: files ? TIER_LENSES[risk.tier] : LENSES,
+    lenses: TIER_LENSES[risk.tier],
     ...(files ? { files } : {}),
     ...(held.changed ? { tier2Changed: held.changed } : {}),
   };
@@ -340,30 +340,39 @@ export function createPr(
   const stacked: { line?: string; base: string } = adopting ? { base: existing.base } : stackedOn(forge, cwd, task.base);
   const { risk, lenses, files, tier2Changed } = prRisk(forge, cwd, task, stacked.base, head);
   const point = forgePoint(forge, cwd, stacked.base, head);
-  // Said plainly in any preview: a risk.tier2 changed during the task, and files the forge could not list.
+
+  if (point.problem) return act(point.problem, back(point.hint!));
+
+  // The forge lists the files but cannot say where the pull request starts: a review read from an estimated base
+  // could have missed what they hold, so nothing opens (S9-1, the user's choice: fail closed).
+  if (files !== undefined && point.commit === undefined) {
+    return act(
+      `the forge listed the files of this pull request but did not say where it starts (${stacked.base}'s last commit), so the gate cannot check what the lenses read`,
+      back(
+        `run it again if the forge's API failed for a moment; a tool adapter needs pr.compare (it has pr.files): lth pr create ${quoted(task.issue)}`,
+      ),
+    );
+  }
+
+  // The tier lowers the lenses only when the forge gave the whole base, its commit and its files (#137): with
+  // less, both lenses are required and nothing is relaxed on a local estimate.
+  const whole = files !== undefined && point.commit !== undefined;
+  const required = whole ? lenses : LENSES;
+  const missing = [...(point.commit ? [] : ["its base commit"]), ...(files ? [] : ["the files this pull request changes"])];
+  // Said plainly in any preview: a risk.tier2 changed during the task, and a base the forge did not give whole.
   const riskWarnings = [
     ...(tier2Changed
       ? [
           `WARNING: risk.tier2 changed during this task, from "${tier2Changed.atStart.join(", ")}" to "${tier2Changed.now.join(", ")}"; the gate held it to both.`,
         ]
       : []),
-    ...(files
+    ...(whole
       ? []
       : [
-          "WARNING: the forge could not list the files this pull request changes; the Risk section is an estimate, and every lens was needed.",
+          `WARNING: the forge did not give ${missing.join(" or ")}; every lens was needed, and what this checkout estimates (the Risk section${files ? "" : ", the tier"}) relaxed nothing.`,
         ]),
-    // The forge lists the files but cannot say where the pull request starts: as when it cannot say at all (S9-1).
-    ...(files && !point.commit && !point.problem
-      ? [
-          "WARNING: the forge could not say where this pull request starts; the lenses read this checkout's base, an estimate, and every lens was needed.",
-        ]
-      : []),
   ];
-
-  if (point.problem) return act(point.problem, back(point.hint!));
-
-  const required = point.commit ? lenses : LENSES;
-  const reviewed = reviewGate(dir, task.issue, head, spec, required, files, point.commit);
+  const reviewed = reviewGate(dir, task.issue, head, spec, required, point.commit, whole && required.length < LENSES.length);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
