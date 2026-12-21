@@ -41,6 +41,9 @@ export const ESTIMATE =
 export const lensCommands = (issue: string, lenses: readonly Lens[]) =>
   lenses.length > 0 ? lenses.map((l) => `lth review ${issue} --lens ${l}`).join(", ") : "no lens (documentation only)";
 
+/** How a review says its diff came from this checkout's base, not the forge's. */
+export const ESTIMATED_BASE = "this checkout's base: the forge could not say its base, so this diff is an estimate";
+
 /** At most this many rounds per lens with findings still to fix, before the task goes to the user. */
 export const MAX_ROUNDS = 3;
 
@@ -80,8 +83,8 @@ export interface SealedReview {
   removed?: string[];
   /** The files of the diff it was shown: the gate checks they hold every file the forge lists (S7-1). */
   files?: string[];
-  /** The commit its diff came from, and whether the forge named it or it is the local estimate. */
-  base?: { commit: string; from: string };
+  /** The commit its diff came from, where the branch left it (the diff's start), and whether the forge named it or it is the local estimate. */
+  base?: { commit: string; point?: string; from: string };
 }
 
 const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
@@ -216,11 +219,19 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string): Result
     // As the gate: another commit, or criteria and agreement changed since, ask for the lens again.
     if (sealed.head !== head || sealed.spec !== spec) return "stale";
 
-    return sealed.findings.some((f) => f.kind === "technical") ? "findings to fix" : "passed";
+    if (sealed.findings.some((f) => f.kind === "technical")) return "findings to fix";
+
+    // Read from this checkout's base: the gate, which reads the forge's, may ask for it again (C8-2).
+    return sealed.base?.from === "the forge" ? "passed" : "passed on an estimated base";
   };
 
   const reviews = lenses.map((lens) => ({ lens, review: standing(lens) }));
-  const toRun = reviews.filter((r) => r.review !== "passed").map((r) => r.lens);
+  const toRun = reviews.filter((r) => !r.review.startsWith("passed")).map((r) => r.lens);
+  const estimated = reviews.filter((r) => r.review === "passed on an estimated base").map((r) => r.lens);
+  const caveat =
+    estimated.length > 0
+      ? `; ${estimated.join(" and ")} read an estimated base: once pushed, run it again if lth pr create asks for it`
+      : "";
 
   return done({
     tier,
@@ -231,8 +242,8 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string): Result
     head,
     next:
       toRun.length > 0
-        ? `${lensCommands(issue, toRun)}; once they pass on the same commit, lth judge ${issue}`
-        : `no lens to run: lth judge ${issue} on this commit`,
+        ? `${lensCommands(issue, toRun)}; once they pass on the same commit, lth judge ${issue}${caveat}`
+        : `no lens to run: lth judge ${issue} on this commit${caveat}`,
   });
 }
 
@@ -493,9 +504,11 @@ export function reviewTask(
     ...(watched.newIgnored.length > 0 ? { newIgnored: watched.newIgnored } : {}),
     ...(watched.removed.length > 0 ? { removed: watched.removed } : {}),
     files: shown,
-    base: from.forge
-      ? { commit: from.commit, from: "the forge" }
-      : { commit: from.commit, from: "this checkout's base: the forge could not say its base, so this diff is an estimate" },
+    base: {
+      commit: from.commit,
+      point: git(checkout, "merge-base", "HEAD", from.commit).out,
+      from: from.forge ? "the forge" : ESTIMATED_BASE,
+    },
   };
   const technical = findings.filter((f) => f.kind === "technical");
   const decisions = findings.filter((f) => f.kind === "decision");
@@ -561,6 +574,7 @@ export function reviewGate(
   spec: string,
   lenses: readonly Lens[],
   forgeFiles?: string[],
+  forgePoint?: string,
 ): {
   problem?: string;
   hint?: string;
@@ -625,7 +639,19 @@ export function reviewGate(
         summary,
       };
 
-    // The diff it read came from this checkout: it must hold every file the forge says the pull request changes.
+    // The diff it read must start where the pull request does, by the forge's base (S8-1), and hold every file
+    // the forge says the pull request changes (S7-1).
+    if (forgePoint !== undefined && review.base?.point !== forgePoint) {
+      return {
+        problem: `the ${lens} review read the change from ${review.base?.point?.slice(0, 7) ?? "an unknown commit"}, not from where the pull request starts (${forgePoint.slice(0, 7)})`,
+        hint: `it now reads from the forge's base: ${again}`,
+        decisions: [],
+        declined: [],
+        unrequired: [],
+        summary,
+      };
+    }
+
     const unseen = (forgeFiles ?? []).filter((f) => !(review.files ?? []).includes(f));
 
     if (unseen.length > 0) {

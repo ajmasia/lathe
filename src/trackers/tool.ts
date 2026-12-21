@@ -394,7 +394,8 @@ export function toolTracker(
       try {
         const answer = call("pr.files", { base, head });
 
-        return Array.isArray(answer) && answer.every((f) => typeof f === "string") ? answer : undefined;
+        // A pull request changes at least one file: an empty list cannot say which (S8-2).
+        return Array.isArray(answer) && answer.length > 0 && answer.every((f) => typeof f === "string") ? answer : undefined;
       } catch {
         return undefined;
       }
