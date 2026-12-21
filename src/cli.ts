@@ -518,6 +518,11 @@ const commands: Command[] = [
 
       if (action === "init" && name === undefined) return initVault(cwd);
 
+      // The wiki and its sources steer every later agent: a task session never writes them (ADR 0018).
+      if (action === "wiki" && options.values.approve !== undefined) refuseInTaskSession(cwd, "lth vault wiki --approve");
+
+      if (action === "source") refuseInTaskSession(cwd, "lth vault source");
+
       if (action === "wiki" && name !== undefined && file !== undefined)
         return wikiPage(cwd, home, name, {
           file,
