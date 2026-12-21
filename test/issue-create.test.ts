@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import type { Tracker } from "../src/contract.ts";
-import { publishIssue } from "../src/publish.ts";
+import { publishIssue } from "../src/publish-issue.ts";
 import { subagent } from "../src/subagent.ts";
 import { call, issueOf, memHub, useHome } from "./harness.ts";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";

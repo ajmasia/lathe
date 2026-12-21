@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import type { RawIssue, Tracker } from "../src/contract.ts";
-import { editIssue, labelIssue, listIssues } from "../src/publish.ts";
+import { editIssue, labelIssue, listIssues } from "../src/publish-edit.ts";
 import { subagent } from "../src/subagent.ts";
 import { call, memHub, useHome, type Answer } from "./harness.ts";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";

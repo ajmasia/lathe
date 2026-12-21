@@ -1,5 +1,6 @@
 import type { Forge, Tracker } from "./contract.ts";
-import { quoted, publishComment, readBody } from "./publish.ts";
+import { quoted, readBody } from "./publish.ts";
+import { publishComment } from "./publish-comment.ts";
 import { appendEvent, droppedTask, mergedTask, taskDir, tasksOn, writeState, type TaskState, toDone } from "./task.ts";
 import { approvals } from "./approvals.ts";
 import { writeFileSync } from "node:fs";
