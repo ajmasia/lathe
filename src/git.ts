@@ -6,9 +6,13 @@ export interface GitResult {
   err: string;
 }
 
-/** Runs git and returns its output untouched (for -z output, where spaces belong to names); never throws. */
+/**
+ * Runs git and returns its output untouched (for -z output, where spaces belong to names); never throws.
+ * Replace refs are ignored: they would let a checkout show lathe another commit than the one it names, and
+ * the forge never sees them (S5-1).
+ */
 export function gitRaw(cwd: string, ...args: string[]): GitResult {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" } });
 
   if (r.error) return { ok: false, out: "", err: r.error.message };
 
