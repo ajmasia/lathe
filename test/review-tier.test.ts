@@ -19,6 +19,8 @@ function builtWith(t: T, file: string, worktree = false) {
   const c = cycle(t);
 
   c.config("risk.tier2", LATHE_TIER2);
+  // The forge's base, which the pull request's gate takes the tier from (S2-1).
+  c.mem.bases.main = { baseSha: git(c.repo, c.env, "rev-parse", "main"), behindBy: 0 };
   assert.equal(call(() => startTask(c.mem.hub, "6", c.repo, undefined, worktree)).code, 0);
 
   const cwd: string = worktree ? c.state().worktree : c.repo;
@@ -99,6 +101,41 @@ test("a docs-only change opens its pull request with no lens", (t) => {
   assert.equal(preview.code, 3);
   assert.ok(preview.data?.hash, JSON.stringify(preview));
   assert.match(preview.data.body, /\*\*Tier 0\*\*: documentation only/);
+});
+
+test("the gate takes the tier from the forge's base, not a local ref the agent can move (S2-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.commit("more.md", "more\n", "docs(forge): more");
+  c.judge();
+  // The code commit made the base here: against it only the docs commit is left.
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "HEAD~1");
+  assert.equal(c.plan().data.tier, 0, "the local ref says documentation only");
+  c.push();
+
+  const refused = c.pr();
+
+  assert.match(refused.error ?? "", /no code review/, JSON.stringify(refused));
+
+  c.review("code");
+  c.review("security");
+
+  const preview = c.pr();
+
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+  assert.match(preview.data.body, /\*\*Tier 2\*\*: sensitive paths \(risk\.tier2\): src\/a\.ts/, "the Risk section says so too");
+});
+
+test("when the forge cannot say its base, every lens is needed", (t) => {
+  const c = builtWith(t, "docs/guide.md");
+
+  delete c.mem.bases.main;
+  c.push();
+  assert.match(c.pr().error ?? "", /no code review/);
+
+  c.review("code");
+  c.review("security");
+  assert.ok(c.pr().data?.hash);
 });
 
 test("tier 1 needs the code lens and not the security one", (t) => {

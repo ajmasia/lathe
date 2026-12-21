@@ -1,7 +1,7 @@
 import { specHash, verdictGate } from "./judge.ts";
-import { reviewGate, tierOf } from "./review.ts";
+import { type Lens, LENSES, reviewGate, TIER_LENSES } from "./review.ts";
 import { checkoutFor } from "./sessions.ts";
-import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
+import { changedFiles, type Risk, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -91,6 +91,26 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
   // The parent is merged: its branch is done with, so the pull request goes where the parent's went.
   // The forge's own base for it: its branch may have been retargeted when its own parent merged.
   return { base: pr.base };
+}
+
+/**
+ * The change's risk for the pull request's gate and its Risk section, from the files against its base as the
+ * forge has it (S2-1): a local ref is the agent's to move. When the forge cannot say, or that commit is not
+ * here, the files come from the local refs and every lens is needed.
+ */
+function prRisk(forge: Forge, cwd: string, base: string, taskBase: string, head: string): { risk: Risk; lenses: readonly Lens[] } {
+  let forgeBase: string | undefined;
+
+  try {
+    forgeBase = forge.compare(base, head)?.baseSha;
+  } catch {
+    forgeBase = undefined;
+  }
+
+  const here = forgeBase !== undefined && git(cwd, "rev-parse", "--verify", "--quiet", `${forgeBase}^{commit}`).ok;
+  const risk = riskOf(here ? changedFiles(cwd, forgeBase!) : changedFiles(cwd, base, taskBase), sensitiveOf(cwd));
+
+  return { risk, lenses: here ? TIER_LENSES[risk.tier] : LENSES };
 }
 
 type Asked = { unverifiable: { n: number; criterion: string; why?: string }[]; decisions: { id: string; title: string }[] };
@@ -265,10 +285,10 @@ export function createPr(
     return act(`${task.branch} on the remote is not this commit`, back(`push it first: lth work push ${quoted(task.issue)}`));
 
   // The lenses of the change's tier first, then the judge, in the build skill's order. The tier comes from
-  // the same files as the Risk section: the pull request's base, or the one it will open against.
+  // the same files as the Risk section: against the pull request's base, or the one it will open against.
   const spec = specHash(tracker, task.issue);
   const stacked: { line?: string; base: string } = adopting ? { base: existing.base } : stackedOn(forge, cwd, task.base);
-  const { lenses } = tierOf(cwd, stacked.base, task.base);
+  const { risk, lenses } = prRisk(forge, cwd, stacked.base, task.base, head);
   const reviewed = reviewGate(dir, task.issue, head, spec, lenses);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
@@ -313,10 +333,7 @@ export function createPr(
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
   const base = stacked.base;
   // lth writes the Risk section from the change itself (#38), under the author's own when there is one.
-  const body = withRisk(
-    (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file),
-    riskText(riskOf(changedFiles(cwd, base, task.base), sensitiveOf(cwd))),
-  );
+  const body = withRisk((stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file), riskText(risk));
   const pattern = titlePattern(cwd);
   const title = pattern.replace(/\{(summary|ticket)\}/g, (_, f: string) => (f === "summary" ? opts.title : (task.ticket ?? task.issue)));
   const problems = shapeProblems(title, body, closes, opts.attribution, pattern === PR_TITLE);
