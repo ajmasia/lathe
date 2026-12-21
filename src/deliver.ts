@@ -891,12 +891,18 @@ export function closeTask(
   const pr = forge.pullRequest(task.branch);
   // A split parent has no pull request of its own: it closes once every child is merged (#165).
   const children = pr ? [] : childrenOf(tracker, issue);
-  const open = queuedRefusal(dir, issue, pr?.state === "merged" || children.length > 0);
+  const left = children.length > 0 ? notMerged(tracker, repoIdentity(cwd).id, children) : [];
+  const open = queuedRefusal(dir, issue, pr?.state === "merged" || (children.length > 0 && left.length === 0));
 
   if (open) return open;
 
   if (children.length > 0) {
-    const left = notMerged(tracker, repoIdentity(cwd).id, children);
+    // No merge stands for the user's consent here: the summary's preview does, so it is not optional.
+    if (!opts.file)
+      return act(
+        `closing the split parent ${issue} needs its summary`,
+        `lth work close ${quoted(issue)} --summary-file <file>: it is previewed first`,
+      );
 
     if (left.length > 0)
       return act(

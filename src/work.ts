@@ -5,10 +5,11 @@ import { type Lens, readReview } from "./review.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { Tracker } from "./contract.ts";
-import { git } from "./git.ts";
+import { git, mainWorktree } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
+import { quoted } from "./publish.ts";
 import {
   type State,
   type TaskState,
@@ -539,14 +540,14 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
   if (approve === undefined)
     return act(
       "preview: show the user the task to drop and why; it changes only with their OK",
-      `after the user's OK: lth work drop ${issue} --reason ${JSON.stringify(reason)} --approve ${hash}`,
+      `after the user's OK: lth work drop ${quoted(issue)} --reason ${quoted(reason)} --approve ${hash}`,
       plan,
     );
 
   if (approve !== hash)
     throw new LthError(
       "the approved hash is not this drop's: the task changed since its preview",
-      `preview it again: lth work drop ${issue} --reason ${JSON.stringify(reason)}`,
+      `preview it again: lth work drop ${quoted(issue)} --reason ${quoted(reason)}`,
       3,
     );
 
@@ -564,11 +565,26 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
       );
   }
 
+  // Done first, as removing a worktree asks; a removal that fails puts the task back where it was.
   toDone(dir, task);
+
+  let removed: ReturnType<typeof removeWorktree> | undefined;
+
+  if (hasWorktree) {
+    try {
+      removed = removeWorktree(cwd, id, issue, undefined, false, false);
+    } catch (e) {
+      writeState(dir, { ...readState(dir)!, state: task.state });
+      appendEvent(dir, { event: "moved", from: "done", to: task.state, why: "the drop's worktree could not be removed" });
+
+      throw e;
+    }
+  }
+
   appendEvent(dir, { event: "dropped", reason });
 
-  const removed = hasWorktree ? removeWorktree(cwd, id, issue) : undefined;
-  const branch = removed ? removed.branch : dropBranch(cwd, task.branch, task.base);
+  // Its own rule for the branch, from the repo's own checkout: only one with no commits of its own goes.
+  const branch = dropBranch(mainWorktree(cwd) ?? cwd, task.branch, task.base);
 
   return done({ issue, dropped: reason, worktree: removed?.removed ?? null, branch, issueLeft: "open: closing it is the user's" });
 }

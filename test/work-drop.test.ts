@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mergedTask, readState, taskDir, taskFiles } from "../src/task.ts";
+import { mergedTask, readState, taskDir, taskFiles, writeState } from "../src/task.ts";
 import { dropTask } from "../src/work.ts";
 import { call, REPO_ID } from "./harness.ts";
 import { git } from "./helpers.ts";
@@ -46,6 +46,56 @@ test("lth work drop previews, then with its hash moves the task to done with its
   assert.deepEqual(mem.closed, [], "the issue is the user's to close");
 });
 
+test("a dropped task's worktree branch with commits of its own is kept, even with an upstream git -d would take (C1-1)", (t) => {
+  const { env, repo, start } = setup(t);
+
+  start("6", { worktree: true });
+
+  const { worktree, branch } = readState(taskDir(REPO_ID, "6"))!;
+
+  writeFileSync(join(worktree!, "w.txt"), "w\n");
+  git(worktree!, env, "add", "w.txt");
+  git(worktree!, env, "commit", "-q", "-m", "feat(core): w");
+  // As if pushed: an upstream holding the same commit.
+  git(repo, env, "update-ref", `refs/remotes/origin/${branch}`, git(repo, env, "rev-parse", branch));
+  git(repo, env, "branch", "-q", `--set-upstream-to=origin/${branch}`, branch);
+
+  const preview = call(() => dropTask(repo, "6", "not needed"));
+  const dropped = call(() => dropTask(repo, "6", "not needed", preview.data.hash));
+
+  assert.equal(dropped.code, 0, JSON.stringify(dropped));
+  assert.match(dropped.data.branch, /^kept: it has commits of its own \(1\)/);
+  assert.match(git(repo, env, "branch", "--list", branch), /6/);
+});
+
+test("a worktree that cannot be removed leaves the task where it was, not dropped (C1-2)", (t) => {
+  const { env, repo, start } = setup(t);
+
+  start("6", { worktree: true });
+
+  const { worktree } = readState(taskDir(REPO_ID, "6"))!;
+
+  git(repo, env, "worktree", "lock", worktree!);
+
+  const preview = call(() => dropTask(repo, "6", "not needed"));
+  const failed = call(() => dropTask(repo, "6", "not needed", preview.data.hash));
+
+  assert.notEqual(failed.code, 0);
+  assert.equal(readState(taskDir(REPO_ID, "6"))!.state, "new");
+  assert.doesNotMatch(readFileSync(taskFiles(taskDir(REPO_ID, "6")).events, "utf8"), /"event":"dropped"/);
+  assert.equal(call(() => dropTask(repo, "6", "not needed")).code, 3, "it can be dropped again");
+});
+
+test("the drop's hint quotes the reason, so nothing in it runs in the shell (S1-1)", (t) => {
+  const { repo, start } = setup(t);
+
+  start("6");
+
+  const preview = call(() => dropTask(repo, "6", "see $(touch x) and `id`"));
+
+  assert.match(preview.hint!, /--reason 'see \$\(touch x\) and `id`' --approve/);
+});
+
 test("a dropped task's branch with commits of its own, or checked out, is kept and said", (t) => {
   const { env, repo, start } = setup(t);
 
@@ -66,8 +116,15 @@ test("a dropped task's branch with commits of its own, or checked out, is kept a
 
   assert.equal(call(() => dropTask(repo, "7", "later", own.data.hash)).data.branch, "deleted", "no commits of its own");
 
-  // 6's branch has a commit: off it, still kept.
+  // 6's branch has a commit and is not checked out: its own rule keeps it (C1-3).
   const six = readState(taskDir(REPO_ID, "6"))!.branch;
 
+  start("8");
+  git(repo, env, "switch", "-q", "main");
+  writeState(taskDir(REPO_ID, "8"), { ...readState(taskDir(REPO_ID, "8"))!, branch: six });
+
+  const again = call(() => dropTask(repo, "8", "later"));
+
+  assert.match(call(() => dropTask(repo, "8", "later", again.data.hash)).data.branch, /^kept: it has commits of its own \(1\)/);
   assert.match(git(repo, env, "branch", "--list", six), /6/);
 });

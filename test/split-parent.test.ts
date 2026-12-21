@@ -33,6 +33,13 @@ test("with every child merged, lth work close closes a split parent with no pull
   c.mem.hub.closeIssue("7");
   c.mem.hub.closeIssue("8");
 
+  // No merge stands for the user's consent: the summary and its preview are not optional (S1-2).
+  const bare = c.close();
+
+  assert.equal(bare.code, 3);
+  assert.match(bare.error!, /needs its summary/);
+  assert.equal(c.state("6").state, "new");
+
   const preview = c.close({ file: c.summary });
 
   assert.equal(preview.code, 3, JSON.stringify(preview));
