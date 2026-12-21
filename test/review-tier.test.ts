@@ -147,6 +147,16 @@ test("a ref planted under the forge's base commit's name does not pick the files
   assert.match(c.pr().error ?? "", /no code review/);
 });
 
+test("a replace ref standing in for the forge's base commit does not pick the files either (S5-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.commit("more.md", "more\n", "docs(forge): more");
+  c.judge();
+  git(c.repo, c.env, "replace", c.mem.bases.main!.baseSha, "HEAD~1");
+  c.push();
+  assert.match(c.pr().error ?? "", /no code review/);
+});
+
 test("when the forge cannot say its base, every lens is needed", (t) => {
   const c = builtWith(t, "docs/guide.md");
 
@@ -237,6 +247,18 @@ test("an open finding of a lens the tier does not ask for is shown in the previe
     preview.data.decisions.map((d: { id: string; title: string; open?: string }) => [d.id, d.title, Boolean(d.open)]),
     [["S1-1", "the greeting leaks a path", true]],
   );
+  assert.match(preview.data.decisions[0].open, /^still open/);
+
+  // On a later commit the lens has not seen, the finding is said to come from an older one (C6-2).
+  c.commit("test/b.test.ts", "more\n", "test(forge): b");
+  c.review("code");
+  c.judge();
+  c.push();
+
+  const later = c.pr().data.decisions[0];
+
+  assert.equal(later.id, "S1-1", "still shown");
+  assert.match(later.open, /found on [0-9a-f]{7}, an older commit/);
 });
 
 test("lth work report asks for exactly the lenses of the change's tier", (t) => {

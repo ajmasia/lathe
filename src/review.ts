@@ -502,13 +502,13 @@ export function reviewGate(
   hint?: string;
   decisions: Finding[];
   declined: (Finding & { status: string })[];
-  /** Open defects of a lens the tier does not ask for: shown to the user, never blocking (#137). */
-  unrequired: Finding[];
+  /** Open defects of a lens the tier does not ask for: shown to the user, never blocking (#137); `on`, the commit it ran on when not this one. */
+  unrequired: (Finding & { on?: string })[];
   summary: { lens: Lens; round: number; head: string; dropped: number }[];
 } {
   const decisions: Finding[] = [];
   const declined: (Finding & { status: string })[] = [];
-  const unrequired: Finding[] = [];
+  const unrequired: (Finding & { on?: string })[] = [];
   const summary: { lens: Lens; round: number; head: string; dropped: number }[] = [];
 
   for (const lens of LENSES) {
@@ -520,7 +520,11 @@ export function reviewGate(
     // the other lens counts as raised and does not raise again.
     if (!lenses.includes(lens)) {
       decisions.push(...(review?.findings.filter((f) => f.kind === "decision") ?? []));
-      unrequired.push(...(review?.findings.filter((f) => f.kind === "technical") ?? []));
+
+      // One from another commit, or against other criteria, is said to be so: its code may be gone (C6-2).
+      const older = review && (review.head !== head || review.spec !== spec) ? { on: review.head } : {};
+
+      unrequired.push(...(review?.findings.filter((f) => f.kind === "technical").map((f) => ({ ...f, ...older })) ?? []));
       declined.push(...(review?.earlier.filter((f) => f.kind === "technical" && f.status.startsWith("declined")) ?? []));
 
       continue;

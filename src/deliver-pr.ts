@@ -313,7 +313,9 @@ export function createPr(
       id: f.id,
       title: f.title,
       scenario: f.scenario,
-      open: "still open, in a lens this tier does not ask for",
+      open: f.on
+        ? `found on ${f.on.slice(0, 7)}, an older commit, in a lens this tier does not ask for: its code may be gone`
+        : "still open, in a lens this tier does not ask for",
     })),
   ];
 
