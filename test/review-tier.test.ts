@@ -144,6 +144,17 @@ test("a lens the tier does not ask for still brings its decisions to the preview
 
   assert.ok(preview.data?.hash, JSON.stringify(preview));
   assert.match(JSON.stringify(preview.data), /greet whom\?/);
+
+  // A later commit leaves that review behind, yet the code lens counts its decision as raised: the
+  // preview still shows it, or no one would answer it (C2-1).
+  c.commit("test/b.test.ts", "more\n", "test(forge): b");
+  c.review("code");
+  c.judge();
+  c.push();
+
+  const after = c.pr();
+
+  assert.match(JSON.stringify(after.data), /greet whom\?/, JSON.stringify(after));
 });
 
 test("lth work report asks for exactly the lenses of the change's tier", (t) => {

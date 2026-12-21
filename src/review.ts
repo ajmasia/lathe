@@ -489,7 +489,7 @@ export function reviewTask(
 
 /**
  * The reviews a pull request may open with, or why not; returns the decisions for the preview. Only the
- * lenses the change's tier asks for are needed; another run on the same commit still brings its decisions.
+ * lenses the change's tier asks for are needed; another lens, run on any commit, still brings its decisions.
  */
 export function reviewGate(
   dir: string,
@@ -512,12 +512,11 @@ export function reviewGate(
     const review = readReview(dir, lens);
     const again = `lth review ${issue} --lens ${lens}`;
 
-    // A lens the tier does not ask for: what it found on this commit is shown, and nothing more is asked of it.
+    // A lens the tier does not ask for: nothing is asked of it, but its open decisions and declines are
+    // shown, on whatever commit it ran: the other lens counts them as raised and does not raise them again.
     if (!lenses.includes(lens)) {
-      if (review && review.head === head && review.spec === spec) {
-        decisions.push(...review.findings.filter((f) => f.kind === "decision"));
-        declined.push(...review.earlier.filter((f) => f.kind === "technical" && f.status.startsWith("declined")));
-      }
+      decisions.push(...(review?.findings.filter((f) => f.kind === "decision") ?? []));
+      declined.push(...(review?.earlier.filter((f) => f.kind === "technical" && f.status.startsWith("declined")) ?? []));
 
       continue;
     }
