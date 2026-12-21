@@ -24,6 +24,7 @@ import {
   taskDir,
   taskFiles,
   taskOfBranch,
+  tasksOn,
   toDone,
   mergedTask,
   workTemplate,
@@ -592,6 +593,10 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
 /** Deletes a dropped task's branch when it holds no commit of its own and is not checked out; otherwise keeps it, and says why. */
 function dropBranch(cwd: string, branch: string, base: string): string {
   if (!git(cwd, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok) return "none";
+
+  const above = tasksOn(repoIdentity(cwd).id, branch).filter(({ task }) => task.state !== "done");
+
+  if (above.length > 0) return `kept: ${above.map(({ task }) => task.issue).join(", ")} stack on it`;
 
   if (git(cwd, "symbolic-ref", "--short", "HEAD").out === branch)
     return `kept: it is checked out here; switch to ${base}, then git branch -d ${branch}`;

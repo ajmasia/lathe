@@ -143,3 +143,14 @@ test("a dropped branch started from the forge's base, ahead of the local one, ha
 
   assert.equal(call(() => dropTask(repo, "6", "not needed", preview.data.hash)).data.branch, "deleted");
 });
+
+test("a dropped branch another open task stacks on is kept, naming it (C3-2)", (t) => {
+  const { repo, start } = setup(t);
+
+  start("6", { worktree: true });
+  start("7", { worktree: true, after: "6" });
+
+  const preview = call(() => dropTask(repo, "6", "not needed"));
+
+  assert.equal(call(() => dropTask(repo, "6", "not needed", preview.data.hash)).data.branch, "kept: 7 stack on it");
+});

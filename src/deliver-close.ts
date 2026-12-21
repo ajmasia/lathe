@@ -1,6 +1,6 @@
 import type { Forge, Tracker } from "./contract.ts";
 import { quoted } from "./publish.ts";
-import { appendEvent, mergedTask, taskDir, tasksOn, writeState, type TaskState } from "./task.ts";
+import { appendEvent, droppedTask, mergedTask, taskDir, tasksOn, writeState, type TaskState } from "./task.ts";
 
 /**
  * What closing a task does beyond its own issue: the pull requests stacked on it retargeted (#161), and a
@@ -92,6 +92,13 @@ function restackOne(forge: Forge, dir: string, task: TaskState, merged: { branch
         }
       : {}),
   };
+}
+
+/** The children given up with lth work drop, closed by the user's word and not merged: named when there are any. */
+export function droppedOf(repoId: string, children: string[]): { dropped?: string[] } {
+  const dropped = children.filter((c) => droppedTask(taskDir(repoId, c)));
+
+  return dropped.length > 0 ? { dropped } : {};
 }
 
 /** The children whose issue is still open and whose pull request lth work close has not seen merged. */

@@ -13,7 +13,7 @@ import { repoIdentity } from "./identity.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
 import { answeredQueued, answerQueued, openQueued, queuedRefusal, type Answered, type Queued } from "./decisions.ts";
 import { writeNote } from "./vault.ts";
-import { childrenOf, notMerged, restack } from "./deliver-close.ts";
+import { childrenOf, droppedOf, notMerged, restack } from "./deliver-close.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, publishComment, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
 import type { Ask } from "./subagent.ts";
@@ -994,7 +994,7 @@ export function closeTask(
     note,
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr: pr ?? null,
-    ...(pr ? {} : { children }),
+    ...(pr ? {} : { children, ...droppedOf(repoIdentity(cwd).id, children) }),
     ...(summaryUrl ? { summaryUrl } : {}),
     ...(policy ? { byPolicy: true, told: "posted by the approval policy (ADR 0023) without a preview: tell the user what it posted" } : {}),
   });

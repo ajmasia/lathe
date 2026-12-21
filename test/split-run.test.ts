@@ -389,3 +389,18 @@ test("a dropped child is stopped, never stacked on, and stops the ones that depe
   assert.equal(r.data.stop.reason, "stopped");
   assert.deepEqual(r.data.stop.issues, ["21", "22"]);
 });
+
+test("a dropped child whose issue the user closed is their word: the run is done, naming it (C3-1)", (t) => {
+  const { plan } = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21", "closed"), child("22", "closed")],
+    tasks: { "21": "done" },
+  });
+
+  appendFileSync(taskFiles(taskDir(REPO_ID, "21")).events, JSON.stringify({ event: "dropped", reason: "not needed" }) + "\n");
+
+  const r = plan(true);
+
+  assert.deepEqual(r.data.dropped, ["21"]);
+  assert.equal(r.data.stop.reason, "done");
+  assert.match(r.data.stop.detail, /#21 dropped, not merged/);
+});
