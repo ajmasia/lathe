@@ -124,6 +124,13 @@ test("the split skill runs a split feature child by child, stacked, with the spe
   assert.match(orchestrate, /the split skill's run \(`lth run <parent>`\)/);
 });
 
+test("the deliver skill tells the user the stacked pull requests retargeted at a close, and never forces their rebase", () => {
+  const deliver = readFileSync(join(skills, "deliver", "SKILL.md"), "utf8");
+
+  assert.match(deliver, /Its `stacked` lists the tasks stacked on the merged branch/);
+  assert.match(deliver, /A `rebase` there is said to that task's session[\s\S]*only on the user's yes/);
+});
+
 test("the orchestrate skill starts a task in its worktree and session, and the build skill stops at built and hands over", () => {
   const orchestrate = readFileSync(join(skills, "orchestrate", "SKILL.md"), "utf8");
   const build = readFileSync(join(skills, "build", "SKILL.md"), "utf8");

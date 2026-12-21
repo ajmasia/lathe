@@ -350,6 +350,24 @@ if (rest.length === 5 && rest[0] === "-X" && rest[1] === "POST" && /^repos\/[^/]
   out({ number, html_url: `https://${state.host}/${repo}/pull/${number}` });
 }
 
+if (
+  rest.length === 5 &&
+  rest[0] === "-X" &&
+  rest[1] === "PATCH" &&
+  /^repos\/[^/]+\/[^/]+\/pulls\/\d+$/.test(rest[2]!) &&
+  rest[3] === "--input"
+) {
+  const [, owner, name, , number] = rest[2]!.split("/");
+  const pr = state.pulls?.[`${owner}/${name}`]?.find((p) => p.number === Number(number));
+  const { base } = JSON.parse(readFileSync(0, "utf8")) as { base: string };
+
+  if (!pr || pr.state !== "open") die(1, "gh: Not Found (HTTP 404)");
+
+  pr.base = base;
+  save();
+  out({ number: pr.number, base: { ref: base } });
+}
+
 const assignable = (repo: string) => state.assignable?.[repo] ?? [state.login, "someone-else"];
 
 if (

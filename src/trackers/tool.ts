@@ -389,6 +389,10 @@ export function toolTracker(
       }
     },
 
+    retarget(number, base) {
+      call("pr.retarget", { number, base });
+    },
+
     rerunFailed(sha) {
       const answer = call("pr.rerun", { sha });
 

@@ -16,7 +16,18 @@ import { writeNote } from "./vault.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, publishComment, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
 import type { Ask } from "./subagent.ts";
-import { appendEvent, checkPattern, moveTask, readState, taskDir, taskFiles, taskOfBranch, writeState, type TaskState } from "./task.ts";
+import {
+  appendEvent,
+  checkPattern,
+  moveTask,
+  readState,
+  taskDir,
+  taskFiles,
+  taskOfBranch,
+  tasksOn,
+  writeState,
+  type TaskState,
+} from "./task.ts";
 
 /** The task of the branch checked out, with its folder. */
 function currentTask(cwd: string, issue?: string): { dir: string; task: TaskState } {
@@ -862,6 +873,84 @@ function withPrLink(dir: string, file: string | undefined, url: string): string 
 }
 
 /**
+ * After a merge, the tasks stacked on the merged branch go where it went (#161): each one's open pull
+ * request is retargeted onto that base unless the forge already moved it, and its task's base follows.
+ * A branch now behind its base is said to need a rebase, with its command; nothing is rebased or pushed.
+ */
+function restack(forge: Forge, repoId: string, merged: { branch: string; base: string; headSha: string }) {
+  return tasksOn(repoId, merged.branch)
+    .filter(({ task }) => task.state !== "done")
+    .map(({ dir, task }) => {
+      // One stacked task the forge fails on does not hide the others: its base stays, so closing again retries it.
+      try {
+        return restackOne(forge, dir, task, merged);
+      } catch (e) {
+        return {
+          issue: task.issue,
+          from: merged.branch,
+          retargeted: `not retargeted (${e instanceof Error ? e.message : String(e)}): close it again to retry`,
+        };
+      }
+    });
+}
+
+function restackOne(forge: Forge, dir: string, task: TaskState, merged: { branch: string; base: string; headSha: string }) {
+  const pull = forge.pullRequest(task.branch);
+  let retargeted: string;
+  // Where it goes: the merged base, or where the forge already moved its pull request.
+  let to: string | undefined = merged.base;
+
+  if (!pull || pull.state !== "open") retargeted = "no open pull request";
+  else if (pull.base !== merged.branch) {
+    retargeted = "already";
+    to = pull.base;
+  } else {
+    try {
+      forge.retarget(pull.number, merged.base);
+      retargeted = "retargeted";
+    } catch (e) {
+      to = undefined;
+      retargeted = `not retargeted (${e instanceof Error ? e.message : String(e)}): close it again to retry, or move it onto ${merged.base} on the forge`;
+    }
+  }
+
+  appendEvent(dir, { event: "retargeted", from: merged.branch, to: to ?? null, retargeted, ...(pull ? { pr: pull.number } : {}) });
+
+  if (to !== undefined) writeState(dir, { ...task, base: to });
+
+  // The forge compares commits: the pull request's head, when it has one. The move is done by now: a
+  // compare that fails only leaves the rebase unknown.
+  let behind = 0;
+  let unknown: string | undefined;
+
+  try {
+    behind = to !== undefined && pull ? (forge.compare(to, pull.headSha)?.behindBy ?? 0) : 0;
+  } catch (e) {
+    unknown = `unknown: ${e instanceof Error ? e.message : String(e)}; check whether ${task.branch} is behind ${to}`;
+  }
+
+  return {
+    issue: task.issue,
+    ...(pull ? { pr: pull.number } : {}),
+    from: merged.branch,
+    to: to ?? null,
+    retargeted,
+    ...(unknown ? { rebase: unknown } : {}),
+    ...(behind > 0 && to !== undefined
+      ? {
+          rebase: {
+            behindBy: behind,
+            // From the forge's base, fetched, and from the merged pull request's last commit: the local
+            // branches may lack what the forge got.
+            command: `git fetch origin ${quoted(to)} && git rebase --onto ${quoted(`origin/${to}`)} ${quoted(merged.headSha)} ${quoted(task.branch)}`,
+            detail: `${task.branch} is ${behind} commit(s) behind ${to}: tell its session; the rebase is never forced: push it with --force only on the user's yes`,
+          },
+        }
+      : {}),
+  };
+}
+
+/**
  * `lth work close <issue> [--summary-file <f>] [--approve <hash>]`: after the user merged the pull
  * request, the summary posted through the preview, the issue closed if still open, its status cleared
  * and the task done. Running it again does nothing twice and says what it found.
@@ -943,6 +1032,8 @@ export function closeTask(
 
   appendEvent(dir, { event: "closed", issue: closed, summary, status });
 
+  const stacked = restack(forge, repoIdentity(cwd).id, { branch: task.branch, base: pr.base, headSha: pr.headSha });
+
   // What was learned outlives the task: its note in the vault, when the repo has one.
   // Only once the task is done: a note written earlier would hold an unfinished task, and never be written again.
   const note = final.state === "done" ? writeNote(dir, final, cwd, home, pr.url) : { note: "not written: the task is not done" };
@@ -953,6 +1044,7 @@ export function closeTask(
     issue: closed,
     summary,
     status,
+    stacked,
     note,
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr,
