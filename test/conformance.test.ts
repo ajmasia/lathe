@@ -99,6 +99,10 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     const base = tracker.compare("main", "a".repeat(40));
 
     assert.ok(base === undefined || (typeof base.baseSha === "string" && Number.isInteger(base.behindBy)));
+
+    const files = tracker.changedFiles("main", "a".repeat(40));
+
+    assert.ok(files === undefined || files.every((f) => typeof f === "string"));
   });
 
   test(
@@ -549,6 +553,25 @@ test("github: a compare gives the base's last commit and how far behind the head
 
   assert.deepEqual(forge.compare("main", head), { baseSha: "e".repeat(40), behindBy: 3 });
   assert.equal(forge.compare("dev", head), undefined);
+});
+
+test("github: a pull request's files come from the compare, a rename by both names; past GitHub's 300, or unknown, it cannot say", (t) => {
+  const head = "d".repeat(40);
+  const many = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.ts` }));
+  const { forge } = ghForge(t, {
+    compares: {
+      [`owner/repo@main...${head}`]: {
+        sha: "e".repeat(40),
+        behindBy: 0,
+        files: [{ filename: "docs/a.md" }, { filename: "src/new.ts", previous_filename: "src/old.ts" }],
+      },
+      [`owner/repo@big...${head}`]: { sha: "e".repeat(40), behindBy: 0, files: many },
+    },
+  });
+
+  assert.deepEqual(forge.changedFiles("main", head), ["docs/a.md", "src/new.ts", "src/old.ts"]);
+  assert.equal(forge.changedFiles("big", head), undefined);
+  assert.equal(forge.changedFiles("dev", head), undefined);
 });
 
 test("github: a rerun starts again only the failed jobs of the commit's failed runs", (t) => {

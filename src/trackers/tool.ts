@@ -389,6 +389,18 @@ export function toolTracker(
       }
     },
 
+    /** An adapter that cannot list them answers `null`, or does not know the operation: every lens is then needed. */
+    changedFiles(base, head) {
+      try {
+        const answer = call("pr.files", { base, head });
+
+        // A pull request changes at least one file: an empty list cannot say which (S8-2).
+        return Array.isArray(answer) && answer.length > 0 && answer.every((f) => typeof f === "string") ? answer : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+
     retarget(number, base) {
       call("pr.retarget", { number, base });
     },

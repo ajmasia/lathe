@@ -1,12 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
-import type { Tracker } from "./contract.ts";
+import type { Forge, Tracker } from "./contract.ts";
 import { git } from "./git.ts";
 import { checkoutOf, diffOf, hashOf, quoteProblem, repoPath, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
+import { changedFiles, changedFilesFrom, heldTier2, riskOf } from "./risk.ts";
 import { answerObject, reason } from "./subagent.ts";
-import { appendEvent, moveTask, readState, writeState, type TaskState } from "./task.ts";
+import { appendEvent, moveTask, readState, taskOfBranch, writeState, type TaskState } from "./task.ts";
+import { repoIdentity } from "./identity.ts";
 
 /** The review's lenses (ADR 0013): defects in the code, and in its security. */
 export const LENSES = ["code", "security"] as const;
@@ -14,6 +16,70 @@ export const LENSES = ["code", "security"] as const;
 export type Lens = (typeof LENSES)[number];
 
 export const isLens = (s: string): s is Lens => (LENSES as readonly string[]).includes(s);
+
+/**
+ * The lenses each risk tier asks for (#137), computed and never chosen: none for documentation only,
+ * code for tier 1, code and security for tier 2. The judge runs whatever the tier.
+ */
+export const TIER_LENSES: Record<0 | 1 | 2, readonly Lens[]> = { 0: [], 1: ["code"], 2: ["code", "security"] };
+
+/**
+ * The tier a task's change estimates from this checkout's history, why, and the lenses it asks for, under the
+ * sensitive paths the task is held to. Only an estimate to guide the build: `lth pr create` takes the tier from
+ * the files the forge says the pull request changes.
+ */
+export function tierOf(checkout: string, task: TaskState): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[] } {
+  const { tier, why } = riskOf(changedFiles(checkout, task.base), heldTier2(task, checkout).globs);
+
+  return { tier, why, lenses: TIER_LENSES[tier] };
+}
+
+/**
+ * The lenses `lth review` and `lth work report` ask for, as the pull request's gate will (C10-1): the tier's when
+ * the forge names its base, else both, since the gate lowers no lens without it. Whether the forge can list the
+ * files is known only once pushed.
+ */
+export function lensPlan(
+  forge: Forge | undefined,
+  checkout: string,
+  task: TaskState,
+): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[]; fetch?: string } {
+  const estimate = tierOf(checkout, task);
+  let fetch: string | undefined;
+  const named = (() => {
+    try {
+      return reviewBase(forge, checkout, task).forge;
+    } catch (e) {
+      // The forge's base is not here: the lenses refuse until it is fetched (C14-1).
+      if (e instanceof LthError && e.hint.startsWith("fetch ")) fetch = e.hint.replace(/, then run it again$/, "");
+
+      return false;
+    }
+  })();
+
+  if (named) return estimate;
+
+  if (fetch) return { ...estimate, fetch };
+
+  if (estimate.lenses.length === LENSES.length) return estimate;
+
+  return {
+    ...estimate,
+    why: `${estimate.why}; the forge did not say its base, so the pull request's gate asks for every lens`,
+    lenses: LENSES,
+  };
+}
+
+/** What `lth review` and `lth work report` say of their tier: it guides the build, the pull request's gate decides. */
+export const ESTIMATE =
+  "an estimate from this checkout's history, to guide the build: lth pr create takes the tier from the files the forge says the pull request changes";
+
+/** How each lens a tier asks for is said in a hint: the commands, or that none is needed. */
+export const lensCommands = (issue: string, lenses: readonly Lens[]) =>
+  lenses.length > 0 ? lenses.map((l) => `lth review ${issue} --lens ${l}`).join(", ") : "no lens (documentation only)";
+
+/** How a review says its diff came from this checkout's base, not the forge's. */
+export const ESTIMATED_BASE = "this checkout's base: the forge could not say its base, so this diff is an estimate";
 
 /** At most this many rounds per lens with findings still to fix, before the task goes to the user. */
 export const MAX_ROUNDS = 3;
@@ -52,6 +118,10 @@ export interface SealedReview {
   newIgnored?: string[];
   /** What the reviewer's own run left in the checkout and lth removed. */
   removed?: string[];
+  /** The files of the diff it was shown, for whoever reads the review. */
+  files?: string[];
+  /** The commit its diff came from, where the branch left it (the diff's start), and whether the forge named it or it is the local estimate. */
+  base?: { commit: string; point?: string; from: string };
 }
 
 const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
@@ -167,6 +237,107 @@ export function parseDeclined(text: string | undefined): Record<string, string> 
   return out;
 }
 
+/**
+ * `lth review <issue>`: the change's tier, why, and the lenses it asks for, each with where its review
+ * stands on HEAD; runs none. A lens the tier does not ask for may still be run, and no gate needs it.
+ */
+export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?: Forge): Result {
+  const { dir, task } = taskOf(cwd, issue);
+  const checkout = checkoutOf(cwd, task, "lth review");
+  const head = git(checkout, "rev-parse", "HEAD").out;
+  const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
+  const { tier, why, lenses, fetch } = lensPlan(forge, checkout, task);
+
+  const standing = (lens: Lens) => {
+    const sealed = readReview(dir, lens);
+
+    if (!sealed) return "not run";
+
+    // As the gate: another commit, or criteria and agreement changed since, ask for the lens again.
+    if (sealed.head !== head || sealed.spec !== spec) return "stale";
+
+    if (sealed.findings.some((f) => f.kind === "technical")) return "findings to fix";
+
+    // Read from this checkout's base: the gate, which reads the forge's, may ask for it again (C8-2).
+    return sealed.base?.from === "the forge" ? "passed" : "passed on an estimated base";
+  };
+
+  const reviews = lenses.map((lens) => ({ lens, review: standing(lens) }));
+  const toRun = reviews.filter((r) => !r.review.startsWith("passed")).map((r) => r.lens);
+  const estimated = reviews.filter((r) => r.review === "passed on an estimated base").map((r) => r.lens);
+  const caveat =
+    (estimated.length > 0
+      ? `; ${estimated.join(" and ")} read an estimated base: once pushed, run it again if lth pr create asks for it`
+      : "") +
+    (lenses.length < LENSES.length ? "; if the forge cannot list the pull request's files, lth pr create asks for every lens" : "");
+
+  return done({
+    tier,
+    why,
+    estimate: ESTIMATE,
+    lenses,
+    reviews,
+    head,
+    next: fetch
+      ? `${fetch} first: the forge's base is not here, and the lenses read from it`
+      : toRun.length > 0
+        ? `${lensCommands(issue, toRun)}; once they pass on the same commit, lth judge ${issue}${caveat}`
+        : `no lens to run: lth judge ${issue} on this commit${caveat}`,
+  });
+}
+
+/**
+ * The base the pull request has, or will open against, as the gate takes it: its open pull request's, a merged
+ * parent task's own (only when the base is a task's branch, as `stackedOn`: C13-1), else the task's.
+ */
+function prBaseOf(forge: Forge | undefined, checkout: string, task: TaskState): string {
+  try {
+    const pull = forge?.pullRequest(task.branch);
+
+    if (pull?.state === "open") return pull.base;
+
+    if (!taskOfBranch(repoIdentity(checkout).id, task.base)) return task.base;
+
+    const parent = forge?.pullRequest(task.base);
+
+    return parent?.state === "merged" ? parent.base : task.base;
+  } catch {
+    return task.base;
+  }
+}
+
+/**
+ * The commit the lenses diff from, as the pull request's gate counts the change (S7-1): the base's last commit
+ * as the forge has it, by its full id, asked with HEAD or, before a push, with the local base's commit, which
+ * the forge knows only when it is its own. With no forge answer, or that commit not here, the local base: an
+ * estimate, and said so.
+ */
+export function reviewBase(forge: Forge | undefined, checkout: string, task: TaskState): { commit: string; forge: boolean } {
+  const head = git(checkout, "rev-parse", "HEAD").out;
+  const base = prBaseOf(forge, checkout, task);
+  let sha: string | undefined;
+
+  const local = [`origin/${base}`, base].find((b) => git(checkout, "rev-parse", "--verify", "--quiet", b).ok);
+  const localSha = local ? git(checkout, "rev-parse", `${local}^{commit}`).out : undefined;
+
+  try {
+    sha = forge?.compare(base, head)?.baseSha ?? (localSha ? forge?.compare(base, localSha)?.baseSha : undefined);
+  } catch {
+    sha = undefined;
+  }
+
+  if (sha && /^[0-9a-f]{40,64}$/.test(sha)) {
+    if (git(checkout, "cat-file", "-e", `${sha}^{commit}`).ok) return { commit: sha, forge: true };
+
+    // The forge named its base, and only a fetch is missing: no estimate the gate would refuse (C14-1).
+    throw new LthError(`the forge's ${base} is at ${sha.slice(0, 7)}, which is not here`, `fetch ${base}, then run it again`, 3);
+  }
+
+  if (!localSha) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
+
+  return { commit: localSha, forge: false };
+}
+
 /** `lth review <issue> --lens <lens>`: one round of one lens, its findings sealed with HEAD in the task's folder. */
 export function reviewTask(
   tracker: Tracker,
@@ -176,6 +347,7 @@ export function reviewTask(
   cwd: string,
   declined: Record<string, string> = {},
   env: NodeJS.ProcessEnv = process.env,
+  forge?: Forge,
 ): Result {
   const { dir, task } = taskOf(cwd, issue);
 
@@ -236,12 +408,15 @@ export function reviewTask(
     ...earlier.filter((f) => f.kind === "decision" && f.status === FOR_THE_USER),
     ...LENSES.filter((l) => l !== lens).flatMap((l) => readReview(dir, l)?.findings.filter((f) => f.kind === "decision") ?? []),
   ].map(({ id, title, quote, scenario }) => ({ id, title, quote, scenario }));
+  // The diff the reviewer is shown, and its files, from the forge's base commit: sealed with its review (S7-1).
+  const from = reviewBase(forge, checkout, task);
+  const shown = changedFilesFrom(checkout, from.commit);
   const input = JSON.stringify({
     kind: "review",
     lens,
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
     agreement: spec.agreement,
-    diff: diffOf(checkout, task.base),
+    diff: diffOf(checkout, task.base, from.commit),
     earlier: earlier.map(({ id, title, quote, scenario, status }) => ({ id, title, quote, scenario, status })),
     raised,
   });
@@ -377,6 +552,12 @@ export function reviewTask(
     earlier,
     ...(watched.newIgnored.length > 0 ? { newIgnored: watched.newIgnored } : {}),
     ...(watched.removed.length > 0 ? { removed: watched.removed } : {}),
+    files: shown,
+    base: {
+      commit: from.commit,
+      point: git(checkout, "merge-base", "HEAD", from.commit).out,
+      from: from.forge ? "the forge" : ESTIMATED_BASE,
+    },
   };
   const technical = findings.filter((f) => f.kind === "technical");
   const decisions = findings.filter((f) => f.kind === "decision");
@@ -412,7 +593,7 @@ export function reviewTask(
   if (technical.length > 0) {
     return act(
       `${technical.length} ${lens} findings to fix (round ${round} of ${MAX_ROUNDS}): ${technical.map((f) => `${f.id} ${f.title}`).join("; ")}${andWaiting}`,
-      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lens stale too: review it again; once both lenses pass, lth judge ${issue} on that commit`,
+      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lens stale too: review it again; once the lenses lth review ${issue} names pass, lth judge ${issue} on that commit`,
       sealed,
     );
   }
@@ -431,28 +612,59 @@ export function reviewTask(
   return done(waiting.length > 0 ? { ...sealed, waiting } : sealed);
 }
 
-/** The reviews a pull request may open with, or why not; returns the decisions for the preview. */
+/**
+ * The reviews a pull request may open with, or why not; returns the decisions for the preview. Only the
+ * lenses the change's tier asks for are needed; another lens, run on any commit, still brings its decisions.
+ */
 export function reviewGate(
   dir: string,
   issue: string,
   head: string,
   spec: string,
+  lenses: readonly Lens[],
+  forgePoint?: string,
 ): {
   problem?: string;
   hint?: string;
   decisions: Finding[];
   declined: (Finding & { status: string })[];
+  /** Open defects of a lens the tier does not ask for: shown to the user, never blocking (#137); `on`, the commit it ran on when not this one. */
+  unrequired: (Finding & { on?: string })[];
   summary: { lens: Lens; round: number; head: string; dropped: number }[];
 } {
   const decisions: Finding[] = [];
   const declined: (Finding & { status: string })[] = [];
+  const unrequired: (Finding & { on?: string })[] = [];
   const summary: { lens: Lens; round: number; head: string; dropped: number }[] = [];
 
   for (const lens of LENSES) {
     const review = readReview(dir, lens);
     const again = `lth review ${issue} --lens ${lens}`;
 
-    if (!review) return { problem: `the task has no ${lens} review`, hint: `review it: ${again}`, decisions: [], declined: [], summary };
+    // A lens the tier does not ask for: nothing is asked of it, but all it found is shown, on whatever
+    // commit it ran: its open defects (never hidden, never blocking), its declines and its decisions, which
+    // the other lens counts as raised and does not raise again.
+    if (!lenses.includes(lens)) {
+      decisions.push(...(review?.findings.filter((f) => f.kind === "decision") ?? []));
+
+      // One from another commit, or against other criteria, is said to be so: its code may be gone (C6-2).
+      const older = review && (review.head !== head || review.spec !== spec) ? { on: review.head } : {};
+
+      unrequired.push(...(review?.findings.filter((f) => f.kind === "technical").map((f) => ({ ...f, ...older })) ?? []));
+      declined.push(...(review?.earlier.filter((f) => f.kind === "technical" && f.status.startsWith("declined")) ?? []));
+
+      continue;
+    }
+
+    if (!review)
+      return {
+        problem: `the task has no ${lens} review`,
+        hint: `review it: ${again}`,
+        decisions: [],
+        declined: [],
+        unrequired: [],
+        summary,
+      };
 
     if (review.head !== head) {
       return {
@@ -460,6 +672,7 @@ export function reviewGate(
         hint: `review it again: ${again}`,
         decisions: [],
         declined: [],
+        unrequired: [],
         summary,
       };
     }
@@ -470,8 +683,34 @@ export function reviewGate(
         hint: `review it again: ${again}`,
         decisions: [],
         declined: [],
+        unrequired: [],
         summary,
       };
+
+    // The diff it read must start where the pull request does, by the forge's base (S7-1, S8-1): then it holds
+    // every file the forge says the pull request changes.
+    // A review read from an estimated base never satisfies the gate (#137, S12-2).
+    if (forgePoint !== undefined && review.base?.from !== "the forge") {
+      return {
+        problem: `the ${lens} review read this checkout's base, an estimate, and the gate takes only one read from the forge's`,
+        hint: `it now reads from the forge's base: ${again}`,
+        decisions: [],
+        declined: [],
+        unrequired: [],
+        summary,
+      };
+    }
+
+    if (forgePoint !== undefined && review.base?.point !== forgePoint) {
+      return {
+        problem: `the ${lens} review read the change from ${review.base?.point?.slice(0, 7) ?? "an unknown commit"}, not from where the pull request starts (${forgePoint.slice(0, 7)})`,
+        hint: `it now reads from the forge's base: ${again}`,
+        decisions: [],
+        declined: [],
+        unrequired: [],
+        summary,
+      };
+    }
 
     const open = review.findings.filter((f) => f.kind === "technical");
 
@@ -481,6 +720,7 @@ export function reviewGate(
         hint: `fix them, then ${again}`,
         decisions: [],
         declined: [],
+        unrequired: [],
         summary,
       };
     }
@@ -491,5 +731,5 @@ export function reviewGate(
     summary.push({ lens, round: review.round, head: review.head, dropped: review.dropped.length });
   }
 
-  return { decisions, declined, summary };
+  return { decisions, declined, unrequired, summary };
 }

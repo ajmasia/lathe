@@ -21,14 +21,15 @@ test("lth pr create previews the exact title, description and branch, then opens
   assert.equal(preview.data.base, "main");
   assert.deepEqual(c.mem.pulls, [], "nothing opened by a preview");
 
-  // The repo's own sensitive paths make it tier 2, in the very text the user approves.
-  c.config("risk.tier2", "docs/**, *.txt");
+  // risk.tier2 changed during the task: the task is still held to its own at the start, and the user's OK covers the change.
+  c.config("risk.tier2", "docs/**");
 
-  const sensitive = c.pr({ title: "feat(forge): delivery" });
+  const changed = c.pr({ title: "feat(forge): delivery" });
 
-  assert.match(sensitive.data.body, /\*\*Tier 2\*\*: sensitive paths \(risk\.tier2\): a\.txt\./);
-  assert.notEqual(sensitive.data.hash, preview.data.hash);
-  c.config("risk.tier2", "");
+  assert.match(changed.data.body, /\*\*Tier 2\*\*/);
+  assert.deepEqual(changed.data.tier2Changed, { atStart: ["**"], now: ["docs/**"] });
+  assert.notEqual(changed.data.hash, preview.data.hash);
+  c.config("risk.tier2", "**");
 
   const opened = c.pr({ title: "feat(forge): delivery", approve: preview.data.hash });
 
@@ -346,8 +347,9 @@ test("a stacked task whose parent merged targets where the parent went, with no 
   assert.equal(r.data.base, "main");
   assert.equal(r.data.body, prBody("7") + RISK("a.txt", "c.txt"), "against main, the parent's change shows too");
 
-  // As if the parent's own pull request had been retargeted when its parent merged.
+  // As if the parent's own pull request had been retargeted when its parent merged; the forge knows trunk.
   c.merge("trunk");
+  c.mem.bases.trunk = c.mem.forgeBase.of!("main")!;
 
   assert.equal(preview().data.base, "trunk");
 });

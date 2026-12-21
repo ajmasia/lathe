@@ -36,11 +36,15 @@ export function setup(t: T, criteria = ["It ships.", "It says so."]) {
   const bare = tempDir(t);
 
   git(bare, env, "init", "-q", "--bare");
+  // The fake gh answers a compare from what was pushed here, as GitHub does.
+  Object.assign(env, { FAKE_GH_BARE: bare });
   git(repo, env, "config", "remote.origin.pushurl", bare);
   git(repo, env, "push", "-q", "origin", "main");
   git(repo, env, "fetch", "-q", bare, "main:refs/remotes/origin/main");
   lth(repo, env, "config", "set", "git.base", "main");
   lth(repo, env, "config", "set", "commands.test", "node --test");
+  // Every file sensitive: a change is tier 2 and needs both lenses (#137).
+  lth(repo, env, "config", "set", "risk.tier2", "**");
 
   const taskDir = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "6");
   const inputs = () =>

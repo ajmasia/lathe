@@ -1,7 +1,7 @@
 import { specHash, verdictGate } from "./judge.ts";
-import { reviewGate } from "./review.ts";
+import { type Lens, LENSES, reviewGate, TIER_LENSES } from "./review.ts";
 import { checkoutFor } from "./sessions.ts";
-import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
+import { changedFiles, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -93,6 +93,62 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
   return { base: pr.base };
 }
 
+/**
+ * The change's risk for the pull request's gate and its Risk section (#137): from the files the forge says the
+ * pull request changes, between its base and the pushed head, never from local history, which refs, replaces
+ * and grafts can move; under the sensitive paths the task is held to. When the forge cannot say, the Risk
+ * section estimates from this checkout, and the gate lowers no lens on it.
+ */
+function prRisk(
+  forge: Forge,
+  cwd: string,
+  task: TaskState,
+  base: string,
+  head: string,
+): { risk: Risk; lenses: readonly Lens[]; files?: string[]; tier2Changed?: { atStart: string[]; now: string[] } } {
+  let files: string[] | undefined;
+
+  try {
+    files = forge.changedFiles(base, head);
+  } catch {
+    files = undefined;
+  }
+
+  // A pull request changes at least one file: an empty list says nothing (S8-2).
+  if (files?.length === 0) files = undefined;
+
+  const held = heldTier2(task, cwd);
+  const risk = riskOf(files ?? changedFiles(cwd, base, task.base), held.globs);
+
+  return {
+    risk,
+    lenses: TIER_LENSES[risk.tier],
+    ...(files ? { files } : {}),
+    ...(held.changed ? { tier2Changed: held.changed } : {}),
+  };
+}
+
+/**
+ * Where the pull request starts: the merge-base of HEAD and the base's last commit as the forge has it, which the
+ * lenses must have read from (S8-1). Nothing when the forge cannot say; a problem when that commit is not here.
+ */
+function forgePoint(forge: Forge, cwd: string, base: string, head: string): { commit?: string; problem?: string; hint?: string } {
+  let sha: string | undefined;
+
+  try {
+    sha = forge.compare(base, head)?.baseSha;
+  } catch {
+    sha = undefined;
+  }
+
+  if (!sha || !/^[0-9a-f]{40,64}$/.test(sha)) return {};
+
+  if (!git(cwd, "cat-file", "-e", `${sha}^{commit}`).ok)
+    return { problem: `the forge's ${base} is at ${sha.slice(0, 7)}, which is not here`, hint: `fetch ${base}, then run it again` };
+
+  return { commit: git(cwd, "merge-base", "HEAD", sha).out };
+}
+
 type Asked = { unverifiable: { n: number; criterion: string; why?: string }[]; decisions: { id: string; title: string }[] };
 
 /**
@@ -122,9 +178,12 @@ const ANSWERED_SHOW =
   "; and the task's queued decisions already answered (with lth decisions --accept, lth work send or an earlier preview), each with how and when: show them too";
 
 /** What the user already answered for this pull request: in the preview that opened it, or in an adoption of it. */
-function answeredBefore(dir: string, number: string): { unverifiable: Set<string>; decisions: Set<string>; queued: Set<string> } {
+function answeredBefore(
+  dir: string,
+  number: string,
+): { unverifiable: Set<string>; decisions: Set<string>; queued: Set<string>; warnings: Set<string> } {
   const file = taskFiles(dir).events;
-  const out = { unverifiable: new Set<string>(), decisions: new Set<string>(), queued: new Set<string>() };
+  const out = { unverifiable: new Set<string>(), decisions: new Set<string>(), queued: new Set<string>(), warnings: new Set<string>() };
 
   if (!existsSync(file)) return out;
 
@@ -132,7 +191,7 @@ function answeredBefore(dir: string, number: string): { unverifiable: Set<string
     const e = JSON.parse(line) as {
       event: string;
       number?: string;
-      answered?: { unverifiable: string[]; decisions: string[]; queued?: string[]; shown?: string[] };
+      answered?: { unverifiable: string[]; decisions: string[]; queued?: string[]; shown?: string[]; warnings?: string[] };
     };
 
     if ((e.event === "pr-opened" || e.event === "pr-adopted") && e.number === number && e.answered) {
@@ -140,6 +199,8 @@ function answeredBefore(dir: string, number: string): { unverifiable: Set<string
       e.answered.decisions.forEach((d) => out.decisions.add(d));
       // A queued decision this pull request's preview answered, or showed answered: the user saw it.
       [...(e.answered.queued ?? []), ...(e.answered.shown ?? [])].forEach((q) => out.queued.add(q));
+      // A risk warning the user saw and approved for this pull request asks nothing again (C9-1).
+      (e.answered.warnings ?? []).forEach((w) => out.warnings.add(w));
     }
   }
 
@@ -163,6 +224,7 @@ function adoptPr(
   answered: Answered[],
   approve: string | undefined,
   cwd: string,
+  gate: { tier2Changed?: { atStart: string[]; now: string[] }; warnings: string[] },
 ): Result {
   const before = answeredBefore(dir, pr.number);
   const newUnverifiable = unverifiable.filter((c) => !before.unverifiable.has(c.criterion));
@@ -170,7 +232,11 @@ function adoptPr(
   // A queued decision open in lathe's record was never answered: the record holds every answer.
   // One answered outside the preview since the pull request opened reaches the user here, before the merge.
   const newAnswered = answered.filter((a) => !before.queued.has(a.id));
-  const asked = newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0 || newAnswered.length > 0;
+  // A risk.tier2 changed during the task, or files the forge could not list, are the user's to see too (C8-1),
+  // once per pull request (C9-1).
+  const newWarnings = gate.warnings.filter((w) => !before.warnings.has(w));
+  const asked =
+    newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0 || newAnswered.length > 0 || newWarnings.length > 0;
   const repo = repoIdentity(cwd).id;
   const hash = hashOf(
     forge.name,
@@ -182,6 +248,8 @@ function adoptPr(
       decisions: newDecisions.map((d) => d.id),
       ...(queued.length > 0 ? { queued: queued.map((q) => q.id) } : {}),
       ...(newAnswered.length > 0 ? { answered: newAnswered.map((a) => `${a.id}:${a.by}:${a.at}`) } : {}),
+      ...(gate.tier2Changed ? { tier2: gate.tier2Changed } : {}),
+      ...(newWarnings.length > 0 ? { warnings: newWarnings } : {}),
     }),
   );
 
@@ -198,6 +266,8 @@ function adoptPr(
         ...(newDecisions.length > 0 ? { decisions: newDecisions } : {}),
         ...(queued.length > 0 ? { queued } : {}),
         ...(newAnswered.length > 0 ? { answered: newAnswered } : {}),
+        ...(gate.tier2Changed ? { tier2Changed: gate.tier2Changed } : {}),
+        ...(newWarnings.length > 0 ? { warning: newWarnings.join(" ") } : {}),
       },
     );
   }
@@ -216,7 +286,7 @@ function adoptPr(
       event: "pr-adopted",
       number: pr.number,
       url: pr.url,
-      answered: answeredNow(newUnverifiable, newDecisions, queued, newAnswered),
+      answered: { ...answeredNow(newUnverifiable, newDecisions, queued, newAnswered), warnings: newWarnings },
     });
   }
 
@@ -256,7 +326,7 @@ export function createPr(
   }
 
   // The judge and the review run on a built task: one in review goes back there first.
-  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run both lenses and then the judge on it` : hint);
+  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run the lenses lth review names and then the judge on it` : hint);
 
   const head = git(cwd, "rev-parse", "HEAD").out;
   const remote = git(cwd, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.branch}`).out;
@@ -264,9 +334,41 @@ export function createPr(
   if (head !== remote)
     return act(`${task.branch} on the remote is not this commit`, back(`push it first: lth work push ${quoted(task.issue)}`));
 
-  // Both lenses first, then the judge, in the build skill's order.
+  // The lenses of the change's tier first, then the judge, in the build skill's order. The tier comes from
+  // the same files as the Risk section: against the pull request's base, or the one it will open against.
   const spec = specHash(tracker, task.issue);
-  const reviewed = reviewGate(dir, task.issue, head, spec);
+  const stacked: { line?: string; base: string } = adopting ? { base: existing.base } : stackedOn(forge, cwd, task.base);
+  const { risk, lenses, files, tier2Changed } = prRisk(forge, cwd, task, stacked.base, head);
+  const point = forgePoint(forge, cwd, stacked.base, head);
+
+  // Nothing about the build is wrong: a fetch is all it takes (C11-1).
+  if (point.problem) return act(point.problem, point.hint!);
+
+  // Where the pull request starts is what the lenses must have read from: when the forge does not say it, a
+  // review read from an estimated base could have missed anything, so nothing opens (S9-1, S12-2: fail closed).
+  if (point.commit === undefined) {
+    return act(
+      `the forge did not say where this pull request starts (${stacked.base}'s last commit)${files ? "" : " nor the files it changes"}, so the gate cannot check what the lenses read`,
+      `run it again if the forge's API failed for a moment (lth pr create ${quoted(task.issue)}); a tool adapter needs pr.compare${files ? "" : " and pr.files"}`,
+    );
+  }
+
+  // The tier lowers the lenses only when the forge also gave the files (#137): without them, both are required.
+  const required = files ? lenses : LENSES;
+  // Said plainly in any preview: a risk.tier2 changed during the task, and files the forge did not give.
+  const riskWarnings = [
+    ...(tier2Changed
+      ? [
+          `WARNING: risk.tier2 changed during this task, from "${tier2Changed.atStart.join(", ")}" to "${tier2Changed.now.join(", ")}"; the gate held it to both.`,
+        ]
+      : []),
+    ...(files
+      ? []
+      : [
+          "WARNING: the forge did not give the files this pull request changes; every lens was needed, and the Risk section is this checkout's estimate.",
+        ]),
+  ];
+  const reviewed = reviewGate(dir, task.issue, head, spec, required, point.commit);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
@@ -284,28 +386,38 @@ export function createPr(
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
     ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
+    // Never hidden: an open defect of a lens the tier does not ask for, which the user's OK covers.
+    ...reviewed.unrequired.map((f) => ({
+      id: f.id,
+      title: f.title,
+      scenario: f.scenario,
+      open: f.on
+        ? `found on ${f.on.slice(0, 7)}, an older commit, in a lens this tier does not ask for: its code may be gone`
+        : "still open, in a lens this tier does not ask for",
+    })),
   ];
 
   // What the forge says the pull request carries, not the local copy of the branch, which may be stale.
   if (existing && adopting && existing.headSha && existing.headSha !== head) {
     return act(
       `the pull request #${existing.number} carries ${existing.headSha.slice(0, 7)}, not this commit (${head.slice(0, 7)})`,
-      back("fetch the branch and look at what it carries with the user; both lenses and then the judge run on the commit it carries"),
+      back(
+        "fetch the branch and look at what it carries with the user; the lenses of its tier and then the judge run on the commit it carries",
+      ),
     );
   }
 
   if (existing && adopting) {
-    return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, queued, answered, opts.approve, cwd);
+    return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, queued, answered, opts.approve, cwd, {
+      ...(tier2Changed ? { tier2Changed } : {}),
+      warnings: riskWarnings,
+    });
   }
 
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
-  const stacked = stackedOn(forge, cwd, task.base);
   const base = stacked.base;
   // lth writes the Risk section from the change itself (#38), under the author's own when there is one.
-  const body = withRisk(
-    (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file),
-    riskText(riskOf(changedFiles(cwd, base, task.base), sensitiveOf(cwd))),
-  );
+  const body = withRisk((stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file), riskText(risk));
   const pattern = titlePattern(cwd);
   const title = pattern.replace(/\{(summary|ticket)\}/g, (_, f: string) => (f === "summary" ? opts.title : (task.ticket ?? task.issue)));
   const problems = shapeProblems(title, body, closes, opts.attribution, pattern === PR_TITLE);
@@ -336,7 +448,9 @@ export function createPr(
     (unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "") +
     (decisions.length > 0 ? `\n\ndecisions: ${decisions.map((d) => d.id).join(",")} @ ${head}` : "") +
     (queued.length > 0 ? `\n\nqueued: ${queued.map((q) => q.id).join(",")} @ ${head}` : "") +
-    (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "");
+    (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "") +
+    // So is it to a risk.tier2 changed during the task, which the preview names.
+    (tier2Changed ? `\n\ntier2: ${tier2Changed.atStart.join(",")} -> ${tier2Changed.now.join(",")}` : "");
   const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
   const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
 
@@ -357,9 +471,11 @@ export function createPr(
       ...(decisions.length > 0 ? { decisions } : {}),
       ...(queued.length > 0 ? { queued } : {}),
       ...(answered.length > 0 ? { answered } : {}),
+      ...(tier2Changed ? { tier2Changed } : {}),
     };
     const warnings = [
       ...(scanWarning ? [scanWarning] : []),
+      ...riskWarnings,
       ...(review && !review.ran
         ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
         : []),
@@ -402,7 +518,7 @@ export function createPr(
     hash,
     number: opened.number,
     url: opened.url,
-    answered: answeredNow(unverifiable, decisions, queued, answered),
+    answered: { ...answeredNow(unverifiable, decisions, queued, answered), warnings: riskWarnings },
   });
 
   return done({

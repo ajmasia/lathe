@@ -139,6 +139,25 @@ test("from the main checkout, push, pull request, checks and close work on a tas
   assert.equal(call(() => closeTask(c.mem.hub, c.mem.hub, "6", {}, c.repo, c.home, ask)).code, 0);
 });
 
+test("a task session cannot change lathe's config, which steers every gate: risk.tier2 picks the lenses (S3-1)", (t) => {
+  const c = inWorktree(t);
+
+  for (const args of [
+    ["config", "set", "risk.tier2", ""],
+    ["config", "--user", "set", "vault", "/v"],
+  ]) {
+    const r = lth(c.wt, c.env, ...args);
+
+    assert.equal(r.code, 3, args.join(" "));
+    assert.match(r.json.error!, /session of task 6/, args.join(" "));
+  }
+
+  assert.equal(lth(c.wt, c.env, "config", "get", "risk.tier2").json.data.value, "**", "unchanged, and still readable");
+  assert.equal(lth(c.repo, c.env, "config", "set", "risk.tier2", "src/**").code, 0, "the main checkout sets it");
+  // Outside any repo there is no task session: the user's own config is set as before (C6-1).
+  assert.equal(lth(tempDir(t), c.env, "config", "--user", "set", "vault", "/v").code, 0, "outside a repo");
+});
+
 test("a report the branch moved past is refused, and one written before the judge or the review is too", (t) => {
   const c = inWorktree(t);
 

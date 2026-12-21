@@ -75,6 +75,10 @@ export function memHub(
   const required: Record<string, string[]> = {};
   /** Where each base stands, by its name: its last commit and how far a head is behind it. */
   const bases: Record<string, { baseSha: string; behindBy: number }> = {};
+  /** The files a pull request changes as the forge has them: `cycle` reads them from its bare repo; unset, the forge cannot say. */
+  const forgeFiles: { of?: (base: string, head: string) => string[] | undefined } = {};
+  /** Where a base stands when `bases` does not say: `cycle` reads it from its bare repo; unset, the forge cannot say. */
+  const forgeBase: { of?: (base: string) => { baseSha: string; behindBy: number } | undefined } = {};
   const reruns: string[] = [];
   /** The issues blocking each, and each one's parent, by id. */
   const blockedBy: Record<string, string[]> = {};
@@ -202,7 +206,8 @@ export function memHub(
     },
     checks: (sha) => checks[sha] ?? [],
     requiredChecks: (base) => required[base],
-    compare: (base) => bases[base],
+    compare: (base) => bases[base] ?? forgeBase.of?.(base),
+    changedFiles: (base, head) => forgeFiles.of?.(base, head),
     retarget(number, base) {
       const pull = pulls.find((p) => p.number === number && p.state === "open");
 
@@ -227,6 +232,8 @@ export function memHub(
     checks,
     required,
     bases,
+    forgeFiles,
+    forgeBase,
     reruns,
     milestoneOf,
     assignees,
@@ -354,8 +361,30 @@ export function cycle(t: T, issues?: RawIssue[]) {
 
   const config = (key: string, value: string) => updateRepoConfig(REPO_ID, (doc) => setValue(doc, key, value));
 
+  // The forge names any base's last commit, as a real one does: a test that needs it silent unsets this.
+  mem.forgeBase.of = (base) => {
+    try {
+      return { baseSha: git(bare, env, "rev-parse", `refs/heads/${base}`), behindBy: 0 };
+    } catch {
+      return undefined;
+    }
+  };
+
+  // The forge's files are what was pushed, in the bare repo, which no checkout's refs, replaces or grafts reach.
+  mem.forgeFiles.of = (base, head) => {
+    try {
+      const point = git(bare, env, "merge-base", base, head);
+
+      return git(bare, env, "diff", "--name-only", "--no-renames", `${point}..${head}`).split("\n").filter(Boolean);
+    } catch {
+      return undefined;
+    }
+  };
+
   config("git.base", "main");
   config("commands.test", "node --test");
+  // Every file sensitive: a change is tier 2 and needs both lenses, unless a test sets its own risk.tier2.
+  config("risk.tier2", "**");
 
   const dir = (issue = "6") => taskDir(REPO_ID, issue);
   const state = (issue = "6") => JSON.parse(readFileSync(join(dir(issue), "state.json"), "utf8"));
@@ -401,12 +430,21 @@ export function cycle(t: T, issues?: RawIssue[]) {
     cwd = repo,
   ) =>
     call(() =>
-      reviewTask(mem.hub, agent, issue, lens, cwd, declined, {
-        ...process.env,
-        FAKE_REVIEW_LENS: lens,
-        FAKE_REVIEW_FINDINGS: JSON.stringify(findings),
-        ...extra,
-      }),
+      reviewTask(
+        mem.hub,
+        agent,
+        issue,
+        lens,
+        cwd,
+        declined,
+        {
+          ...process.env,
+          FAKE_REVIEW_LENS: lens,
+          FAKE_REVIEW_FINDINGS: JSON.stringify(findings),
+          ...extra,
+        },
+        mem.hub,
+      ),
     );
 
   /** `lth work push`; an open pull request on the branch then carries the pushed commit, as on a forge. */

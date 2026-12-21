@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { specHash } from "../src/judge.ts";
-import { MAX_ROUNDS, parseDeclined, reviewGate, reviewPrompt } from "../src/review.ts";
+import { LENSES, MAX_ROUNDS, parseDeclined, reviewGate, reviewPrompt } from "../src/review.ts";
 import { git, lth } from "./helpers.ts";
 import { built } from "./cycle.ts";
 import { cycle } from "./harness.ts";
@@ -31,7 +31,7 @@ function judged(t: T) {
   const sealed = (lens: string) => c.sealed(`review-${lens}.json`);
   const ids = (lens: string) => sealed(lens).findings.map((f: { id: string }) => f.id);
   const dropped = (lens: string) => sealed(lens).dropped.map((d: { why: string }) => d.why);
-  const gate = () => reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"));
+  const gate = () => reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), LENSES);
 
   return { ...c, sealed, ids, dropped, gate };
 }
@@ -54,7 +54,7 @@ test("the whole cycle through lth: a planted defect is kept, sealed with HEAD, a
 
   assert.equal(r.code, 3);
   assert.match(r.json.error ?? "", /C1-1 a\.txt greets the wrong world/, "the agent is told what to fix");
-  assert.match(r.json.hint ?? "", /once both lenses pass, lth judge 6/, "the judge runs once, after both lenses");
+  assert.match(r.json.hint ?? "", /once the lenses lth review 6 names pass, lth judge 6/, "the judge runs once, after the lenses");
   assert.equal(sealed.head, git(repo, env, "rev-parse", "HEAD"));
   assert.equal(sealed.findings[0].id, "C1-1");
 

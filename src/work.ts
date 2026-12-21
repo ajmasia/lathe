@@ -35,6 +35,7 @@ import { vaultProblem, wikiIndex } from "./vault.ts";
 import { markRead, unread } from "./orchestrate-send.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { publications } from "./publications.ts";
+import { sensitiveOf } from "./risk.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -203,6 +204,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     state: "new" as const,
     updatedAt: now,
     areas: raw.labels.filter((l) => l.startsWith("area/")),
+    tier2: sensitiveOf(cwd),
   };
   // Asked before anything is made: once the task exists, stacking it is no longer a start option.
   // A split parent is never built, its children are: its task shares no code with a start (#165).

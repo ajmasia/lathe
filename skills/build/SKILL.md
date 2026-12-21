@@ -21,8 +21,7 @@ says. The orchestrating session brings it to the user and sends the answer back.
      orchestrating session's: write it as a `[blocking]` decision and hand over.
    - `aligned`: `lth work move <id> building`.
    - `building`: go on from the evidence it gives back.
-   - `built` or `delivering` (after a break, or sent back by the deliver skill): go on with the
-     review, section 3.
+   - `built` or `delivering` (after a break, or sent back by the deliver skill): the review, section 3.
    - Any other state: say so to the user and stop.
 2. When `lth resume` gives a `wiki`, read that index of the project's wiki first, then open only the
    pages the criteria touch.
@@ -53,10 +52,11 @@ command and records the run on HEAD, outside the repo), fix what it finds, then 
 
 ## 3. The review
 
-`lth review <id> --lens code`, then `lth review <id> --lens security`, until both pass on the same commit.
+`lth review <id>` gives the change's risk tier, why, and its lenses: none for documentation only, code
+for tier 1, code and security for tier 2. Run each with `--lens <lens>` until all pass on one commit.
 
 - A technical finding: confirm it (its "confirm" says how), fix it with a test that fails without the
-  fix, commit, then review that lens again, and the other too: a commit makes its review stale.
+  fix, commit, then review that lens again, and the tier's other: a commit makes its review stale.
 - One you are sure is wrong: review again with `--declined "<id>=<why>"`. The user sees every decline.
 - A decision: leave it; the user answers it in the preview.
 - Blocked after three rounds: show the user what is open and stop. Once they decide, the unblock
@@ -66,15 +66,15 @@ command and records the run on HEAD, outside the repo), fix what it finds, then 
 
 ## 4. The judge
 
-Run it once both lenses pass on the same commit, the one that goes to the pull request: `lth test <id>`,
-then `lth judge <id>`. It answers per criterion in a clean context, and takes that green run as the suite.
+On every tier, once its lenses pass on the commit that goes to the pull request: `lth test <id>`, then
+`lth judge <id>`. It answers per criterion in a clean context, and takes that green run as the suite.
 
 - Exit 0: every criterion is met.
-- `not met`: fix it with a test, commit, then both lenses and the judge again (section 3, then this).
+- `not met`: fix it with a test, commit, then the tier's lenses and the judge again (section 3, then this).
 - `unverifiable`: tell the user which and why; they answer in the pull request's preview.
 - Blocked after three rounds, or any other refusal: as for the review.
 
-Done when both lenses and then the judge pass on the same commit. Outside a task's own worktree, next
+Done when the tier's lenses and then the judge pass on the same commit; outside a task's worktree, next
 is the deliver skill.
 
 ## 5. In a task session: report and hand over
@@ -99,7 +99,7 @@ What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from
   decision's `[blocking]` to `[answered]` with the answer (lathe marks a `[queue]` one), and go on.
   A different answer to a `[queue]` one finds the task back in building: change it, then as for `ci`.
 - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
-  `lth work move <id> built`, run both lenses, then the judge, and report again.
+  `lth work move <id> built`, run the tier's lenses, then the judge, and report again.
 - `publication`: what became of something you asked to publish: its URL, or the user's reason against.
 
 Anything you want published (an issue for a bug you found, a comment) goes through

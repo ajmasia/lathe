@@ -155,6 +155,12 @@ export interface Forge {
   requiredChecks(base: string): string[] | undefined;
   /** The base branch's last commit and how many of its commits `head` lacks, or undefined when the forge cannot say. */
   compare(base: string, head: string): { baseSha: string; behindBy: number } | undefined;
+  /**
+   * The files a pull request from `head` into `base` changes, as the forge has them (from where `head` left
+   * `base`), a rename by both its names; undefined when the forge cannot say. The pull request's gate takes
+   * the risk tier from them, never from local history (#137).
+   */
+  changedFiles(base: string, head: string): string[] | undefined;
   /** Starts again the failed jobs of the CI runs on a commit; how many runs it started again. */
   rerunFailed(sha: string): number;
   /** Moves an open pull request onto another base branch (#161: the next in a stack, once the one under it merged). */
@@ -187,6 +193,7 @@ export type Operation =
   | "pr.checks"
   | "pr.required"
   | "pr.compare"
+  | "pr.files"
   | "pr.rerun"
   | "pr.retarget";
 

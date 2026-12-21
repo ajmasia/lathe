@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { devNull } from "node:os";
 
 export interface GitResult {
   ok: boolean;
@@ -6,9 +7,14 @@ export interface GitResult {
   err: string;
 }
 
-/** Runs git and returns its output untouched (for -z output, where spaces belong to names); never throws. */
+/**
+ * Runs git and returns its output untouched (for -z output, where spaces belong to names); never throws.
+ * Replace refs and grafts are ignored: they would let a checkout show lathe another history than the one it
+ * names, and the forge never sees them (S5-1, S6-1).
+ */
 export function gitRaw(cwd: string, ...args: string[]): GitResult {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: devNull };
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env });
 
   if (r.error) return { ok: false, out: "", err: r.error.message };
 

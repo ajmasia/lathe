@@ -19,8 +19,8 @@ They refuse inside the task's worktree, and need the task session's fresh report
 
 - A finding stops it: take the text out of the commit that added it (amend it, or rewrite the unpushed
   commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD
-  changed: run both lenses, then the judge, first. For a task in its worktree this is its session's
-  to do, ending with its report again. Never add to the scanner's allow list yourself.
+  changed: run the tier's lenses (`lth review <id>` names them), then the judge, first; in a task's
+  worktree its session does, ending with its report again. Never add to the scanner's allow list yourself.
 - Behind its base: tell the user; rebase only with their yes.
 - A rewritten branch needs `--force`, and only with the user's yes.
 
@@ -63,7 +63,7 @@ They refuse inside the task's worktree, and need the task session's fresh report
   The task goes back to building; its session fixes it there as below and ends with
   `lth work report <id>` again (the orchestrate skill waits for it). Otherwise:
   `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run
-  both lenses, then the judge (the build skill). Then `lth work push <id>`,
+  the tier's lenses, then the judge (the build skill). Then `lth work push <id>`,
   then the same `lth pr create` command: with the pull request open it checks the same gates and
   moves the task back to in review. Anything new the judge or the review gave since it opened (a
   criterion it could not verify, a decision, a declined finding) comes as a preview with a hash:

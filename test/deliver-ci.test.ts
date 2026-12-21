@@ -205,6 +205,7 @@ test("lth pr checks says which failing checks are red on the base's last commit 
 test("lth pr checks says the base is unknown when the forge cannot compare, and still classifies nothing as stale", (t) => {
   const c = inReview(t);
 
+  c.mem.forgeBase.of = undefined;
   c.mem.checks[c.mem.pulls[0]!.headSha] = [{ name: "test", state: "failure" }];
 
   const r = c.checks();

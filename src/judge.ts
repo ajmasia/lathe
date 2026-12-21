@@ -396,7 +396,7 @@ export function judgeTask(
   if (notMet.length > 0) {
     return act(
       `criteria ${notMet.map((c) => `#${c.n}`).join(", ")} are not met (round ${round} of ${MAX_ROUNDS})`,
-      `fix them with a test, commit, lth review ${issue} --lens code, lth review ${issue} --lens security, then lth judge ${issue} again on that commit`,
+      `fix them with a test, commit, the lenses lth review ${issue} names, then lth judge ${issue} again on that commit`,
       sealed,
     );
   }
@@ -454,7 +454,7 @@ export function verdictGate(
   if (notMet.length > 0) {
     return {
       problem: `criteria ${notMet.map((c) => `#${c.n}`).join(", ")} are not met`,
-      hint: `fix them with a test, commit, lth review ${issue} --lens code, lth review ${issue} --lens security, then lth judge ${issue}, then push`,
+      hint: `fix them with a test, commit, the lenses lth review ${issue} names, then lth judge ${issue}, then push`,
       unverifiable: [],
     };
   }

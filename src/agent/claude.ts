@@ -348,6 +348,8 @@ export const claude: AgentAdapter = {
   // Claude Code's sandbox writes .claude/.cc-writes/ in the folder a command runs in (any depth).
   runLeftovers: [".claude"],
   runScratch: [".cc-writes"],
+  // What Claude Code reads as its instructions, at any depth: its memory files and its project folder.
+  instructionFiles: ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/**"],
   /** In `HOME` and in the account's home from the user database, and under `CLAUDE_CONFIG_DIR`. */
   get credentialFiles() {
     const homes = [...new Set([home(), accountHome()].filter(Boolean))];
@@ -670,12 +672,12 @@ export const claude: AgentAdapter = {
       "- Never push, open a pull request, or comment on or edit an issue: lathe refuses them here.",
       "",
       "## The task",
-      `Run \`${lth} resume ${issue}\`, then build the task with the lth-build skill, sections 1 to 5: you are a task session. Tests first, evidence per criterion, then both review lenses and the judge.`,
+      `Run \`${lth} resume ${issue}\`, then build the task with the lth-build skill, sections 1 to 5: you are a task session. Tests first, evidence per criterion, then the review lenses \`${lth} review ${issue}\` names for the change's risk tier, and the judge.`,
       "",
       "## When you stop",
       "- Leave no process of your own running: wait for or stop anything you started in the background.",
       `- Built: write \`## Summary\` and \`## Pull request\` in the work file as the skill says, run \`${lth} work report ${issue}\`, and finish.`,
-      `- A doubt the work can go on from, with a proposal easy to change later: write it in the work file's \`## Decisions\` as \`- [queue] <the doubt> — Proposal: <what you do>\` and go on with your proposal; the user answers it later, and lathe records it: never mark a \`[queue]\` line answered yourself. A different answer sent back later finds the task back in building: change the work, then both lenses, the judge and the report again.`,
+      `- A doubt the work can go on from, with a proposal easy to change later: write it in the work file's \`## Decisions\` as \`- [queue] <the doubt> — Proposal: <what you do>\` and go on with your proposal; the user answers it later, and lathe records it: never mark a \`[queue]\` line answered yourself. A different answer sent back later finds the task back in building: change the work, then the lenses of its tier, the judge and the report again.`,
       "- A doubt whose proposal is costly to undo or that stops the work, a decision a review raises, or the task blocked: write it in `## Decisions` as a `[blocking]` line with your proposal, and finish.",
       "- Finish with a short message: STATUS (BUILT, DECISION or BLOCKED), the HEAD commit, the judge's verdict per criterion, each lens's last round and findings, and any decision.",
     ].join("\n");

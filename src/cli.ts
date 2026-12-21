@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import type { Forge } from "./contract.ts";
 import { homedir } from "node:os";
 import { getValue, readRepoConfig, readUserConfig, recordEvent, setValue, updateRepoConfig, updateUserConfig } from "./config.ts";
 import { adapterFor } from "./agent/index.ts";
@@ -25,13 +26,13 @@ import { prChecks } from "./deliver-ci.ts";
 import { pushTask } from "./deliver-push.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
 import { testTask } from "./testrun.ts";
-import { isLens, parseDeclined, reviewTask } from "./review.ts";
+import { isLens, parseDeclined, reviewPlan, reviewTask } from "./review.ts";
 import { metricsCommand } from "./metrics.ts";
 import { board } from "./status.ts";
 import { publishPending } from "./orchestrate-publish.ts";
 import { sendTo, waitFor } from "./orchestrate-send.ts";
 import { waitStatus } from "./orchestrate-wait.ts";
-import { refuseInTaskSession, reportTask } from "./sessions.ts";
+import { refuseInTaskSession, reportTask, taskSessionOf } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { dropTask, moveCommand, resumeTask, startTask } from "./work.ts";
@@ -54,6 +55,28 @@ interface Command {
   /** How many positional arguments it takes; more are refused. Raw commands check their own. */
   positional?: number;
   run(args: string[], options: Parsed): Result;
+}
+
+/** The repo's forge, which names the base the lenses read from; none for a repo without one: what it says is then an estimate. */
+function forgeHere(cwd: string): Forge | undefined {
+  try {
+    return forgeFor(cwd);
+  } catch (e) {
+    if (e instanceof LthError) return undefined;
+
+    throw e;
+  }
+}
+
+/** The task whose session runs here, if any: outside a git repository, none (C6-1). */
+function sessionHere(): string | undefined {
+  try {
+    return taskSessionOf(process.cwd());
+  } catch (e) {
+    if (e instanceof LthError) return undefined;
+
+    throw e;
+  }
 }
 
 const commands: Command[] = [
@@ -93,6 +116,15 @@ const commands: Command[] = [
       }
 
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
+        const session = sessionHere();
+
+        // The config steers every gate (risk.tier2 picks the review lenses): a task session reads it, never sets it.
+        if (session !== undefined)
+          return act(
+            `lth config set changes how lathe gates every task, and this is the session of task ${session}`,
+            `ask the orchestrating session: it runs lth config${flag} set ${key} from the main checkout`,
+          );
+
         const unusable = vaultSetProblem(user, key, value) ?? approvalsSetProblem(user, key, value);
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
@@ -313,7 +345,7 @@ const commands: Command[] = [
         return pushTask(cwd, home, options.flags.force === true, issue);
       }
 
-      if (action === "report" && state === undefined) return reportTask(cwd, issue);
+      if (action === "report" && state === undefined) return reportTask(cwd, issue, forgeHere(cwd));
 
       if (action === "drop" && issue !== undefined && state === undefined) {
         refuseInTaskSession(cwd, "lth work drop");
@@ -433,19 +465,31 @@ const commands: Command[] = [
   },
   {
     name: "review",
-    usage: 'lth review <issue> --lens code|security [--declined "<id>=<why>; ..."]',
+    usage: 'lth review <issue> [--lens code|security [--declined "<id>=<why>; ..."]]',
     summary:
-      "the review (ADR 0013): a clean-context reviewer that reads the change through one lens, its findings kept only when their quotes are in the code, sealed with HEAD",
+      "the review (ADR 0013): a clean-context reviewer that reads the change through one lens, its findings kept only when their quotes are in the code, sealed with HEAD; without --lens, the change's risk tier, why and the lenses it asks for (none for documentation only, code for tier 1, code and security for tier 2), running none",
     values: ["lens", "declined"],
     positional: 1,
     run: ([issue], options) => {
       const lens = options.values.lens ?? "";
-
-      if (issue === undefined || !isLens(lens)) return fail("which issue, and which lens?", "lth review <issue> --lens code|security");
-
       const cwd = process.cwd();
 
-      return reviewTask(trackerFor(cwd), adapterFor(), issue, lens, cwd, parseDeclined(options.values.declined));
+      if (issue === undefined) return fail("which issue?", "lth review <issue> [--lens code|security]");
+
+      if (lens === "" && options.values.declined === undefined) return reviewPlan(trackerFor(cwd), issue, cwd, forgeHere(cwd));
+
+      if (!isLens(lens)) return fail("which lens?", "lth review <issue> --lens code|security");
+
+      return reviewTask(
+        trackerFor(cwd),
+        adapterFor(),
+        issue,
+        lens,
+        cwd,
+        parseDeclined(options.values.declined),
+        process.env,
+        forgeHere(cwd),
+      );
     },
   },
   {

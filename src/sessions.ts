@@ -3,6 +3,7 @@
  * worktree, a task session ends at built with a report sealed with its HEAD, and the orchestrating
  * session works on a task in its worktree from the main checkout, accepting only a fresh report.
  */
+import type { Forge } from "./contract.ts";
 import { openQueued } from "./decisions.ts";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
@@ -10,7 +11,7 @@ import { git, mainWorktree } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { readVerdict } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
-import { LENSES, readReview } from "./review.ts";
+import { ESTIMATE, lensPlan, readReview } from "./review.ts";
 import { appendEvent, headingLines, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
@@ -169,7 +170,7 @@ export function readReport(dir: string): TaskReport | undefined {
  * was done and the pull request's draft. Refused while the verdict or a lens is missing or for another
  * commit, or without the summary or the draft. From outside the task's worktree, the report is read.
  */
-export function reportTask(cwd: string, issue?: string): Result {
+export function reportTask(cwd: string, issue?: string, forge?: Forge): Result {
   const { id } = repoIdentity(cwd);
   const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out;
   const name = issue ?? (branch ? taskOfBranch(id, branch) : undefined);
@@ -209,15 +210,17 @@ export function reportTask(cwd: string, issue?: string): Result {
   const head = git(cwd, "rev-parse", "HEAD").out;
   const verdict = readVerdict(dir);
 
-  // Both lenses first, then the judge (the build skill's order): a fix a lens asks for would make the verdict stale.
-  const review = LENSES.map((lens) => ({ lens, sealed: readReview(dir, lens) }));
+  // The lenses of the change's tier first, then the judge (the build skill's order): a fix a lens asks for
+  // would make the verdict stale.
+  const tier = lensPlan(forge, cwd, task);
+  const review = tier.lenses.map((lens) => ({ lens, sealed: readReview(dir, lens) }));
   const stale = review.find((r) => !r.sealed || r.sealed.head !== head);
 
   if (stale)
     return act(`the ${stale.lens} review has not looked at this commit`, `review it first: lth review ${name} --lens ${stale.lens}`);
 
   if (!verdict || verdict.head !== head)
-    return act("the judge has not judged this commit", `once both lenses pass on it, judge it: lth judge ${name}`);
+    return act("the judge has not judged this commit", `once the lenses lth review ${name} names pass on it, judge it: lth judge ${name}`);
 
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
   const summary = section(work, "Summary");
@@ -250,5 +253,10 @@ export function reportTask(cwd: string, issue?: string): Result {
   writeFileSync(reportFile(dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
   appendEvent(dir, { event: "reported", head });
 
-  return done({ report: reportFile(dir), head, next: "the orchestrating session delivers it" });
+  return done({
+    report: reportFile(dir),
+    head,
+    tier: { tier: tier.tier, why: tier.why, lenses: tier.lenses, estimate: ESTIMATE },
+    next: "the orchestrating session delivers it",
+  });
 }

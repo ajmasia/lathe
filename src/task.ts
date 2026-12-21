@@ -57,6 +57,8 @@ export interface TaskState {
   /** The task's own worktree, outside the repo, and the port it was given. */
   worktree?: string;
   port?: number;
+  /** The repo's `risk.tier2` when the task started: the gate holds the task to it and to the current one (#137). */
+  tier2?: string[];
   /** The issue's `area/*` labels when it started, to warn about overlapping tasks. */
   areas?: string[];
   updatedAt: string;
