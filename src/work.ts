@@ -123,8 +123,15 @@ function openBlockers(
   }
 }
 
-/** Whether the issue has children in the tracker; one that cannot be read is not taken for a parent. */
-function isParent(tracker: Tracker, issue: string): boolean {
+/**
+ * Whether the task is a split parent: its issue has children in the tracker, and its branch holds no
+ * commit of its own (a parent is never built). One that cannot be read is not taken for a parent.
+ */
+function isParent(tracker: Tracker, cwd: string, repoId: string, issue: string): boolean {
+  const task = readState(taskDir(repoId, issue));
+
+  if (!task || ownCommits(cwd, task.branch, task.base) !== 0) return false;
+
   try {
     return tracker.relations(issue).children.length > 0;
   } catch {
@@ -199,7 +206,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
   };
   // Asked before anything is made: once the task exists, stacking it is no longer a start option.
   // A split parent is never built, its children are: its task shares no code with a start (#165).
-  const near = after === undefined && !apart ? overlaps(id, issue, state.areas).filter((other) => !isParent(tracker, other)) : [];
+  const near = after === undefined && !apart ? overlaps(id, issue, state.areas).filter((other) => !isParent(tracker, cwd, id, other)) : [];
 
   if (near.length > 0) {
     return act(

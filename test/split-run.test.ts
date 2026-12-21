@@ -406,3 +406,18 @@ test("a dropped child whose issue the user closed is their word: the run is done
   assert.equal(r.data.stop.reason, "done");
   assert.match(r.data.stop.detail, /#21 dropped, not merged/);
 });
+
+test("a stop names every child that stops the run by itself, a dropped one and one blocked outside (C8-1)", (t) => {
+  const { plan } = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22"), { ...child("40"), title: "Elsewhere" }],
+    links: [["22", "40"]],
+    tasks: { "21": "done" },
+  });
+
+  appendFileSync(taskFiles(taskDir(REPO_ID, "21")).events, JSON.stringify({ event: "dropped", reason: "not needed" }) + "\n");
+
+  const detail = plan(true).data.stop.detail;
+
+  assert.match(detail, /#22: blocked by #40, outside the split/);
+  assert.match(detail, /#21 dropped/);
+});

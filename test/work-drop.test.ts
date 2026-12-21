@@ -22,6 +22,19 @@ test("a split parent's task does not stop a start for sharing an area (#165)", (
   assert.equal(beside.code, 0, JSON.stringify(beside));
 });
 
+test("a task with commits of its own still guards its area, though its issue has children (S6-1)", (t) => {
+  const { env, mem, start } = setup(t);
+
+  start("6", { worktree: true });
+  mem.hub.setParent("8", "6");
+
+  const { worktree } = readState(taskDir(REPO_ID, "6"))!;
+
+  git(worktree!, env, "commit", "-q", "--allow-empty", "-m", "feat(core): real work");
+
+  assert.equal(start("7", { worktree: true }).code, 3);
+});
+
 test("lth work drop previews, then with its hash moves the task to done with its reason, removes its worktree and an empty branch, and leaves the issue open", (t) => {
   const { env, repo, mem, start } = setup(t);
 
