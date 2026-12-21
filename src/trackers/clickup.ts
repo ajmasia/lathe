@@ -598,6 +598,7 @@ export function clickupTracker({
     checks: notForge,
     requiredChecks: notForge,
     compare: notForge,
+    changedFiles: notForge,
     rerunFailed: notForge,
     retarget: notForge,
 

@@ -389,6 +389,17 @@ export function toolTracker(
       }
     },
 
+    /** An adapter that cannot list them answers `null`, or does not know the operation: every lens is then needed. */
+    changedFiles(base, head) {
+      try {
+        const answer = call("pr.files", { base, head });
+
+        return Array.isArray(answer) && answer.every((f) => typeof f === "string") ? answer : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+
     retarget(number, base) {
       call("pr.retarget", { number, base });
     },

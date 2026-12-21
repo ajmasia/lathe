@@ -560,6 +560,25 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       }
     },
 
+    /** GitHub lists at most 300 files in a compare: with that many, it cannot say they are all. */
+    changedFiles(base, head) {
+      if (!/^[0-9a-f]{7,64}$/.test(head)) throw new LthError(`not a commit: ${head}`, "this is a bug in lth");
+
+      try {
+        const r = gh([`repos/${repo}/compare/${segment(base)}...${head}`]) as { files?: unknown };
+
+        if (!Array.isArray(r.files) || r.files.length >= 300) return undefined;
+
+        return r.files.flatMap((f) => {
+          const file = f as { filename?: unknown; previous_filename?: unknown };
+
+          return [file.filename, file.previous_filename].filter((n): n is string => typeof n === "string");
+        });
+      } catch {
+        return undefined;
+      }
+    },
+
     /** Actions runs on the commit that failed, each started again on its failed jobs only. */
     retarget(number, base) {
       gh(["-X", "PATCH", `repos/${repo}/pulls/${Number(number)}`, "--input", "-"], JSON.stringify({ base }));

@@ -49,7 +49,7 @@ interface State {
   /** Required checks by `owner/name@branch`; a branch missing here has no protection (404). */
   protection?: Record<string, string[]>;
   /** Compares by `owner/name@base...head`: the base's last commit and how far behind the head is; missing, 404. */
-  compares?: Record<string, { sha: string; behindBy: number }>;
+  compares?: Record<string, { sha: string; behindBy: number; files?: { filename: string; previous_filename?: string }[] }>;
   /** Actions runs by commit; a rerun of the failed jobs is recorded in `reruns`. */
   actionRuns?: Record<string, { id: number; status: string; conclusion: string | null }[]>;
   reruns?: number[];
@@ -432,7 +432,7 @@ if (compareMatch) {
 
   if (!found) die(1, "gh: Not Found (HTTP 404)");
 
-  out({ base_commit: { sha: found.sha }, behind_by: found.behindBy, ahead_by: 1 });
+  out({ base_commit: { sha: found.sha }, behind_by: found.behindBy, ahead_by: 1, ...(found.files ? { files: found.files } : {}) });
 }
 
 const actionRunsMatch =

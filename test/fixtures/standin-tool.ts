@@ -145,6 +145,8 @@ else if (request.op === "issue.fetch") {
   answer({ ok: true, data: ["test"] });
 } else if (request.op === "pr.compare") {
   answer({ ok: true, data: { baseSha: "b".repeat(40), behindBy: 0 } });
+} else if (request.op === "pr.files") {
+  answer({ ok: true, data: ["src/a.ts"] });
 } else if (request.op === "pr.retarget") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
 } else if (request.op === "pr.rerun") {
