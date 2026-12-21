@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import type { Forge } from "./contract.ts";
 import { homedir } from "node:os";
 import { getValue, readRepoConfig, readUserConfig, recordEvent, setValue, updateRepoConfig, updateUserConfig } from "./config.ts";
 import { adapterFor } from "./agent/index.ts";
@@ -468,7 +469,16 @@ const commands: Command[] = [
 
       if (!isLens(lens)) return fail("which lens?", "lth review <issue> --lens code|security");
 
-      return reviewTask(trackerFor(cwd), adapterFor(), issue, lens, cwd, parseDeclined(options.values.declined));
+      // The forge names the base the lenses diff from; a repo with none makes the diff an estimate, which is said.
+      let forge: Forge | undefined;
+
+      try {
+        forge = forgeFor(cwd);
+      } catch (e) {
+        if (!(e instanceof LthError)) throw e;
+      }
+
+      return reviewTask(trackerFor(cwd), adapterFor(), issue, lens, cwd, parseDeclined(options.values.declined), process.env, forge);
     },
   },
   {

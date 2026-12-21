@@ -105,7 +105,7 @@ function prRisk(
   task: TaskState,
   base: string,
   head: string,
-): { risk: Risk; lenses: readonly Lens[]; forgeSaid: boolean; tier2Changed?: { atStart: string[]; now: string[] } } {
+): { risk: Risk; lenses: readonly Lens[]; files?: string[]; tier2Changed?: { atStart: string[]; now: string[] } } {
   let files: string[] | undefined;
 
   try {
@@ -120,7 +120,7 @@ function prRisk(
   return {
     risk,
     lenses: files ? TIER_LENSES[risk.tier] : LENSES,
-    forgeSaid: files !== undefined,
+    ...(files ? { files } : {}),
     ...(held.changed ? { tier2Changed: held.changed } : {}),
   };
 }
@@ -300,8 +300,8 @@ export function createPr(
   // the same files as the Risk section: against the pull request's base, or the one it will open against.
   const spec = specHash(tracker, task.issue);
   const stacked: { line?: string; base: string } = adopting ? { base: existing.base } : stackedOn(forge, cwd, task.base);
-  const { risk, lenses, forgeSaid, tier2Changed } = prRisk(forge, cwd, task, stacked.base, head);
-  const reviewed = reviewGate(dir, task.issue, head, spec, lenses);
+  const { risk, lenses, files, tier2Changed } = prRisk(forge, cwd, task, stacked.base, head);
+  const reviewed = reviewGate(dir, task.issue, head, spec, lenses, files);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
@@ -410,7 +410,7 @@ export function createPr(
             `WARNING: risk.tier2 changed during this task, from "${tier2Changed.atStart.join(", ")}" to "${tier2Changed.now.join(", ")}"; the gate held it to both.`,
           ]
         : []),
-      ...(forgeSaid
+      ...(files
         ? []
         : [
             "WARNING: the forge could not list the files this pull request changes; the Risk section is an estimate, and every lens was needed.",

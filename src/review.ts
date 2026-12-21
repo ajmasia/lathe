@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
-import type { Tracker } from "./contract.ts";
+import type { Forge, Tracker } from "./contract.ts";
 import { git } from "./git.ts";
 import { checkoutOf, diffOf, hashOf, quoteProblem, repoPath, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
-import { changedFiles, heldTier2, riskOf } from "./risk.ts";
+import { changedFiles, changedFilesFrom, heldTier2, riskOf } from "./risk.ts";
 import { answerObject, reason } from "./subagent.ts";
 import { appendEvent, moveTask, readState, writeState, type TaskState } from "./task.ts";
 
@@ -78,6 +78,10 @@ export interface SealedReview {
   newIgnored?: string[];
   /** What the reviewer's own run left in the checkout and lth removed. */
   removed?: string[];
+  /** The files of the diff it was shown: the gate checks they hold every file the forge lists (S7-1). */
+  files?: string[];
+  /** The commit its diff came from, and whether the forge named it or it is the local estimate. */
+  base?: { commit: string; from: string };
 }
 
 const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
@@ -232,6 +236,48 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string): Result
   });
 }
 
+/** The base the pull request has, or will open against, as the gate takes it: a merged parent's own; else the task's. */
+function prBaseOf(forge: Forge | undefined, task: TaskState): string {
+  try {
+    const pull = forge?.pullRequest(task.branch);
+
+    if (pull?.state === "open") return pull.base;
+
+    const parent = forge?.pullRequest(task.base);
+
+    return parent?.state === "merged" ? parent.base : task.base;
+  } catch {
+    return task.base;
+  }
+}
+
+/**
+ * The commit the lenses diff from, as the pull request's gate counts the change (S7-1): the base's last commit
+ * as the forge has it, by its full id, asked with HEAD or, before a push, with the local base's commit, which
+ * the forge knows only when it is its own. With no forge answer, or that commit not here, the local base: an
+ * estimate, and said so.
+ */
+export function reviewBase(forge: Forge | undefined, checkout: string, task: TaskState): { commit: string; forge: boolean } {
+  const head = git(checkout, "rev-parse", "HEAD").out;
+  const base = prBaseOf(forge, task);
+  let sha: string | undefined;
+
+  const local = [`origin/${base}`, base].find((b) => git(checkout, "rev-parse", "--verify", "--quiet", b).ok);
+  const localSha = local ? git(checkout, "rev-parse", `${local}^{commit}`).out : undefined;
+
+  try {
+    sha = forge?.compare(base, head)?.baseSha ?? (localSha ? forge?.compare(base, localSha)?.baseSha : undefined);
+  } catch {
+    sha = undefined;
+  }
+
+  if (sha && /^[0-9a-f]{40,64}$/.test(sha) && git(checkout, "cat-file", "-e", `${sha}^{commit}`).ok) return { commit: sha, forge: true };
+
+  if (!localSha) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
+
+  return { commit: localSha, forge: false };
+}
+
 /** `lth review <issue> --lens <lens>`: one round of one lens, its findings sealed with HEAD in the task's folder. */
 export function reviewTask(
   tracker: Tracker,
@@ -241,6 +287,7 @@ export function reviewTask(
   cwd: string,
   declined: Record<string, string> = {},
   env: NodeJS.ProcessEnv = process.env,
+  forge?: Forge,
 ): Result {
   const { dir, task } = taskOf(cwd, issue);
 
@@ -301,12 +348,15 @@ export function reviewTask(
     ...earlier.filter((f) => f.kind === "decision" && f.status === FOR_THE_USER),
     ...LENSES.filter((l) => l !== lens).flatMap((l) => readReview(dir, l)?.findings.filter((f) => f.kind === "decision") ?? []),
   ].map(({ id, title, quote, scenario }) => ({ id, title, quote, scenario }));
+  // The diff the reviewer is shown, and its files, from the forge's base commit: sealed with its review (S7-1).
+  const from = reviewBase(forge, checkout, task);
+  const shown = changedFilesFrom(checkout, from.commit);
   const input = JSON.stringify({
     kind: "review",
     lens,
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
     agreement: spec.agreement,
-    diff: diffOf(checkout, task.base),
+    diff: diffOf(checkout, task.base, from.commit),
     earlier: earlier.map(({ id, title, quote, scenario, status }) => ({ id, title, quote, scenario, status })),
     raised,
   });
@@ -442,6 +492,10 @@ export function reviewTask(
     earlier,
     ...(watched.newIgnored.length > 0 ? { newIgnored: watched.newIgnored } : {}),
     ...(watched.removed.length > 0 ? { removed: watched.removed } : {}),
+    files: shown,
+    base: from.forge
+      ? { commit: from.commit, from: "the forge" }
+      : { commit: from.commit, from: "this checkout's base: the forge could not say its base, so this diff is an estimate" },
   };
   const technical = findings.filter((f) => f.kind === "technical");
   const decisions = findings.filter((f) => f.kind === "decision");
@@ -506,6 +560,7 @@ export function reviewGate(
   head: string,
   spec: string,
   lenses: readonly Lens[],
+  forgeFiles?: string[],
 ): {
   problem?: string;
   hint?: string;
@@ -569,6 +624,20 @@ export function reviewGate(
         unrequired: [],
         summary,
       };
+
+    // The diff it read came from this checkout: it must hold every file the forge says the pull request changes.
+    const unseen = (forgeFiles ?? []).filter((f) => !(review.files ?? []).includes(f));
+
+    if (unseen.length > 0) {
+      return {
+        problem: `the ${lens} review was not shown ${unseen.slice(0, 5).join(", ")}${unseen.length > 5 ? ` and ${unseen.length - 5} more` : ""}, which the pull request changes`,
+        hint: `fetch the base so the diff matches the pull request, then ${again}`,
+        decisions: [],
+        declined: [],
+        unrequired: [],
+        summary,
+      };
+    }
 
     const open = review.findings.filter((f) => f.kind === "technical");
 

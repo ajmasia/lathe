@@ -418,12 +418,21 @@ export function cycle(t: T, issues?: RawIssue[]) {
     cwd = repo,
   ) =>
     call(() =>
-      reviewTask(mem.hub, agent, issue, lens, cwd, declined, {
-        ...process.env,
-        FAKE_REVIEW_LENS: lens,
-        FAKE_REVIEW_FINDINGS: JSON.stringify(findings),
-        ...extra,
-      }),
+      reviewTask(
+        mem.hub,
+        agent,
+        issue,
+        lens,
+        cwd,
+        declined,
+        {
+          ...process.env,
+          FAKE_REVIEW_LENS: lens,
+          FAKE_REVIEW_FINDINGS: JSON.stringify(findings),
+          ...extra,
+        },
+        mem.hub,
+      ),
     );
 
   /** `lth work push`; an open pull request on the branch then carries the pushed commit, as on a forge. */

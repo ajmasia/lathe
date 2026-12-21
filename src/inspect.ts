@@ -163,9 +163,12 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
   return "the quote has neither a path and line nor a command and output";
 }
 
-/** The diff of the task's branch against where it started, or its file list when it is too large. */
-export function diffOf(cwd: string, base: string): string {
-  const from = [`origin/${base}`, base].find((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
+/**
+ * The diff of the task's branch against where it started, or its file list when it is too large; from `commit`
+ * when given (the forge's base commit, by its full id), else from the local `base`.
+ */
+export function diffOf(cwd: string, base: string, commit?: string): string {
+  const from = commit ?? [`origin/${base}`, base].find((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
 
   if (!from) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
 

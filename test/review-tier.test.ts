@@ -117,7 +117,10 @@ test("the gate takes the tier from the files the forge has, not a local ref the 
 
   c.commit("more.md", "more\n", "docs(forge): more");
   c.judge();
+
   // The code commit made the base here: against it only the docs commit is left.
+  const main = git(c.repo, c.env, "rev-parse", "refs/remotes/origin/main");
+
   git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "HEAD~1");
   assert.equal(c.plan().data.tier, 0, "the local ref says documentation only");
   c.push();
@@ -126,6 +129,8 @@ test("the gate takes the tier from the files the forge has, not a local ref the 
 
   assert.match(refused.error ?? "", /no code review/, JSON.stringify(refused));
 
+  // The lenses read the change on the real base (S7-1 refuses them otherwise).
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", main);
   c.review("code");
   c.review("security");
 
@@ -170,6 +175,56 @@ test("a graft that makes the forge's base descend from the code commit does not 
   mkdirSync(dirname(grafts), { recursive: true });
   writeFileSync(grafts, `${git(c.repo, c.env, "rev-parse", "main")} ${code}\n`);
   assert.match(c.pr().error ?? "", /no code review/);
+});
+
+test("the lenses read the diff from the forge's base commit, whatever this checkout's base says (S7-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.commit("more.md", "more\n", "docs(forge): more");
+  c.judge();
+
+  // The base moved here onto the code commit; the forge still names its own.
+  const main = git(c.repo, c.env, "rev-parse", "refs/remotes/origin/main");
+
+  c.mem.bases.main = { baseSha: main, behindBy: 0 };
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "HEAD~1");
+  c.review("code");
+
+  const sealed = c.sealed("review-code.json");
+  const shown = c
+    .inputs()
+    .filter((i: { kind?: string }) => i.kind === "review")
+    .at(-1).diff as string;
+
+  assert.deepEqual(sealed.base, { commit: main, from: "the forge" });
+  assert.deepEqual(sealed.files, ["more.md", "src/a.ts"]);
+  assert.match(shown, /src\/a\.ts/, "the reviewer is shown the code");
+
+  c.review("security");
+  c.push();
+  assert.ok(c.pr().data?.hash, "the gate lets it through");
+});
+
+test("with no forge answer the lenses read this checkout's base as an estimate, and the gate still checks their files", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.commit("more.md", "more\n", "docs(forge): more");
+  c.judge();
+
+  const main = git(c.repo, c.env, "rev-parse", "refs/remotes/origin/main");
+
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "HEAD~1");
+  c.review("code");
+  assert.match(c.sealed("review-code.json").base.from, /the forge could not say its base, so this diff is an estimate/);
+  c.review("security");
+  c.push();
+  assert.match(c.pr().error ?? "", /the code review was not shown src\/a\.ts/);
+
+  // Read again on the real base, the lenses see the code, and the gate lets it through.
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", main);
+  c.review("code");
+  c.review("security");
+  assert.ok(c.pr().data?.hash);
 });
 
 test("when the forge cannot say its base, every lens is needed", (t) => {
