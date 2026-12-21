@@ -209,8 +209,15 @@ export function closeTask(
     );
   }
 
-  // With no summary (a read-only tracker takes none), the retro has a preview of its own.
-  if (retro !== undefined && !opts.file) {
+  let summary: "posted" | "already" | "none" = "none";
+  let summaryUrl: string | undefined;
+  let policy = false;
+  // A tracker apart from the forge knows nothing of the pull request: the closing note links it.
+  const file = !pr || tracker.name === forge.name || tracker.readOnly ? opts.file : withPrLink(dir, opts.file, pr.url);
+
+  // With nothing to post (a read-only tracker takes no summary), the retro has a preview of its own; a closing note
+  // with the pull request's link is posted, and the retro is bound to its preview.
+  if (retro !== undefined && !file) {
     const hash = createHash("sha256").update(`retro\0${issue}\0${retro}`, "utf8").digest("hex");
 
     if (opts.approve !== hash)
@@ -220,12 +227,6 @@ export function closeTask(
         { retro, hash, ...(retroWarning ? { retroWarning } : {}) },
       );
   }
-
-  let summary: "posted" | "already" | "none" = "none";
-  let summaryUrl: string | undefined;
-  let policy = false;
-  // A tracker apart from the forge knows nothing of the pull request: the closing note links it.
-  const file = !pr || tracker.name === forge.name || tracker.readOnly ? opts.file : withPrLink(dir, opts.file, pr.url);
 
   if (file) {
     const preview = publishComment(tracker, issue, file, undefined, cwd, home, ask);

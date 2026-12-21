@@ -476,3 +476,22 @@ test("a retro is refused before its preview when the new note it would go in hol
   assert.match(r.error ?? "", /work file/);
   assert.equal(c.state().state, "in_review");
 });
+
+test("on a tracker apart from the forge, a retro without a summary is bound to the closing note's preview and approved with it", (t) => {
+  const c = merged(t, true);
+  const retro = join(c.root, "retro.md");
+  const apart = { ...c.mem.hub, name: "elsewhere" };
+
+  writeFileSync(retro, "A lesson.\n");
+
+  const preview = c.close({ retro }, apart);
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.retro, "A lesson.\n");
+  assert.match(preview.data.text, /Pull request: /, "the closing note with the pull request's link");
+
+  const r = c.close({ retro, approve: preview.data.hash }, apart);
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.retro, "in the note");
+});
