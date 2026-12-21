@@ -320,15 +320,35 @@ test("without a retro the task closes with none, and says so; a retro with a sec
 
   writeFileSync(retro, `token ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}\n`);
 
+  writeFileSync(join(c.root, "clean.md"), "Shipped.\n");
+  assert.equal(c.close({ retro: join(c.root, "clean.md") }).code, 3, "a retro with no summary has no preview to be shown in");
+  assert.equal(c.state().state, "in_review");
+
   const refused = c.close({ retro });
 
   assert.notEqual(refused.code, 0);
   assert.equal(c.state().state, "in_review");
-  assert.equal(c.files().length, 1, "only the retro file itself");
+  assert.equal(c.files().length, 2, "only the retro files themselves");
 
   const r = c.close();
 
   assert.equal(r.code, 0);
   assert.match(r.data.retro, /^none/);
   assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nnone/);
+});
+
+test("a retro given after the summary was posted is shown before it is written", (t) => {
+  const c = merged(t, false);
+  const summary = join(c.root, "summary.md");
+  const retro = join(c.root, "retro.md");
+
+  writeFileSync(summary, "Shipped.\n");
+  writeFileSync(retro, "A lesson.\n");
+  assert.equal(c.close({ file: summary, approve: c.close({ file: summary }).data.hash }).code, 0);
+
+  const preview = c.close({ file: summary, retro });
+
+  assert.equal(preview.code, 3);
+  assert.equal(preview.data.retro, "A lesson.\n");
+  assert.equal(c.close({ file: summary, retro, approve: preview.data.hash }).code, 0);
 });

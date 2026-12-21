@@ -160,6 +160,13 @@ export function closeTask(
         `the retro would write ${findings.map((f) => f.kind).join(", ")} to the vault`,
         "take it out of the retro and close again",
       );
+
+    // The retro is approved in the closing summary's preview: with no summary, there is no preview to show it in.
+    if (!opts.file)
+      return act(
+        "a retro is shown in the closing summary's preview, and there is no summary",
+        `lth work close ${quoted(issue)} --summary-file <file> --retro-file ${quoted(opts.retro!)}`,
+      );
   }
 
   const pr = forge.pullRequest(task.branch);
@@ -217,8 +224,12 @@ export function closeTask(
     const bound = retro === undefined ? hash : createHash("sha256").update(`${hash}\0${retro}`, "utf8").digest("hex");
     const shown = { ...preview, data: { ...(preview.data as object), hash: bound, ...(retro === undefined ? {} : { retro }) } };
 
-    if (logged(dir, { event: "summary-posted", hash })) summary = "already";
-    else {
+    if (logged(dir, { event: "summary-posted", hash })) {
+      summary = "already";
+
+      // The summary was approved before; a retro given now was not, and is shown first.
+      if (retro !== undefined && opts.approve !== bound) return { ...shown, hint: `after the user's OK: ${again} --approve ${bound}` };
+    } else {
       // ADR 0023: with policy, a clean preview of a merged pull request's summary is its own approval, once per task.
       policy =
         pr !== undefined &&
@@ -293,7 +304,12 @@ export function closeTask(
     pr: pr ?? null,
     ...(pr ? {} : { children, ...droppedOf(repoIdentity(cwd).id, children) }),
     ...(summaryUrl ? { summaryUrl } : {}),
-    ...(policy ? { byPolicy: true, told: "posted by the approval policy (ADR 0023) without a preview: tell the user what it posted" } : {}),
+    ...(policy
+      ? {
+          byPolicy: true,
+          told: `posted by the approval policy (ADR 0023) without a preview: tell the user what it posted${retro === undefined ? "" : ", and the retro it wrote to the note"}`,
+        }
+      : {}),
   });
 }
 

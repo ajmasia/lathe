@@ -72,27 +72,32 @@ function notesUnder(folder: string): string[] {
 
 /**
  * The source a page cites, as its wiki link's name: a note in `raw/`, named as a link names it (`[[name]]`,
- * with or without `.md`) or by its path inside `raw/`. Anything else, or anything that resolves outside `raw/`,
- * is not a source.
+ * with or without `.md`) or by its path inside `raw/`. Anything else, anything that resolves outside `raw/`, or a
+ * name two notes share (a link that would not say which), is not a source.
  */
-export function resolveSource(project: string, source: string): string | undefined {
+export function resolveSource(project: string, source: string): { name: string } | { problem: string } {
   const raw = join(project, "raw");
   const name = source.replace(/^\[\[|\]\]$/g, "").trim();
+  const missing = { problem: `the source ${JSON.stringify(source)} is not a note in raw/` };
 
-  if (name === "" || !isDir(raw) || isAbsolute(name)) return undefined;
+  if (name === "" || !isDir(raw) || isAbsolute(name)) return missing;
 
   const inside = (file: string) => {
-    const real = realpathSync(file);
-    const rel = relative(realpathSync(raw), real);
+    const rel = relative(realpathSync(raw), realpathSync(file));
 
     return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
   };
 
   const withMd = name.endsWith(".md") ? name : `${name}.md`;
   const candidates = name.includes("/") || name.includes(sep) ? [join(raw, withMd)] : notesUnder(raw).filter((f) => basename(f) === withMd);
-  const found = candidates.find((f) => isFile(f) && inside(f));
+  const found = candidates.filter((f) => isFile(f) && inside(f));
 
-  return found ? basename(found, ".md") : undefined;
+  if (found.length > 1)
+    return {
+      problem: `the source ${JSON.stringify(source)} names ${found.length} notes in raw/: ${found.map((f) => relative(raw, f)).join(", ")}`,
+    };
+
+  return found[0] ? { name: basename(found[0], ".md") } : missing;
 }
 
 /** The wiki links on a page's `Sources:` and `Earlier sources:` lines. */
@@ -158,13 +163,12 @@ export function wikiPage(
   if (summary === "" || /[\r\n]/.test(summary))
     return fail("the summary is the page's one line in the index", 'give it as --summary "<what it answers>"');
 
-  const source = resolveSource(project, opts.source);
+  const resolved = resolveSource(project, opts.source);
 
-  if (!source)
-    return fail(
-      `the source ${JSON.stringify(opts.source)} is not a note in raw/`,
-      "name a note in raw/ as its wiki link names it, or add it first with lth vault source",
-    );
+  if ("problem" in resolved)
+    return fail(resolved.problem, "name one note in raw/ as its wiki link names it, or add it first with lth vault source");
+
+  const source = resolved.name;
 
   const body = readBody(opts.file, "the page");
   const file = join(project, "wiki", `${page}.md`);

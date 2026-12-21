@@ -154,6 +154,14 @@ test("lth vault wiki refuses a page name that is not a slug, a source that is no
     assert.match(r.error ?? "", /raw\//, source);
   }
 
+  mkdirSync(join(c.project, "raw", "Research"), { recursive: true });
+  writeFileSync(join(c.project, "raw", "Research", "7 - Later.md"), "# 7, again\n");
+
+  const twice = c.wiki("forge", file, "line", "7 - Later");
+
+  assert.equal(twice.code, 1, "a name two notes share is not one source");
+  assert.equal(c.wiki("forge", file, "line", "Research/7 - Later").code, 3, "named by its path, it is");
+
   assert.equal(c.wiki("forge", file, "a\nsecond line", "6 - GitHub on the contract").code, 1, "a summary is one line");
   assert.equal(c.wiki("forge", c.body(`# Page\n\n${SECRET}\n`), "line", "6 - GitHub on the contract").code, 1);
   assert.equal(c.wiki("forge", file, "line", "Features/6 - GitHub on the contract.md").code, 3, "a path inside raw/ is a source");
