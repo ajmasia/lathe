@@ -238,6 +238,8 @@ function nextOf(parent: string, children: Child[], siblingsOf: Map<string, strin
     .map((c) => c.id);
   const waiting = fresh.filter((c) => c.stopped === undefined).map((c) => c.id);
 
+  const droppedOpen = children.filter((c) => c.dropped).map((c) => c.id);
+
   if (stopped.length > 0)
     return {
       next: null,
@@ -245,7 +247,10 @@ function nextOf(parent: string, children: Child[], siblingsOf: Map<string, strin
         reason: "stopped",
         issues: stopped,
         ...(waiting.length > 0 ? { waiting } : {}),
-        detail: "a blocked child stops the ones that depend on it: solve what blocks it",
+        detail:
+          droppedOpen.length === 0
+            ? "a blocked child stops the ones that depend on it: solve what blocks it"
+            : `${droppedOpen.map((d) => `#${d}`).join(", ")} dropped: close its issue (the user's word, it then counts as done) or take it out of the split (lth issue parent <child> --remove ${parent}), and its dependents go on`,
       },
     };
 

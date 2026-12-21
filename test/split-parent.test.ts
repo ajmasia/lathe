@@ -4,6 +4,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { taskFiles, writeState } from "../src/task.ts";
 import { cycle, issueOf } from "./harness.ts";
+import { git } from "./helpers.ts";
 
 /** #165: issue 6 a split parent with children 7 and 8, its task started; no pull request of its own. */
 function parent(t: Parameters<typeof cycle>[0]) {
@@ -92,4 +93,23 @@ test("a task with commits of its own is never closed as a split parent, though i
   assert.match(refused.error!, /1 commit\(s\) of its own/);
   assert.equal(c.state("6").state, "new");
   assert.ok(!c.mem.closed.includes("6"));
+});
+
+test("a task pushed and then removed here, its commits only on the forge's copy, is not a split parent either (S5-1)", (t) => {
+  const c = parent(t);
+
+  c.mem.hub.closeIssue("7");
+  c.mem.hub.closeIssue("8");
+  c.commit("work.txt", "work\n");
+
+  const branch = c.state("6").branch;
+
+  git(c.repo, c.env, "update-ref", `refs/remotes/origin/${branch}`, git(c.repo, c.env, "rev-parse", branch));
+  git(c.repo, c.env, "switch", "-q", "main");
+  git(c.repo, c.env, "branch", "-q", "-D", branch);
+
+  const refused = c.close({ file: c.summary });
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.error!, /1 commit\(s\) of its own/);
 });

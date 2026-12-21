@@ -388,6 +388,8 @@ test("a dropped child is stopped, never stacked on, and stops the ones that depe
   assert.equal(r.data.next, null);
   assert.equal(r.data.stop.reason, "stopped");
   assert.deepEqual(r.data.stop.issues, ["21", "22"]);
+  // The way past it is said (C7-1).
+  assert.match(r.data.stop.detail, /#21 dropped: close its issue .* or take it out of the split \(lth issue parent <child> --remove 20\)/);
 });
 
 test("a dropped child whose issue the user closed is their word: the run is done, naming it (C3-1)", (t) => {
