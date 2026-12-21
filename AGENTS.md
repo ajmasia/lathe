@@ -21,6 +21,9 @@ A personal harness for coding agents, run as `lth`. For what works today, see th
   changes, with `npm run changelog -- <version>` (ADR 0022).
 - `lth` writes nothing in the repos it works on (ADR 0002).
 - Only `src/agent/<agent>.ts` names an agent's tools, files or formats (ADR 0009); a test checks it.
+- Files are grouped by a name prefix, not by folder (`npm test` reads `test/*.test.ts`): a module's parts are
+  `<module>-<topic>.ts` (`deliver-push.ts`, `deliver-ci.ts`), its tests `<module>-<topic>.test.ts`, and what
+  they share `test/harness-<module>.ts`. No file is over 800 lines; the lint fails on one that is.
 
 ## Tracker
 

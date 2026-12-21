@@ -1,0 +1,414 @@
+import { specHash, verdictGate } from "./judge.ts";
+import { reviewGate } from "./review.ts";
+import { checkoutFor } from "./sessions.ts";
+import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
+import { existsSync, readFileSync } from "node:fs";
+import type { Forge, Tracker } from "./contract.ts";
+import { getValue, readRepoConfig } from "./config.ts";
+import { git } from "./git.ts";
+import { repoIdentity } from "./identity.ts";
+import { answeredQueued, answerQueued, openQueued, type Answered, type Queued } from "./decisions.ts";
+import { act, done, LthError, type Result } from "./output.ts";
+import { hashOf, quoted, readBody, RECOVER, scan, secondReview } from "./publish.ts";
+import type { Ask } from "./subagent.ts";
+import { appendEvent, checkPattern, readState, taskFiles, taskOfBranch, writeState, type TaskState } from "./task.ts";
+import { advance, currentTask, toBuilt } from "./deliver-push.ts";
+
+/** lathe's pull request shape: a Conventional Commits title and these sections, in its description. */
+const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([a-z0-9][a-z0-9/._-]*\))?!?: \S.*$/;
+
+const TITLE_MAX = 100;
+
+/** The title pattern when the repo sets none: the title as given. */
+const PR_TITLE = "{summary}";
+
+/** The repo's pull request title pattern (`git.pr_title`), with `{summary}` (the title given) and `{ticket}`. */
+function titlePattern(cwd: string): string {
+  const set = getValue(readRepoConfig(repoIdentity(cwd).id), "git.pr_title");
+
+  return typeof set === "string" && set !== "" ? checkPattern("git.pr_title", set, ["summary", "ticket"], "summary") : PR_TITLE;
+}
+
+/** The sections the author writes; lth adds Risk itself. */
+const SECTIONS = ["Problem", "Solution", "Testing", "How to revert"];
+
+/** A co-author trailer, whatever the agent; each agent's own attribution wording comes from its adapter. */
+const CO_AUTHOR = /co-authored-by:/i;
+
+/** What a pull request's title and description miss from the shape, or nothing. */
+export function shapeProblems(title: string, body: string, closes: string, attribution?: RegExp, conventional = true): string[] {
+  const problems: string[] = [];
+  const headings = body.split(/\r?\n/).flatMap((l) =>
+    /^##\s+/.test(l)
+      ? [
+          l
+            .replace(/^##\s+/, "")
+            .trim()
+            .toLowerCase(),
+        ]
+      : [],
+  );
+
+  // A repo's own title pattern (`git.pr_title`) replaces Conventional Commits; the length still holds.
+  if (conventional ? !TITLE.test(title) || title.length > TITLE_MAX : title.length > TITLE_MAX)
+    problems.push(
+      conventional
+        ? "the title is not `type(scope): summary` (Conventional Commits, at most 100 characters)"
+        : "the title, once the repo's pattern is applied, is over 100 characters",
+    );
+
+  for (const s of SECTIONS) if (!headings.includes(s.toLowerCase())) problems.push(`no \`## ${s}\` section`);
+
+  // `Closes #12` must not pass for issue 1: the reference ends where the number does.
+  const escaped = closes.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  if (!new RegExp(`(^|\\s)${escaped}(?![\\w/-])`, "m").test(body)) problems.push(`no \`${closes}\` in the description`);
+
+  if (CO_AUTHOR.test(body) || attribution?.test(body)) problems.push("an AI attribution line: lathe's pull requests carry none");
+
+  return problems;
+}
+
+/** The pull request a stacked task's description starts with, or an error when the parent has none yet. */
+function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; base: string } {
+  const { id } = repoIdentity(cwd);
+  const parent = taskOfBranch(id, base);
+
+  if (!parent) return { base };
+
+  const pr = forge.pullRequest(base);
+
+  if (!pr || pr.state === "closed") {
+    throw new LthError(
+      `this task is stacked on ${base}, which has no open pull request`,
+      `open the pull request of task ${parent} first`,
+      3,
+    );
+  }
+
+  if (pr.state !== "merged") return { line: `Stacked on #${pr.number}: merge it first.`, base };
+
+  // The parent is merged: its branch is done with, so the pull request goes where the parent's went.
+  // The forge's own base for it: its branch may have been retargeted when its own parent merged.
+  return { base: pr.base };
+}
+
+type Asked = { unverifiable: { n: number; criterion: string; why?: string }[]; decisions: { id: string; title: string }[] };
+
+/**
+ * What a preview's OK answered: the criteria the judge could not verify, the review's decisions and the
+ * task's queued decisions (#142), by number and id; and the queued decisions answered before it, shown.
+ */
+const answeredNow = (unverifiable: Asked["unverifiable"], decisions: Asked["decisions"], queued: Queued[], shown: Answered[]) => ({
+  unverifiable: unverifiable.map((c) => c.criterion),
+  decisions: decisions.map((d) => d.id),
+  queued: queued.map((q) => q.id),
+  shown: shown.map((a) => a.id),
+});
+
+/** The user's OK on a preview accepts the proposals of the task's queued decisions it named. */
+const acceptQueued = (dir: string, queued: Queued[]) =>
+  answerQueued(
+    dir,
+    queued.map((q) => q.id),
+    "the proposal, accepted in the pull request's preview",
+    "preview",
+  );
+
+const QUEUED_ASK =
+  "; and the task's queued decisions with the proposal it went on with: their OK accepts those, and a different answer goes back to the task's session with lth work send";
+
+const ANSWERED_SHOW =
+  "; and the task's queued decisions already answered (with lth decisions --accept, lth work send or an earlier preview), each with how and when: show them too";
+
+/** What the user already answered for this pull request: in the preview that opened it, or in an adoption of it. */
+function answeredBefore(dir: string, number: string): { unverifiable: Set<string>; decisions: Set<string>; queued: Set<string> } {
+  const file = taskFiles(dir).events;
+  const out = { unverifiable: new Set<string>(), decisions: new Set<string>(), queued: new Set<string>() };
+
+  if (!existsSync(file)) return out;
+
+  for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+    const e = JSON.parse(line) as {
+      event: string;
+      number?: string;
+      answered?: { unverifiable: string[]; decisions: string[]; queued?: string[]; shown?: string[] };
+    };
+
+    if ((e.event === "pr-opened" || e.event === "pr-adopted") && e.number === number && e.answered) {
+      e.answered.unverifiable.forEach((c) => out.unverifiable.add(c));
+      e.answered.decisions.forEach((d) => out.decisions.add(d));
+      // A queued decision this pull request's preview answered, or showed answered: the user saw it.
+      [...(e.answered.queued ?? []), ...(e.answered.shown ?? [])].forEach((q) => out.queued.add(q));
+    }
+  }
+
+  return out;
+}
+
+/**
+ * The task's open pull request, taken back after it passed the gates (#48): what the judge and the
+ * review gave since it was opened (criteria not verified, decisions, declined findings) goes through a
+ * preview and its approved hash first; with nothing new, it is adopted as it is.
+ */
+function adoptPr(
+  forge: Forge,
+  dir: string,
+  task: TaskState,
+  pr: { number: string; url: string },
+  head: string,
+  unverifiable: Asked["unverifiable"],
+  decisions: Asked["decisions"],
+  queued: Queued[],
+  answered: Answered[],
+  approve: string | undefined,
+  cwd: string,
+): Result {
+  const before = answeredBefore(dir, pr.number);
+  const newUnverifiable = unverifiable.filter((c) => !before.unverifiable.has(c.criterion));
+  const newDecisions = decisions.filter((d) => !before.decisions.has(d.id));
+  // A queued decision open in lathe's record was never answered: the record holds every answer.
+  // One answered outside the preview since the pull request opened reaches the user here, before the merge.
+  const newAnswered = answered.filter((a) => !before.queued.has(a.id));
+  const asked = newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0 || newAnswered.length > 0;
+  const repo = repoIdentity(cwd).id;
+  const hash = hashOf(
+    forge.name,
+    repo,
+    `adopt #${pr.number} ${task.branch}`,
+    JSON.stringify({
+      head,
+      unverifiable: newUnverifiable.map((c) => c.criterion),
+      decisions: newDecisions.map((d) => d.id),
+      ...(queued.length > 0 ? { queued: queued.map((q) => q.id) } : {}),
+      ...(newAnswered.length > 0 ? { answered: newAnswered.map((a) => `${a.id}:${a.by}:${a.at}`) } : {}),
+    }),
+  );
+
+  if (asked && approve === undefined) {
+    return act(
+      `the pull request #${pr.number} is open: show the user what the judge and the review gave since it opened` +
+        " (criteria the judge could not verify, decisions, declined findings with the author's reason, the task's queued decisions with their proposals, and those already answered with how and when), and take it back to review only after their OK",
+      `after the user's OK: the same lth pr create with --approve ${hash}`,
+      {
+        pr: pr.number,
+        url: pr.url,
+        hash,
+        ...(newUnverifiable.length > 0 ? { unverifiable: newUnverifiable } : {}),
+        ...(newDecisions.length > 0 ? { decisions: newDecisions } : {}),
+        ...(queued.length > 0 ? { queued } : {}),
+        ...(newAnswered.length > 0 ? { answered: newAnswered } : {}),
+      },
+    );
+  }
+
+  if (asked && approve !== hash) {
+    return act(
+      "the approved hash is not this one: the commit, the verdict or the review changed since its preview",
+      `preview it again: lth pr create ${quoted(task.issue)}`,
+    );
+  }
+
+  if (task.state !== "in_review" || asked) {
+    writeState(dir, { ...advance(dir, task, ["built", "delivering", "in_review"]), pr: pr.number });
+    acceptQueued(dir, queued);
+    appendEvent(dir, {
+      event: "pr-adopted",
+      number: pr.number,
+      url: pr.url,
+      answered: answeredNow(newUnverifiable, newDecisions, queued, newAnswered),
+    });
+  }
+
+  return done({ task: readState(dir), pr, created: false });
+}
+
+/**
+ * `lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>]`: the task's pull request in
+ * lathe's pull request shape, against the task's base (a stacked task's parent branch). Without `approve`: the shape,
+ * the scanner and the second review, then the exact title, description and branch and their hash, exit
+ * 3, nothing opened. With the approved hash: opened as previewed, assigned to the user, and the task
+ * moves to in review.
+ */
+export function createPr(
+  forge: Forge,
+  tracker: Tracker,
+  opts: { title: string; file: string; draft: boolean; approve?: string; attribution?: RegExp; issue?: string },
+  cwd: string,
+  home: string,
+  ask: Ask,
+): Result {
+  const { dir, task } = currentTask(cwd, opts.issue);
+
+  cwd = checkoutFor(cwd, dir, task);
+
+  const existing = forge.pullRequest(task.branch);
+
+  // A pull request already open (opened by hand, by a call that timed out after the forge took it, or
+  // before a CI fix) is the task's: adopted on a built task once it passes the same gates (#48).
+  // In review with its pull request open, it goes through the same checks: a commit pushed meanwhile,
+  // or a decision raised before a move to in review by hand, is the user's to see first.
+  const adopting = existing?.state === "open";
+  const inReview = task.state === "in_review" && adopting;
+
+  if (!["built", "delivering"].includes(task.state) && !inReview) {
+    return act(`the task is ${task.state}: a pull request opens for a built task`, toBuilt(task));
+  }
+
+  // The judge and the review run on a built task: one in review goes back there first.
+  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run both lenses and then the judge on it` : hint);
+
+  const head = git(cwd, "rev-parse", "HEAD").out;
+  const remote = git(cwd, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.branch}`).out;
+
+  if (head !== remote)
+    return act(`${task.branch} on the remote is not this commit`, back(`push it first: lth work push ${quoted(task.issue)}`));
+
+  // Both lenses first, then the judge, in the build skill's order.
+  const spec = specHash(tracker, task.issue);
+  const reviewed = reviewGate(dir, task.issue, head, spec);
+
+  if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
+
+  const gate = verdictGate(dir, task.issue, head, spec);
+
+  if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, back(gate.hint!));
+
+  const unverifiable = gate.unverifiable.map((c) => ({ n: c.n, criterion: c.criterion, ...(c.why ? { why: c.why } : {}) }));
+
+  // The doubts the task went on with, each with its proposal: the user's OK accepts them (#142).
+  const queued = openQueued(dir);
+  // Those answered already, by any way: the preview shows each, with how and when (#142).
+  const answered = answeredQueued(dir);
+
+  const decisions = [
+    ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
+    ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
+  ];
+
+  // What the forge says the pull request carries, not the local copy of the branch, which may be stale.
+  if (existing && adopting && existing.headSha && existing.headSha !== head) {
+    return act(
+      `the pull request #${existing.number} carries ${existing.headSha.slice(0, 7)}, not this commit (${head.slice(0, 7)})`,
+      back("fetch the branch and look at what it carries with the user; both lenses and then the judge run on the commit it carries"),
+    );
+  }
+
+  if (existing && adopting) {
+    return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, queued, answered, opts.approve, cwd);
+  }
+
+  const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
+  const stacked = stackedOn(forge, cwd, task.base);
+  const base = stacked.base;
+  // lth writes the Risk section from the change itself (#38), under the author's own when there is one.
+  const body = withRisk(
+    (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file),
+    riskText(riskOf(changedFiles(cwd, base, task.base), sensitiveOf(cwd))),
+  );
+  const pattern = titlePattern(cwd);
+  const title = pattern.replace(/\{(summary|ticket)\}/g, (_, f: string) => (f === "summary" ? opts.title : (task.ticket ?? task.issue)));
+  const problems = shapeProblems(title, body, closes, opts.attribution, pattern === PR_TITLE);
+
+  if (problems.length > 0) {
+    return act(
+      `this pull request does not follow the shape: ${problems.join("; ")}`,
+      "fix the title or the description, then preview again",
+      {
+        problems,
+      },
+    );
+  }
+
+  const text = `${title}\n\n${body}`;
+  const scans = [task.branch, title, body].map((t, i) => scan(t, cwd, home, ["the branch name", "the title", "the description"][i]));
+  const findings = scans.flatMap((s) => s.findings);
+  const scanWarning = scans.find((s) => s.warning)?.warning;
+
+  if (findings.length > 0) {
+    return act(`This pull request would publish ${findings.map((f) => `${f.kind} in ${f.where}`).join("; ")}`, RECOVER);
+  }
+
+  const repo = repoIdentity(cwd).id;
+  // The user's OK on the preview is also their answer to the criteria the judge could not verify.
+  // So is it to the review's decisions.
+  const asked =
+    (unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "") +
+    (decisions.length > 0 ? `\n\ndecisions: ${decisions.map((d) => d.id).join(",")} @ ${head}` : "") +
+    (queued.length > 0 ? `\n\nqueued: ${queued.map((q) => q.id).join(",")} @ ${head}` : "") +
+    (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "");
+  const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
+  const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
+
+  if (opts.approve === undefined) {
+    const review = secondReview(forge, text, cwd, ask);
+    const preview = {
+      forge: forge.name,
+      repo,
+      head: task.branch,
+      base,
+      draft: opts.draft,
+      title,
+      body,
+      hash,
+      ...(review ? { review } : {}),
+      ...(unverifiable.length > 0 ? { unverifiable } : {}),
+      reviews: reviewed.summary,
+      ...(decisions.length > 0 ? { decisions } : {}),
+      ...(queued.length > 0 ? { queued } : {}),
+      ...(answered.length > 0 ? { answered } : {}),
+    };
+    const warnings = [
+      ...(scanWarning ? [scanWarning] : []),
+      ...(review && !review.ran
+        ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
+        : []),
+    ];
+
+    if (warnings.length > 0) Object.assign(preview, { warning: warnings.join(" ") });
+
+    return act(
+      "preview: show this exact title, description and branch (and the second review, if any) to the user, and open it only after their OK" +
+        (unverifiable.length > 0 ? "; show them too the criteria the judge could not verify: their OK answers those" : "") +
+        (decisions.length > 0
+          ? "; and the review's findings that need their decision, the declined ones with the author's reason: their OK answers those"
+          : "") +
+        (queued.length > 0 ? QUEUED_ASK : "") +
+        (answered.length > 0 ? ANSWERED_SHOW : ""),
+      `after the user's OK: ${again} --approve ${hash}`,
+      preview,
+    );
+  }
+
+  if (opts.approve !== hash)
+    return act("the title, description, branch or base changed since its preview, so nothing was opened", `preview it again: ${again}`);
+
+  if (forge.readOnly) throw new LthError(`${forge.name} is read-only`, "open it through a forge that can write");
+
+  const opened = forge.createPullRequest({
+    title,
+    body,
+    head: task.branch,
+    base,
+    draft: opts.draft,
+    assignee: forge.viewer(),
+  });
+  const moved = advance(dir, task, ["built", "delivering", "in_review"]);
+
+  writeState(dir, { ...moved, base, pr: opened.number });
+  acceptQueued(dir, queued);
+  appendEvent(dir, {
+    event: "pr-opened",
+    hash,
+    number: opened.number,
+    url: opened.url,
+    answered: answeredNow(unverifiable, decisions, queued, answered),
+  });
+
+  return done({
+    task: readState(dir),
+    pr: opened,
+    created: true,
+    ...(opened.assigned ? {} : { warning: `the pull request opened but could not be assigned to ${forge.viewer()}` }),
+  });
+}

@@ -35,6 +35,8 @@ export default tseslint.config({ ignores: ["node_modules/", "coverage/"] }, js.c
   },
   rules: {
     "lathe/blank-after-shebang": "error",
+    // A file reads in one go: past 800 lines it is split by topic into files sharing a prefix (#166).
+    "max-lines": ["error", { max: 800 }],
     // Code in logical blocks: later entries win for the pairs they match.
     "@stylistic/padding-line-between-statements": [
       "error",

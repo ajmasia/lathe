@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { blockIssue, parentIssue } from "../src/blockers.ts";
 import type { RawIssue } from "../src/contract.ts";
-import { publishIssue } from "../src/publish.ts";
+import { publishIssue } from "../src/publish-issue.ts";
 import { blockedLines, linesToRead, withBlockedLine } from "../src/relations.ts";
 import { subagent } from "../src/subagent.ts";
 import { call, issueOf, memHub, useHome } from "./harness.ts";

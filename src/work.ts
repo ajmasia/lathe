@@ -32,7 +32,7 @@ import {
 } from "./task.ts";
 import { addWorktree, checkLimit, overlaps, pickPort, prepare, removeWorktree } from "./worktree.ts";
 import { vaultProblem, wikiIndex } from "./vault.ts";
-import { markRead, unread } from "./orchestrate.ts";
+import { markRead, unread } from "./orchestrate-send.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { publications } from "./publications.ts";
 

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { shapeProblems } from "../src/deliver.ts";
+import { shapeProblems } from "../src/deliver-pr.ts";
 import { changedFiles, riskOf, riskText, splitGlobs, withRisk } from "../src/risk.ts";
 import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
 
