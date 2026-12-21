@@ -74,9 +74,16 @@ export function changedFiles(cwd: string, ...bases: string[]): string[] {
   return gitRaw(cwd, "diff", "--name-only", "-z", "--no-renames", `${point.out}..HEAD`).out.split("\0").filter(Boolean);
 }
 
+/**
+ * Whether `file` matches the glob, hidden files included: node's matchesGlob skips them under `*` and `**`,
+ * so the file is also tried with the leading dots of its parts dropped. It can only add a match, never lose
+ * one, and a sensitive path left out would lose its security lens.
+ */
+const sensitiveMatch = (file: string, glob: string) => matchesGlob(file, glob) || matchesGlob(file.replace(/(^|\/)\.+/g, "$1"), glob);
+
 /** Tier 0 when only documentation changes, 2 when a file matches the repo's `risk.tier2`, else 1. */
 export function riskOf(files: string[], sensitive: string[]): Risk {
-  const hits = files.filter((f) => sensitive.some((g) => matchesGlob(f, g)));
+  const hits = files.filter((f) => sensitive.some((g) => sensitiveMatch(f, g)));
   const areas = new Map<string, string[]>();
 
   for (const f of files) areas.set(areaOf(f), [...(areas.get(areaOf(f)) ?? []), f]);

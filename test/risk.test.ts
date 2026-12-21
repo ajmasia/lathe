@@ -55,6 +55,13 @@ test("the tier comes from the files: documentation only is 0, code is 1, the rep
   assert.match(sensitive.why, /src\/agent\/claude\.ts/);
 });
 
+test("a sensitive glob reaches hidden files and folders: ** takes .github/workflows to tier 2 (S1-2)", () => {
+  assert.equal(riskOf([".github/workflows/release.yml"], ["**"]).tier, 2);
+  assert.equal(riskOf(["src/.hidden.ts"], ["src/**"]).tier, 2);
+  assert.equal(riskOf([".github/workflows/release.yml"], [".github/**"]).tier, 2);
+  assert.equal(riskOf([".github/workflows/release.yml"], ["src/**"]).tier, 1);
+});
+
 test("a file's area never repeats it: the root's files share one line, a file in a folder goes under the folder", () => {
   const { areas } = riskOf(["AGENTS.md", "README.md", "src/cli.ts", "src/risk.ts", "src/agent/claude.ts", "docs/decisions/0016.md"], []);
 
