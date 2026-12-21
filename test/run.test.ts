@@ -1,0 +1,233 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { RawIssue } from "../src/contract.ts";
+import { runPlan } from "../src/run.ts";
+import { type State, taskDir, writeState } from "../src/task.ts";
+import { call, issueOf, memHub, REPO_ID, useHome } from "./harness.ts";
+import { tempDir } from "./helpers.ts";
+
+type T = Parameters<typeof tempDir>[0];
+
+const child = (id: string, state: RawIssue["state"] = "open", criteria = true): RawIssue => ({
+  ...issueOf(),
+  id,
+  title: `Child ${id}`,
+  state,
+  body: criteria ? `Part of #20 (see its spec).\n\n## Criteria\n- [ ] It works.\n` : "Part of #20.\n\n## Proposal\nx\n",
+  comments: [],
+});
+
+/**
+ * A parent 20 with children 21 to 24 in an in-memory tracker: `links` are [child, blocker] pairs and
+ * `tasks` the state of each child's task, when it has one.
+ */
+function setup(t: T, opts: { links?: [string, string][]; tasks?: Record<string, State>; issues?: RawIssue[] } = {}) {
+  useHome(t);
+
+  const mem = memHub(opts.issues ?? [{ ...child("20"), title: "Parent" }, child("21"), child("22"), child("23"), child("24")]);
+
+  for (const i of mem.store.keys()) if (i !== "20" && Number(i) > 20 && Number(i) < 30) mem.hub.setParent(i, "20");
+
+  for (const [c, b] of opts.links ?? []) mem.hub.block(c, b, false);
+
+  for (const [issue, state] of Object.entries(opts.tasks ?? {}))
+    writeState(taskDir(REPO_ID, issue), {
+      issue,
+      title: `Child ${issue}`,
+      url: "",
+      branch: `feat/${issue}-child`,
+      base: "main",
+      state,
+      updatedAt: "2026-12-21T00:00:00Z",
+    });
+
+  const plan = (next = false) => call(() => runPlan(mem.hub, REPO_ID, "20", "main", next));
+
+  return { mem, plan };
+}
+
+const ids = (children: { id: string }[]) => children.map((c) => c.id);
+
+test("the plan lists the open children in dependency order, each with the branch it stacks on and its task's state", (t) => {
+  const { plan } = setup(t, {
+    links: [
+      ["21", "23"],
+      ["22", "21"],
+    ],
+    tasks: { "23": "in_review" },
+  });
+  const r = plan();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.deepEqual(ids(r.data.children), ["23", "21", "22", "24"]);
+
+  const by = Object.fromEntries(r.data.children.map((c: { id: string }) => [c.id, c]));
+
+  assert.deepEqual(by["23"].stacksOn, null, "no blocker: from the base");
+  assert.equal(by["23"].task, "in_review");
+  assert.equal(by["23"].branch, "feat/23-child");
+  assert.deepEqual(by["21"].stacksOn, { issue: "23", branch: "feat/23-child" });
+  assert.equal(by["21"].task, null);
+  assert.deepEqual(by["22"].stacksOn, { issue: "21", branch: null }, "its blocker has no task yet");
+  assert.deepEqual(by["24"].stacksOn, null, "an independent child never hangs from another");
+});
+
+test("a closed child is left out of the plan and counts as merged for the ones it blocked", (t) => {
+  const { plan } = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21", "closed"), child("22")],
+    links: [["22", "21"]],
+  });
+  const r = plan();
+
+  assert.deepEqual(ids(r.data.children), ["22"]);
+  assert.deepEqual(r.data.closed, ["21"]);
+  assert.equal(r.data.children[0].stacksOn, null);
+});
+
+test("the plan refuses a parent with no children, a cycle among them and an open child without criteria", (t) => {
+  const none = setup(t, {
+    issues: [
+      { ...child("20"), title: "Parent" },
+      { ...child("30"), title: "Alone" },
+    ],
+  });
+
+  assert.equal(none.plan().code, 3);
+  assert.match(none.plan().error!, /no children/);
+
+  const cycle = setup(t, {
+    links: [
+      ["21", "22"],
+      ["22", "23"],
+      ["23", "21"],
+    ],
+  });
+  const c = cycle.plan();
+
+  assert.equal(c.code, 3);
+  assert.match(c.error!, /cycle/);
+  assert.match(c.error!, /#21/);
+
+  const vague = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22", "open", false), child("23", "closed", false)],
+  });
+  const v = vague.plan();
+
+  assert.equal(v.code, 3);
+  assert.match(v.error!, /#22/);
+  assert.doesNotMatch(v.error!, /#23/, "a closed child needs no criteria");
+});
+
+test("two open blockers on branches apart: the child waits until one is merged", (t) => {
+  const { plan } = setup(t, {
+    links: [
+      ["23", "21"],
+      ["23", "22"],
+    ],
+  });
+  const by = Object.fromEntries(plan().data.children.map((c: { id: string }) => [c.id, c]));
+
+  assert.deepEqual(by["23"].stacksOn, { issue: "22", branch: null });
+  assert.deepEqual(by["23"].waitsFor, ["21"]);
+
+  // Stacked one on the other, both are in its stack: nothing to wait for.
+  const chain = setup(t, {
+    links: [
+      ["22", "21"],
+      ["23", "21"],
+      ["23", "22"],
+    ],
+  });
+  const on = Object.fromEntries(chain.plan().data.children.map((c: { id: string }) => [c.id, c]));
+
+  assert.deepEqual(on["23"].stacksOn, { issue: "22", branch: null });
+  assert.equal(on["23"].waitsFor, undefined);
+});
+
+test("a blocked child stops every child that depends on it, directly or not, and the others go on", (t) => {
+  const { plan } = setup(t, {
+    links: [
+      ["22", "21"],
+      ["23", "22"],
+    ],
+    tasks: { "21": "blocked" },
+  });
+  const r = plan(true);
+  const by = Object.fromEntries(r.data.children.map((c: { id: string }) => [c.id, c]));
+
+  assert.deepEqual(by["21"].stopped, { by: "21", why: "its task is blocked" });
+  assert.deepEqual(by["22"].stopped, { by: "21", why: "its task is blocked" });
+  assert.deepEqual(by["23"].stopped, { by: "21", why: "its task is blocked" });
+  assert.equal(by["24"].stopped, undefined);
+  assert.deepEqual(r.data.next, { issue: "24", after: null, command: "lth work start 24" });
+});
+
+test("an open blocker outside the split stops the child and those that depend on it", (t) => {
+  const { mem, plan } = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22"), { ...child("40"), title: "Elsewhere" }],
+    links: [
+      ["21", "40"],
+      ["22", "21"],
+    ],
+  });
+  const by = Object.fromEntries(plan().data.children.map((c: { id: string }) => [c.id, c]));
+
+  assert.deepEqual(by["21"].stopped, { by: "21", why: "blocked by #40, outside the split" });
+  assert.deepEqual(by["22"].stopped, { by: "21", why: "blocked by #40, outside the split" });
+
+  mem.hub.closeIssue("40");
+
+  assert.equal(plan().data.children[0].stopped, undefined, "a closed outside blocker stops nothing");
+});
+
+test("--next names the next child and its start command, stacked on its blocker once that is in review", (t) => {
+  const first = setup(t, { links: [["22", "21"]] });
+
+  assert.deepEqual(first.plan(true).data.next, { issue: "21", after: null, command: "lth work start 21" });
+
+  const stacked = setup(t, { links: [["22", "21"]], tasks: { "21": "in_review" } });
+
+  assert.deepEqual(stacked.plan(true).data.next, { issue: "22", after: "21", command: "lth work start 22 --after 21" });
+
+  const merged = setup(t, { links: [["22", "21"]], tasks: { "21": "done" } });
+
+  assert.equal(merged.plan(true).data.next.issue, "22", "a done task whose issue is still open is merged, not in flight");
+});
+
+test("--next says why the run stops: a child in flight, every remaining child stopped, or none left", (t) => {
+  const busy = setup(t, { links: [["22", "21"]], tasks: { "21": "building" } }).plan(true);
+
+  assert.equal(busy.data.next, null);
+  assert.deepEqual(busy.data.stop, { reason: "in-flight", issue: "21", detail: "finish #21 first: one child at a time" });
+
+  const stuck = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22")],
+    links: [["22", "21"]],
+    tasks: { "21": "blocked" },
+  }).plan(true);
+
+  assert.equal(stuck.data.next, null);
+  assert.equal(stuck.data.stop.reason, "stopped");
+  assert.deepEqual(stuck.data.stop.issues, ["21", "22"]);
+
+  const waiting = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22"), child("23")],
+    links: [
+      ["23", "21"],
+      ["23", "22"],
+    ],
+    tasks: { "21": "in_review", "22": "in_review" },
+  }).plan(true);
+
+  assert.equal(waiting.data.next, null);
+  assert.equal(waiting.data.stop.reason, "waiting");
+  assert.deepEqual(waiting.data.stop.issues, ["23"]);
+
+  const over = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22", "closed")],
+    tasks: { "21": "in_review" },
+  }).plan(true);
+
+  assert.equal(over.data.next, null);
+  assert.equal(over.data.stop.reason, "none-left");
+});
