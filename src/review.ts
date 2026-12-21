@@ -33,6 +33,34 @@ export function tierOf(checkout: string, task: TaskState): { tier: 0 | 1 | 2; wh
   return { tier, why, lenses: TIER_LENSES[tier] };
 }
 
+/**
+ * The lenses `lth review` and `lth work report` ask for, as the pull request's gate will (C10-1): the tier's when
+ * the forge names its base, else both, since the gate lowers no lens without it. Whether the forge can list the
+ * files is known only once pushed.
+ */
+export function lensPlan(
+  forge: Forge | undefined,
+  checkout: string,
+  task: TaskState,
+): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[] } {
+  const estimate = tierOf(checkout, task);
+  const named = (() => {
+    try {
+      return reviewBase(forge, checkout, task).forge;
+    } catch {
+      return false;
+    }
+  })();
+
+  if (named || estimate.lenses.length === LENSES.length) return estimate;
+
+  return {
+    ...estimate,
+    why: `${estimate.why}; the forge did not say its base, so the pull request's gate asks for every lens`,
+    lenses: LENSES,
+  };
+}
+
 /** What `lth review` and `lth work report` say of their tier: it guides the build, the pull request's gate decides. */
 export const ESTIMATE =
   "an estimate from this checkout's history, to guide the build: lth pr create takes the tier from the files the forge says the pull request changes";
@@ -204,12 +232,12 @@ export function parseDeclined(text: string | undefined): Record<string, string> 
  * `lth review <issue>`: the change's tier, why, and the lenses it asks for, each with where its review
  * stands on HEAD; runs none. A lens the tier does not ask for may still be run, and no gate needs it.
  */
-export function reviewPlan(tracker: Tracker, issue: string, cwd: string): Result {
+export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?: Forge): Result {
   const { dir, task } = taskOf(cwd, issue);
   const checkout = checkoutOf(cwd, task, "lth review");
   const head = git(checkout, "rev-parse", "HEAD").out;
   const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
-  const { tier, why, lenses } = tierOf(checkout, task);
+  const { tier, why, lenses } = lensPlan(forge, checkout, task);
 
   const standing = (lens: Lens) => {
     const sealed = readReview(dir, lens);
@@ -229,9 +257,10 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string): Result
   const toRun = reviews.filter((r) => !r.review.startsWith("passed")).map((r) => r.lens);
   const estimated = reviews.filter((r) => r.review === "passed on an estimated base").map((r) => r.lens);
   const caveat =
-    estimated.length > 0
+    (estimated.length > 0
       ? `; ${estimated.join(" and ")} read an estimated base: once pushed, run it again if lth pr create asks for it`
-      : "";
+      : "") +
+    (lenses.length < LENSES.length ? "; if the forge cannot list the pull request's files, lth pr create asks for every lens" : "");
 
   return done({
     tier,

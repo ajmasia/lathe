@@ -36,7 +36,7 @@ function builtWith(t: T, file: string, worktree = false) {
   );
   assert.equal(c.judge({}, "6", cwd).code, 0, "the judge runs on every tier");
 
-  const plan = () => call(() => reviewPlan(c.mem.hub, "6", cwd));
+  const plan = () => call(() => reviewPlan(c.mem.hub, "6", cwd, c.mem.hub));
   const review = (lens: "code" | "security", findings: unknown[] = []) =>
     assert.equal(c.review(lens, findings, {}, {}, "6", cwd).code, findings.length > 0 ? 3 : 0);
 
@@ -523,14 +523,30 @@ test("an open finding of a lens the tier does not ask for is shown in the previe
   assert.match(later.open, /found on [0-9a-f]{7}, an older commit/);
 });
 
+test("when the forge does not say its base, lth review and lth work report name both lenses, as the gate will (C10-1)", (t) => {
+  const c = builtWith(t, "test/a.test.ts", true);
+
+  assert.deepEqual(c.plan().data.lenses, ["code"], "the forge names its base: the tier's");
+
+  c.mem.forgeBase.of = undefined;
+
+  const plan = c.plan().data;
+
+  assert.deepEqual(plan.lenses, ["code", "security"]);
+  assert.match(plan.why, /the forge did not say its base, so the pull request's gate asks for every lens/);
+
+  c.review("code");
+  assert.match(call(() => reportTask(c.cwd, undefined, c.mem.hub)).hint ?? "", /lth review 6 --lens security/);
+});
+
 test("lth work report asks for exactly the lenses of the change's tier", (t) => {
   const tier1 = builtWith(t, "test/a.test.ts", true);
-  const report = (cwd: string) => call(() => reportTask(cwd));
+  const report = (c: ReturnType<typeof builtWith>) => call(() => reportTask(c.cwd, undefined, c.mem.hub));
 
-  assert.match(report(tier1.cwd).hint!, /lth review 6 --lens code/);
+  assert.match(report(tier1).hint!, /lth review 6 --lens code/);
   tier1.review("code");
 
-  const reported = report(tier1.cwd);
+  const reported = report(tier1);
 
   assert.equal(reported.code, 0, JSON.stringify(reported));
   assert.deepEqual(
@@ -540,12 +556,12 @@ test("lth work report asks for exactly the lenses of the change's tier", (t) => 
 
   const docs = builtWith(t, "docs/guide.md", true);
 
-  assert.equal(report(docs.cwd).code, 0, "documentation only: no lens");
+  assert.equal(report(docs).code, 0, "documentation only: no lens");
 
   const tier2 = builtWith(t, "skills/build/SKILL.md", true);
 
   tier2.review("code");
-  assert.match(report(tier2.cwd).hint!, /lth review 6 --lens security/);
+  assert.match(report(tier2).hint!, /lth review 6 --lens security/);
 });
 
 test("lth doctor warns when the repo sets no risk.tier2", (t) => {

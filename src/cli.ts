@@ -57,6 +57,17 @@ interface Command {
   run(args: string[], options: Parsed): Result;
 }
 
+/** The repo's forge, which names the base the lenses read from; none for a repo without one: what it says is then an estimate. */
+function forgeHere(cwd: string): Forge | undefined {
+  try {
+    return forgeFor(cwd);
+  } catch (e) {
+    if (e instanceof LthError) return undefined;
+
+    throw e;
+  }
+}
+
 /** The task whose session runs here, if any: outside a git repository, none (C6-1). */
 function sessionHere(): string | undefined {
   try {
@@ -334,7 +345,7 @@ const commands: Command[] = [
         return pushTask(cwd, home, options.flags.force === true, issue);
       }
 
-      if (action === "report" && state === undefined) return reportTask(cwd, issue);
+      if (action === "report" && state === undefined) return reportTask(cwd, issue, forgeHere(cwd));
 
       if (action === "drop" && issue !== undefined && state === undefined) {
         refuseInTaskSession(cwd, "lth work drop");
@@ -465,20 +476,20 @@ const commands: Command[] = [
 
       if (issue === undefined) return fail("which issue?", "lth review <issue> [--lens code|security]");
 
-      if (lens === "" && options.values.declined === undefined) return reviewPlan(trackerFor(cwd), issue, cwd);
+      if (lens === "" && options.values.declined === undefined) return reviewPlan(trackerFor(cwd), issue, cwd, forgeHere(cwd));
 
       if (!isLens(lens)) return fail("which lens?", "lth review <issue> --lens code|security");
 
-      // The forge names the base the lenses diff from; a repo with none makes the diff an estimate, which is said.
-      let forge: Forge | undefined;
-
-      try {
-        forge = forgeFor(cwd);
-      } catch (e) {
-        if (!(e instanceof LthError)) throw e;
-      }
-
-      return reviewTask(trackerFor(cwd), adapterFor(), issue, lens, cwd, parseDeclined(options.values.declined), process.env, forge);
+      return reviewTask(
+        trackerFor(cwd),
+        adapterFor(),
+        issue,
+        lens,
+        cwd,
+        parseDeclined(options.values.declined),
+        process.env,
+        forgeHere(cwd),
+      );
     },
   },
   {

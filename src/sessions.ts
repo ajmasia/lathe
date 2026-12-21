@@ -3,6 +3,7 @@
  * worktree, a task session ends at built with a report sealed with its HEAD, and the orchestrating
  * session works on a task in its worktree from the main checkout, accepting only a fresh report.
  */
+import type { Forge } from "./contract.ts";
 import { openQueued } from "./decisions.ts";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
@@ -10,7 +11,7 @@ import { git, mainWorktree } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { readVerdict } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
-import { ESTIMATE, readReview, tierOf } from "./review.ts";
+import { ESTIMATE, lensPlan, readReview } from "./review.ts";
 import { appendEvent, headingLines, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
@@ -169,7 +170,7 @@ export function readReport(dir: string): TaskReport | undefined {
  * was done and the pull request's draft. Refused while the verdict or a lens is missing or for another
  * commit, or without the summary or the draft. From outside the task's worktree, the report is read.
  */
-export function reportTask(cwd: string, issue?: string): Result {
+export function reportTask(cwd: string, issue?: string, forge?: Forge): Result {
   const { id } = repoIdentity(cwd);
   const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out;
   const name = issue ?? (branch ? taskOfBranch(id, branch) : undefined);
@@ -211,7 +212,7 @@ export function reportTask(cwd: string, issue?: string): Result {
 
   // The lenses of the change's tier first, then the judge (the build skill's order): a fix a lens asks for
   // would make the verdict stale.
-  const tier = tierOf(cwd, task);
+  const tier = lensPlan(forge, cwd, task);
   const review = tier.lenses.map((lens) => ({ lens, sealed: readReview(dir, lens) }));
   const stale = review.find((r) => !r.sealed || r.sealed.head !== head);
 
