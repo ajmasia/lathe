@@ -117,9 +117,11 @@ test("the split skill runs a split feature child by child, stacked, with the spe
   assert.match(run, /`\[queue\]`/);
   // A child by someone else is grilled; --apart is added alone only for the parent (S1-1, S1-2).
   assert.match(run, /marks the child `byOthers`[\s\S]*grill it as any issue/);
-  assert.match(run, /only the parent, which is never built, add `--apart`/);
+  assert.match(split, /it never stops a child's start for sharing an area/);
+  // At done the parent is closed with no pull request (#165).
+  assert.match(run, /At `done`, close the parent[\s\S]*`lth work close <parent> --summary-file <file>`/);
 
-  for (const reason of ["in-flight", "stopped", "waiting", "none-left"]) assert.match(run, new RegExp(`\`${reason}\``));
+  for (const reason of ["in-flight", "stopped", "waiting", "none-left", "done"]) assert.match(run, new RegExp(`\`${reason}\``));
 
   assert.match(orchestrate, /the split skill's run \(`lth run <parent>`\)/);
 });
@@ -129,6 +131,7 @@ test("the deliver skill tells the user the stacked pull requests retargeted at a
 
   assert.match(deliver, /Its `stacked` lists the tasks stacked on the merged branch/);
   assert.match(deliver, /A `rebase` there is said to that task's session[\s\S]*only on the user's yes/);
+  assert.match(deliver, /`lth work drop <id> --reason <why>` previews it/);
 });
 
 test("the orchestrate skill starts a task in its worktree and session, and the build skill stops at built and hands over", () => {

@@ -23,11 +23,12 @@ import {
   taskDir,
   taskFiles,
   taskOfBranch,
+  toDone,
   mergedTask,
   workTemplate,
   writeState,
 } from "./task.ts";
-import { addWorktree, checkLimit, overlaps, pickPort, prepare } from "./worktree.ts";
+import { addWorktree, checkLimit, overlaps, pickPort, prepare, removeWorktree } from "./worktree.ts";
 import { vaultProblem, wikiIndex } from "./vault.ts";
 import { markRead, unread } from "./orchestrate.ts";
 import { taskSessionOf } from "./sessions.ts";
@@ -120,6 +121,15 @@ function openBlockers(
   }
 }
 
+/** Whether the issue has children in the tracker; one that cannot be read is not taken for a parent. */
+function isParent(tracker: Tracker, issue: string): boolean {
+  try {
+    return tracker.relations(issue).children.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string, inWorktree = false, apart = false): Result {
   const { id } = repoIdentity(cwd);
   const dir = taskDir(id, issue);
@@ -186,7 +196,8 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     areas: raw.labels.filter((l) => l.startsWith("area/")),
   };
   // Asked before anything is made: once the task exists, stacking it is no longer a start option.
-  const near = after === undefined && !apart ? overlaps(id, issue, state.areas) : [];
+  // A split parent is never built, its children are: its task shares no code with a start (#165).
+  const near = after === undefined && !apart ? overlaps(id, issue, state.areas).filter((other) => !isParent(tracker, other)) : [];
 
   if (near.length > 0) {
     return act(
@@ -502,4 +513,76 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
     // What the task's session left pending to publish, by number and kind, never its hash (#119, ADR 0019).
     ...(pending.length > 0 ? { pending } : {}),
   });
+}
+
+/**
+ * `lth work drop <issue> --reason <text> [--approve <hash>]` (#165): a task given up, through the user's
+ * OK. It goes to done with its reason, never as merged; its worktree goes as lth work done takes it, and
+ * its branch only when it holds no commit of its own. The issue is left as it is: it is the user's.
+ */
+export function dropTask(cwd: string, issue: string, reason: string, approve?: string): Result {
+  if (reason.trim() === "") throw new LthError("say why the task is dropped", `lth work drop ${issue} --reason "<why>"`);
+
+  const { id } = repoIdentity(cwd);
+  const dir = taskDir(id, issue);
+  const task = readState(dir);
+
+  if (!task) throw new LthError(`no task for ${issue}`, "lth status lists the tasks", 3);
+
+  if (task.state === "done") throw new LthError(`task ${issue} is already done`, "nothing to drop", 3);
+
+  const hash = createHash("sha256")
+    .update(JSON.stringify({ issue, state: task.state, branch: task.branch, reason }), "utf8")
+    .digest("hex");
+  const plan = { issue, state: task.state, branch: task.branch, worktree: task.worktree ?? null, reason, hash };
+
+  if (approve === undefined)
+    return act(
+      "preview: show the user the task to drop and why; it changes only with their OK",
+      `after the user's OK: lth work drop ${issue} --reason ${JSON.stringify(reason)} --approve ${hash}`,
+      plan,
+    );
+
+  if (approve !== hash)
+    throw new LthError(
+      "the approved hash is not this drop's: the task changed since its preview",
+      `preview it again: lth work drop ${issue} --reason ${JSON.stringify(reason)}`,
+      3,
+    );
+
+  // A worktree with work not committed is never dropped from under it.
+  const hasWorktree = task.worktree !== undefined && existsSync(task.worktree);
+
+  if (hasWorktree) {
+    const dirty = git(task.worktree!, "status", "--porcelain");
+
+    if (!dirty.ok || dirty.out !== "")
+      throw new LthError(
+        `the worktree of ${issue} has changes not committed`,
+        `look at them in ${task.worktree}; commit or drop them, then drop the task again`,
+        3,
+      );
+  }
+
+  toDone(dir, task);
+  appendEvent(dir, { event: "dropped", reason });
+
+  const removed = hasWorktree ? removeWorktree(cwd, id, issue) : undefined;
+  const branch = removed ? removed.branch : dropBranch(cwd, task.branch, task.base);
+
+  return done({ issue, dropped: reason, worktree: removed?.removed ?? null, branch, issueLeft: "open: closing it is the user's" });
+}
+
+/** Deletes a dropped task's branch when it holds no commit of its own and is not checked out; otherwise keeps it, and says why. */
+function dropBranch(cwd: string, branch: string, base: string): string {
+  if (!git(cwd, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok) return "none";
+
+  if (git(cwd, "symbolic-ref", "--short", "HEAD").out === branch)
+    return `kept: it is checked out here; switch to ${base}, then git branch -d ${branch}`;
+
+  const own = git(cwd, "rev-list", "--count", `${base}..${branch}`);
+
+  if (!own.ok || own.out !== "0") return `kept: it has commits of its own${own.ok ? ` (${own.out})` : ""}`;
+
+  return git(cwd, "branch", "-D", branch).ok ? "deleted" : "kept: git would not delete it";
 }

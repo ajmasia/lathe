@@ -211,6 +211,16 @@ export function moveTask(dir: string, to: string): TaskState {
   return next;
 }
 
+/** A task moved straight to done, outside the usual moves: a split parent closed, or a task dropped (#165). */
+export function toDone(dir: string, task: TaskState): TaskState {
+  const next: TaskState = { ...task, state: "done", updatedAt: new Date().toISOString() };
+
+  writeState(dir, next);
+  appendEvent(dir, { event: "moved", from: task.state, to: "done" });
+
+  return next;
+}
+
 export const nextStep = (s: TaskState) => NEXT[s.state].replaceAll("<issue>", s.issue);
 
 /** The criteria lines of an issue's `## Criteria` (or Spanish `## Criterios`) section, as `- [ ]` lines. */

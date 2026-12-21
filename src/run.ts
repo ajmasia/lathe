@@ -181,11 +181,14 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
   const children = order.map((id) => plan.get(id)!);
   const answer = { parent, base, children, merged };
 
-  return done(next ? { ...answer, ...nextOf(children, siblingsOf) } : answer);
+  return done(next ? { ...answer, ...nextOf(parent, children, siblingsOf) } : answer);
 }
 
 /** The next child to start, or why the run stops. */
-function nextOf(children: Child[], siblingsOf: Map<string, string[]>) {
+function nextOf(parent: string, children: Child[], siblingsOf: Map<string, string[]>) {
+  if (children.length === 0)
+    return { next: null, stop: { reason: "done", detail: `every child is merged: close the parent with lth work close ${parent}` } };
+
   const busy = children.find((c) => c.task !== null && IN_FLIGHT.includes(c.task));
 
   if (busy) return { next: null, stop: { reason: "in-flight", issue: busy.id, detail: `finish #${busy.id} first: one child at a time` } };

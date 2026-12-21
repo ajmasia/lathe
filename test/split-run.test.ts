@@ -354,6 +354,11 @@ test("--next says why the run stops: a child in flight, every remaining child st
 
   assert.equal(over.data.next, null);
   assert.equal(over.data.stop.reason, "none-left");
+
+  // Every child merged: the split is done, and the parent is closed next (#165).
+  const all = setup(t, { issues: [{ ...child("20"), title: "Parent" }, child("21", "closed"), child("22", "closed")] }).plan(true);
+
+  assert.deepEqual(all.data.stop, { reason: "done", detail: "every child is merged: close the parent with lth work close 20" });
 });
 
 test("a child written by someone other than the user is marked, and --next says so", (t) => {
