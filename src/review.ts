@@ -43,17 +43,25 @@ export function lensPlan(
   forge: Forge | undefined,
   checkout: string,
   task: TaskState,
-): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[] } {
+): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[]; fetch?: string } {
   const estimate = tierOf(checkout, task);
+  let fetch: string | undefined;
   const named = (() => {
     try {
       return reviewBase(forge, checkout, task).forge;
-    } catch {
+    } catch (e) {
+      // The forge's base is not here: the lenses refuse until it is fetched (C14-1).
+      if (e instanceof LthError && e.hint.startsWith("fetch ")) fetch = e.hint.replace(/, then run it again$/, "");
+
       return false;
     }
   })();
 
-  if (named || estimate.lenses.length === LENSES.length) return estimate;
+  if (named) return estimate;
+
+  if (fetch) return { ...estimate, fetch };
+
+  if (estimate.lenses.length === LENSES.length) return estimate;
 
   return {
     ...estimate,
@@ -238,7 +246,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const checkout = checkoutOf(cwd, task, "lth review");
   const head = git(checkout, "rev-parse", "HEAD").out;
   const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
-  const { tier, why, lenses } = lensPlan(forge, checkout, task);
+  const { tier, why, lenses, fetch } = lensPlan(forge, checkout, task);
 
   const standing = (lens: Lens) => {
     const sealed = readReview(dir, lens);
@@ -270,8 +278,9 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     lenses,
     reviews,
     head,
-    next:
-      toRun.length > 0
+    next: fetch
+      ? `${fetch} first: the forge's base is not here, and the lenses read from it`
+      : toRun.length > 0
         ? `${lensCommands(issue, toRun)}; once they pass on the same commit, lth judge ${issue}${caveat}`
         : `no lens to run: lth judge ${issue} on this commit${caveat}`,
   });
@@ -317,7 +326,12 @@ export function reviewBase(forge: Forge | undefined, checkout: string, task: Tas
     sha = undefined;
   }
 
-  if (sha && /^[0-9a-f]{40,64}$/.test(sha) && git(checkout, "cat-file", "-e", `${sha}^{commit}`).ok) return { commit: sha, forge: true };
+  if (sha && /^[0-9a-f]{40,64}$/.test(sha)) {
+    if (git(checkout, "cat-file", "-e", `${sha}^{commit}`).ok) return { commit: sha, forge: true };
+
+    // The forge named its base, and only a fetch is missing: no estimate the gate would refuse (C14-1).
+    throw new LthError(`the forge's ${base} is at ${sha.slice(0, 7)}, which is not here`, `fetch ${base}, then run it again`, 3);
+  }
 
   if (!localSha) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
 

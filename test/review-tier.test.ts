@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { notes } from "../src/doctor.ts";
 import { reviewPlan } from "../src/review.ts";
@@ -40,7 +40,7 @@ function builtWith(t: T, file: string, worktree = false) {
   const review = (lens: "code" | "security", findings: unknown[] = []) =>
     assert.equal(c.review(lens, findings, {}, {}, "6", cwd).code, findings.length > 0 ? 3 : 0);
 
-  return { ...c, cwd, plan, review };
+  return { ...c, cwd, plan, review, reviewRound: (lens: "code" | "security") => c.review(lens, [], {}, {}, "6", cwd) };
 }
 
 test("lth review without a lens answers the tier, why and the lenses it asks for, running none", (t) => {
@@ -602,6 +602,20 @@ test("the lenses take the base the gate takes: a base merged elsewhere is not fo
   c.review("code");
   assert.deepEqual(c.sealed("review-code.json").base.commit, git(c.repo, c.env, "rev-parse", "main"));
   assert.equal(c.sealed("review-code.json").base.from, "the forge");
+});
+
+test("with the forge's base commit not fetched, a lens says to fetch it, and reads no estimate (C14-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.mem.bases.main = { baseSha: "f".repeat(40), behindBy: 1 };
+
+  const r = c.reviewRound("code");
+
+  assert.equal(r.code, 3);
+  assert.match(r.error ?? "", /the forge's main is at fffffff, which is not here/);
+  assert.match(r.hint ?? "", /^fetch main, then run it again/);
+  assert.equal(existsSync(join(c.dir(), "review-code.json")), false, "nothing sealed");
+  assert.match(c.plan().data.next, /fetch main first: the forge's base is not here/);
 });
 
 test("with the forge's base commit not fetched, an open pull request's gate says to fetch, nothing more (C11-1)", (t) => {
