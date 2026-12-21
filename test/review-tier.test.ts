@@ -130,6 +130,16 @@ test("the gate takes the tier from the forge's base, not a local ref the agent c
   assert.match(preview.data.body, /\*\*Tier 2\*\*: sensitive paths \(risk\.tier2\): src\/a\.ts/, "the Risk section says so too");
 });
 
+test("a ref planted under the forge's base commit's name does not pick the files either (S4-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.commit("more.md", "more\n", "docs(forge): more");
+  c.judge();
+  git(c.repo, c.env, "update-ref", `refs/remotes/origin/${c.mem.bases.main!.baseSha}`, "HEAD~1");
+  c.push();
+  assert.match(c.pr().error ?? "", /no code review/);
+});
+
 test("when the forge cannot say its base, every lens is needed", (t) => {
   const c = builtWith(t, "docs/guide.md");
 

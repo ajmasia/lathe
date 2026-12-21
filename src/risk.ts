@@ -65,6 +65,14 @@ export function changedFiles(cwd: string, ...bases: string[]): string[] {
 
   if (!from) throw new LthError(`the base ${bases[0]} is not here`, "fetch it, then preview again");
 
+  return changedFilesSince(cwd, from);
+}
+
+/**
+ * The files the branch changes since where it left `from`, taken as given: a commit's full id names that commit,
+ * whatever ref a checkout holds (S4-1).
+ */
+export function changedFilesSince(cwd: string, from: string): string[] {
   const point = git(cwd, "merge-base", "HEAD", from);
 
   // No common commit (a shallow clone, unrelated histories): the list would be empty and say nothing.

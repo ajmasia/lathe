@@ -1,7 +1,7 @@
 import { specHash, verdictGate } from "./judge.ts";
 import { type Lens, LENSES, reviewGate, TIER_LENSES } from "./review.ts";
 import { checkoutFor } from "./sessions.ts";
-import { changedFiles, type Risk, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
+import { changedFiles, changedFilesSince, type Risk, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -107,8 +107,9 @@ function prRisk(forge: Forge, cwd: string, base: string, taskBase: string, head:
     forgeBase = undefined;
   }
 
-  const here = forgeBase !== undefined && git(cwd, "rev-parse", "--verify", "--quiet", `${forgeBase}^{commit}`).ok;
-  const risk = riskOf(here ? changedFiles(cwd, forgeBase!) : changedFiles(cwd, base, taskBase), sensitiveOf(cwd));
+  // Only a full commit id, which no ref can stand in for (S4-1).
+  const here = forgeBase !== undefined && /^[0-9a-f]{40,64}$/.test(forgeBase) && git(cwd, "cat-file", "-e", `${forgeBase}^{commit}`).ok;
+  const risk = riskOf(here ? changedFilesSince(cwd, forgeBase!) : changedFiles(cwd, base, taskBase), sensitiveOf(cwd));
 
   return { risk, lenses: here ? TIER_LENSES[risk.tier] : LENSES };
 }
