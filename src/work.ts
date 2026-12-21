@@ -522,7 +522,7 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
  * OK. It goes to done with its reason, never as merged; its worktree goes as lth work done takes it, and
  * its branch only when it holds no commit of its own. The issue is left as it is: it is the user's.
  */
-export function dropTask(cwd: string, issue: string, reason: string, approve?: string): Result {
+export function dropTask(cwd: string, issue: string, reason: string, approve?: string, stop = false): Result {
   if (reason.trim() === "") throw new LthError("say why the task is dropped", `lth work drop ${issue} --reason "<why>"`);
 
   const { id } = repoIdentity(cwd);
@@ -573,10 +573,19 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
 
   if (hasWorktree) {
     try {
-      removed = removeWorktree(cwd, id, issue, undefined, false, false);
+      removed = removeWorktree(cwd, id, issue, undefined, stop, false);
     } catch (e) {
       writeState(dir, { ...readState(dir)!, state: task.state });
       appendEvent(dir, { event: "moved", from: "done", to: task.state, why: "the drop's worktree could not be removed" });
+
+      // The way on is the drop's own, never lth work done's: the task is not done.
+      if (e instanceof LthError && (e.data as { running?: unknown } | undefined)?.running)
+        throw new LthError(
+          e.message,
+          `stop them, or with the user's OK stop this session's: lth work drop ${quoted(issue)} --reason ${quoted(reason)} --approve ${hash} --stop`,
+          3,
+          e.data,
+        );
 
       throw e;
     }

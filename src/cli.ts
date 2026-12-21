@@ -248,7 +248,7 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f> [--queued <id>]...] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue> [--stop] | lth work drop <issue> --reason <text> [--approve <hash>]",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f> [--queued <id>]...] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue> [--stop] | lth work drop <issue> --reason <text> [--approve <hash> [--stop]]",
     summary:
       "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge (a split parent once every child is merged, with no pull request), remove its worktree, or drop a task given up, with its reason, through the user's OK",
     values: ["after", "summary-file", "approve", "launcher", "file", "timeout", "reason"],
@@ -311,7 +311,7 @@ const commands: Command[] = [
       if (action === "drop" && issue !== undefined && state === undefined) {
         refuseInTaskSession(cwd, "lth work drop");
 
-        return dropTask(cwd, issue, options.values.reason ?? "", options.values.approve);
+        return dropTask(cwd, issue, options.values.reason ?? "", options.values.approve, options.flags.stop === true);
       }
 
       if (action === "close" && issue !== undefined && state === undefined) {

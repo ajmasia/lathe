@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -154,3 +155,37 @@ test("a dropped branch another open task stacks on is kept, naming it (C3-2)", (
 
   assert.equal(call(() => dropTask(repo, "6", "not needed", preview.data.hash)).data.branch, "kept: 7 stack on it");
 });
+
+test(
+  "a drop refused for processes still running in the worktree points to its own --stop, and the task stays where it was (C4-1)",
+  { skip: !existsSync("/proc/self") },
+  (t) => {
+    const { repo, start } = setup(t);
+
+    start("6", { worktree: true });
+
+    const { worktree } = readState(taskDir(REPO_ID, "6"))!;
+    const left = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", cwd: worktree });
+
+    t.after(() => {
+      try {
+        process.kill(left.pid!, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+
+    const preview = call(() => dropTask(repo, "6", "not needed"));
+    const refused = call(() => dropTask(repo, "6", "not needed", preview.data.hash));
+
+    assert.equal(refused.code, 3);
+    assert.match(
+      refused.hint!,
+      new RegExp(
+        `^stop them, or with the user's OK stop this session's: lth work drop '6' --reason 'not needed' --approve ${preview.data.hash} --stop$`,
+      ),
+    );
+    assert.equal(readState(taskDir(REPO_ID, "6"))!.state, "new");
+  },
+);
