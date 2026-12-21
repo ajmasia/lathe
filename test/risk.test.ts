@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
+import { claude } from "../src/agent/claude.ts";
 import { shapeProblems } from "../src/deliver-pr.ts";
 import { changedFiles, riskOf, riskText, splitGlobs, withRisk } from "../src/risk.ts";
 import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
@@ -53,6 +54,25 @@ test("the tier comes from the files: documentation only is 0, code is 1, the rep
 
   assert.equal(sensitive.tier, 2);
   assert.match(sensitive.why, /src\/agent\/claude\.ts/);
+});
+
+test("agent instructions and CI configuration are never documentation, in any repo (S1-1)", () => {
+  // Agent-neutral: AGENTS.md anywhere, and CI's configuration.
+  for (const file of ["AGENTS.md", "pkg/AGENTS.md", ".github/ISSUE_TEMPLATE/bug.md", ".github/workflows/ci.yml"]) {
+    assert.equal(riskOf([file], [], []).tier, 1, file);
+  }
+
+  // The agent's own instruction files come from its adapter (ADR 0009).
+  for (const file of ["CLAUDE.md", "docs/CLAUDE.md", ".claude/commands/build.md", ".claude/settings.json"]) {
+    assert.ok(
+      claude.instructionFiles.some((g) => matchesGlob(file.replace(/(^|\/)\.+/g, "$1"), g) || matchesGlob(file, g)),
+      file,
+    );
+    assert.equal(riskOf([file], []).tier, 1, file);
+  }
+
+  assert.equal(riskOf(["notes/RULES.md"], [], ["**/RULES.md"]).tier, 1, "whatever the adapter names");
+  assert.equal(riskOf(["README.md", "docs/guide.md"], []).tier, 0, "documentation is still tier 0");
 });
 
 test("a sensitive glob reaches hidden files and folders: ** takes .github/workflows to tier 2 (S1-2)", () => {

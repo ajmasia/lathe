@@ -12,7 +12,7 @@ import { git } from "./helpers.ts";
 type T = Parameters<typeof cycle>[0];
 
 /** lathe's own sensitive paths (#137): its code and skills keep the security lens. */
-const LATHE_TIER2 = "src/**, skills/**, bin/**, hooks/**";
+const LATHE_TIER2 = "src/**, skills/**, bin/**, hooks/**, AGENTS.md, CLAUDE.md, .github/**";
 
 /** Task 6 built with one commit of `file`, under lathe's `risk.tier2`, judged; `cwd` is where it was built. */
 function builtWith(t: T, file: string, worktree = false) {
@@ -50,6 +50,10 @@ test("lth review without a lens answers the tier, why and the lenses it asks for
     ["test/a.test.ts", 1, ["code"]],
     ["src/a.ts", 2, ["code", "security"]],
     ["skills/build/SKILL.md", 2, ["code", "security"]],
+    // lathe's agent instructions and CI configuration get the security lens too (S1-1).
+    ["AGENTS.md", 2, ["code", "security"]],
+    ["CLAUDE.md", 2, ["code", "security"]],
+    [".github/workflows/ci.yml", 2, ["code", "security"]],
   ] as const) {
     const c = builtWith(t, file);
     const r = c.plan();

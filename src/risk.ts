@@ -1,4 +1,5 @@
 import { matchesGlob } from "node:path";
+import { adapterFor } from "./agent/index.ts";
 import { isDoc } from "./docs.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import { git, gitRaw } from "./git.ts";
@@ -79,11 +80,21 @@ export function changedFiles(cwd: string, ...bases: string[]): string[] {
  * so the file is also tried with the leading dots of its parts dropped. It can only add a match, never lose
  * one, and a sensitive path left out would lose its security lens.
  */
-const sensitiveMatch = (file: string, glob: string) => matchesGlob(file, glob) || matchesGlob(file.replace(/(^|\/)\.+/g, "$1"), glob);
+const globMatch = (file: string, glob: string) => matchesGlob(file, glob) || matchesGlob(file.replace(/(^|\/)\.+/g, "$1"), glob);
 
-/** Tier 0 when only documentation changes, 2 when a file matches the repo's `risk.tier2`, else 1. */
-export function riskOf(files: string[], sensitive: string[]): Risk {
-  const hits = files.filter((f) => sensitive.some((g) => sensitiveMatch(f, g)));
+/**
+ * Never documentation, whatever their extension, in any repo: the instructions every agent reads, and CI's
+ * configuration. The agent's own instruction files come from its adapter (ADR 0009).
+ */
+const NEVER_DOCS = ["**/AGENTS.md", ".github/**"];
+
+/**
+ * Tier 0 when only documentation changes, 2 when a file matches the repo's `risk.tier2`, else 1. Agent
+ * instructions (`instructions`, the adapter's own files by default) and CI configuration are never documentation.
+ */
+export function riskOf(files: string[], sensitive: string[], instructions: string[] = adapterFor().instructionFiles): Risk {
+  const doc = (f: string) => isDoc(f) && ![...NEVER_DOCS, ...instructions].some((g) => globMatch(f, g));
+  const hits = files.filter((f) => sensitive.some((g) => globMatch(f, g)));
   const areas = new Map<string, string[]>();
 
   for (const f of files) areas.set(areaOf(f), [...(areas.get(areaOf(f)) ?? []), f]);
@@ -92,7 +103,7 @@ export function riskOf(files: string[], sensitive: string[]): Risk {
 
   if (hits.length > 0) return { tier: 2, why: `sensitive paths (risk.tier2): ${hits.join(", ")}`, areas: grouped };
 
-  if (files.length > 0 && files.every(isDoc)) return { tier: 0, why: "documentation only", areas: grouped };
+  if (files.length > 0 && files.every(doc)) return { tier: 0, why: "documentation only", areas: grouped };
 
   return { tier: 1, why: "code changes", areas: grouped };
 }
