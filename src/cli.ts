@@ -25,7 +25,7 @@ import { prChecks } from "./deliver-ci.ts";
 import { pushTask } from "./deliver-push.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
 import { testTask } from "./testrun.ts";
-import { isLens, parseDeclined, reviewTask } from "./review.ts";
+import { isLens, parseDeclined, reviewPlan, reviewTask } from "./review.ts";
 import { metricsCommand } from "./metrics.ts";
 import { board } from "./status.ts";
 import { publishPending } from "./orchestrate-publish.ts";
@@ -433,17 +433,20 @@ const commands: Command[] = [
   },
   {
     name: "review",
-    usage: 'lth review <issue> --lens code|security [--declined "<id>=<why>; ..."]',
+    usage: 'lth review <issue> [--lens code|security [--declined "<id>=<why>; ..."]]',
     summary:
-      "the review (ADR 0013): a clean-context reviewer that reads the change through one lens, its findings kept only when their quotes are in the code, sealed with HEAD",
+      "the review (ADR 0013): a clean-context reviewer that reads the change through one lens, its findings kept only when their quotes are in the code, sealed with HEAD; without --lens, the change's risk tier, why and the lenses it asks for (none for documentation only, code for tier 1, code and security for tier 2), running none",
     values: ["lens", "declined"],
     positional: 1,
     run: ([issue], options) => {
       const lens = options.values.lens ?? "";
-
-      if (issue === undefined || !isLens(lens)) return fail("which issue, and which lens?", "lth review <issue> --lens code|security");
-
       const cwd = process.cwd();
+
+      if (issue === undefined) return fail("which issue?", "lth review <issue> [--lens code|security]");
+
+      if (lens === "" && options.values.declined === undefined) return reviewPlan(issue, cwd);
+
+      if (!isLens(lens)) return fail("which lens?", "lth review <issue> --lens code|security");
 
       return reviewTask(trackerFor(cwd), adapterFor(), issue, lens, cwd, parseDeclined(options.values.declined));
     },

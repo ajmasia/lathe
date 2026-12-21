@@ -183,7 +183,7 @@ export function sendTo(
     answers.length === 0
       ? ""
       : answers.map((q) => `Your queued decision "${q.doubt}" (proposal: ${q.proposal}) is answered.\n`).join("") +
-        "The task is back in building: change the work, then both lenses, the judge and the report again. The user's answer:\n\n";
+        "The task is back in building: change the work, then the lenses of its tier, the judge and the report again. The user's answer:\n\n";
   const words = opts.file !== undefined ? readFileSync(opts.file, "utf8") : "";
   const text = said + words;
   // The forge only for a CI failure: an answer reaches a task whatever its tracker.
@@ -244,7 +244,7 @@ function waitLoop(dir: string, issue: string, interval: number, deadline: number
       return done({
         messages: got,
         next: got.some((m) => m.kind === "ci")
-          ? "fix the failure, then review with both lenses, judge and report again"
+          ? "fix the failure, then review with the lenses of its tier, judge and report again"
           : "go on with the answer",
       });
     }

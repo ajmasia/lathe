@@ -41,6 +41,8 @@ export function setup(t: T, criteria = ["It ships.", "It says so."]) {
   git(repo, env, "fetch", "-q", bare, "main:refs/remotes/origin/main");
   lth(repo, env, "config", "set", "git.base", "main");
   lth(repo, env, "config", "set", "commands.test", "node --test");
+  // Every file sensitive: a change is tier 2 and needs both lenses (#137).
+  lth(repo, env, "config", "set", "risk.tier2", "**");
 
   const taskDir = join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "tasks", "6");
   const inputs = () =>

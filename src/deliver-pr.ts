@@ -1,5 +1,5 @@
 import { specHash, verdictGate } from "./judge.ts";
-import { reviewGate } from "./review.ts";
+import { reviewGate, tierOf } from "./review.ts";
 import { checkoutFor } from "./sessions.ts";
 import { changedFiles, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
@@ -256,7 +256,7 @@ export function createPr(
   }
 
   // The judge and the review run on a built task: one in review goes back there first.
-  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run both lenses and then the judge on it` : hint);
+  const back = (hint: string) => (inReview ? `${toBuilt(task)}, then run the lenses lth review names and then the judge on it` : hint);
 
   const head = git(cwd, "rev-parse", "HEAD").out;
   const remote = git(cwd, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.branch}`).out;
@@ -264,9 +264,12 @@ export function createPr(
   if (head !== remote)
     return act(`${task.branch} on the remote is not this commit`, back(`push it first: lth work push ${quoted(task.issue)}`));
 
-  // Both lenses first, then the judge, in the build skill's order.
+  // The lenses of the change's tier first, then the judge, in the build skill's order. The tier comes from
+  // the same files as the Risk section: the pull request's base, or the one it will open against.
   const spec = specHash(tracker, task.issue);
-  const reviewed = reviewGate(dir, task.issue, head, spec);
+  const stacked: { line?: string; base: string } = adopting ? { base: existing.base } : stackedOn(forge, cwd, task.base);
+  const { lenses } = tierOf(cwd, stacked.base, task.base);
+  const reviewed = reviewGate(dir, task.issue, head, spec, lenses);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
@@ -290,7 +293,9 @@ export function createPr(
   if (existing && adopting && existing.headSha && existing.headSha !== head) {
     return act(
       `the pull request #${existing.number} carries ${existing.headSha.slice(0, 7)}, not this commit (${head.slice(0, 7)})`,
-      back("fetch the branch and look at what it carries with the user; both lenses and then the judge run on the commit it carries"),
+      back(
+        "fetch the branch and look at what it carries with the user; the lenses of its tier and then the judge run on the commit it carries",
+      ),
     );
   }
 
@@ -299,7 +304,6 @@ export function createPr(
   }
 
   const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
-  const stacked = stackedOn(forge, cwd, task.base);
   const base = stacked.base;
   // lth writes the Risk section from the change itself (#38), under the author's own when there is one.
   const body = withRisk(

@@ -1,0 +1,171 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { riskNote } from "../src/doctor.ts";
+import { reviewPlan } from "../src/review.ts";
+import { reportTask } from "../src/sessions.ts";
+import { startTask } from "../src/work.ts";
+import { call, cycle } from "./harness.ts";
+import { git } from "./helpers.ts";
+
+type T = Parameters<typeof cycle>[0];
+
+/** lathe's own sensitive paths (#137): its code and skills keep the security lens. */
+const LATHE_TIER2 = "src/**, skills/**, bin/**, hooks/**";
+
+/** Task 6 built with one commit of `file`, under lathe's `risk.tier2`, judged; `cwd` is where it was built. */
+function builtWith(t: T, file: string, worktree = false) {
+  const c = cycle(t);
+
+  c.config("risk.tier2", LATHE_TIER2);
+  assert.equal(call(() => startTask(c.mem.hub, "6", c.repo, undefined, worktree)).code, 0);
+
+  const cwd: string = worktree ? c.state().worktree : c.repo;
+
+  c.criteria();
+  mkdirSync(dirname(join(cwd, file)), { recursive: true });
+  writeFileSync(join(cwd, file), "hello world\n");
+  git(cwd, c.env, "add", file);
+  git(cwd, c.env, "commit", "-q", "-m", `feat(forge): ${file}`);
+  c.move("6", "aligned", "building", "built");
+  writeFileSync(
+    join(c.dir(), "work.md"),
+    "# 6\n\n## Criteria\n\n- [x] It works.\n\n## Evidence\n\nnode --test passed.\n\n## Summary\n\nIt ships.\n\n## Pull request\n\nfeat(forge): ship it\n\n## Problem\nCloses #6\n",
+  );
+  assert.equal(c.judge({}, "6", cwd).code, 0, "the judge runs on every tier");
+
+  const plan = () => call(() => reviewPlan("6", cwd));
+  const review = (lens: "code" | "security", findings: unknown[] = []) =>
+    assert.equal(c.review(lens, findings, {}, {}, "6", cwd).code, findings.length > 0 ? 3 : 0);
+
+  return { ...c, cwd, plan, review };
+}
+
+test("lth review without a lens answers the tier, why and the lenses it asks for, running none", (t) => {
+  for (const [file, tier, lenses] of [
+    ["docs/guide.md", 0, []],
+    ["test/a.test.ts", 1, ["code"]],
+    ["src/a.ts", 2, ["code", "security"]],
+    ["skills/build/SKILL.md", 2, ["code", "security"]],
+  ] as const) {
+    const c = builtWith(t, file);
+    const r = c.plan();
+
+    assert.equal(r.code, 0, JSON.stringify(r));
+    assert.equal(r.data.tier, tier, file);
+    assert.deepEqual(r.data.lenses, lenses, file);
+    assert.ok(r.data.why, "and why");
+    assert.match(r.data.next, lenses.length > 0 ? /lth review 6 --lens code/ : /no lens to run: lth judge 6/, file);
+    assert.equal(c.inputs().filter((i: { kind?: string }) => i.kind === "review").length, 0, "no reviewer ran");
+  }
+});
+
+test("a skill change under lathe's risk.tier2 is tier 2, while one to a test alone is tier 1", (t) => {
+  assert.equal(builtWith(t, "skills/deliver/SKILL.md").plan().data.why, "sensitive paths (risk.tier2): skills/deliver/SKILL.md");
+  assert.equal(builtWith(t, "test/a.test.ts").plan().data.why, "code changes");
+});
+
+test("the plan says where each lens it asks for stands on HEAD", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.review("code");
+  assert.deepEqual(c.plan().data.reviews, [
+    { lens: "code", review: "passed" },
+    { lens: "security", review: "not run" },
+  ]);
+  assert.match(c.plan().data.next, /lth review 6 --lens security/);
+});
+
+test("a docs-only change opens its pull request with no lens", (t) => {
+  const c = builtWith(t, "docs/guide.md");
+
+  c.push();
+
+  const preview = c.pr();
+
+  assert.equal(preview.code, 3);
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+  assert.match(preview.data.body, /\*\*Tier 0\*\*: documentation only/);
+});
+
+test("tier 1 needs the code lens and not the security one", (t) => {
+  const c = builtWith(t, "test/a.test.ts");
+
+  c.push();
+  assert.match(c.pr().error!, /no code review/);
+
+  c.review("code");
+
+  const preview = c.pr();
+
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+});
+
+test("tier 2 needs both lenses on the same commit", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.review("code");
+  c.push();
+  assert.match(c.pr().error!, /no security review/);
+
+  c.review("security");
+  assert.ok(c.pr().data?.hash);
+});
+
+test("a lens the tier does not ask for still brings its decisions to the preview", (t) => {
+  const c = builtWith(t, "test/a.test.ts");
+  const decision = {
+    title: "greet whom?",
+    severity: "P2",
+    kind: "decision",
+    quote: { path: "test/a.test.ts", line: 1, text: "hello world" },
+    confirm: "read it",
+    scenario: "the user may want another greeting",
+  };
+
+  c.review("code");
+  c.review("security", [decision]);
+  c.push();
+
+  const preview = c.pr();
+
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+  assert.match(JSON.stringify(preview.data), /greet whom\?/);
+});
+
+test("lth work report asks for exactly the lenses of the change's tier", (t) => {
+  const tier1 = builtWith(t, "test/a.test.ts", true);
+  const report = (cwd: string) => call(() => reportTask(cwd));
+
+  assert.match(report(tier1.cwd).hint!, /lth review 6 --lens code/);
+  tier1.review("code");
+
+  const reported = report(tier1.cwd);
+
+  assert.equal(reported.code, 0, JSON.stringify(reported));
+  assert.deepEqual(
+    tier1.sealed("report.json").review.map((r: { lens: string }) => r.lens),
+    ["code"],
+  );
+
+  const docs = builtWith(t, "docs/guide.md", true);
+
+  assert.equal(report(docs.cwd).code, 0, "documentation only: no lens");
+
+  const tier2 = builtWith(t, "skills/build/SKILL.md", true);
+
+  tier2.review("code");
+  assert.match(report(tier2.cwd).hint!, /lth review 6 --lens security/);
+});
+
+test("lth doctor warns when the repo sets no risk.tier2", (t) => {
+  const c = cycle(t);
+
+  c.config("risk.tier2", "");
+  assert.equal(riskNote(c.repo).ok, false);
+  assert.match(riskNote(c.repo).detail, /no risk\.tier2 set.*security lens/);
+
+  c.config("risk.tier2", LATHE_TIER2);
+  assert.equal(riskNote(c.repo).ok, true);
+});

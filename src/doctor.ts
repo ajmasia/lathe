@@ -6,6 +6,7 @@ import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
 import { configHome, repoConfigFile } from "./paths.ts";
+import { sensitiveOf } from "./risk.ts";
 import { runtimeNote } from "./runtime.ts";
 import { sessionNote } from "./worktree.ts";
 
@@ -49,7 +50,31 @@ function readHook(cwd: string): Check {
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
-  return [{ name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail }, runtimeNote(), sessionNote()];
+  return [{ name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail }, riskNote(cwd), runtimeNote(), sessionNote()];
+}
+
+/** Whether the repo names its sensitive paths, `risk.tier2`: without them no change is tier 2, and none gets the security lens. */
+export function riskNote(cwd: string): Check {
+  let sensitive: string[];
+
+  try {
+    sensitive = sensitiveOf(cwd);
+  } catch (e) {
+    if (e instanceof LthError) return { name: "risk tiers", ok: false, detail: `${e.message}: ${e.hint}` };
+
+    throw e;
+  }
+
+  if (sensitive.length === 0) {
+    return {
+      name: "risk tiers",
+      ok: false,
+      detail:
+        "no risk.tier2 set: no change is tier 2, so none gets the security lens; name the sensitive paths with lth config set risk.tier2 <globs>",
+    };
+  }
+
+  return { name: "risk tiers", ok: true, detail: `tier 2 (code and security lenses): ${sensitive.join(", ")}` };
 }
 
 /** Whether the repo in `cwd` is ready for lathe to work in. */

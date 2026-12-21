@@ -21,14 +21,14 @@ test("lth pr create previews the exact title, description and branch, then opens
   assert.equal(preview.data.base, "main");
   assert.deepEqual(c.mem.pulls, [], "nothing opened by a preview");
 
-  // The repo's own sensitive paths make it tier 2, in the very text the user approves.
-  c.config("risk.tier2", "docs/**, *.txt");
+  // The repo's own sensitive paths make the tier, in the very text the user approves: none here, tier 1.
+  c.config("risk.tier2", "docs/**");
 
-  const sensitive = c.pr({ title: "feat(forge): delivery" });
+  const code = c.pr({ title: "feat(forge): delivery" });
 
-  assert.match(sensitive.data.body, /\*\*Tier 2\*\*: sensitive paths \(risk\.tier2\): a\.txt\./);
-  assert.notEqual(sensitive.data.hash, preview.data.hash);
-  c.config("risk.tier2", "");
+  assert.match(code.data.body, /\*\*Tier 1\*\*: code changes\./);
+  assert.notEqual(code.data.hash, preview.data.hash);
+  c.config("risk.tier2", "**");
 
   const opened = c.pr({ title: "feat(forge): delivery", approve: preview.data.hash });
 

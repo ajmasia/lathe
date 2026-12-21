@@ -356,6 +356,8 @@ export function cycle(t: T, issues?: RawIssue[]) {
 
   config("git.base", "main");
   config("commands.test", "node --test");
+  // Every file sensitive: a change is tier 2 and needs both lenses, unless a test sets its own risk.tier2.
+  config("risk.tier2", "**");
 
   const dir = (issue = "6") => taskDir(REPO_ID, issue);
   const state = (issue = "6") => JSON.parse(readFileSync(join(dir(issue), "state.json"), "utf8"));

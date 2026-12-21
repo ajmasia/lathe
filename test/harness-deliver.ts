@@ -4,9 +4,12 @@ import { cycle, issueOf, prBody } from "./harness.ts";
 
 type T = Parameters<typeof cycle>[0];
 
-/** lth's part of the Risk section, added under the author's own (#38), for a change to these top-level files. */
-/** lth's Risk part for files at the top of the repo, which share the `(root)` line. */
-export const RISK = (...files: string[]) => `\n**Tier 1**: code changes.\n\n- \`(root)\`: ${files.map((f) => `\`${f}\``).join(", ")}\n`;
+/**
+ * lth's part of the Risk section, added under the author's own (#38), for a change to these top-level files,
+ * which share the `(root)` line: tier 2, as the harness makes every file sensitive.
+ */
+export const RISK = (...files: string[]) =>
+  `\n**Tier 2**: sensitive paths (risk.tier2): ${files.join(", ")}.\n\n- \`(root)\`: ${files.map((f) => `\`${f}\``).join(", ")}\n`;
 
 export const BRANCH = "feat/6-github-on-the-contract";
 

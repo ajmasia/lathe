@@ -5,6 +5,7 @@ import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
 import { checkoutOf, diffOf, hashOf, quoteProblem, repoPath, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
+import { changedFiles, riskOf, sensitiveOf } from "./risk.ts";
 import { answerObject, reason } from "./subagent.ts";
 import { appendEvent, moveTask, readState, writeState, type TaskState } from "./task.ts";
 
@@ -14,6 +15,23 @@ export const LENSES = ["code", "security"] as const;
 export type Lens = (typeof LENSES)[number];
 
 export const isLens = (s: string): s is Lens => (LENSES as readonly string[]).includes(s);
+
+/**
+ * The lenses each risk tier asks for (#137), computed and never chosen: none for documentation only,
+ * code for tier 1, code and security for tier 2. The judge runs whatever the tier.
+ */
+export const TIER_LENSES: Record<0 | 1 | 2, readonly Lens[]> = { 0: [], 1: ["code"], 2: ["code", "security"] };
+
+/** A change's tier, why, and the lenses it asks for, from the files the branch changes against `bases` (as the Risk section). */
+export function tierOf(checkout: string, ...bases: string[]): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[] } {
+  const { tier, why } = riskOf(changedFiles(checkout, ...bases), sensitiveOf(checkout));
+
+  return { tier, why, lenses: TIER_LENSES[tier] };
+}
+
+/** How each lens a tier asks for is said in a hint: the commands, or that none is needed. */
+export const lensCommands = (issue: string, lenses: readonly Lens[]) =>
+  lenses.length > 0 ? lenses.map((l) => `lth review ${issue} --lens ${l}`).join(", ") : "no lens (documentation only)";
 
 /** At most this many rounds per lens with findings still to fix, before the task goes to the user. */
 export const MAX_ROUNDS = 3;
@@ -165,6 +183,42 @@ export function parseDeclined(text: string | undefined): Record<string, string> 
   }
 
   return out;
+}
+
+/**
+ * `lth review <issue>`: the change's tier, why, and the lenses it asks for, each with where its review
+ * stands on HEAD; runs none. A lens the tier does not ask for may still be run, and no gate needs it.
+ */
+export function reviewPlan(issue: string, cwd: string): Result {
+  const { dir, task } = taskOf(cwd, issue);
+  const checkout = checkoutOf(cwd, task, "lth review");
+  const head = git(checkout, "rev-parse", "HEAD").out;
+  const { tier, why, lenses } = tierOf(checkout, task.base);
+
+  const standing = (lens: Lens) => {
+    const sealed = readReview(dir, lens);
+
+    if (!sealed) return "not run";
+
+    if (sealed.head !== head) return "stale";
+
+    return sealed.findings.some((f) => f.kind === "technical") ? "findings to fix" : "passed";
+  };
+
+  const reviews = lenses.map((lens) => ({ lens, review: standing(lens) }));
+  const toRun = reviews.filter((r) => r.review !== "passed").map((r) => r.lens);
+
+  return done({
+    tier,
+    why,
+    lenses,
+    reviews,
+    head,
+    next:
+      toRun.length > 0
+        ? `${lensCommands(issue, toRun)}; once they pass on the same commit, lth judge ${issue}`
+        : `no lens to run: lth judge ${issue} on this commit`,
+  });
 }
 
 /** `lth review <issue> --lens <lens>`: one round of one lens, its findings sealed with HEAD in the task's folder. */
@@ -412,7 +466,7 @@ export function reviewTask(
   if (technical.length > 0) {
     return act(
       `${technical.length} ${lens} findings to fix (round ${round} of ${MAX_ROUNDS}): ${technical.map((f) => `${f.id} ${f.title}`).join("; ")}${andWaiting}`,
-      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lens stale too: review it again; once both lenses pass, lth judge ${issue} on that commit`,
+      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lens stale too: review it again; once the lenses lth review ${issue} names pass, lth judge ${issue} on that commit`,
       sealed,
     );
   }
@@ -431,12 +485,16 @@ export function reviewTask(
   return done(waiting.length > 0 ? { ...sealed, waiting } : sealed);
 }
 
-/** The reviews a pull request may open with, or why not; returns the decisions for the preview. */
+/**
+ * The reviews a pull request may open with, or why not; returns the decisions for the preview. Only the
+ * lenses the change's tier asks for are needed; another run on the same commit still brings its decisions.
+ */
 export function reviewGate(
   dir: string,
   issue: string,
   head: string,
   spec: string,
+  lenses: readonly Lens[],
 ): {
   problem?: string;
   hint?: string;
@@ -451,6 +509,16 @@ export function reviewGate(
   for (const lens of LENSES) {
     const review = readReview(dir, lens);
     const again = `lth review ${issue} --lens ${lens}`;
+
+    // A lens the tier does not ask for: what it found on this commit is shown, and nothing more is asked of it.
+    if (!lenses.includes(lens)) {
+      if (review && review.head === head && review.spec === spec) {
+        decisions.push(...review.findings.filter((f) => f.kind === "decision"));
+        declined.push(...review.earlier.filter((f) => f.kind === "technical" && f.status.startsWith("declined")));
+      }
+
+      continue;
+    }
 
     if (!review) return { problem: `the task has no ${lens} review`, hint: `review it: ${again}`, decisions: [], declined: [], summary };
 
