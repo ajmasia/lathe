@@ -10,7 +10,7 @@ import { git, mainWorktree } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { readVerdict } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
-import { readReview, tierOf } from "./review.ts";
+import { ESTIMATE, readReview, tierOf } from "./review.ts";
 import { appendEvent, headingLines, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
@@ -211,7 +211,8 @@ export function reportTask(cwd: string, issue?: string): Result {
 
   // The lenses of the change's tier first, then the judge (the build skill's order): a fix a lens asks for
   // would make the verdict stale.
-  const review = tierOf(cwd, task.base).lenses.map((lens) => ({ lens, sealed: readReview(dir, lens) }));
+  const tier = tierOf(cwd, task);
+  const review = tier.lenses.map((lens) => ({ lens, sealed: readReview(dir, lens) }));
   const stale = review.find((r) => !r.sealed || r.sealed.head !== head);
 
   if (stale)
@@ -251,5 +252,10 @@ export function reportTask(cwd: string, issue?: string): Result {
   writeFileSync(reportFile(dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
   appendEvent(dir, { event: "reported", head });
 
-  return done({ report: reportFile(dir), head, next: "the orchestrating session delivers it" });
+  return done({
+    report: reportFile(dir),
+    head,
+    tier: { tier: tier.tier, why: tier.why, lenses: tier.lenses, estimate: ESTIMATE },
+    next: "the orchestrating session delivers it",
+  });
 }

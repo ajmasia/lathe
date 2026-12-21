@@ -1,7 +1,7 @@
 import { specHash, verdictGate } from "./judge.ts";
 import { type Lens, LENSES, reviewGate, TIER_LENSES } from "./review.ts";
 import { checkoutFor } from "./sessions.ts";
-import { changedFiles, changedFilesSince, type Risk, riskOf, riskText, sensitiveOf, withRisk } from "./risk.ts";
+import { changedFiles, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -94,24 +94,35 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
 }
 
 /**
- * The change's risk for the pull request's gate and its Risk section, from the files against its base as the
- * forge has it (S2-1): a local ref is the agent's to move. When the forge cannot say, or that commit is not
- * here, the files come from the local refs and every lens is needed.
+ * The change's risk for the pull request's gate and its Risk section (#137): from the files the forge says the
+ * pull request changes, between its base and the pushed head, never from local history, which refs, replaces
+ * and grafts can move; under the sensitive paths the task is held to. When the forge cannot say, the Risk
+ * section estimates from this checkout and every lens is needed.
  */
-function prRisk(forge: Forge, cwd: string, base: string, taskBase: string, head: string): { risk: Risk; lenses: readonly Lens[] } {
-  let forgeBase: string | undefined;
+function prRisk(
+  forge: Forge,
+  cwd: string,
+  task: TaskState,
+  base: string,
+  head: string,
+): { risk: Risk; lenses: readonly Lens[]; forgeSaid: boolean; tier2Changed?: { atStart: string[]; now: string[] } } {
+  let files: string[] | undefined;
 
   try {
-    forgeBase = forge.compare(base, head)?.baseSha;
+    files = forge.changedFiles(base, head);
   } catch {
-    forgeBase = undefined;
+    files = undefined;
   }
 
-  // Only a full commit id, which no ref can stand in for (S4-1).
-  const here = forgeBase !== undefined && /^[0-9a-f]{40,64}$/.test(forgeBase) && git(cwd, "cat-file", "-e", `${forgeBase}^{commit}`).ok;
-  const risk = riskOf(here ? changedFilesSince(cwd, forgeBase!) : changedFiles(cwd, base, taskBase), sensitiveOf(cwd));
+  const held = heldTier2(task, cwd);
+  const risk = riskOf(files ?? changedFiles(cwd, base, task.base), held.globs);
 
-  return { risk, lenses: here ? TIER_LENSES[risk.tier] : LENSES };
+  return {
+    risk,
+    lenses: files ? TIER_LENSES[risk.tier] : LENSES,
+    forgeSaid: files !== undefined,
+    ...(held.changed ? { tier2Changed: held.changed } : {}),
+  };
 }
 
 type Asked = { unverifiable: { n: number; criterion: string; why?: string }[]; decisions: { id: string; title: string }[] };
@@ -289,7 +300,7 @@ export function createPr(
   // the same files as the Risk section: against the pull request's base, or the one it will open against.
   const spec = specHash(tracker, task.issue);
   const stacked: { line?: string; base: string } = adopting ? { base: existing.base } : stackedOn(forge, cwd, task.base);
-  const { risk, lenses } = prRisk(forge, cwd, stacked.base, task.base, head);
+  const { risk, lenses, forgeSaid, tier2Changed } = prRisk(forge, cwd, task, stacked.base, head);
   const reviewed = reviewGate(dir, task.issue, head, spec, lenses);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
@@ -367,7 +378,9 @@ export function createPr(
     (unverifiable.length > 0 ? `\n\nunverifiable: ${unverifiable.map((c) => c.n).join(",")} @ ${head}` : "") +
     (decisions.length > 0 ? `\n\ndecisions: ${decisions.map((d) => d.id).join(",")} @ ${head}` : "") +
     (queued.length > 0 ? `\n\nqueued: ${queued.map((q) => q.id).join(",")} @ ${head}` : "") +
-    (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "");
+    (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "") +
+    // So is it to a risk.tier2 changed during the task, which the preview names.
+    (tier2Changed ? `\n\ntier2: ${tier2Changed.atStart.join(",")} -> ${tier2Changed.now.join(",")}` : "");
   const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
   const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
 
@@ -388,9 +401,20 @@ export function createPr(
       ...(decisions.length > 0 ? { decisions } : {}),
       ...(queued.length > 0 ? { queued } : {}),
       ...(answered.length > 0 ? { answered } : {}),
+      ...(tier2Changed ? { tier2Changed } : {}),
     };
     const warnings = [
       ...(scanWarning ? [scanWarning] : []),
+      ...(tier2Changed
+        ? [
+            `WARNING: risk.tier2 changed during this task, from "${tier2Changed.atStart.join(", ")}" to "${tier2Changed.now.join(", ")}"; the gate held it to both.`,
+          ]
+        : []),
+      ...(forgeSaid
+        ? []
+        : [
+            "WARNING: the forge could not list the files this pull request changes; the Risk section is an estimate, and every lens was needed.",
+          ]),
       ...(review && !review.ran
         ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
         : []),

@@ -20,8 +20,6 @@ function builtWith(t: T, file: string, worktree = false) {
   const c = cycle(t);
 
   c.config("risk.tier2", LATHE_TIER2);
-  // The forge's base, which the pull request's gate takes the tier from (S2-1).
-  c.mem.bases.main = { baseSha: git(c.repo, c.env, "rev-parse", "main"), behindBy: 0 };
   assert.equal(call(() => startTask(c.mem.hub, "6", c.repo, undefined, worktree)).code, 0);
 
   const cwd: string = worktree ? c.state().worktree : c.repo;
@@ -114,7 +112,7 @@ test("a docs-only change opens its pull request with no lens", (t) => {
   assert.match(preview.data.body, /\*\*Tier 0\*\*: documentation only/);
 });
 
-test("the gate takes the tier from the forge's base, not a local ref the agent can move (S2-1)", (t) => {
+test("the gate takes the tier from the files the forge has, not a local ref the agent can move (S2-1)", (t) => {
   const c = builtWith(t, "src/a.ts");
 
   c.commit("more.md", "more\n", "docs(forge): more");
@@ -142,7 +140,7 @@ test("a ref planted under the forge's base commit's name does not pick the files
 
   c.commit("more.md", "more\n", "docs(forge): more");
   c.judge();
-  git(c.repo, c.env, "update-ref", `refs/remotes/origin/${c.mem.bases.main!.baseSha}`, "HEAD~1");
+  git(c.repo, c.env, "update-ref", `refs/remotes/origin/${git(c.repo, c.env, "rev-parse", "main")}`, "HEAD~1");
   c.push();
   assert.match(c.pr().error ?? "", /no code review/);
 });
@@ -152,7 +150,7 @@ test("a replace ref standing in for the forge's base commit does not pick the fi
 
   c.commit("more.md", "more\n", "docs(forge): more");
   c.judge();
-  git(c.repo, c.env, "replace", c.mem.bases.main!.baseSha, "HEAD~1");
+  git(c.repo, c.env, "replace", git(c.repo, c.env, "rev-parse", "main"), "HEAD~1");
   c.push();
   assert.match(c.pr().error ?? "", /no code review/);
 });
@@ -170,20 +168,49 @@ test("a graft that makes the forge's base descend from the code commit does not 
   const grafts = join(c.repo, ".git", "info", "grafts");
 
   mkdirSync(dirname(grafts), { recursive: true });
-  writeFileSync(grafts, `${c.mem.bases.main!.baseSha} ${code}\n`);
+  writeFileSync(grafts, `${git(c.repo, c.env, "rev-parse", "main")} ${code}\n`);
   assert.match(c.pr().error ?? "", /no code review/);
 });
 
 test("when the forge cannot say its base, every lens is needed", (t) => {
   const c = builtWith(t, "docs/guide.md");
 
-  delete c.mem.bases.main;
+  c.mem.forgeFiles.of = undefined;
   c.push();
   assert.match(c.pr().error ?? "", /no code review/);
 
   c.review("code");
   c.review("security");
-  assert.ok(c.pr().data?.hash);
+
+  const preview = c.pr();
+
+  assert.ok(preview.data?.hash);
+  assert.match(preview.data.warning, /the forge could not list the files/);
+});
+
+test("risk.tier2 is frozen when the task starts: cleared mid-task, it still asks for the security lens, and the preview says so", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  assert.deepEqual(c.state().tier2, LATHE_TIER2.split(", "), "kept in the task's state");
+
+  c.config("risk.tier2", "");
+  assert.deepEqual(c.plan().data.lenses, ["code", "security"], "the estimate holds it too");
+  c.review("code");
+  c.push();
+  assert.match(c.pr().error ?? "", /no security review/);
+
+  c.review("security");
+
+  const preview = c.pr();
+
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+  assert.deepEqual(preview.data.tier2Changed, { atStart: LATHE_TIER2.split(", "), now: [] });
+  assert.match(preview.data.warning, /risk\.tier2 changed during this task/);
+  assert.match(preview.data.body, /\*\*Tier 2\*\*/);
+
+  // Set back as it was, nothing is said.
+  c.config("risk.tier2", LATHE_TIER2);
+  assert.equal(c.pr().data.tier2Changed, undefined);
 });
 
 test("tier 1 needs the code lens and not the security one", (t) => {

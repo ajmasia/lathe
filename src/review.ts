@@ -5,7 +5,7 @@ import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
 import { checkoutOf, diffOf, hashOf, quoteProblem, repoPath, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
-import { changedFiles, riskOf, sensitiveOf } from "./risk.ts";
+import { changedFiles, heldTier2, riskOf } from "./risk.ts";
 import { answerObject, reason } from "./subagent.ts";
 import { appendEvent, moveTask, readState, writeState, type TaskState } from "./task.ts";
 
@@ -22,12 +22,20 @@ export const isLens = (s: string): s is Lens => (LENSES as readonly string[]).in
  */
 export const TIER_LENSES: Record<0 | 1 | 2, readonly Lens[]> = { 0: [], 1: ["code"], 2: ["code", "security"] };
 
-/** A change's tier, why, and the lenses it asks for, from the files the branch changes against `bases` (as the Risk section). */
-export function tierOf(checkout: string, ...bases: string[]): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[] } {
-  const { tier, why } = riskOf(changedFiles(checkout, ...bases), sensitiveOf(checkout));
+/**
+ * The tier a task's change estimates from this checkout's history, why, and the lenses it asks for, under the
+ * sensitive paths the task is held to. Only an estimate to guide the build: `lth pr create` takes the tier from
+ * the files the forge says the pull request changes.
+ */
+export function tierOf(checkout: string, task: TaskState): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[] } {
+  const { tier, why } = riskOf(changedFiles(checkout, task.base), heldTier2(task, checkout).globs);
 
   return { tier, why, lenses: TIER_LENSES[tier] };
 }
+
+/** What `lth review` and `lth work report` say of their tier: it guides the build, the pull request's gate decides. */
+export const ESTIMATE =
+  "an estimate from this checkout's history, to guide the build: lth pr create takes the tier from the files the forge says the pull request changes";
 
 /** How each lens a tier asks for is said in a hint: the commands, or that none is needed. */
 export const lensCommands = (issue: string, lenses: readonly Lens[]) =>
@@ -194,7 +202,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string): Result
   const checkout = checkoutOf(cwd, task, "lth review");
   const head = git(checkout, "rev-parse", "HEAD").out;
   const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
-  const { tier, why, lenses } = tierOf(checkout, task.base);
+  const { tier, why, lenses } = tierOf(checkout, task);
 
   const standing = (lens: Lens) => {
     const sealed = readReview(dir, lens);
@@ -213,6 +221,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string): Result
   return done({
     tier,
     why,
+    estimate: ESTIMATE,
     lenses,
     reviews,
     head,

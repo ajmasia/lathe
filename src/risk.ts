@@ -56,6 +56,22 @@ export function sensitiveOf(cwd: string): string[] {
 }
 
 /**
+ * The sensitive paths a task is held to (#137): those set when it started and those set now, the stricter
+ * union of both; and both, when they differ. A task started before lathe kept them is held to the current ones.
+ */
+export function heldTier2(task: { tier2?: string[] }, cwd: string): { globs: string[]; changed?: { atStart: string[]; now: string[] } } {
+  const now = sensitiveOf(cwd);
+  const atStart = task.tier2;
+
+  if (!atStart) return { globs: now };
+
+  const globs = [...new Set([...atStart, ...now])];
+  const same = atStart.length === now.length && atStart.every((g) => now.includes(g));
+
+  return same ? { globs } : { globs, changed: { atStart, now } };
+}
+
+/**
  * The files the branch changes against the pull request's base (where it left it), as the pull request
  * will show them. A base not fetched here (one the forge named) falls back to the next one given: the
  * branch the task started from. A rename counts as both its names, so moving a file out of a sensitive path shows.
@@ -65,14 +81,6 @@ export function changedFiles(cwd: string, ...bases: string[]): string[] {
 
   if (!from) throw new LthError(`the base ${bases[0]} is not here`, "fetch it, then preview again");
 
-  return changedFilesSince(cwd, from);
-}
-
-/**
- * The files the branch changes since where it left `from`, taken as given: a commit's full id names that commit,
- * whatever ref a checkout holds (S4-1).
- */
-export function changedFilesSince(cwd: string, from: string): string[] {
   const point = git(cwd, "merge-base", "HEAD", from);
 
   // No common commit (a shallow clone, unrelated histories): the list would be empty and say nothing.
