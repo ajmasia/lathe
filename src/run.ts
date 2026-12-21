@@ -20,6 +20,8 @@ interface Child {
   waitsFor?: string[];
   /** The blocked child that stops it, itself or one it depends on, and why. */
   stopped?: { by: string; why: string };
+  /** Written by someone other than the user: the spec is not its agreement, and it is grilled as any issue. */
+  byOthers?: true;
 }
 
 /** A task already started and not yet handed to review: the one child the session is on. */
@@ -39,7 +41,20 @@ function ordered(ids: string[], blockersOf: Map<string, string[]>): string[] {
       .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
 
     if (ready.length === 0) {
-      const cycle = [...left].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)).map((id) => `#${id}`);
+      // Only the children on the cycle: those that just depend on it are taken away, as nothing left needs them.
+      const on = new Set(left);
+
+      for (let dropped = true; dropped;) {
+        dropped = false;
+
+        for (const id of on)
+          if (![...on].some((other) => blockersOf.get(other)!.includes(id))) {
+            on.delete(id);
+            dropped = true;
+          }
+      }
+
+      const cycle = [...on].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)).map((id) => `#${id}`);
 
       throw new LthError(
         `the children block each other in a cycle: ${cycle.join(", ")}`,
@@ -62,8 +77,11 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
   if (kids.length === 0) throw new LthError(`issue ${parent} has no children`, "split it first, with the lth-split skill", 3);
 
   const issues = new Map(kids.map((id) => [id, tracker.fetchIssue(id)]));
-  const open = kids.filter((id) => issues.get(id)!.state === "open");
-  const closed = kids.filter((id) => !open.includes(id));
+  const tasks = new Map(kids.map((id) => [id, readState(taskDir(repoId, id))]));
+  // Merged: its issue is closed, or its task is done (a pull request merged onto a stacked branch leaves the issue open).
+  const open = kids.filter((id) => issues.get(id)!.state === "open" && tasks.get(id)?.state !== "done");
+  const merged = kids.filter((id) => !open.includes(id));
+  const viewer = tracker.viewer();
   const vague = open.filter((id) => criteriaOf(issues.get(id)!.body).length === 0);
 
   if (vague.length > 0)
@@ -97,7 +115,7 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
   const plan = new Map<string, Child>();
 
   for (const id of order) {
-    const task = readState(taskDir(repoId, id));
+    const task = tasks.get(id);
     const on = siblingsOf.get(id)!.sort((a, b) => order.indexOf(a) - order.indexOf(b));
     const below = on.at(-1);
     const child: Child = {
@@ -107,6 +125,8 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
       branch: task?.branch ?? null,
       stacksOn: below === undefined ? null : { issue: below, branch: plan.get(below)!.branch },
     };
+
+    if (issues.get(id)!.author !== viewer) child.byOthers = true;
 
     // The stack under it: what it goes on, and what that goes on, down to the base.
     const stack = new Set<string>();
@@ -136,7 +156,7 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
   }
 
   const children = order.map((id) => plan.get(id)!);
-  const answer = { parent, base, children, closed };
+  const answer = { parent, base, children, merged };
 
   return done(next ? { ...answer, ...nextOf(children, siblingsOf) } : answer);
 }
@@ -150,9 +170,6 @@ function nextOf(children: Child[], siblingsOf: Map<string, string[]>) {
   const byId = new Map(children.map((c) => [c.id, c]));
   const fresh = children.filter((c) => c.task === null);
 
-  if (fresh.length === 0)
-    return { next: null, stop: { reason: "none-left", detail: "every open child is started: wait for their pull requests to be merged" } };
-
   const ready = fresh.find(
     (c) =>
       c.stopped === undefined &&
@@ -163,23 +180,36 @@ function nextOf(children: Child[], siblingsOf: Map<string, string[]>) {
   if (ready) {
     const after = ready.stacksOn?.issue ?? null;
 
-    return { next: { issue: ready.id, after, command: `lth work start ${ready.id}${after === null ? "" : ` --after ${after}`}` } };
+    return {
+      next: {
+        issue: ready.id,
+        after,
+        command: `lth work start ${ready.id}${after === null ? "" : ` --after ${after}`}`,
+        ...(ready.byOthers ? { byOthers: true } : {}),
+      },
+    };
   }
 
-  const stopped = children.filter((c) => c.stopped !== undefined).map((c) => c.id);
+  // Stopped: a child that still needs the user (its own task blocked, or not started), not one already in review.
+  const stopped = children.filter((c) => c.stopped !== undefined && (c.task === null || c.task === "blocked")).map((c) => c.id);
+  const waiting = fresh.filter((c) => c.stopped === undefined).map((c) => c.id);
 
   if (stopped.length > 0)
     return {
       next: null,
-      stop: { reason: "stopped", issues: stopped, detail: "every child left is stopped by a blocked one: solve what blocks it" },
+      stop: {
+        reason: "stopped",
+        issues: stopped,
+        ...(waiting.length > 0 ? { waiting } : {}),
+        detail: "a blocked child stops the ones that depend on it: solve what blocks it",
+      },
     };
 
-  return {
-    next: null,
-    stop: {
-      reason: "waiting",
-      issues: fresh.map((c) => c.id),
-      detail: "every child left waits for a blocker to be merged or reach review",
-    },
-  };
+  if (waiting.length > 0)
+    return {
+      next: null,
+      stop: { reason: "waiting", issues: waiting, detail: "every child left waits for a blocker to be merged or reach review" },
+    };
+
+  return { next: null, stop: { reason: "none-left", detail: "every open child is started: wait for their pull requests to be merged" } };
 }

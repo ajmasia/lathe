@@ -81,8 +81,10 @@ each with the branch it stacks on and its task's state.
    (a blocked child stops every one that depends on it: bring the user what blocks it), `waiting` or
    `none-left` (the user merges; tell them which pull requests wait).
 2. Tell the user which child starts, and run its command. Refused because an open task shares an
-   area: when that task is the parent or the child it stacks on, add `--apart`; otherwise tell the user.
-3. The spec is its agreement: no new round of questions. Run the light pass,
+   area: when that task is only the parent, which is never built, add `--apart`; any other (the child
+   it stacks on too) is the user's to decide, as the orchestrate skill says.
+3. The spec is its agreement: no new round of questions, unless `--next` marks the child `byOthers`
+   (someone else wrote it): then grill it as any issue (grill skill). Run the light pass,
    `lth judge criteria <child>`; only a vague criterion or a doubt that blocks goes to the user, as the
    grill skill says.
    Then `lth work move <child> aligned`.

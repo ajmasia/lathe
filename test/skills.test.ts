@@ -115,6 +115,9 @@ test("the split skill runs a split feature child by child, stacked, with the spe
   );
   assert.match(run, /The spec is its agreement: no new round of questions/);
   assert.match(run, /`\[queue\]`/);
+  // A child by someone else is grilled; --apart is added alone only for the parent (S1-1, S1-2).
+  assert.match(run, /marks the child `byOthers`[\s\S]*grill it as any issue/);
+  assert.match(run, /only the parent, which is never built, add `--apart`/);
 
   for (const reason of ["in-flight", "stopped", "waiting", "none-left"]) assert.match(run, new RegExp(`\`${reason}\``));
 

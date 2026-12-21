@@ -80,7 +80,7 @@ test("a closed child is left out of the plan and counts as merged for the ones i
   const r = plan();
 
   assert.deepEqual(ids(r.data.children), ["22"]);
-  assert.deepEqual(r.data.closed, ["21"]);
+  assert.deepEqual(r.data.merged, ["21"]);
   assert.equal(r.data.children[0].stacksOn, null);
 });
 
@@ -102,6 +102,16 @@ test("the plan refuses a parent with no children, a cycle among them and an open
       ["23", "21"],
     ],
   });
+  const withTail = setup(t, {
+    links: [
+      ["21", "22"],
+      ["22", "21"],
+      ["24", "21"],
+    ],
+  }).plan();
+
+  assert.match(withTail.error!, /cycle: #21, #22$/, "a child that only depends on the cycle is not named (C1-5)");
+
   const c = cycle.plan();
 
   assert.equal(c.code, 3);
@@ -191,7 +201,23 @@ test("--next names the next child and its start command, stacked on its blocker 
 
   const merged = setup(t, { links: [["22", "21"]], tasks: { "21": "done" } });
 
-  assert.equal(merged.plan(true).data.next.issue, "22", "a done task whose issue is still open is merged, not in flight");
+  assert.deepEqual(
+    merged.plan(true).data.next,
+    { issue: "22", after: null, command: "lth work start 22" },
+    "a done task whose issue is still open is merged: the next starts from the base (C1-1)",
+  );
+  assert.deepEqual(merged.plan().data.merged, ["21"]);
+
+  // Two blockers apart, one merged: no more waiting, it stacks on the other (C1-2).
+  const one = setup(t, {
+    links: [
+      ["23", "21"],
+      ["23", "22"],
+    ],
+    tasks: { "21": "done", "22": "in_review" },
+  }).plan(true);
+
+  assert.deepEqual(one.data.next, { issue: "23", after: "22", command: "lth work start 23 --after 22" });
 });
 
 test("--next says why the run stops: a child in flight, every remaining child stopped, or none left", (t) => {
@@ -223,6 +249,33 @@ test("--next says why the run stops: a child in flight, every remaining child st
   assert.equal(waiting.data.stop.reason, "waiting");
   assert.deepEqual(waiting.data.stop.issues, ["23"]);
 
+  // The only child left started and blocked: stopped, not none left (C1-3).
+  const blockedLast = setup(t, { issues: [{ ...child("20"), title: "Parent" }, child("21")], tasks: { "21": "blocked" } }).plan(true);
+
+  assert.equal(blockedLast.data.stop.reason, "stopped");
+  assert.deepEqual(blockedLast.data.stop.issues, ["21"]);
+
+  // A stopped child already in review needs nothing: the others only wait (C1-4).
+  const reviewOnly = setup(t, {
+    issues: [
+      { ...child("20"), title: "Parent" },
+      child("21"),
+      child("22"),
+      child("23"),
+      child("24"),
+      { ...child("40"), title: "Elsewhere" },
+    ],
+    links: [
+      ["21", "40"],
+      ["24", "22"],
+      ["24", "23"],
+    ],
+    tasks: { "21": "in_review", "22": "in_review", "23": "in_review" },
+  }).plan(true);
+
+  assert.equal(reviewOnly.data.stop.reason, "waiting");
+  assert.deepEqual(reviewOnly.data.stop.issues, ["24"]);
+
   const over = setup(t, {
     issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22", "closed")],
     tasks: { "21": "in_review" },
@@ -230,4 +283,13 @@ test("--next says why the run stops: a child in flight, every remaining child st
 
   assert.equal(over.data.next, null);
   assert.equal(over.data.stop.reason, "none-left");
+});
+
+test("a child written by someone other than the user is marked, and --next says so", (t) => {
+  const { plan } = setup(t, { issues: [{ ...child("20"), title: "Parent" }, { ...child("21"), author: "someone-else" }, child("22")] });
+  const r = plan(true);
+
+  assert.equal(r.data.children[0].byOthers, true);
+  assert.equal(r.data.children[1].byOthers, undefined);
+  assert.deepEqual(r.data.next, { issue: "21", after: null, command: "lth work start 21", byOthers: true });
 });
