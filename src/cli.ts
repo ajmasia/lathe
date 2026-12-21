@@ -12,6 +12,7 @@ import { act, done, emit, fail, LthError, type Result } from "./output.ts";
 import { repoConfigFile, repoStateDir } from "./paths.ts";
 import { assignIssue, editIssue, labelIssue, listIssues, screenedIssue, testAdapter } from "./publish.ts";
 import { blockIssue, parentIssue, relationsOf } from "./blockers.ts";
+import { runPlan } from "./run.ts";
 import { commentFrom, issueCreateFrom } from "./publications.ts";
 import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { detect } from "./setup.ts";
@@ -339,6 +340,21 @@ const commands: Command[] = [
       }
 
       return done(board(options.flags.local ? undefined : forgeFor(cwd), id, options.flags.local ? undefined : () => trackerFor(cwd)));
+    },
+  },
+  {
+    name: "run",
+    usage: "lth run <parent> [--next]",
+    summary:
+      "a split feature's plan, reading only (ADR 0020, way 2): its parent's open children in dependency order, each with the branch it stacks on (the child that blocks it, or the base) and its task's state, and which are stopped by a blocked child; --next names the child to start next and its lth work start command, or why the run stops",
+    flags: ["next"],
+    positional: 1,
+    run: ([parent], options) => {
+      if (parent === undefined) return fail("give the parent issue", "lth run <parent> [--next]");
+
+      const cwd = process.cwd();
+
+      return runPlan(trackerFor(cwd), repoIdentity(cwd).id, parent, gitFacts(cwd).base, options.flags.next === true);
     },
   },
   {

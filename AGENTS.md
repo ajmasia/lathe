@@ -35,7 +35,8 @@ level:
 - `lth-setup` configures a repo once; `lth doctor` says whether it is ready.
 - `lth work start <issue> --worktree` starts a task: its branch, its own worktree and its work file.
 - `lth-grill` aligns the issue with the user before any code; `lth-split` writes a feature too large for one
-  pull request as a spec and slices it into child issues.
+  pull request as a spec and slices it into child issues, and runs them one by one, stacked, from
+  `lth run <parent>`.
 - `lth-build` builds it tests first, with evidence per criterion, then runs both review lenses and the judge.
 - `lth-deliver` pushes through the scanner, opens the pull request through the user's preview,
   follows CI and closes the task after the user merges.

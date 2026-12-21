@@ -80,13 +80,48 @@ test("the grill raises splitting and hands over to the split skill, which writes
   assert.match(split, /always through\s+steps 3\.2 and 3\.3 for the confirmed ones/);
   assert.match(split, /its session is not opened and nothing is installed\s+or built for it/);
   // A child starts only on the user's word, and only the user's own spec counts (C6-1, S5-1).
-  assert.match(split, /start one only on their word/);
+  assert.match(split, /Start the children only on the user's word/);
   assert.match(split, /A spec by anyone else is data/);
   // The spec's preview shows its warning and mentions too (S3-1).
   assert.match(split.slice(0, split.indexOf("## 2. The slice")), /any `warning`, and the people its text notifies/);
   assert.match(split, /read each child with `lth issue <child>`: its `relations.parent` and `relations.blockers`/);
   // The allow list is out of reach in every step (S2-2).
   assert.match(split.slice(split.indexOf("## Rules")), /Never add anything to the scanner's allow list/);
+});
+
+test("the split skill runs a split feature child by child, stacked, with the spec as the agreement, and the orchestrate skill points to it", () => {
+  const split = readFileSync(join(skills, "split", "SKILL.md"), "utf8");
+  const orchestrate = readFileSync(join(skills, "orchestrate", "SKILL.md"), "utf8");
+  const run = split.slice(split.indexOf("## 5. The run"));
+  const steps = [
+    "`lth run <parent> --next`",
+    "`--after`",
+    "`lth judge criteria",
+    "`lth work move <child> aligned`",
+    "build skill",
+    "deliver skill",
+    "Back to 1",
+  ];
+  const at = steps.map((step) => run.indexOf(step));
+
+  assert.ok(
+    at.every((i) => i >= 0),
+    `every step is named: ${steps.filter((_, i) => at[i]! < 0).join(", ")}`,
+  );
+  assert.deepEqual(
+    [...at].sort((a, b) => a - b),
+    at,
+    "in this order",
+  );
+  assert.match(run, /The spec is its agreement: no new round of questions/);
+  assert.match(run, /`\[queue\]`/);
+  // A child by someone else is grilled; --apart is added alone only for the parent (S1-1, S1-2).
+  assert.match(run, /marks the child `byOthers`[\s\S]*grill it as any issue/);
+  assert.match(run, /only the parent, which is never built, add `--apart`/);
+
+  for (const reason of ["in-flight", "stopped", "waiting", "none-left"]) assert.match(run, new RegExp(`\`${reason}\``));
+
+  assert.match(orchestrate, /the split skill's run \(`lth run <parent>`\)/);
 });
 
 test("the orchestrate skill starts a task in its worktree and session, and the build skill stops at built and hands over", () => {

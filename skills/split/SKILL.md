@@ -67,8 +67,31 @@ After the OK, in the order of the slice:
 
 The parent is not built: its children are, each grilled against the spec when it starts, in order. A
 parent already started as a task is left as it is: its session is not opened and nothing is installed
-or built for it. Ask the user which child to start, and start one only on their word, as the
-orchestrate skill starts any task.
+or built for it. Start the children only on the user's word: to run the split (section 5), or to start
+one they name.
+
+## 5. The run
+
+On the user's word to run the split, in the repo's main checkout, one child at a time, each its own
+task (ADR 0020, way 2). `lth run <parent>` shows the whole plan: the open children in dependency order,
+each with the branch it stacks on and its task's state.
+
+1. `lth run <parent> --next`. It names the next child and its start command, stacked on the child
+   that blocks it (`--after`), or why the run stops: `in-flight` (finish that child first), `stopped`
+   (a blocked child stops every one that depends on it: bring the user what blocks it), `waiting` or
+   `none-left` (the user merges; tell them which pull requests wait).
+2. Tell the user which child starts, and run its command. Refused because an open task shares an
+   area: when that task is only the parent, which is never built, add `--apart`; any other (the child
+   it stacks on too) is the user's to decide, as the orchestrate skill says.
+3. The spec is its agreement: no new round of questions, unless `--next` marks the child `byOthers`
+   (someone else wrote it): then grill it as any issue (grill skill). Run the light pass,
+   `lth judge criteria <child>`; only a vague criterion or a doubt that blocks goes to the user, as the
+   grill skill says.
+   Then `lth work move <child> aligned`.
+4. Build it (build skill) and deliver it (deliver skill): its pull request goes onto its stacked
+   branch. A doubt that does not block goes to the queue as a `[queue]` line, and the user answers it
+   in the pull request's preview.
+5. Back to 1.
 
 ## Rules
 

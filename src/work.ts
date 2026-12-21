@@ -23,6 +23,7 @@ import {
   taskDir,
   taskFiles,
   taskOfBranch,
+  mergedTask,
   workTemplate,
   writeState,
 } from "./task.ts";
@@ -91,14 +92,24 @@ function openBlockers(
   after: string | undefined,
 ): { blockers: { id: string; branch: string | null }[]; warning?: string } {
   try {
+    // Stacked on `after`, the task holds its whole stack: `after`, what it goes on, down to the base.
+    const stack = new Set<string>();
+
+    for (let at = after; at !== undefined && !stack.has(at);) {
+      stack.add(at);
+
+      const base = readState(taskDir(repoId, at))?.base;
+
+      at = base === undefined ? undefined : taskOfBranch(repoId, base);
+    }
+
+    // A blocker whose task is merged (done through lth work close) is merged, though its issue may stay open.
     const blockers = tracker
       .relations(issue)
-      .blockers.filter((b) => b.state === "open" && b.id !== after)
-      .map((b) => {
-        const task = readState(taskDir(repoId, b.id));
-
-        return { id: b.id, branch: task && task.state !== "done" ? task.branch : null };
-      });
+      .blockers.filter((b) => b.state === "open" && !stack.has(b.id))
+      .map((b) => ({ id: b.id, task: readState(taskDir(repoId, b.id)) }))
+      .filter((b) => !mergedTask(taskDir(repoId, b.id)))
+      .map((b) => ({ id: b.id, branch: b.task ? b.task.branch : null }));
 
     return { blockers };
   } catch (e) {
