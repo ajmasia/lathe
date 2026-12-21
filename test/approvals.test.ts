@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { approvals, approvalsSetProblem } from "../src/approvals.ts";
-import { closeTask } from "../src/deliver.ts";
+import { closeTask } from "../src/deliver-close.ts";
 import { readiness } from "../src/doctor.ts";
 import type { Tracker } from "../src/contract.ts";
 import { ask, call, cycle, issueOf, useHome } from "./harness.ts";

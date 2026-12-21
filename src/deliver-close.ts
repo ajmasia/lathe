@@ -1,6 +1,16 @@
 import type { Forge, Tracker } from "./contract.ts";
-import { quoted } from "./publish.ts";
-import { appendEvent, droppedTask, mergedTask, taskDir, tasksOn, writeState, type TaskState } from "./task.ts";
+import { quoted, publishComment, readBody } from "./publish.ts";
+import { appendEvent, droppedTask, mergedTask, taskDir, tasksOn, writeState, type TaskState, toDone } from "./task.ts";
+import { approvals } from "./approvals.ts";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ownCommits } from "./git.ts";
+import { repoIdentity } from "./identity.ts";
+import { queuedRefusal } from "./decisions.ts";
+import { writeNote } from "./vault.ts";
+import { act, done, type Result } from "./output.ts";
+import type { Ask } from "./subagent.ts";
+import { advance, currentTask, eventsOf } from "./deliver-push.ts";
 
 /**
  * What closing a task does beyond its own issue: the pull requests stacked on it retargeted (#161), and a
@@ -104,4 +114,173 @@ export function droppedOf(repoId: string, children: string[]): { dropped?: strin
 /** The children whose issue is still open and whose pull request lth work close has not seen merged. */
 export function notMerged(tracker: Tracker, repoId: string, children: string[]): string[] {
   return children.filter((c) => tracker.fetchIssue(c).state === "open" && !mergedTask(taskDir(repoId, c)));
+}
+
+/** Whether the task's log already holds an event with these fields. */
+export function logged(dir: string, match: Record<string, unknown>): boolean {
+  return eventsOf(dir).some((e) => Object.entries(match).every(([k, v]) => e[k] === v));
+}
+
+/** The closing note with the pull request's link, written in the task's folder; the link is added only when missing. */
+function withPrLink(dir: string, file: string | undefined, url: string): string {
+  const text = file ? readBody(file, "the summary") : "";
+  const note = text.includes(url) ? text : `${text.trimEnd()}${text.trim() === "" ? "" : "\n\n"}Pull request: ${url}\n`;
+  const out = join(dir, "closing-note.md");
+
+  writeFileSync(out, note, { mode: 0o600 });
+
+  return out;
+}
+
+/**
+ * `lth work close <issue> [--summary-file <f>] [--approve <hash>]`: after the user merged the pull
+ * request, the summary posted through the preview, the issue closed if still open, its status cleared
+ * and the task done. Running it again does nothing twice and says what it found.
+ */
+export function closeTask(
+  forge: Forge,
+  tracker: Tracker,
+  issue: string,
+  opts: { file?: string; approve?: string },
+  cwd: string,
+  home: string,
+  ask: Ask,
+): Result {
+  const { dir, task } = currentTask(cwd, issue);
+  const pr = forge.pullRequest(task.branch);
+  // A split parent has no pull request of its own: it closes once every child is merged (#165).
+  const children = pr ? [] : childrenOf(tracker, issue);
+  const left = children.length > 0 ? notMerged(tracker, repoIdentity(cwd).id, children) : [];
+  const open = queuedRefusal(dir, issue, pr?.state === "merged" || (children.length > 0 && left.length === 0));
+
+  if (open) return open;
+
+  if (children.length > 0) {
+    // A parent is never built: a branch with commits of its own is a task's work, closed only through its pull request.
+    const own = ownCommits(cwd, task.branch, task.base);
+
+    if (own === undefined || own > 0)
+      return act(
+        `task ${issue} has ${own === undefined ? "a branch whose base is gone" : `${own} commit(s) of its own`}: it is closed through its pull request, not as a split parent`,
+        `open its pull request (lth pr create ${quoted(issue)}), or drop the task: lth work drop ${quoted(issue)} --reason <why>`,
+      );
+
+    if (left.length > 0)
+      return act(
+        `${left.map((c) => `#${c}`).join(", ")} of ${issue}'s children ${left.length === 1 ? "is" : "are"} not merged yet`,
+        `close the parent once every child is merged: lth run ${issue} --next says what is left`,
+        { open: left },
+      );
+
+    // No merge stands for the user's consent here: the summary's preview does, so it is not optional.
+    if (!opts.file)
+      return act(
+        `closing the split parent ${issue} needs its summary`,
+        `lth work close ${quoted(issue)} --summary-file <file>: it is previewed first`,
+      );
+  } else if (!pr || pr.state !== "merged") {
+    return act(
+      `the pull request of ${task.branch} is ${pr ? pr.state : "not opened"}, not merged`,
+      "close a task after the user merges its pull request",
+    );
+  }
+
+  let summary: "posted" | "already" | "none" = "none";
+  let summaryUrl: string | undefined;
+  let policy = false;
+  // A tracker apart from the forge knows nothing of the pull request: the closing note links it.
+  const file = !pr || tracker.name === forge.name || tracker.readOnly ? opts.file : withPrLink(dir, opts.file, pr.url);
+
+  if (file) {
+    const preview = publishComment(tracker, issue, file, undefined, cwd, home, ask);
+    const hash = (preview.data as { hash?: string } | undefined)?.hash;
+    const again = `lth work close ${quoted(issue)}${opts.file ? ` --summary-file ${quoted(opts.file)}` : ""}`;
+
+    if (!hash) return preview;
+
+    if (logged(dir, { event: "summary-posted", hash })) summary = "already";
+    else {
+      // ADR 0023: with policy, a clean preview of a merged pull request's summary is its own approval, once per task.
+      policy =
+        pr !== undefined &&
+        opts.approve === undefined &&
+        approvals(cwd) === "policy" &&
+        cleanPreview(preview.data) &&
+        !logged(dir, { event: "summary-posted" });
+
+      if (opts.approve === undefined && !policy) return { ...preview, hint: `after the user's OK: ${again} --approve ${hash}` };
+
+      const posted = publishComment(tracker, issue, file, policy ? hash : opts.approve, cwd, home, ask);
+
+      if (posted.code !== 0) return { ...posted, hint: `preview it again: ${again}` };
+
+      summaryUrl = (posted.data as { url?: string } | undefined)?.url;
+      appendEvent(dir, { event: "summary-posted", hash, ...(policy ? { policy: true, url: summaryUrl } : {}) });
+      summary = "posted";
+    }
+  }
+
+  // A tracker that says it is read-only is never written to: the user closes the issue by hand.
+  const closed = tracker.readOnly ? `not closed: ${tracker.name} is read-only, close it by hand` : tracker.closeIssue(issue);
+  let status = tracker.readOnly ? "not cleared: read-only tracker" : "cleared";
+
+  if (!tracker.readOnly) {
+    try {
+      tracker.setStatus(issue, "");
+    } catch (e) {
+      status = `not cleared (${e instanceof Error ? e.message : String(e)})`;
+    }
+  }
+
+  const wasDone = task.state === "done";
+  // A pull request opened or merged outside lth is the task's too: the task goes through review to done.
+  // A split parent goes to done from wherever it is: it is never built, its children were.
+  const final = wasDone
+    ? task
+    : !pr
+      ? toDone(dir, task)
+      : !["built", "delivering", "in_review"].includes(task.state)
+        ? task
+        : advance(dir, task, ["built", "delivering", "in_review", "done"]);
+
+  appendEvent(dir, { event: "closed", issue: closed, summary, status, ...(pr ? {} : { parent: true, children }) });
+
+  const stacked = pr ? restack(forge, repoIdentity(cwd).id, { branch: task.branch, base: pr.base, headSha: pr.headSha }) : [];
+
+  // What was learned outlives the task: its note in the vault, when the repo has one.
+  // Only once the task is done: a note written earlier would hold an unfinished task, and never be written again.
+  const note =
+    final.state === "done" ? writeNote(dir, final, cwd, home, pr?.url ?? task.url) : { note: "not written: the task is not done" };
+
+  if ("written" in note && note.written) appendEvent(dir, { event: "note-written", note: note.note });
+
+  return done({
+    issue: closed,
+    summary,
+    status,
+    stacked,
+    note,
+    task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
+    pr: pr ?? null,
+    ...(pr ? {} : { children, ...droppedOf(repoIdentity(cwd).id, children) }),
+    ...(summaryUrl ? { summaryUrl } : {}),
+    ...(policy ? { byPolicy: true, told: "posted by the approval policy (ADR 0023) without a preview: tell the user what it posted" } : {}),
+  });
+}
+
+/**
+ * Whether a comment's preview leaves nothing for the user to weigh: no warning (a scanner or a second review that
+ * did not run), no second review finding, and nobody it would notify.
+ */
+function cleanPreview(data: unknown): boolean {
+  const preview = (data ?? {}) as {
+    warning?: string;
+    review?: { ran: boolean; findings?: string[] };
+    notifies?: unknown;
+    mentionedInText?: unknown;
+  };
+
+  if (preview.warning || preview.notifies || preview.mentionedInText) return false;
+
+  return !preview.review || (preview.review.ran && (preview.review.findings ?? []).length === 0);
 }

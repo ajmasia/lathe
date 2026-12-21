@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "./helpers.ts";
 import { cycle, prBody } from "./harness.ts";
-import { shapeProblems } from "../src/deliver.ts";
+import { shapeProblems } from "../src/deliver-pr.ts";
 import { BRANCH, RISK, byHand, ciFix, inReview, stackedPreview } from "./harness-deliver.ts";
 
 test("lth pr create previews the exact title, description and branch, then opens only that, assigned, and the task is in review", (t) => {

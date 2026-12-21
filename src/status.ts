@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
-import { ciState } from "./deliver.ts";
+import { ciState } from "./deliver-ci.ts";
 import { taskDecisions } from "./decisions.ts";
 import { taskFiles, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
