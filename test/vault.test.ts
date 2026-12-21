@@ -428,6 +428,12 @@ test("a retro is never added to a note reached through a linked folder outside t
   // On a first close, a new note is not written through a linked category either.
   rmSync(note);
 
+  const first = c.close(opts);
+
+  assert.equal(first.code, 3);
+  assert.equal(first.data, undefined, "a retro the new note could not take is refused before its preview");
+  assert.match(first.error ?? "", /link/);
+
   const r = c.close({ file: opts.file, approve: c.close({ file: opts.file }).data.hash });
 
   assert.equal(r.data.note.note, "not written");

@@ -264,15 +264,30 @@ function retroProblemIn(project: string, note: string): string | undefined {
 }
 
 /**
- * Why a retro given at close could not reach the task's note, known before its preview; nothing when it can, or when
- * the repo has no vault (the close says there is no note).
+ * Why a retro given at close could not reach the task's note, known before its preview: the note already there cannot
+ * take it, or a new one could not be written where it goes. Nothing when it can, or when the repo has no vault (the
+ * close says there is no note).
  */
-export function retroProblem(cwd: string, issue: string): string | undefined {
+export function retroProblem(cwd: string, task: TaskState): string | undefined {
   try {
-    const project = vaultProject(cwd);
-    const found = project && isDir(project) ? findNote(project, issue) : undefined;
+    const settings = vault(cwd);
 
-    return project && found ? retroProblemIn(project, found) : undefined;
+    if ("problem" in settings) return settings.problem;
+
+    if (!("project" in settings)) return undefined;
+
+    const { project } = settings;
+
+    if (!isDir(join(project, ".."))) return `the vault folder ${join(project, "..")} does not exist`;
+
+    const found = isDir(project) ? findNote(project, task.issue) : undefined;
+
+    if (found) return retroProblemIn(project, found);
+
+    const folder = isDir(project) ? taskFolder(project, task.issue) : undefined;
+    const file = folder ? join(folder, "note.md") : notePath(project, task);
+
+    return isDir(project) && !within(project, file) ? `${join(file, "..")} leads outside the vault through a link` : undefined;
   } catch (e) {
     return `the vault could not be read: ${e instanceof Error ? e.message : String(e)}`;
   }
