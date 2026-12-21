@@ -12,7 +12,8 @@ import { git } from "./helpers.ts";
 type T = Parameters<typeof cycle>[0];
 
 /** lathe's own sensitive paths (#137): its code and skills keep the security lens. */
-const LATHE_TIER2 = "src/**, skills/**, bin/**, hooks/**, AGENTS.md, CLAUDE.md, .github/**";
+const LATHE_TIER2 =
+  "src/**, skills/**, bin/**, hooks/**, scripts/**, AGENTS.md, CLAUDE.md, .github/**, package.json, package-lock.json, *.config.*, tsconfig.json";
 
 /** Task 6 built with one commit of `file`, under lathe's `risk.tier2`, judged; `cwd` is where it was built. */
 function builtWith(t: T, file: string, worktree = false) {
@@ -54,6 +55,12 @@ test("lth review without a lens answers the tier, why and the lenses it asks for
     ["AGENTS.md", 2, ["code", "security"]],
     ["CLAUDE.md", 2, ["code", "security"]],
     [".github/workflows/ci.yml", 2, ["code", "security"]],
+    // Everything that runs is tier 2 (S4-2): only tests alone stay tier 1.
+    ["scripts/changelog.ts", 2, ["code", "security"]],
+    ["package.json", 2, ["code", "security"]],
+    ["package-lock.json", 2, ["code", "security"]],
+    ["eslint.config.js", 2, ["code", "security"]],
+    ["tsconfig.json", 2, ["code", "security"]],
   ] as const) {
     const c = builtWith(t, file);
     const r = c.plan();
