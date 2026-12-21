@@ -3,6 +3,7 @@
  * gh does, comments come in pages of 100, a missing login and a missing issue fail with gh's exit
  * codes and messages. Its state is a JSON file named by FAKE_GH_STATE; posted comments are added to it.
  */
+import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 
 interface State {
@@ -428,7 +429,9 @@ if (statusMatch) {
 const compareMatch = rest.length === 1 ? /^repos\/([^/]+\/[^/]+)\/compare\/([^/]+)\.\.\.([0-9a-f]+)$/.exec(rest[0]!) : null;
 
 if (compareMatch) {
-  const found = state.compares?.[`${compareMatch[1]}@${decodeURIComponent(compareMatch[2]!)}...${compareMatch[3]}`];
+  const found =
+    state.compares?.[`${compareMatch[1]}@${decodeURIComponent(compareMatch[2]!)}...${compareMatch[3]}`] ??
+    pushed(decodeURIComponent(compareMatch[2]!), compareMatch[3]!);
 
   if (!found) die(1, "gh: Not Found (HTTP 404)");
 
@@ -596,3 +599,34 @@ if (
 }
 
 die(1, `unknown call ${JSON.stringify(argv)} for fake gh`);
+
+/**
+ * A compare from what was pushed, as GitHub answers one, when FAKE_GH_BARE names the bare repo the tests push to:
+ * the base's last commit and the files from where the head left it; nothing when either is not there.
+ */
+function pushed(base: string, head: string): { sha: string; behindBy: number; files: { filename: string }[] } | undefined {
+  const bare = process.env.FAKE_GH_BARE;
+
+  if (!bare) return undefined;
+
+  const run = (...args: string[]) => {
+    const r = spawnSync("git", args, { cwd: bare, encoding: "utf8" });
+
+    return r.status === 0 ? r.stdout.trim() : undefined;
+  };
+
+  const sha = run("rev-parse", "--verify", "--quiet", `refs/heads/${base}`);
+  const point = sha && run("merge-base", sha, head);
+  const names = point && run("diff", "--name-only", "--no-renames", `${point}..${head}`);
+
+  if (!sha || names === undefined) return undefined;
+
+  return {
+    sha,
+    behindBy: 0,
+    files: names
+      .split("\n")
+      .filter(Boolean)
+      .map((filename) => ({ filename })),
+  };
+}

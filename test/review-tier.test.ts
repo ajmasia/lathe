@@ -220,11 +220,11 @@ test("with no forge answer a lens reads this checkout's base, sealed as an estim
   assert.match(c.sealed("review-code.json").base.from, /the forge could not say its base, so this diff is an estimate/);
   c.review("security");
   c.push();
-  assert.match(c.pr().error ?? "", /did not say where it starts/);
+  assert.match(c.pr().error ?? "", /did not say where this pull request starts/);
 
   // The forge answers again: the lenses read from where the pull request starts, and the gate lets it through.
   c.mem.forgeBase.of = forgeBase;
-  assert.match(c.pr().error ?? "", /the code review read the change from [0-9a-f]{7}, not from where the pull request starts/);
+  assert.match(c.pr().error ?? "", /the code review read this checkout's base, an estimate/);
   git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", main);
   c.review("code");
   c.review("security");
@@ -250,7 +250,7 @@ test("a lens that read from another commit than where the pull request starts do
 
   // Once pushed, the forge names where the pull request starts.
   c.mem.bases.main = { baseSha: main, behindBy: 0 };
-  assert.match(c.pr().error ?? "", /the code review read the change from [0-9a-f]{7}, not from where the pull request starts/);
+  assert.match(c.pr().error ?? "", /the code review read this checkout's base, an estimate/);
 
   c.review("code");
   c.review("security");
@@ -303,34 +303,40 @@ test("a lens read from this checkout's base passes only as an estimate (C8-2)", 
   assert.match(c.plan().data.next, /code read an estimated base: once pushed, run it again if lth pr create asks for it/);
 });
 
-test("without the forge's file list, or without both its list and base commit, both lenses are required", (t) => {
-  const cases: [string, (c: ReturnType<typeof builtWith>) => void, RegExp][] = [
-    ["no file list", (c) => (c.mem.forgeFiles.of = undefined), /did not give the files this pull request changes;/],
-    [
-      "neither",
-      (c) => {
-        c.mem.forgeBase.of = undefined;
-        c.mem.forgeFiles.of = undefined;
-      },
-      /did not give its base commit or the files this pull request changes;/,
-    ],
-  ];
+test("without the forge's file list, both lenses are required, and the preview says so", (t) => {
+  const c = builtWith(t, "test/a.test.ts");
 
-  for (const [what, silence, warning] of cases) {
-    const c = builtWith(t, "test/a.test.ts");
+  c.mem.forgeFiles.of = undefined;
+  c.review("code");
+  c.push();
+  assert.match(c.pr().error ?? "", /no security review/);
 
-    silence(c);
-    c.review("code");
-    c.push();
-    assert.match(c.pr().error ?? "", /no security review/, what);
+  c.review("security");
 
-    c.review("security");
+  const preview = c.pr();
 
-    const preview = c.pr();
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+  assert.match(preview.data.warning, /did not give the files this pull request changes; every lens was needed/);
+});
 
-    assert.ok(preview.data?.hash, `${what}: ${JSON.stringify(preview)}`);
-    assert.match(preview.data.warning, warning, what);
-  }
+test("with neither the forge's file list nor its base commit, nothing opens, even with both lenses (S12-2)", (t) => {
+  const c = builtWith(t, "test/a.test.ts");
+
+  c.mem.forgeBase.of = undefined;
+  c.mem.forgeFiles.of = undefined;
+  c.review("code");
+  c.review("security");
+  c.push();
+
+  const refused = c.pr();
+
+  assert.equal(refused.data, undefined, "no preview");
+  assert.match(refused.error ?? "", /did not say where this pull request starts .* nor the files it changes/);
+  assert.match(
+    refused.hint ?? "",
+    /run it again if the forge's API failed for a moment .*; a tool adapter needs pr\.compare and pr\.files/,
+  );
+  assert.equal(c.mem.pulls.length, 0, "nothing opened");
 });
 
 test("with the forge's file list but no base commit, nothing opens, even with both lenses: it fails closed (S9-1)", (t) => {
@@ -345,8 +351,8 @@ test("with the forge's file list but no base commit, nothing opens, even with bo
 
   assert.equal(refused.code, 3);
   assert.equal(refused.data, undefined, "no preview");
-  assert.match(refused.error ?? "", /did not say where it starts/);
-  assert.match(refused.hint ?? "", /run it again if the forge's API failed for a moment; a tool adapter needs pr\.compare/);
+  assert.match(refused.error ?? "", /did not say where this pull request starts/);
+  assert.match(refused.hint ?? "", /run it again if the forge's API failed for a moment .*; a tool adapter needs pr\.compare$/);
   assert.equal(c.mem.pulls.length, 0, "nothing opened");
 });
 
@@ -359,7 +365,10 @@ test("a gate the tier relaxes counts no lens sealed on an estimated base", (t) =
   c.review("code");
   c.push();
   c.mem.forgeBase.of = forgeBase;
-  assert.match(c.pr().error ?? "", /the code review read this checkout's base, an estimate/);
+  assert.match(
+    c.pr().error ?? "",
+    /the code review read this checkout's base, an estimate, and the gate takes only one read from the forge's/,
+  );
 
   c.review("code");
   assert.ok(c.pr().data?.hash, "read from the forge's base, it counts");
@@ -537,6 +546,41 @@ test("when the forge does not say its base, lth review and lth work report name 
 
   c.review("code");
   assert.match(call(() => reportTask(c.cwd, undefined, c.mem.hub)).hint ?? "", /lth review 6 --lens security/);
+});
+
+test("a lens is shown every line, whatever .gitattributes or a diff driver says (S12-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.commit(".gitattributes", "* -diff\n", "chore(forge): attributes");
+  git(c.repo, c.env, "config", "diff.external", "true");
+  c.judge();
+  c.review("code");
+
+  const shown = c
+    .inputs()
+    .filter((i: { kind?: string }) => i.kind === "review")
+    .at(-1).diff as string;
+
+  assert.match(shown, /\+hello world/, "the payload's lines");
+  assert.doesNotMatch(shown, /Binary files/);
+});
+
+test("with the forge's base commit not fetched, an open pull request's gate says to fetch, nothing more (C11-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.review("code");
+  c.review("security");
+  c.push();
+  assert.equal(c.pr({ approve: c.pr().data.hash }).code, 0);
+  assert.equal(c.state().state, "in_review");
+
+  c.mem.bases.main = { baseSha: "f".repeat(40), behindBy: 1 };
+
+  const r = c.pr();
+
+  assert.match(r.error ?? "", /is not here/);
+  assert.match(r.hint ?? "", /^fetch main, then run it again/);
+  assert.doesNotMatch(r.hint ?? "", /work move/);
 });
 
 test("lth work report asks for exactly the lenses of the change's tier", (t) => {

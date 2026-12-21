@@ -36,6 +36,8 @@ export function setup(t: T, criteria = ["It ships.", "It says so."]) {
   const bare = tempDir(t);
 
   git(bare, env, "init", "-q", "--bare");
+  // The fake gh answers a compare from what was pushed here, as GitHub does.
+  Object.assign(env, { FAKE_GH_BARE: bare });
   git(repo, env, "config", "remote.origin.pushurl", bare);
   git(repo, env, "push", "-q", "origin", "main");
   git(repo, env, "fetch", "-q", bare, "main:refs/remotes/origin/main");

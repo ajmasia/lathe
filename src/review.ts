@@ -603,7 +603,6 @@ export function reviewGate(
   spec: string,
   lenses: readonly Lens[],
   forgePoint?: string,
-  relaxed = false,
 ): {
   problem?: string;
   hint?: string;
@@ -670,10 +669,10 @@ export function reviewGate(
 
     // The diff it read must start where the pull request does, by the forge's base (S7-1, S8-1): then it holds
     // every file the forge says the pull request changes.
-    // A gate the tier relaxes counts no lens sealed on an estimated base (#137).
-    if (relaxed && review.base?.from !== "the forge") {
+    // A review read from an estimated base never satisfies the gate (#137, S12-2).
+    if (forgePoint !== undefined && review.base?.from !== "the forge") {
       return {
-        problem: `the ${lens} review read this checkout's base, an estimate, and the tier relaxes this gate only on the forge's`,
+        problem: `the ${lens} review read this checkout's base, an estimate, and the gate takes only one read from the forge's`,
         hint: `it now reads from the forge's base: ${again}`,
         decisions: [],
         declined: [],

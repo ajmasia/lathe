@@ -341,38 +341,34 @@ export function createPr(
   const { risk, lenses, files, tier2Changed } = prRisk(forge, cwd, task, stacked.base, head);
   const point = forgePoint(forge, cwd, stacked.base, head);
 
-  if (point.problem) return act(point.problem, back(point.hint!));
+  // Nothing about the build is wrong: a fetch is all it takes (C11-1).
+  if (point.problem) return act(point.problem, point.hint!);
 
-  // The forge lists the files but cannot say where the pull request starts: a review read from an estimated base
-  // could have missed what they hold, so nothing opens (S9-1, the user's choice: fail closed).
-  if (files !== undefined && point.commit === undefined) {
+  // Where the pull request starts is what the lenses must have read from: when the forge does not say it, a
+  // review read from an estimated base could have missed anything, so nothing opens (S9-1, S12-2: fail closed).
+  if (point.commit === undefined) {
     return act(
-      `the forge listed the files of this pull request but did not say where it starts (${stacked.base}'s last commit), so the gate cannot check what the lenses read`,
-      back(
-        `run it again if the forge's API failed for a moment; a tool adapter needs pr.compare (it has pr.files): lth pr create ${quoted(task.issue)}`,
-      ),
+      `the forge did not say where this pull request starts (${stacked.base}'s last commit)${files ? "" : " nor the files it changes"}, so the gate cannot check what the lenses read`,
+      `run it again if the forge's API failed for a moment (lth pr create ${quoted(task.issue)}); a tool adapter needs pr.compare${files ? "" : " and pr.files"}`,
     );
   }
 
-  // The tier lowers the lenses only when the forge gave the whole base, its commit and its files (#137): with
-  // less, both lenses are required and nothing is relaxed on a local estimate.
-  const whole = files !== undefined && point.commit !== undefined;
-  const required = whole ? lenses : LENSES;
-  const missing = [...(point.commit ? [] : ["its base commit"]), ...(files ? [] : ["the files this pull request changes"])];
-  // Said plainly in any preview: a risk.tier2 changed during the task, and a base the forge did not give whole.
+  // The tier lowers the lenses only when the forge also gave the files (#137): without them, both are required.
+  const required = files ? lenses : LENSES;
+  // Said plainly in any preview: a risk.tier2 changed during the task, and files the forge did not give.
   const riskWarnings = [
     ...(tier2Changed
       ? [
           `WARNING: risk.tier2 changed during this task, from "${tier2Changed.atStart.join(", ")}" to "${tier2Changed.now.join(", ")}"; the gate held it to both.`,
         ]
       : []),
-    ...(whole
+    ...(files
       ? []
       : [
-          `WARNING: the forge did not give ${missing.join(" or ")}; every lens was needed, and what this checkout estimates (the Risk section${files ? "" : ", the tier"}) relaxed nothing.`,
+          "WARNING: the forge did not give the files this pull request changes; every lens was needed, and the Risk section is this checkout's estimate.",
         ]),
   ];
-  const reviewed = reviewGate(dir, task.issue, head, spec, required, point.commit, whole && required.length < LENSES.length);
+  const reviewed = reviewGate(dir, task.issue, head, spec, required, point.commit);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 

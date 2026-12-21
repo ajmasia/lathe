@@ -347,8 +347,9 @@ test("a stacked task whose parent merged targets where the parent went, with no 
   assert.equal(r.data.base, "main");
   assert.equal(r.data.body, prBody("7") + RISK("a.txt", "c.txt"), "against main, the parent's change shows too");
 
-  // As if the parent's own pull request had been retargeted when its parent merged.
+  // As if the parent's own pull request had been retargeted when its parent merged; the forge knows trunk.
   c.merge("trunk");
+  c.mem.bases.trunk = c.mem.forgeBase.of!("main")!;
 
   assert.equal(preview().data.base, "trunk");
 });

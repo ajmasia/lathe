@@ -173,11 +173,13 @@ export function diffOf(cwd: string, base: string, commit?: string): string {
   if (!from) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
 
   const point = git(cwd, "merge-base", "HEAD", from).out;
-  const diff = git(cwd, "diff", `${point}..HEAD`).out;
+  // Every line as committed: no attribute, text conversion or external driver in the checkout hides any (S12-1).
+  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color"];
+  const diff = git(cwd, "diff", ...plain, `${point}..HEAD`).out;
 
   if (diff.length <= DIFF_MAX) return diff;
 
-  return `The diff is too large to include; the files it changes (read them yourself):\n${git(cwd, "diff", "--name-only", `${point}..HEAD`).out}`;
+  return `The diff is too large to include; the files it changes (read them yourself):\n${git(cwd, "diff", ...plain, "--name-only", `${point}..HEAD`).out}`;
 }
 
 /** Runs the subagent in a process group of its own and stops the group after it. */
