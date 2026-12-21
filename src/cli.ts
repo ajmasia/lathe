@@ -36,6 +36,7 @@ import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { dropTask, moveCommand, resumeTask, startTask } from "./work.ts";
 import { vaultSetProblem, wikiIndex } from "./vault.ts";
+import { addSource, initVault, wikiPage } from "./vault-wiki.ts";
 import { approvalsSetProblem } from "./approvals.ts";
 import { install, uninstall } from "./runtime.ts";
 
@@ -500,6 +501,38 @@ const commands: Command[] = [
       }
 
       return fail("wrong arguments for pr", "lth pr create --title <t> --body-file <f> | lth pr checks [<issue>] [--wait]");
+    },
+  },
+  {
+    name: "vault",
+    usage:
+      "lth vault init | lth vault wiki <page> --body-file <f> --summary <line> --source <note> [--approve <hash>] | lth vault source <name> --body-file <f> [--kind research|decision]",
+    summary:
+      "the project wiki in the knowledge vault: its schema written once, a page written after its preview with its source, index line and log line, or a source that is not a task added to raw/, all through the scanner",
+    values: ["body-file", "summary", "source", "approve", "kind"],
+    positional: 2,
+    run: ([action, name], options) => {
+      const cwd = process.cwd();
+      const home = process.env.HOME || homedir();
+      const file = options.values["body-file"];
+
+      if (action === "init" && name === undefined) return initVault(cwd);
+
+      if (action === "wiki" && name !== undefined && file !== undefined)
+        return wikiPage(cwd, home, name, {
+          file,
+          summary: options.values.summary ?? "",
+          source: options.values.source ?? "",
+          approve: options.values.approve,
+        });
+
+      if (action === "source" && name !== undefined && file !== undefined)
+        return addSource(cwd, home, name, { file, kind: options.values.kind });
+
+      return fail(
+        "wrong arguments for vault",
+        "lth vault init | lth vault wiki <page> --body-file <f> ... | lth vault source <name> --body-file <f>",
+      );
     },
   },
   {

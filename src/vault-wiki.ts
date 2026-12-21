@@ -1,0 +1,249 @@
+/**
+ * The project wiki kept as Karpathy's LLM wiki (#152): its schema written once, a page written after its
+ * preview with its source, the index and the log, and a source that is not a task added to `raw/`. Every
+ * text goes through the scanner; nothing is written outside `<vault>/<project>/`.
+ */
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { act, done, fail, type Result } from "./output.ts";
+import { quoted, readBody, scanParts } from "./publish.ts";
+import { cleanName, vault } from "./vault.ts";
+import { SCHEMA } from "./vault-schema.ts";
+
+const NO_VAULT = "no vault set for this repo: lth config --user set vault <path>, then lth config set vault.project <name>";
+
+/** The repo's vault project, its folder there, or the answer that ends the command: skipped with no vault, refused with an unusable one. */
+function projectOf(cwd: string): string | Result {
+  const found = vault(cwd);
+
+  if ("problem" in found) return fail(found.problem, "fix the setting with lth config set");
+
+  if (!("project" in found)) return done({ skipped: NO_VAULT });
+
+  // The vault's folder must be there: a typo or a disk not mounted gets no folder made up for it.
+  if (!isDir(join(found.project, "..")))
+    return fail(`the vault folder ${join(found.project, "..")} does not exist`, "check lth config --user get vault");
+
+  return found.project;
+}
+
+const isDir = (path: string) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+const isFile = (path: string) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** `lth vault init`: the project's schema, `AGENTS.md`, written once; one already there is never overwritten. */
+export function initVault(cwd: string): Result {
+  const project = projectOf(cwd);
+
+  if (typeof project !== "string") return project;
+
+  const schema = join(project, "AGENTS.md");
+
+  if (existsSync(schema)) return done({ schema, written: false });
+
+  mkdirSync(project, { recursive: true, mode: 0o700 });
+  writeFileSync(schema, SCHEMA, { flag: "wx", mode: 0o600 });
+
+  return done({ schema, written: true });
+}
+
+/** A page's name: a slug, so never a path. */
+export const isSlug = (page: string) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(page);
+
+/** Every note under a folder, recursively. */
+function notesUnder(folder: string): string[] {
+  return readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .map((f) => join(folder, f))
+    .filter((f) => f.endsWith(".md") && isFile(f));
+}
+
+/**
+ * The source a page cites, as its wiki link's name: a note in `raw/`, named as a link names it (`[[name]]`,
+ * with or without `.md`) or by its path inside `raw/`. Anything else, or anything that resolves outside `raw/`,
+ * is not a source.
+ */
+export function resolveSource(project: string, source: string): string | undefined {
+  const raw = join(project, "raw");
+  const name = source.replace(/^\[\[|\]\]$/g, "").trim();
+
+  if (name === "" || !isDir(raw) || isAbsolute(name)) return undefined;
+
+  const inside = (file: string) => {
+    const real = realpathSync(file);
+    const rel = relative(realpathSync(raw), real);
+
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  };
+
+  const withMd = name.endsWith(".md") ? name : `${name}.md`;
+  const candidates = name.includes("/") || name.includes(sep) ? [join(raw, withMd)] : notesUnder(raw).filter((f) => basename(f) === withMd);
+  const found = candidates.find((f) => isFile(f) && inside(f));
+
+  return found ? basename(found, ".md") : undefined;
+}
+
+/** The wiki links on a page's `Sources:` and `Earlier sources:` lines. */
+const sourceLinks = (text: string) =>
+  text
+    .split("\n")
+    .filter((l) => /^(Earlier sources|Sources):/i.test(l))
+    .flatMap((l) => [...l.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1]!));
+
+/**
+ * The page's text: the body without source lines of its own, then its new source and, behind it, every earlier
+ * one the page or the body named, newest first.
+ */
+export function pageText(body: string, source: string, before: string): string {
+  const own = body
+    .split("\n")
+    .filter((l) => !/^(Earlier sources|Sources):/i.test(l))
+    .join("\n")
+    .trimEnd();
+  const earlier = [...new Set([...sourceLinks(before), ...sourceLinks(body)])].filter((s) => s !== source);
+
+  return `${own}\n\nSources: [[${source}]]\n${earlier.length > 0 ? `Earlier sources: ${earlier.map((s) => `[[${s}]]`).join(", ")}\n` : ""}`;
+}
+
+/** The index with the page's line set: replaced where the page has one, added at the end otherwise. */
+export function indexWith(index: string, project: string, page: string, summary: string): string {
+  const line = `- [[${page}]] — ${summary}`;
+  const text = index === "" ? `# ${basename(project)} wiki\n\nOne line per page: \`- [[page]] — what it answers\`.\n\n` : index;
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => l.startsWith(`- [[${page}]] `));
+
+  if (at >= 0) {
+    lines[at] = line;
+
+    return lines.join("\n");
+  }
+
+  return `${text.trimEnd()}\n${line}\n`;
+}
+
+const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+
+/**
+ * `lth vault wiki <page> --body-file <f> --summary <line> --source <note> [--approve <hash>]`: a page of the
+ * project wiki. The first call is its preview (the page's text, new or updated, the index and log lines, and a
+ * hash); with the hash the user approved, the page is written, its index line set and a log line appended.
+ */
+export function wikiPage(
+  cwd: string,
+  home: string,
+  page: string,
+  opts: { file: string; summary: string; source: string; approve?: string },
+): Result {
+  const project = projectOf(cwd);
+
+  if (typeof project !== "string") return project;
+
+  if (!isSlug(page))
+    return fail(`the page ${JSON.stringify(page)} is not a slug`, "name a page with a-z, 0-9 and single dashes, as wiki/<page>.md");
+
+  const summary = opts.summary.trim();
+
+  if (summary === "" || /[\r\n]/.test(summary))
+    return fail("the summary is the page's one line in the index", 'give it as --summary "<what it answers>"');
+
+  const source = resolveSource(project, opts.source);
+
+  if (!source)
+    return fail(
+      `the source ${JSON.stringify(opts.source)} is not a note in raw/`,
+      "name a note in raw/ as its wiki link names it, or add it first with lth vault source",
+    );
+
+  const body = readBody(opts.file, "the page");
+  const file = join(project, "wiki", `${page}.md`);
+  const status = existsSync(file) ? "updated" : "new";
+  const text = pageText(body, source, read(file));
+  const { findings, warning } = scanParts(
+    [
+      { where: "the page", text },
+      { where: "the summary", text: summary },
+    ],
+    cwd,
+    home,
+  );
+
+  if (findings.length > 0)
+    return fail(
+      `the page would write ${findings.map((f) => `${f.kind} in ${f.where}`).join(", ")} to the vault`,
+      "take it out and preview again",
+    );
+
+  const indexLine = `- [[${page}]] — ${summary}`;
+  const logLine = `- ${new Date().toISOString().slice(0, 10)} · [[${page}]] · [[${source}]] (${status})`;
+  const hash = createHash("sha256").update(JSON.stringify({ project, page, status, text, summary, source }), "utf8").digest("hex");
+  const preview = { page: file, status, text, indexLine, logLine, hash, ...(warning ? { warning } : {}) };
+  const again = `lth vault wiki ${page} --body-file ${quoted(opts.file)} --summary ${quoted(summary)} --source ${quoted(opts.source)}`;
+
+  if (opts.approve !== hash)
+    return act(
+      opts.approve === undefined
+        ? `preview of the wiki page ${page} (${status})`
+        : "the approved hash is not this preview's: nothing was written",
+      `after the user's OK: ${again} --approve ${hash}`,
+      preview,
+    );
+
+  const wiki = join(project, "wiki");
+  const index = join(wiki, "index.md");
+  const log = join(wiki, "log.md");
+
+  mkdirSync(wiki, { recursive: true, mode: 0o700 });
+  writeFileSync(file, text, { mode: 0o600 });
+  writeFileSync(index, indexWith(read(index), project, page, summary), { mode: 0o600 });
+
+  if (!existsSync(log)) writeFileSync(log, "# Log\n\nWhat entered the wiki and where it came from, newest last.\n\n", { mode: 0o600 });
+
+  const logged = read(log);
+
+  appendFileSync(log, `${logged.endsWith("\n") ? "" : "\n"}${logLine}\n`);
+
+  return done({ page: file, status, index, log, logLine, ...(warning ? { warning } : {}) });
+}
+
+const KINDS = { research: "Research", decision: "Decisions" } as const;
+
+/**
+ * `lth vault source <name> --body-file <f> [--kind research|decision]`: a source that is not a task, added to
+ * `raw/Research` (by default) or `raw/Decisions` through the scanner; one already there is never overwritten.
+ */
+export function addSource(cwd: string, home: string, name: string, opts: { file: string; kind?: string }): Result {
+  const project = projectOf(cwd);
+
+  if (typeof project !== "string") return project;
+
+  const kind = opts.kind ?? "research";
+
+  if (!(kind in KINDS)) return fail(`a source is research or a decision, not ${JSON.stringify(kind)}`, "--kind research | --kind decision");
+
+  const text = readBody(opts.file, "the source");
+  const file = join(project, "raw", KINDS[kind as keyof typeof KINDS], `${cleanName(name)}.md`);
+
+  if (existsSync(file)) return act(`the source ${file} is already there: a source is never overwritten`, "give the new one another name");
+
+  const { findings, warning } = scanParts([{ where: "the source", text }], cwd, home);
+
+  if (findings.length > 0)
+    return fail(`the source would write ${findings.map((f) => f.kind).join(", ")} to the vault`, "take it out and add it again");
+
+  mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
+  writeFileSync(file, text, { flag: "wx", mode: 0o600 });
+
+  return done({ source: file, link: `[[${basename(file, ".md")}]]`, ...(warning ? { warning } : {}) });
+}

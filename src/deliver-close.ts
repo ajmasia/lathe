@@ -156,7 +156,10 @@ export function closeTask(
     const { findings } = scan(retro, cwd, home, "the retro");
 
     if (findings.length > 0)
-      return fail(`the retro would write ${findings.map((f) => f.kind).join(", ")} to the vault`, "take it out of the retro and close again");
+      return fail(
+        `the retro would write ${findings.map((f) => f.kind).join(", ")} to the vault`,
+        "take it out of the retro and close again",
+      );
   }
 
   const pr = forge.pullRequest(task.branch);
