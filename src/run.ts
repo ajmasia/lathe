@@ -249,8 +249,10 @@ function nextOf(parent: string, children: Child[], siblingsOf: Map<string, strin
         ...(waiting.length > 0 ? { waiting } : {}),
         // Every child that stops the run by itself, and why: the user sees all of them at once.
         detail: [
-          ...children
-            .filter((c) => c.stopped?.by === c.id && !c.dropped && stopped.includes(c.id))
+          // The root of each stop, even one already in review that stops the children on it.
+          ...[...new Set(children.filter((c) => stopped.includes(c.id)).map((c) => c.stopped!.by))]
+            .map((root) => children.find((c) => c.id === root)!)
+            .filter((c) => !c.dropped)
             .map((c) => `#${c.id}: ${c.stopped!.why}, solve what blocks it`),
           ...(droppedOpen.length === 0
             ? []

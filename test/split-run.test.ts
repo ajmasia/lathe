@@ -421,3 +421,19 @@ test("a stop names every child that stops the run by itself, a dropped one and o
   assert.match(detail, /#22: blocked by #40, outside the split/);
   assert.match(detail, /#21 dropped/);
 });
+
+test("a stop through a child already in review names that child and what blocks it (C9-1)", (t) => {
+  const { plan } = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, child("21"), child("22"), { ...child("40"), title: "Elsewhere" }],
+    links: [
+      ["21", "40"],
+      ["22", "21"],
+    ],
+    tasks: { "21": "in_review" },
+  });
+
+  const r = plan(true);
+
+  assert.equal(r.data.stop.reason, "stopped");
+  assert.match(r.data.stop.detail, /^#21: blocked by #40, outside the split, solve what blocks it$/);
+});
