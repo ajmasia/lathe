@@ -233,6 +233,13 @@ test("the build skill runs the lenses the tier names until they pass, then the j
   assert.match(judge, /`not met`: fix it with a test, commit, then the tier's lenses and the judge again/);
   assert.match(build, /Done when the tier's lenses and then the judge pass on the same commit;/);
 
+  // The task session's prompt, which starts every task session, names the tier's lenses too (C5-1, C5-2).
+  const prompt = claude.subagentBrief({ issue: "6", worktree: "/w", lth: "lth" });
+
+  assert.match(prompt, /the review lenses `lth review 6` names for the change's risk tier, and the judge/);
+  assert.match(prompt, /then the lenses of its tier, the judge and the report again/);
+  assert.doesNotMatch(prompt, /both (review )?lenses/);
+
   // The judge never comes before the lenses in a fix loop.
   for (const text of [build, deliver]) assert.doesNotMatch(text, /the judge and (both|the tier's) lenses/);
 
