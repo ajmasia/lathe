@@ -5,7 +5,7 @@
  * layout is the one ai-rig keeps, so both write to one vault: `<vault>/<project>/raw/<Category>/` for
  * task notes and `<vault>/<project>/wiki/index.md` for the wiki.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
@@ -219,6 +219,9 @@ export function noteText(dir: string, task: TaskState, prUrl?: string, retro?: s
  * that holds a retro keeps it. The retro went through the scanner and the user's preview at close.
  */
 function addRetro(note: string, retro: string): string {
+  // A note that is a link would have the retro written wherever it points.
+  if (lstatSync(note).isSymbolicLink()) return `not added: ${note} is a link`;
+
   const text = readFileSync(note, "utf8");
   const empty = /^## Retro\n\nnone\n/m;
 

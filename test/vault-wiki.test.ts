@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import { addSource, initVault, wikiPage } from "../src/vault-wiki.ts";
@@ -242,4 +242,29 @@ test("lth vault runs its commands from the command line", (t) => {
   assert.match(preview.json.hint ?? "", /--approve [0-9a-f]{64}/);
   assert.equal(lth(c.repo, c.env, "vault", "source", "S", "--body-file", c.body("# S\n"), "--kind", "research").code, 0);
   assert.equal(lth(c.repo, c.env, "vault", "nothing").code, 1);
+});
+
+test("nothing is written through a link in the vault: a page, the index, the log, a source's folder or the schema", (t) => {
+  const c = vaulted(t);
+  const outside = join(tempDir(t), "dotfile");
+
+  writeFileSync(outside, "mine\n");
+  mkdirSync(join(c.project, "wiki"));
+
+  for (const name of ["forge.md", "index.md", "log.md"]) {
+    symlinkSync(outside, join(c.project, "wiki", name));
+
+    const preview = c.wiki("forge", c.body("# F\n"), "F", "7 - Later");
+
+    assert.equal(preview.code, 1, name);
+    assert.match(preview.error ?? "", /is a link/, name);
+    assert.ok(!preview.data?.hash, name);
+    rmSync(join(c.project, "wiki", name));
+  }
+
+  symlinkSync(tempDir(t), join(c.project, "raw", "Research"));
+  assert.equal(call(() => addSource(c.repo, c.home, "S", { file: c.body("# S\n") })).code, 1);
+  symlinkSync(outside, join(c.project, "AGENTS.md"));
+  assert.equal(call(() => initVault(c.repo)).code, 1);
+  assert.equal(readFileSync(outside, "utf8"), "mine\n");
 });

@@ -368,3 +368,21 @@ test("a retro given after the summary was posted is shown first, then added to t
   assert.match(again.data.retro, /^not in the note: .*already holds a retro/);
   assert.equal(readFileSync(r.data.note.note, "utf8"), text);
 });
+
+test("a retro the scanner could not check in full says so in its preview and in the close's answer", (t) => {
+  const c = merged(t, true);
+  const bin = join(c.home, "bin");
+  const summary = join(c.root, "summary.md");
+  const retro = join(c.root, "retro.md");
+
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gitleaks"), "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  writeFileSync(summary, "Shipped.\n");
+  writeFileSync(retro, "A lesson.\n");
+
+  const preview = c.close({ file: summary, retro });
+
+  assert.match(preview.data.retroWarning, /the scanner failed/);
+  assert.match(c.close({ file: summary, retro, approve: preview.data.hash }).data.retroWarning, /the scanner failed/);
+});

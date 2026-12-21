@@ -151,9 +151,13 @@ export function closeTask(
   const { dir, task } = currentTask(cwd, issue);
   // The retro goes to the vault: through the scanner before anything is closed, and shown in the summary's preview.
   const retro = opts.retro ? readBody(opts.retro, "the retro") : undefined;
+  // A scanner that could not run in full is said wherever the retro is: in its preview and in the answer.
+  let retroWarning: string | undefined;
 
   if (retro !== undefined) {
-    const { findings } = scan(retro, cwd, home, "the retro");
+    const { findings, warning } = scan(retro, cwd, home, "the retro");
+
+    retroWarning = warning;
 
     if (findings.length > 0)
       return fail(
@@ -222,7 +226,15 @@ export function closeTask(
 
     // The user approves the summary and the retro together: one hash for both.
     const bound = retro === undefined ? hash : createHash("sha256").update(`${hash}\0${retro}`, "utf8").digest("hex");
-    const shown = { ...preview, data: { ...(preview.data as object), hash: bound, ...(retro === undefined ? {} : { retro }) } };
+    const shown = {
+      ...preview,
+      data: {
+        ...(preview.data as object),
+        hash: bound,
+        ...(retro === undefined ? {} : { retro }),
+        ...(retroWarning ? { retroWarning } : {}),
+      },
+    };
 
     if (logged(dir, { event: "summary-posted", hash })) {
       summary = "already";
@@ -300,6 +312,7 @@ export function closeTask(
         : "written" in note && (note.written || note.retro === "added")
           ? "in the note"
           : `not in the note: ${"retro" in note && note.retro ? note.retro : "the note was not written"}`,
+    ...(retroWarning ? { retroWarning } : {}),
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr: pr ?? null,
     ...(pr ? {} : { children, ...droppedOf(repoIdentity(cwd).id, children) }),

@@ -4,7 +4,17 @@
  * text goes through the scanner; nothing is written outside `<vault>/<project>/`.
  */
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { act, done, fail, type Result } from "./output.ts";
 import { quoted, readBody, scanParts } from "./publish.ts";
@@ -44,6 +54,23 @@ const isFile = (path: string) => {
   }
 };
 
+/**
+ * The first of these paths that is a link, if one is: a write through it would land wherever it points, outside the
+ * vault's project folder, and the preview would not show that file.
+ */
+export function linkAmong(paths: string[]): string | undefined {
+  return paths.find((p) => {
+    try {
+      return lstatSync(p).isSymbolicLink();
+    } catch {
+      return false;
+    }
+  });
+}
+
+const linked = (path: string) =>
+  fail(`${path} is a link: lathe writes nothing through one`, "replace the link with the file or folder itself");
+
 /** `lth vault init`: the project's schema, `AGENTS.md`, written once; one already there is never overwritten. */
 export function initVault(cwd: string): Result {
   const project = projectOf(cwd);
@@ -51,6 +78,10 @@ export function initVault(cwd: string): Result {
   if (typeof project !== "string") return project;
 
   const schema = join(project, "AGENTS.md");
+
+  const link = linkAmong([schema]);
+
+  if (link) return linked(link);
 
   if (existsSync(schema)) return done({ schema, written: false });
 
@@ -181,6 +212,10 @@ export function wikiPage(
 
   const body = readBody(opts.file, "the page");
   const file = join(project, "wiki", `${page}.md`);
+  const link = linkAmong([join(project, "wiki"), file, join(project, "wiki", "index.md"), join(project, "wiki", "log.md")]);
+
+  if (link) return linked(link);
+
   const status = existsSync(file) ? "updated" : "new";
   const text = pageText(body, source, read(file));
   const { findings, warning } = scanParts(
@@ -259,6 +294,10 @@ export function addSource(cwd: string, home: string, name: string, opts: { file:
   const text = readBody(opts.file, "the source");
   const file = join(project, "raw", KINDS[kind as keyof typeof KINDS], `${clean}.md`);
   const raw = join(project, "raw");
+  const link = linkAmong([raw, join(file, ".."), file]);
+
+  if (link) return linked(link);
+
   const same = (f: string) => basename(f).normalize("NFC").toLowerCase() === `${clean}.md`.toLowerCase();
   const taken = existsSync(file) ? file : isDir(raw) ? notesUnder(raw).find(same) : undefined;
 
