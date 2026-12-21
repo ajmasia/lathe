@@ -215,6 +215,30 @@ export function noteText(dir: string, task: TaskState, prUrl?: string, retro?: s
 }
 
 /**
+ * The retro added to a note already written: in place of its empty `## Retro`, or as a new one at its end. A note
+ * that holds a retro keeps it. The retro went through the scanner and the user's preview at close.
+ */
+function addRetro(note: string, retro: string): string {
+  const text = readFileSync(note, "utf8");
+  const empty = /^## Retro\n\nnone\n/m;
+
+  if (empty.test(text)) {
+    writeFileSync(
+      note,
+      text.replace(empty, () => `## Retro\n\n${retro.trim()}\n`),
+    );
+
+    return "added";
+  }
+
+  if (/^## Retro$/m.test(text)) return "not added: the note already holds a retro";
+
+  writeFileSync(note, `${text.trimEnd()}\n\n## Retro\n\n${retro.trim()}\n`);
+
+  return "added";
+}
+
+/**
  * Writes the task's note when the repo has a vault, through the scanner: a finding, or a vault that
  * cannot be read or written, stops the note, never the close. A note already there, lathe's or
  * ai-rig's, is never written again.
@@ -226,7 +250,7 @@ export function writeNote(
   home: string,
   prUrl?: string,
   retro?: string,
-): { note: string; written: boolean; warning?: string } | { note: "none" } | { note: "not written"; findings: string[] } {
+): { note: string; written: boolean; retro?: string; warning?: string } | { note: "none" } | { note: "not written"; findings: string[] } {
   try {
     const settings = vault(cwd);
 
@@ -241,7 +265,8 @@ export function writeNote(
 
     const found = findNote(project, task.issue);
 
-    if (found) return { note: found, written: false };
+    // A note already there is never written again; a retro it lacks is added to it.
+    if (found) return { note: found, written: false, ...(retro === undefined ? {} : { retro: addRetro(found, retro) }) };
 
     // A big task's folder holds its note, as ai-rig keeps it.
     const folder = taskFolder(project, task.issue);

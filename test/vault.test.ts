@@ -337,8 +337,8 @@ test("without a retro the task closes with none, and says so; a retro with a sec
   assert.match(readFileSync(r.data.note.note, "utf8"), /## Retro\n\nnone/);
 });
 
-test("a retro given after the summary was posted is shown before it is written", (t) => {
-  const c = merged(t, false);
+test("a retro given after the summary was posted is shown first, then added to the note that close wrote, only once", (t) => {
+  const c = merged(t, true);
   const summary = join(c.root, "summary.md");
   const retro = join(c.root, "retro.md");
 
@@ -350,5 +350,21 @@ test("a retro given after the summary was posted is shown before it is written",
 
   assert.equal(preview.code, 3);
   assert.equal(preview.data.retro, "A lesson.\n");
-  assert.equal(c.close({ file: summary, retro, approve: preview.data.hash }).code, 0);
+
+  const r = c.close({ file: summary, retro, approve: preview.data.hash });
+
+  assert.equal(r.code, 0);
+  assert.equal(r.data.retro, "in the note");
+
+  const text = readFileSync(r.data.note.note, "utf8");
+
+  assert.match(text, /## Retro\n\nA lesson\.\n/);
+  assert.equal(text.match(/^## Retro$/gm)?.length, 1);
+
+  writeFileSync(retro, "Another lesson.\n");
+
+  const again = c.close({ file: summary, retro, approve: c.close({ file: summary, retro }).data.hash });
+
+  assert.match(again.data.retro, /^not in the note: .*already holds a retro/);
+  assert.equal(readFileSync(r.data.note.note, "utf8"), text);
 });

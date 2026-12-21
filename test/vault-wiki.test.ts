@@ -132,11 +132,21 @@ test("an updated page takes its new source, moves the earlier ones to Earlier so
     2,
     "appended, never rewritten",
   );
+
+  // Approved again, the same page changes nothing and logs nothing.
+  const logged = c.read("wiki", "log.md");
+  const same = c.wiki("forge", c.body("# Forge\n\nNew.\n"), "How the forge works now", "7 - Later", preview.data.hash);
+
+  assert.equal(same.data.status, "unchanged");
+  assert.equal(c.read("wiki", "forge.md"), page);
+  assert.equal(c.read("wiki", "log.md"), logged);
 });
 
 test("lth vault wiki refuses a page name that is not a slug, a source that is not in raw/, and text with a secret", (t) => {
   const c = vaulted(t);
   const file = c.body("# Page\n");
+
+  for (const page of ["index", "log"]) assert.equal(c.wiki(page, file, "line", "6 - GitHub on the contract").code, 1, page);
 
   for (const page of ["../escape", "Forge", "a/b", "a b", "", "-x", "x.md"]) {
     const r = c.wiki(page, file, "line", "6 - GitHub on the contract");
@@ -160,7 +170,11 @@ test("lth vault wiki refuses a page name that is not a slug, a source that is no
   const twice = c.wiki("forge", file, "line", "7 - Later");
 
   assert.equal(twice.code, 1, "a name two notes share is not one source");
-  assert.equal(c.wiki("forge", file, "line", "Research/7 - Later").code, 3, "named by its path, it is");
+
+  const byPath = c.wiki("forge", file, "line", "Research/7 - Later");
+
+  assert.equal(byPath.code, 3, "named by its path, it is");
+  assert.match(byPath.data.text, /Sources: \[\[Research\/7 - Later\]\]/, "and linked by its path, as its name is shared");
 
   assert.equal(c.wiki("forge", file, "a\nsecond line", "6 - GitHub on the contract").code, 1, "a summary is one line");
   assert.equal(c.wiki("forge", c.body(`# Page\n\n${SECRET}\n`), "line", "6 - GitHub on the contract").code, 1);
@@ -184,6 +198,16 @@ test("lth vault source adds a source to raw/Research or raw/Decisions, never ove
 
   assert.equal(again.code, 3);
   assert.equal(c.read("raw", "Research", "Karpathy's LLM wiki.md"), "# The idea\n");
+  assert.equal(
+    call(() => addSource(c.repo, c.home, "7 - later", { file: c.body("# 7\n"), kind: "decision" })).code,
+    1,
+    "named as a task's note",
+  );
+  assert.equal(
+    call(() => addSource(c.repo, c.home, "karpathy's llm wiki", { file: c.body("# x\n"), kind: "decision" })).code,
+    3,
+    "a name raw/ has",
+  );
   assert.equal(call(() => addSource(c.repo, c.home, "x", { file: c.body("# x\n"), kind: "bug" })).code, 1);
   assert.equal(call(() => addSource(c.repo, c.home, "y", { file: c.body(`${SECRET}\n`) })).code, 1);
   assert.ok(!existsSync(join(c.project, "raw", "Research", "y.md")));

@@ -97,7 +97,13 @@ export function resolveSource(project: string, source: string): { name: string }
       problem: `the source ${JSON.stringify(source)} names ${found.length} notes in raw/: ${found.map((f) => relative(raw, f)).join(", ")}`,
     };
 
-  return found[0] ? { name: basename(found[0], ".md") } : missing;
+  if (!found[0]) return missing;
+
+  // A note named by its path whose name another note shares is linked by its path, so the link says which.
+  const bare = basename(found[0]);
+  const shared = notesUnder(raw).filter((f) => basename(f) === bare).length > 1;
+
+  return { name: shared ? relative(raw, found[0]).slice(0, -".md".length) : basename(found[0], ".md") };
 }
 
 /** The wiki links on a page's `Sources:` and `Earlier sources:` lines. */
@@ -155,6 +161,9 @@ export function wikiPage(
 
   if (typeof project !== "string") return project;
 
+  if (page === "index" || page === "log")
+    return fail(`the page ${page} would overwrite the wiki's ${page}.md, which lathe keeps`, "give the page another name");
+
   if (!isSlug(page))
     return fail(`the page ${JSON.stringify(page)} is not a slug`, "name a page with a-z, 0-9 and single dashes, as wiki/<page>.md");
 
@@ -190,6 +199,12 @@ export function wikiPage(
     );
 
   const indexLine = `- [[${page}]] — ${summary}`;
+  const index = join(project, "wiki", "index.md");
+
+  // A page approved again, or proposed as it is, changes nothing: no write, and no log line for it.
+  if (status === "updated" && read(file) === text && read(index).split("\n").includes(indexLine))
+    return done({ page: file, status: "unchanged", ...(warning ? { warning } : {}) });
+
   const logLine = `- ${new Date().toISOString().slice(0, 10)} · [[${page}]] · [[${source}]] (${status})`;
   const hash = createHash("sha256").update(JSON.stringify({ project, page, status, text, summary, source }), "utf8").digest("hex");
   const preview = { page: file, status, text, indexLine, logLine, hash, ...(warning ? { warning } : {}) };
@@ -205,7 +220,6 @@ export function wikiPage(
     );
 
   const wiki = join(project, "wiki");
-  const index = join(wiki, "index.md");
   const log = join(wiki, "log.md");
 
   mkdirSync(wiki, { recursive: true, mode: 0o700 });
@@ -236,10 +250,21 @@ export function addSource(cwd: string, home: string, name: string, opts: { file:
 
   if (!(kind in KINDS)) return fail(`a source is research or a decision, not ${JSON.stringify(kind)}`, "--kind research | --kind decision");
 
-  const text = readBody(opts.file, "the source");
-  const file = join(project, "raw", KINDS[kind as keyof typeof KINDS], `${cleanName(name)}.md`);
+  const clean = cleanName(name);
 
-  if (existsSync(file)) return act(`the source ${file} is already there: a source is never overwritten`, "give the new one another name");
+  // `<issue> - …` is how a task's note is found: a source named so would be taken for that task's note.
+  if (/^\S+ - /.test(clean))
+    return fail(`the source ${JSON.stringify(clean)} is named as a task's note is`, "give it a name that does not start with `<id> - `");
+
+  const text = readBody(opts.file, "the source");
+  const file = join(project, "raw", KINDS[kind as keyof typeof KINDS], `${clean}.md`);
+  const raw = join(project, "raw");
+  const same = (f: string) => basename(f).normalize("NFC").toLowerCase() === `${clean}.md`.toLowerCase();
+  const taken = existsSync(file) ? file : isDir(raw) ? notesUnder(raw).find(same) : undefined;
+
+  // A name another note has would make its wiki link ambiguous; one already there is never overwritten.
+  if (taken)
+    return act(`a note named ${clean} is already in raw/ (${taken}): a source is never overwritten`, "give the new one another name");
 
   const { findings, warning } = scanParts([{ where: "the source", text }], cwd, home);
 

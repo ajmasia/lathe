@@ -297,9 +297,9 @@ export function closeTask(
     retro:
       retro === undefined
         ? "none: no --retro-file was given"
-        : "written" in note && note.written
+        : "written" in note && (note.written || note.retro === "added")
           ? "in the note"
-          : "not in the note: the note was not written by this close",
+          : `not in the note: ${"retro" in note && note.retro ? note.retro : "the note was not written"}`,
     task: wasDone ? "already done" : final.state === "done" ? "done" : `left ${final.state}: only a task in review moves to done`,
     pr: pr ?? null,
     ...(pr ? {} : { children, ...droppedOf(repoIdentity(cwd).id, children) }),
