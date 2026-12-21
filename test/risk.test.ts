@@ -91,6 +91,12 @@ test("the files of a change list a submodule bump, whatever diff.ignoreSubmodule
   assert.ok(changedFiles(repo, "main").includes("vendor/dep"));
 });
 
+test("only Markdown and docs/ are documentation: an .mdx file, which runs when built, is at least tier 1 (S18-1)", () => {
+  assert.equal(riskOf(["README.md", "docs/guide.md", "docs/diagram.svg"], [], []).tier, 0);
+
+  for (const file of ["guide.mdx", "docs/guide.mdx", "docs/Guide.MDX", "notes.rst"]) assert.equal(riskOf([file], [], []).tier, 1, file);
+});
+
 test("a sensitive glob reaches hidden files and folders: ** takes .github/workflows to tier 2 (S1-2)", () => {
   assert.equal(riskOf([".github/workflows/release.yml"], ["**"]).tier, 2);
   assert.equal(riskOf(["src/.hidden.ts"], ["src/**"]).tier, 2);
