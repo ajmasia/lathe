@@ -54,7 +54,7 @@ export function notes(cwd: string): Check[] {
 }
 
 /** Whether the repo names its sensitive paths, `risk.tier2`: without them no change is tier 2, and none gets the security lens. */
-export function riskNote(cwd: string): Check {
+function riskNote(cwd: string): Check {
   let sensitive: string[];
 
   try {

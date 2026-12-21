@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { riskNote } from "../src/doctor.ts";
+import { notes } from "../src/doctor.ts";
 import { reviewPlan } from "../src/review.ts";
 import { reportTask } from "../src/sessions.ts";
 import { startTask } from "../src/work.ts";
@@ -185,10 +185,13 @@ test("lth work report asks for exactly the lenses of the change's tier", (t) => 
 test("lth doctor warns when the repo sets no risk.tier2", (t) => {
   const c = cycle(t);
 
+  // What lth doctor gives among its notes, not the helper alone: a note warns without failing doctor.
+  const risk = () => notes(c.repo).find((n) => n.name === "risk tiers");
+
   c.config("risk.tier2", "");
-  assert.equal(riskNote(c.repo).ok, false);
-  assert.match(riskNote(c.repo).detail, /no risk\.tier2 set.*security lens/);
+  assert.equal(risk()?.ok, false);
+  assert.match(risk()?.detail ?? "", /no risk\.tier2 set.*security lens/);
 
   c.config("risk.tier2", LATHE_TIER2);
-  assert.equal(riskNote(c.repo).ok, true);
+  assert.equal(risk()?.ok, true);
 });
