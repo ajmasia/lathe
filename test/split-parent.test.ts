@@ -61,6 +61,9 @@ test("a split parent with a child still open is refused, naming it; a child merg
 
   c.mem.hub.closeIssue("7");
 
+  // Named first, before the summary is asked for (C6-1).
+  assert.match(c.close().error!, /#8/);
+
   const refused = c.close({ file: c.summary });
 
   assert.equal(refused.code, 3);

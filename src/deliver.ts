@@ -906,18 +906,18 @@ export function closeTask(
         `open its pull request (lth pr create ${quoted(issue)}), or drop the task: lth work drop ${quoted(issue)} --reason <why>`,
       );
 
-    // No merge stands for the user's consent here: the summary's preview does, so it is not optional.
-    if (!opts.file)
-      return act(
-        `closing the split parent ${issue} needs its summary`,
-        `lth work close ${quoted(issue)} --summary-file <file>: it is previewed first`,
-      );
-
     if (left.length > 0)
       return act(
         `${left.map((c) => `#${c}`).join(", ")} of ${issue}'s children ${left.length === 1 ? "is" : "are"} not merged yet`,
         `close the parent once every child is merged: lth run ${issue} --next says what is left`,
         { open: left },
+      );
+
+    // No merge stands for the user's consent here: the summary's preview does, so it is not optional.
+    if (!opts.file)
+      return act(
+        `closing the split parent ${issue} needs its summary`,
+        `lth work close ${quoted(issue)} --summary-file <file>: it is previewed first`,
       );
   } else if (!pr || pr.state !== "merged") {
     return act(
