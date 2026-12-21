@@ -81,7 +81,12 @@ test("a worktree that cannot be removed leaves the task where it was, not droppe
   const preview = call(() => dropTask(repo, "6", "not needed"));
   const failed = call(() => dropTask(repo, "6", "not needed", preview.data.hash));
 
-  assert.notEqual(failed.code, 0);
+  assert.equal(failed.code, 3);
+  assert.match(
+    failed.hint!,
+    /^fix what it says, then drop it again: lth work drop '6' --reason 'not needed' --approve /,
+    "the drop's own way on (C5-1)",
+  );
   assert.equal(readState(taskDir(REPO_ID, "6"))!.state, "new");
   assert.doesNotMatch(readFileSync(taskFiles(taskDir(REPO_ID, "6")).events, "utf8"), /"event":"dropped"/);
   assert.equal(call(() => dropTask(repo, "6", "not needed")).code, 3, "it can be dropped again");

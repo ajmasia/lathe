@@ -5,7 +5,7 @@ import { type Lens, readReview } from "./review.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { Tracker } from "./contract.ts";
-import { git, mainWorktree } from "./git.ts";
+import { git, mainWorktree, ownCommits } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
@@ -587,7 +587,11 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
           e.data,
         );
 
-      throw e;
+      throw new LthError(
+        e instanceof Error ? e.message : String(e),
+        `fix what it says, then drop it again: lth work drop ${quoted(issue)} --reason ${quoted(reason)} --approve ${hash}`,
+        3,
+      );
     }
   }
 
@@ -610,14 +614,11 @@ function dropBranch(cwd: string, branch: string, base: string): string {
   if (git(cwd, "symbolic-ref", "--short", "HEAD").out === branch)
     return `kept: it is checked out here; switch to ${base}, then git branch -d ${branch}`;
 
-  // Its own commits: those in neither the base nor the forge's copy of it, which a new branch may start from.
-  const bases = [base, `origin/${base}`].filter((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
+  const own = ownCommits(cwd, branch, base);
 
-  if (bases.length === 0) return `kept: its base ${base} is gone, so its own commits cannot be told; delete it by hand if it holds nothing`;
+  if (own === undefined) return `kept: its base ${base} is gone, so its own commits cannot be told; delete it by hand if it holds nothing`;
 
-  const own = git(cwd, "rev-list", "--count", branch, "--not", ...bases);
-
-  if (!own.ok || own.out !== "0") return `kept: it has commits of its own${own.ok ? ` (${own.out})` : ""}`;
+  if (own > 0) return `kept: it has commits of its own (${own})`;
 
   return git(cwd, "branch", "-D", branch).ok ? "deleted" : "kept: git would not delete it";
 }

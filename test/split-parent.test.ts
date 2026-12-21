@@ -75,3 +75,18 @@ test("a split parent with a child still open is refused, naming it; a child merg
   assert.equal(c.close({ file: c.summary }).code, 3, "now the preview");
   assert.ok(c.close({ file: c.summary }).data.hash);
 });
+
+test("a task with commits of its own is never closed as a split parent, though its issue has children (S4-1)", (t) => {
+  const c = parent(t);
+
+  c.mem.hub.closeIssue("7");
+  c.mem.hub.closeIssue("8");
+  c.commit("work.txt", "work\n");
+
+  const refused = c.close({ file: c.summary });
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.error!, /1 commit\(s\) of its own/);
+  assert.equal(c.state("6").state, "new");
+  assert.ok(!c.mem.closed.includes("6"));
+});

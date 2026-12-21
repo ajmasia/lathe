@@ -8,7 +8,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckRun, Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
-import { git } from "./git.ts";
+import { git, ownCommits } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
 import { answeredQueued, answerQueued, openQueued, queuedRefusal, type Answered, type Queued } from "./decisions.ts";
@@ -897,6 +897,15 @@ export function closeTask(
   if (open) return open;
 
   if (children.length > 0) {
+    // A parent is never built: a branch with commits of its own is a task's work, closed only through its pull request.
+    const own = ownCommits(cwd, task.branch, task.base);
+
+    if (own === undefined || own > 0)
+      return act(
+        `task ${issue} has ${own === undefined ? "a branch whose base is gone" : `${own} commit(s) of its own`}: it is closed through its pull request, not as a split parent`,
+        `open its pull request (lth pr create ${quoted(issue)}), or drop the task: lth work drop ${quoted(issue)} --reason <why>`,
+      );
+
     // No merge stands for the user's consent here: the summary's preview does, so it is not optional.
     if (!opts.file)
       return act(
