@@ -8,15 +8,15 @@ description: Runs lathe's orchestrating session in the repo's main checkout, the
 The orchestrating session (ADR 0017 to ADR 0020) runs in the repo's main checkout, and it is the only
 session the user talks to. It aligns each task with the user, builds one task alone itself, starts tasks
 in parallel in sessions of their own, each in its worktree, brings the user every question and preview,
-carries their answers back, and does everything that publishes. lathe's state is the source of truth.
-The user merges; you never do.
+carries their answers back, and publishes. lathe's state is the source of truth. You never merge.
 
 ## 1. Start a task
 
 Only on the user's word: never start one they did not name.
 
 1. **One task alone** (none other in progress, `lth status`): `lth work start <id>`, without a
-   worktree. Align it (grill skill), build it here (build skill) and deliver it (deliver skill).
+   worktree. Align it (grill skill), build it here (build skill) and deliver it (deliver skill). A
+   split feature's children run this way, one after another: the split skill's run (`lth run <parent>`).
 2. **A task while another is in progress**: `lth work start <id> --worktree`. Past the limit
    (`tasks.max`, three by default) it is refused naming them: tell the user which to finish first. A
    warning that another open task shares an area, or that an open issue blocks it (alone too): tell
