@@ -157,6 +157,23 @@ test("a replace ref standing in for the forge's base commit does not pick the fi
   assert.match(c.pr().error ?? "", /no code review/);
 });
 
+test("a graft that makes the forge's base descend from the code commit does not pick the files either (S6-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  c.commit("more.md", "more\n", "docs(forge): more");
+  c.judge();
+
+  c.push();
+
+  // Planted once pushed: the gate is what must not be fooled.
+  const code = git(c.repo, c.env, "rev-parse", "HEAD~1");
+  const grafts = join(c.repo, ".git", "info", "grafts");
+
+  mkdirSync(dirname(grafts), { recursive: true });
+  writeFileSync(grafts, `${c.mem.bases.main!.baseSha} ${code}\n`);
+  assert.match(c.pr().error ?? "", /no code review/);
+});
+
 test("when the forge cannot say its base, every lens is needed", (t) => {
   const c = builtWith(t, "docs/guide.md");
 
