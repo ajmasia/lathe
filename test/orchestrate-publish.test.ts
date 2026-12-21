@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { createPr } from "../src/deliver-pr.ts";
 import { pushTask } from "../src/deliver-push.ts";
-import { publishPending } from "../src/orchestrate.ts";
+import { publishPending } from "../src/orchestrate-publish.ts";
 import { commentFrom, issueCreateFrom } from "../src/publications.ts";
 import { done } from "../src/output.ts";
 import { removeWorktree } from "../src/worktree.ts";

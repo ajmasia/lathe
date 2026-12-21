@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { call, cycle } from "./harness.ts";
 import { claude } from "../src/agent/claude.ts";
 import { acceptDecisions, openQueued } from "../src/decisions.ts";
-import { sendTo } from "../src/orchestrate.ts";
+import { sendTo } from "../src/orchestrate-send.ts";
 import { QUEUED, ciFix, inReview } from "./harness-deliver.ts";
 
 test("the pull request's preview names the task's queued decisions, and its OK marks them answered", (t) => {

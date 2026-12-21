@@ -6,7 +6,7 @@ import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { createPr } from "../src/deliver-pr.ts";
 import { pushTask } from "../src/deliver-push.ts";
-import { sendTo, waitingDir } from "../src/orchestrate.ts";
+import { sendTo, waitingDir } from "../src/orchestrate-send.ts";
 import { done } from "../src/output.ts";
 import { appendEvent } from "../src/task.ts";
 import { openTask, removeWorktree } from "../src/worktree.ts";
