@@ -883,6 +883,7 @@ function restack(forge: Forge, repoId: string, merged: string, base: string) {
     .map(({ dir, task }) => {
       const pull = forge.pullRequest(task.branch);
       let retargeted: string;
+      let moved = true;
 
       if (!pull || pull.state !== "open") retargeted = "no open pull request";
       else if (pull.base !== merged) retargeted = "already";
@@ -891,14 +892,18 @@ function restack(forge: Forge, repoId: string, merged: string, base: string) {
           forge.retarget(pull.number, base);
           retargeted = "retargeted";
         } catch (e) {
-          retargeted = `not retargeted (${e instanceof Error ? e.message : String(e)}): move it onto ${base} on the forge`;
+          // Its base stays the merged branch, so closing again retries it.
+          moved = false;
+          retargeted = `not retargeted (${e instanceof Error ? e.message : String(e)}): close it again to retry, or move it onto ${base} on the forge`;
         }
       }
 
-      writeState(dir, { ...task, base });
+      if (moved) writeState(dir, { ...task, base });
+
       appendEvent(dir, { event: "retargeted", from: merged, to: base, retargeted, ...(pull ? { pr: pull.number } : {}) });
 
-      const behind = forge.compare(base, task.branch)?.behindBy ?? 0;
+      // The forge compares commits: the pull request's head, when it has one.
+      const behind = moved && pull ? (forge.compare(base, pull.headSha)?.behindBy ?? 0) : 0;
 
       return {
         issue: task.issue,
@@ -910,7 +915,8 @@ function restack(forge: Forge, repoId: string, merged: string, base: string) {
           ? {
               rebase: {
                 behindBy: behind,
-                command: `git rebase --onto ${base} ${merged} ${task.branch}`,
+                // From the forge's base, fetched: the local one lacks the merge.
+                command: `git fetch origin ${quoted(base)} && git rebase --onto ${quoted(`origin/${base}`)} ${quoted(merged)} ${quoted(task.branch)}`,
                 detail: `${task.branch} is ${behind} commit(s) behind ${base}: tell its session; the rebase is never forced: push it with --force only on the user's yes`,
               },
             }

@@ -10,6 +10,7 @@ import { ciState, shapeProblems } from "../src/deliver.ts";
 import { claude } from "../src/agent/claude.ts";
 import { acceptDecisions, openQueued } from "../src/decisions.ts";
 import { sendTo } from "../src/orchestrate.ts";
+import { LthError } from "../src/output.ts";
 import { allowScanTime } from "../src/outbound.ts";
 import { appendEvent } from "../src/task.ts";
 
@@ -658,18 +659,39 @@ test("a stacked pull request the forge already retargeted is left as it is, and 
   assert.deepEqual(plain.data.stacked, []);
 });
 
+test("a retarget the forge refuses leaves the stacked task's base on the merged branch, so closing again retries it", (t) => {
+  const c = stackedOpen(t);
+
+  c.mem.hub.retarget = () => {
+    throw new LthError("gh failed (HTTP 422)", "try again");
+  };
+
+  const r = c.close();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.match(r.data.stacked[0].retargeted, /^not retargeted \(gh failed/);
+  assert.equal(c.state("7").base, BRANCH, "its base is not moved (C1-2)");
+  assert.equal(c.stacked.base, BRANCH);
+});
+
 test("a stacked branch behind its new base is said to need a rebase, and nothing is forced", (t) => {
   const c = stackedOpen(t);
   const branch = c.state("7").branch;
   const before = git(c.repo, c.env, "rev-parse", branch);
 
+  const compared: string[] = [];
+  const compare = c.mem.hub.compare;
+
   c.mem.bases.main = { baseSha: "a".repeat(40), behindBy: 2 };
+  c.mem.hub.compare = (base, head) => (compared.push(head), compare(base, head));
 
   const r = c.close();
   const said = r.data.stacked[0];
 
+  assert.deepEqual(compared, [c.stacked.headSha], "the forge compares the pull request's head commit, not a branch name (C1-1)");
   assert.equal(said.rebase.behindBy, 2);
-  assert.match(said.rebase.command, /^git rebase --onto main /);
+  // From the forge's base, fetched, every name quoted (C1-3, S1-1).
+  assert.equal(said.rebase.command, `git fetch origin 'main' && git rebase --onto 'origin/main' '${BRANCH}' '${branch}'`);
   assert.match(said.rebase.detail, /never forced: push it with --force only on the user's yes/);
   assert.equal(git(c.repo, c.env, "rev-parse", branch), before, "the branch is untouched");
 });
