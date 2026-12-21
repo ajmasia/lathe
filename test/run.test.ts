@@ -112,6 +112,21 @@ test("the plan refuses a parent with no children, a cycle among them and an open
 
   assert.match(withTail.error!, /cycle: #21, #22$/, "a child that only depends on the cycle is not named (C1-5)");
 
+  // Between two cycles, a child on neither is not named (C2-2).
+  const between = setup(t, {
+    issues: [{ ...child("20"), title: "Parent" }, ...["21", "22", "23", "24", "25"].map((id) => child(id))],
+    links: [
+      ["21", "22"],
+      ["22", "21"],
+      ["23", "21"],
+      ["24", "23"],
+      ["24", "25"],
+      ["25", "24"],
+    ],
+  }).plan();
+
+  assert.match(between.error!, /cycle: #21, #22, #24, #25$/);
+
   const c = cycle.plan();
 
   assert.equal(c.code, 3);

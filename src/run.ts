@@ -41,18 +41,26 @@ function ordered(ids: string[], blockersOf: Map<string, string[]>): string[] {
       .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
 
     if (ready.length === 0) {
-      // Only the children on the cycle: those that just depend on it are taken away, as nothing left needs them.
-      const on = new Set(left);
+      // Only the children on a cycle: those that reach themselves through their blockers.
+      const reaches = (from: string, to: string) => {
+        const seen = new Set<string>();
+        const todo = [...blockersOf.get(from)!];
 
-      for (let dropped = true; dropped;) {
-        dropped = false;
+        while (todo.length > 0) {
+          const at = todo.pop()!;
 
-        for (const id of on)
-          if (![...on].some((other) => blockersOf.get(other)!.includes(id))) {
-            on.delete(id);
-            dropped = true;
-          }
-      }
+          if (at === to) return true;
+
+          if (seen.has(at) || !left.has(at)) continue;
+
+          seen.add(at);
+          todo.push(...blockersOf.get(at)!);
+        }
+
+        return false;
+      };
+
+      const on = [...left].filter((id) => reaches(id, id));
 
       const cycle = [...on].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)).map((id) => `#${id}`);
 

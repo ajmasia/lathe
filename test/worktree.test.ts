@@ -10,7 +10,7 @@ import type { RawIssue } from "../src/contract.ts";
 import { checkCriteria } from "../src/judge.ts";
 import { done } from "../src/output.ts";
 import { board } from "../src/status.ts";
-import { taskDir } from "../src/task.ts";
+import { readState, taskDir, writeState } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
 import { alive, leftHint, openTask, removeWorktree, sessionNote, type Launcher } from "../src/worktree.ts";
 import { ask, call, memHub, REPO_ID, useHome } from "./harness.ts";
@@ -190,6 +190,21 @@ test("starting a task with an open blocker stops before making anything, proposi
 
   assert.equal(stacked.code, 0, JSON.stringify(stacked));
   assert.equal(stacked.data.task.base, "feat/6-task-6");
+});
+
+test("a blocker whose task is done is merged: it no longer stops a start, though its issue is still open", (t) => {
+  const { mem, start } = setup(t);
+
+  start("6", { worktree: true });
+  mem.hub.block("7", "6", false);
+
+  const state = readState(taskDir(REPO_ID, "6"))!;
+
+  writeState(taskDir(REPO_ID, "6"), { ...state, state: "done" });
+
+  const started = start("7", { worktree: true });
+
+  assert.equal(started.code, 0, JSON.stringify(started));
 });
 
 test("a task started apart starts with its open blockers named in a warning", (t) => {

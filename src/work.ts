@@ -91,14 +91,13 @@ function openBlockers(
   after: string | undefined,
 ): { blockers: { id: string; branch: string | null }[]; warning?: string } {
   try {
+    // A blocker whose task is done is merged, though its issue may stay open (merged onto a stacked branch).
     const blockers = tracker
       .relations(issue)
       .blockers.filter((b) => b.state === "open" && b.id !== after)
-      .map((b) => {
-        const task = readState(taskDir(repoId, b.id));
-
-        return { id: b.id, branch: task && task.state !== "done" ? task.branch : null };
-      });
+      .map((b) => ({ id: b.id, task: readState(taskDir(repoId, b.id)) }))
+      .filter((b) => b.task?.state !== "done")
+      .map((b) => ({ id: b.id, branch: b.task ? b.task.branch : null }));
 
     return { blockers };
   } catch (e) {
