@@ -88,14 +88,20 @@ export function taskDir(repoId: string, issue: string): string {
  * Whether the task's pull request is merged, as lathe knows it: the task is done and `lth work close`,
  * which refuses a pull request that is not merged, closed it. A task moved to done by hand is not.
  */
-export function mergedTask(dir: string): boolean {
+export const mergedTask = (dir: string): boolean => doneWith(dir, "closed");
+
+/** Whether the task was given up with lth work drop (#165): done, and nothing merged. */
+export const droppedTask = (dir: string): boolean => doneWith(dir, "dropped");
+
+/** Whether the task is done and its log holds the event. */
+function doneWith(dir: string, event: string): boolean {
   if (readState(dir)?.state !== "done") return false;
 
   try {
     return readFileSync(taskFiles(dir).events, "utf8")
       .split("\n")
       .filter(Boolean)
-      .some((line) => (JSON.parse(line) as { event?: string }).event === "closed");
+      .some((line) => (JSON.parse(line) as { event?: string }).event === event);
   } catch {
     return false;
   }
@@ -207,6 +213,16 @@ export function moveTask(dir: string, to: string): TaskState {
   // Moving out of blocked keeps the round counts: only an unblock the user approved starts them again (#43).
   writeState(dir, next);
   appendEvent(dir, { event: "moved", from: current.state, to });
+
+  return next;
+}
+
+/** A task moved straight to done, outside the usual moves: a split parent closed, or a task dropped (#165). */
+export function toDone(dir: string, task: TaskState): TaskState {
+  const next: TaskState = { ...task, state: "done", updatedAt: new Date().toISOString() };
+
+  writeState(dir, next);
+  appendEvent(dir, { event: "moved", from: task.state, to: "done" });
 
   return next;
 }

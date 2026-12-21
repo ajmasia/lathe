@@ -307,6 +307,7 @@ export function removeWorktree(
   issue: string,
   agent: AgentAdapter = adapterFor(),
   stop = false,
+  deleteBranch = true,
 ): { removed: string; branch: "deleted" | "kept"; session: string; window: string; processes: string } {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
@@ -360,7 +361,7 @@ export function removeWorktree(
     throw new LthError(`git could not remove the worktree: ${r.err.split("\n")[0]}`, "fix what git says, then lth work done again");
 
   // Deleted only when merged into what git can see; a branch with work not merged stays.
-  const branch = git(main, "branch", "-d", task.branch).ok ? "deleted" : "kept";
+  const branch = deleteBranch && git(main, "branch", "-d", task.branch).ok ? "deleted" : "kept";
 
   // The state forgets the worktree: starting the task again must not build it anew.
   const rest: TaskState = { ...task };

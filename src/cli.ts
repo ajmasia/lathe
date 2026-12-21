@@ -28,7 +28,7 @@ import { publishPending, sendTo, waitFor, waitStatus } from "./orchestrate.ts";
 import { refuseInTaskSession, reportTask } from "./sessions.ts";
 import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
-import { moveCommand, resumeTask, startTask } from "./work.ts";
+import { dropTask, moveCommand, resumeTask, startTask } from "./work.ts";
 import { vaultSetProblem, wikiIndex } from "./vault.ts";
 import { approvalsSetProblem } from "./approvals.ts";
 import { install, uninstall } from "./runtime.ts";
@@ -248,10 +248,10 @@ const commands: Command[] = [
   {
     name: "work",
     usage:
-      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f> [--queued <id>]...] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue> [--stop]",
+      "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f> [--queued <id>]...] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--approve <hash>] | lth work done <issue> [--stop] | lth work drop <issue> --reason <text> [--approve <hash> [--stop]]",
     summary:
-      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge, or remove its worktree",
-    values: ["after", "summary-file", "approve", "launcher", "file", "timeout"],
+      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it, end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge (a split parent once every child is merged, with no pull request), remove its worktree, or drop a task given up, with its reason, through the user's OK",
+    values: ["after", "summary-file", "approve", "launcher", "file", "timeout", "reason"],
     flags: ["force", "worktree", "apart", "ci", "reject", "stop"],
     lists: ["queued"],
     positional: 3,
@@ -259,7 +259,7 @@ const commands: Command[] = [
       const cwd = process.cwd();
       const home = process.env.HOME || homedir();
       const usage =
-        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push [<issue>] | lth work report [<issue>] | lth work send <issue> | lth work wait <issue> | lth work publish <issue> <n> | lth work close <issue> | lth work done <issue>";
+        "lth work start <issue> | lth work open <issue> | lth work move <issue> <state> | lth work push [<issue>] | lth work report [<issue>] | lth work send <issue> | lth work wait <issue> | lth work publish <issue> <n> | lth work close <issue> | lth work done <issue> | lth work drop <issue>";
 
       if (action === "start" && issue !== undefined && state === undefined)
         return startTask(trackerFor(cwd), issue, cwd, options.values.after, options.flags.worktree === true, options.flags.apart === true);
@@ -307,6 +307,12 @@ const commands: Command[] = [
       }
 
       if (action === "report" && state === undefined) return reportTask(cwd, issue);
+
+      if (action === "drop" && issue !== undefined && state === undefined) {
+        refuseInTaskSession(cwd, "lth work drop");
+
+        return dropTask(cwd, issue, options.values.reason ?? "", options.values.approve, options.flags.stop === true);
+      }
 
       if (action === "close" && issue !== undefined && state === undefined) {
         refuseInTaskSession(cwd, "lth work close");

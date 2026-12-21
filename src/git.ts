@@ -35,3 +35,23 @@ export function mainWorktree(cwd: string): string | undefined {
 
 /** Output with only its final newline removed: names may end in spaces. */
 export const chomp = (s: string): string => s.replace(/\r?\n$/, "");
+
+/**
+ * How many commits `branch` holds of its own: in neither `base` nor the forge's copy of it, which a new
+ * branch may start from. 0 for a branch that exists neither here nor on the forge's copy; undefined when
+ * no base can be found.
+ */
+export function ownCommits(cwd: string, branch: string, base: string): number | undefined {
+  // The local branch, or the forge's copy of it when only that is left (pushed, then removed here).
+  const ref = [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`].find((r) => git(cwd, "rev-parse", "--verify", "--quiet", r).ok);
+
+  if (ref === undefined) return 0;
+
+  const bases = [base, `origin/${base}`].filter((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
+
+  if (bases.length === 0) return undefined;
+
+  const own = git(cwd, "rev-list", "--count", ref, "--not", ...bases);
+
+  return own.ok ? Number(own.out) : undefined;
+}

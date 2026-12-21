@@ -1,7 +1,7 @@
 import type { Tracker } from "./contract.ts";
 import { done, LthError, type Result } from "./output.ts";
 import { flatten } from "./others.ts";
-import { criteriaOf, mergedTask, readState, type State, taskDir, taskOfBranch } from "./task.ts";
+import { criteriaOf, droppedTask, mergedTask, readState, type State, taskDir, taskOfBranch } from "./task.ts";
 
 /**
  * A split feature's run (ADR 0020, way 2; #160): its parent's open children in dependency order, each
@@ -21,6 +21,8 @@ interface Child {
   waitsFor?: string[];
   /** The blocked child that stops it, itself or one it depends on, and why. */
   stopped?: { by: string; why: string };
+  /** Its task was given up with lth work drop: done, and nothing merged (#165). */
+  dropped?: true;
   /** Written by someone other than the user: the spec is not its agreement, and it is grilled as any issue. */
   byOthers?: true;
 }
@@ -161,7 +163,10 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
     if (waits.length > 0) child.waitsFor = waits;
 
     if (task?.state === "blocked") child.stopped = { by: id, why: "its task is blocked" };
-    else if (outside.get(id)!.length > 0)
+    else if (droppedTask(taskDir(repoId, id))) {
+      child.dropped = true;
+      child.stopped = { by: id, why: "its task was dropped: nothing to stack on" };
+    } else if (outside.get(id)!.length > 0)
       child.stopped = {
         by: id,
         why: `blocked by ${outside
@@ -179,13 +184,27 @@ export function runPlan(tracker: Tracker, repoId: string, parent: string, base: 
   }
 
   const children = order.map((id) => plan.get(id)!);
-  const answer = { parent, base, children, merged };
+  // A dropped child whose issue the user closed is closed by their word, not merged: it is named (#165).
+  const dropped = merged.filter((id) => droppedTask(taskDir(repoId, id)));
+  const answer = { parent, base, children, merged, ...(dropped.length > 0 ? { dropped } : {}) };
 
-  return done(next ? { ...answer, ...nextOf(children, siblingsOf) } : answer);
+  return done(next ? { ...answer, ...nextOf(parent, children, siblingsOf, dropped) } : answer);
 }
 
 /** The next child to start, or why the run stops. */
-function nextOf(children: Child[], siblingsOf: Map<string, string[]>) {
+function nextOf(parent: string, children: Child[], siblingsOf: Map<string, string[]>, dropped: string[]) {
+  if (children.length === 0)
+    return {
+      next: null,
+      stop: {
+        reason: "done",
+        detail:
+          dropped.length === 0
+            ? `every child is merged: close the parent with lth work close ${parent}`
+            : `every child is merged or closed by the user (${dropped.map((d) => `#${d}`).join(", ")} dropped, not merged: say so in the summary): close the parent with lth work close ${parent}`,
+      },
+    };
+
   const busy = children.find((c) => c.task !== null && IN_FLIGHT.includes(c.task));
 
   if (busy) return { next: null, stop: { reason: "in-flight", issue: busy.id, detail: `finish #${busy.id} first: one child at a time` } };
@@ -214,8 +233,12 @@ function nextOf(children: Child[], siblingsOf: Map<string, string[]>) {
   }
 
   // Stopped: a child that still needs the user (its own task blocked, or not started), not one already in review.
-  const stopped = children.filter((c) => c.stopped !== undefined && (c.task === null || c.task === "blocked")).map((c) => c.id);
+  const stopped = children
+    .filter((c) => c.stopped !== undefined && (c.task === null || c.task === "blocked" || c.dropped))
+    .map((c) => c.id);
   const waiting = fresh.filter((c) => c.stopped === undefined).map((c) => c.id);
+
+  const droppedOpen = children.filter((c) => c.dropped).map((c) => c.id);
 
   if (stopped.length > 0)
     return {
@@ -224,7 +247,19 @@ function nextOf(children: Child[], siblingsOf: Map<string, string[]>) {
         reason: "stopped",
         issues: stopped,
         ...(waiting.length > 0 ? { waiting } : {}),
-        detail: "a blocked child stops the ones that depend on it: solve what blocks it",
+        // Every child that stops the run by itself, and why: the user sees all of them at once.
+        detail: [
+          // The root of each stop, even one already in review that stops the children on it.
+          ...[...new Set(children.filter((c) => stopped.includes(c.id)).map((c) => c.stopped!.by))]
+            .map((root) => children.find((c) => c.id === root)!)
+            .filter((c) => !c.dropped)
+            .map((c) => `#${c.id}: ${c.stopped!.why}, solve what blocks it`),
+          ...(droppedOpen.length === 0
+            ? []
+            : [
+                `${droppedOpen.map((d) => `#${d}`).join(", ")} dropped: close its issue (the user's word, it then counts as done) or take it out of the split (lth issue parent <child> --remove ${parent})`,
+              ]),
+        ].join("; "),
       },
     };
 
