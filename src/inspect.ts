@@ -173,8 +173,9 @@ export function diffOf(cwd: string, base: string, commit?: string): string {
   if (!from) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
 
   const point = git(cwd, "merge-base", "HEAD", from).out;
-  // Every line as committed: no attribute, text conversion or external driver in the checkout hides any (S12-1).
-  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color"];
+  // Every line as committed: no attribute, text conversion, external driver or submodule setting in the checkout
+  // hides any (S12-1, S14-1).
+  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
   const diff = git(cwd, "diff", ...plain, `${point}..HEAD`).out;
 
   if (diff.length <= DIFF_MAX) return diff;

@@ -565,6 +565,45 @@ test("a lens is shown every line, whatever .gitattributes or a diff driver says 
   assert.doesNotMatch(shown, /Binary files/);
 });
 
+test("a lens is shown a submodule bump, whatever diff.ignoreSubmodules says (S14-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+  const sha = git(c.repo, c.env, "rev-parse", "HEAD");
+
+  git(c.repo, c.env, "update-index", "--add", "--cacheinfo", `160000,${sha},vendor/dep`);
+  git(c.repo, c.env, "commit", "-q", "-m", "chore(forge): bump dep");
+  git(c.repo, c.env, "config", "diff.ignoreSubmodules", "all");
+  c.judge();
+  c.review("code");
+
+  const shown = c
+    .inputs()
+    .filter((i: { kind?: string }) => i.kind === "review")
+    .at(-1).diff as string;
+
+  assert.match(shown, new RegExp(`\\+Subproject commit ${sha}`));
+});
+
+test("the lenses take the base the gate takes: a base merged elsewhere is not followed unless it is a task's branch (C13-1)", (t) => {
+  const c = builtWith(t, "src/a.ts");
+
+  // main itself was merged into a release branch once, as in a dev to main flow.
+  c.mem.pulls.push({
+    number: "9",
+    url: "u",
+    state: "merged",
+    head: "main",
+    base: "release",
+    headSha: git(c.repo, c.env, "rev-parse", "main"),
+    title: "release",
+    body: "b",
+    draft: false,
+    assignee: "",
+  });
+  c.review("code");
+  assert.deepEqual(c.sealed("review-code.json").base.commit, git(c.repo, c.env, "rev-parse", "main"));
+  assert.equal(c.sealed("review-code.json").base.from, "the forge");
+});
+
 test("with the forge's base commit not fetched, an open pull request's gate says to fetch, nothing more (C11-1)", (t) => {
   const c = builtWith(t, "src/a.ts");
 

@@ -7,7 +7,8 @@ import { checkoutOf, diffOf, hashOf, quoteProblem, repoPath, specOf, specProblem
 import { act, done, LthError, type Result } from "./output.ts";
 import { changedFiles, changedFilesFrom, heldTier2, riskOf } from "./risk.ts";
 import { answerObject, reason } from "./subagent.ts";
-import { appendEvent, moveTask, readState, writeState, type TaskState } from "./task.ts";
+import { appendEvent, moveTask, readState, taskOfBranch, writeState, type TaskState } from "./task.ts";
+import { repoIdentity } from "./identity.ts";
 
 /** The review's lenses (ADR 0013): defects in the code, and in its security. */
 export const LENSES = ["code", "security"] as const;
@@ -276,12 +277,17 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   });
 }
 
-/** The base the pull request has, or will open against, as the gate takes it: a merged parent's own; else the task's. */
-function prBaseOf(forge: Forge | undefined, task: TaskState): string {
+/**
+ * The base the pull request has, or will open against, as the gate takes it: its open pull request's, a merged
+ * parent task's own (only when the base is a task's branch, as `stackedOn`: C13-1), else the task's.
+ */
+function prBaseOf(forge: Forge | undefined, checkout: string, task: TaskState): string {
   try {
     const pull = forge?.pullRequest(task.branch);
 
     if (pull?.state === "open") return pull.base;
+
+    if (!taskOfBranch(repoIdentity(checkout).id, task.base)) return task.base;
 
     const parent = forge?.pullRequest(task.base);
 
@@ -299,7 +305,7 @@ function prBaseOf(forge: Forge | undefined, task: TaskState): string {
  */
 export function reviewBase(forge: Forge | undefined, checkout: string, task: TaskState): { commit: string; forge: boolean } {
   const head = git(checkout, "rev-parse", "HEAD").out;
-  const base = prBaseOf(forge, task);
+  const base = prBaseOf(forge, checkout, task);
   let sha: string | undefined;
 
   const local = [`origin/${base}`, base].find((b) => git(checkout, "rev-parse", "--verify", "--quiet", b).ok);
