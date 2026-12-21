@@ -40,7 +40,8 @@ level:
 - `lth-grill` aligns the issue with the user before any code; `lth-split` writes a feature too large for one
   pull request as a spec and slices it into child issues, and runs them one by one, stacked, from
   `lth run <parent>`.
-- `lth-build` builds it tests first, with evidence per criterion, then runs both review lenses and the judge.
+- `lth-build` builds it tests first, with evidence per criterion, then runs the review lenses its risk tier
+  asks for and the judge.
 - `lth-deliver` pushes through the scanner, opens the pull request through the user's preview,
   follows CI and closes the task after the user merges.
 - `lth-orchestrate` runs the orchestrating session in the main checkout, the only session the user talks

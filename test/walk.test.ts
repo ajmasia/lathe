@@ -35,8 +35,8 @@ test("the build and deliver skills, followed in order, take an aligned task to a
   const order = [
     "lth resume",
     "lth work move <id> building",
-    "lth review <id> --lens code",
-    "lth review <id> --lens security",
+    "lth review <id>` gives the change's risk tier",
+    "--lens <lens>",
     "lth judge <id>",
     "lth work push",
     "lth pr create",
@@ -67,8 +67,14 @@ test("the build and deliver skills, followed in order, take an aligned task to a
   assert.match(run("resume", "6").json.data.evidence, /It ships/);
   assert.equal(run("work", "move", "6", "built").code, 0);
 
-  // Build, 3 and 4: both lenses, then the judge once, clean on the same commit.
-  for (const lens of ["code", "security"]) assert.equal(run("review", "6", "--lens", lens).code, 0, lens);
+  // Build, 3 and 4: the lenses the tier names (every file is sensitive here: tier 2), then the judge
+  // once, clean on the same commit.
+  const plan = run("review", "6");
+
+  assert.equal(plan.code, 0, JSON.stringify(plan.json));
+  assert.deepEqual(plan.json.data.lenses, ["code", "security"]);
+
+  for (const lens of plan.json.data.lenses) assert.equal(run("review", "6", "--lens", lens).code, 0, lens);
 
   const judged = run("judge", "6");
 
@@ -139,7 +145,7 @@ test("the build and deliver skills, followed in order, take an aligned task to a
 test("a CI failure this change caused goes back through build, the review and the judge, to the same pull request", (t) => {
   const c = cycle(t);
 
-  // Both lenses, then the judge, as the fix loop says.
+  // The lenses of its tier (both here: every file is sensitive), then the judge, as the fix loop says.
   const reviewAndJudge = () => {
     for (const lens of ["code", "security"] as const) assert.equal(c.review(lens).code, 0, lens);
 
@@ -157,7 +163,7 @@ test("a CI failure this change caused goes back through build, the review and th
   const steps = [
     "lth work move <id> building",
     "lth work move <id> built",
-    "both lenses, then the judge",
+    "the tier's lenses, then the judge",
     "lth work push",
     "lth pr create",
   ].map((s) => ci.replace(/\s+/g, " ").indexOf(s.startsWith("lth") ? "`" + s : s));
@@ -192,7 +198,7 @@ test("a CI failure this change caused goes back through build, the review and th
 test("the skills go on from every state they send a task back to, and fix a scanner finding in its own commit", () => {
   const start = text.slice(text.indexOf("## 1. Start"), text.indexOf("## 2."));
 
-  assert.match(start, /`built` or `delivering`[^\n]*\n[^\n]*review, section 3/);
+  assert.match(start, /`built` or `delivering`[^\n]*review, section 3/);
   assert.match(text, /A finding stops it: take the text out of the commit that added it \(amend it/);
   assert.match(text, /`none`: /);
   assert.match(

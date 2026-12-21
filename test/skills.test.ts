@@ -209,7 +209,7 @@ test("the grill finds a criterion that is still a design question with risks, an
   assert.match(points, /settle its rule and its edge cases in the agreement before any code/);
 });
 
-test("the build skill runs both lenses until they pass, then the judge once, and every fix loop keeps that order", () => {
+test("the build skill runs the lenses the tier names until they pass, then the judge once, and every fix loop keeps that order", () => {
   const build = readFileSync(join(skills, "build", "SKILL.md"), "utf8");
   const deliver = readFileSync(join(skills, "deliver", "SKILL.md"), "utf8");
 
@@ -223,27 +223,32 @@ test("the build skill runs both lenses until they pass, then the judge once, and
 
   // The review's section comes before the judge's, and the judge's runs on the commit that goes to the pull request.
   assert.ok(at(build, "## 3. The review") < at(build, "## 4. The judge"));
-  assert.ok(at(build, "`lth review <id> --lens code`") < at(build, "`lth judge <id>`"));
+  assert.ok(at(build, "`lth review <id>` gives the change's risk tier") < at(build, "`--lens <lens>`"));
+  assert.ok(at(build, "`--lens <lens>`") < at(build, "`lth judge <id>`"));
+  assert.match(build.replace(/\s+/g, " "), /none for documentation only, code for tier 1, code and security for tier 2/);
 
   const judge = build.slice(at(build, "## 4. The judge"), at(build, "## 5."));
 
-  assert.match(judge, /once both lenses pass on the same commit/);
-  assert.match(judge, /`not met`: fix it with a test, commit, then both lenses and the judge again/);
-  assert.match(build, /Done when both lenses and then the judge pass on the same commit/);
+  assert.match(judge, /On every tier, once its lenses pass on the commit that goes to the pull request/);
+  assert.match(judge, /`not met`: fix it with a test, commit, then the tier's lenses and the judge again/);
+  assert.match(build, /Done when the tier's lenses and then the judge pass on the same commit;/);
 
   // The judge never comes before the lenses in a fix loop.
-  for (const text of [build, deliver]) assert.doesNotMatch(text, /the judge and both lenses/);
+  for (const text of [build, deliver]) assert.doesNotMatch(text, /the judge and (both|the tier's) lenses/);
 
   const agents = readFileSync(join(skills, "..", "AGENTS.md"), "utf8");
 
-  assert.match(agents, /`lth-build` builds it tests first, with evidence per criterion, then runs both review lenses and the judge/);
+  assert.match(
+    agents,
+    /`lth-build` builds it tests first, with evidence per criterion, then runs the review lenses its risk tier\s+asks for and the judge/,
+  );
 
   // Read as prose: a phrase may wrap over two lines.
   const prose = (text: string) => text.replace(/\s+/g, " ");
 
-  assert.match(prose(build), /`ci`:[^]*run both lenses, then the judge, and report again/);
-  assert.match(prose(deliver), /The fix loop:[^]*run both lenses, then the judge \(the build skill\)/);
-  assert.match(prose(deliver), /HEAD changed: run both lenses, then the judge, first/);
+  assert.match(prose(build), /`ci`:[^]*run the tier's lenses, then the judge, and report again/);
+  assert.match(prose(deliver), /The fix loop:[^]*run the tier's lenses, then the judge \(the build skill\)/);
+  assert.match(prose(deliver), /HEAD changed: run the tier's lenses \(`lth review <id>` names them\), then the judge, first/);
 });
 
 test("through lth, install puts the skills in the agent's user folder, in a throwaway home, and uninstall takes them away", (t) => {
