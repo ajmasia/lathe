@@ -346,7 +346,7 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
 
   // A task the review parked moves on only by the way the user chose (ADR 0025).
   if (current?.state === "blocked" && to !== "blocked" && parked(dir)) {
-    return act(`the review parked the task: it moves on only by the way the user chooses`, waysHint(dir, issue));
+    return act(`the review parked the task: it moves on only by the way the user chooses`, waysHint(dir, issue, current.before));
   }
 
   // Every move records the queued decisions lathe has not seen yet; a move to done needs them answered.
@@ -497,17 +497,18 @@ function wayOn(dir: string, repo: string, issue: string, to: string, way: string
   // Deliver goes back to where the task was blocked from; fix, through it, to building.
   const wants: Record<string, string> = { deliver: task.before ?? "built", fix: "building" };
 
-  if (!(way in wants)) return act(`no way "${way}": deliver or fix`, waysHint(dir, issue));
+  if (!(way in wants)) return act(`no way "${way}": deliver or fix`, waysHint(dir, issue, task.before));
 
   if (to !== wants[way])
     return act(`the way ${way} moves the task to ${wants[way]}, not ${to}`, `lth work move ${issue} ${wants[way]} --way ${way}`);
 
-  if (way === "fix" && waysOf(dir).includes("fix")) return act("the user allowed one focused fix already", waysHint(dir, issue));
+  if (way === "fix" && waysOf(dir).includes("fix"))
+    return act("the user allowed one focused fix already", waysHint(dir, issue, task.before));
 
   const blocked = lastMove(dir);
   const open = eventsOf(dir).findLast((e) => e.event === "parked")?.open ?? [];
   const hash = createHash("sha256")
-    .update(JSON.stringify({ repo, issue, way, to, at: blocked?.at }), "utf8")
+    .update(JSON.stringify({ repo, issue, way, to, at: blocked?.at, open }), "utf8")
     .digest("hex");
   const preview = { way, move: { from: "blocked", to }, open, hash };
 
@@ -531,7 +532,7 @@ function wayOn(dir: string, repo: string, issue: string, to: string, way: string
   const back = moveTask(dir, task.before ?? "built");
   const moved = back.state === to ? back : moveTask(dir, to);
 
-  appendEvent(dir, { event: "way", way: way as Way, hash });
+  appendEvent(dir, { event: "way", way: way as Way, hash, round: task.reviewRound?.n ?? 0 });
 
   return done({ task: moved, way, next: nextStep(moved) });
 }

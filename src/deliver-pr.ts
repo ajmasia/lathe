@@ -1,5 +1,6 @@
 import { specHash, verdictGate } from "./judge.ts";
-import { type Lens, LENSES, reviewGate, TIER_LENSES } from "./review.ts";
+import { type Lens, LENSES, TIER_LENSES } from "./review.ts";
+import { reviewGate } from "./review-gate.ts";
 import { checkoutFor } from "./sessions.ts";
 import { changedFiles, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";

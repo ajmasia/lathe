@@ -13,13 +13,13 @@ export const MAX_ROUNDS = 3;
 
 export type Severity = "blocker" | "should-fix" | "nit";
 
-/** A finding's severity; the P1 to P3 of earlier reviews read as blocker, should-fix and nit. */
+/** A finding's severity; the P1 to P3 of earlier reviews read as blocker, should-fix and nit. One missing or unknown blocks: it fails closed (S1-2). */
 export function severityOf(value: unknown): Severity {
-  if (value === "blocker" || value === "P1") return "blocker";
-
   if (value === "should-fix" || value === "P2") return "should-fix";
 
-  return "nit";
+  if (value === "nit" || value === "P3") return "nit";
+
+  return "blocker";
 }
 
 /** Only a technical blocker stops the task; any other finding is a note for the user (a decision is answered in the preview). */
@@ -63,22 +63,34 @@ export function parked(dir: string): boolean {
   return blockedAt > 0 && events[blockedAt - 1]!.event === "parked";
 }
 
-/** Whether the next round is the focused fix the user allowed: no review ran since they chose it. */
-export function focusedFix(dir: string): boolean {
-  const events = eventsOf(dir);
-  const fix = events.findLastIndex((e) => e.event === "way" && e.way === "fix");
+/** Whether `round` is the focused fix the user allowed: the first round after they chose it, every lens's. */
+export function focusedFix(dir: string, round: number): boolean {
+  const fix = eventsOf(dir).findLast((e) => e.event === "way" && e.way === "fix");
 
-  return fix >= 0 && !events.slice(fix).some((e) => e.event === "reviewed");
+  return fix !== undefined && typeof fix.round === "number" && round === fix.round + 1;
+}
+
+/** The blockers the user chose to deliver as notes: those open when the task was parked before each deliver. */
+export function deliveredBlockers(dir: string): string[] {
+  const events = eventsOf(dir);
+
+  return events.flatMap((e, i) => {
+    if (e.event !== "way" || e.way !== "deliver") return [];
+
+    const parkedOn = events.slice(0, i).findLast((p) => p.event === "parked");
+
+    return Array.isArray(parkedOn?.open) ? (parkedOn.open as string[]) : [];
+  });
 }
 
 /** The ways on from a parked task, as the hint names them: a focused fix only once. */
-export function waysHint(dir: string, issue: string): string {
+export function waysHint(dir: string, issue: string, back = "built"): string {
   const fix = waysOf(dir).includes("fix")
     ? ""
     : `, allow one focused fix, reviewed on its own diff (lth work move ${issue} building --way fix)`;
 
   return (
-    `tell the user what is still open; they choose the way on: deliver it with the blocker as a note (lth work move ${issue} built --way deliver)` +
+    `tell the user what is still open; they choose the way on: deliver it with the blocker as a note (lth work move ${issue} ${back} --way deliver)` +
     `${fix}, or drop the task (lth work drop ${issue} --reason <why>); the move previews their choice, and their OK approves it`
   );
 }
@@ -91,9 +103,10 @@ export function roundOf(task: TaskState, head: string, mark: number, declined: n
   return same ? last.n : (last?.n ?? 0) + 1;
 }
 
-/** The diff of a focused fix: only what changed since the last round looked. */
-export function fixDiff(checkout: string, since: string): string {
+/** The diff of a focused fix: only what changed since the lens last looked; undefined when git cannot say, so the whole change is shown (S1-5). */
+export function fixDiff(checkout: string, since: string): string | undefined {
   const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
+  const diff = git(checkout, "diff", ...plain, `${since}..HEAD`);
 
-  return git(checkout, "diff", ...plain, `${since}..HEAD`).out;
+  return diff.ok && diff.out !== "" ? diff.out : undefined;
 }
