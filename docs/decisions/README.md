@@ -19,8 +19,8 @@ consequences.
 | [0009](0009-agent-adapter.md) | A thin agent adapter from day one |
 | [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory (first milestone superseded by 0016) |
 | [0011](0011-repository-conventions.md) | Repository conventions: git and language (changelog amended by 0022) |
-| [0012](0012-judge.md) | A judge decides whether each criterion is met (amended by 0021) |
-| [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010) |
+| [0012](0012-judge.md) | A judge decides whether each criterion is met (amended by 0021 and 0025) |
+| [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010; rounds amended by 0025) |
 | [0014](0014-yaml-dependency.md) | `yaml` is the one runtime dependency |
 | [0015](0015-lint-and-format.md) | Lint and format with enforced spacing |
 | [0016](0016-v0.1-for-daily-work.md) | v0.1 is the harness for daily work (supersedes part of 0010, amends 0001) |
@@ -32,3 +32,4 @@ consequences.
 | [0022](0022-changelog-fragments.md) | Changelog entries are fragments, gathered at a release (amends 0011) |
 | [0023](0023-an-approval-policy.md) | An approval policy: the user approves what is new, lathe reports what derives from it (amends 0003; the retro joins it in 0024) |
 | [0024](0024-the-retro-joins-the-approval-policy.md) | The retro joins the approval policy with the closing summary (amends 0023) |
+| [0025](0025-the-review-converges.md) | The review and the judge converge, after rsc's review (amends 0012 and 0013) |
