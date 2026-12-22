@@ -598,7 +598,8 @@ export function reviewTask(
     const path = repoPath(checkout, quote.path)!;
     const bugClass = typeof item.class === "string" && item.class.trim() ? item.class.trim().toLowerCase() : undefined;
     // An earlier finding of either lens on the same code, of the same class (#186): never one elsewhere in the file.
-    const repeat = bugClass ? [...earlier, ...others].find((e) => e.class === bugClass && sameCode(e, item, checkout)) : undefined;
+    // The latest of them, so a repeat of one the user delivered is marked against it, not an older one (C1-2).
+    const repeat = bugClass ? [...earlier, ...others].findLast((e) => e.class === bugClass && sameCode(e, item, checkout)) : undefined;
     // The same defect the other lens holds, at least as severe there: one finding, not two (#176).
     const same = otherOpen.find(
       (o) =>

@@ -68,9 +68,10 @@ export function otherLensRepeat(
 ): string | undefined {
   const scenario = squash(String(item.scenario ?? ""));
   const asked = item.kind === "decision" || item.kind === "question";
-  // Only on the same code; of those, the one it names first, whatever else was settled there (#186).
-  const there = settledThere.filter((e) => (asked || !e.status.startsWith(ANSWERED)) && sameCode(e, item, checkout));
-  const before = there.find((e) => e.id === item.repeats) ?? there[0];
+  // Only on the same code and of the same kind (a decision or question is held back by one, a defect by a defect);
+  // of those, the one it names, else one with its scenario, whatever else was settled there (#186, C1-1, C1-3).
+  const there = settledThere.filter((e) => forUser(e) === asked && sameCode(e, item, checkout));
+  const before = there.find((e) => e.id === item.repeats) ?? there.find((e) => scenario === "" || scenario === squash(e.scenario));
 
   if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
 
@@ -115,8 +116,8 @@ export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { sta
 
   const scenario = squash(String(item.scenario ?? ""));
   const asked = item.kind === "decision" || item.kind === "question";
-  // An answered decision holds back only a decision or a question: a defect on its code is still a defect (S1-1).
-  const against = asked ? earlier : earlier.filter((e) => !e.status.startsWith(ANSWERED));
+  // A decision or a question is held back only by one, a defect only by a defect: never one by the other (S1-1, C1-1).
+  const against = earlier.filter((e) => forUser(e) === asked);
   // Only on the same code: the id named in `repeats` alone never drops a finding (#186).
   const matching = against.filter((e) => sameCode(e, item, checkout));
   const named = matching.find((e) => e.id === item.repeats);

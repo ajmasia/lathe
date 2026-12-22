@@ -132,3 +132,42 @@ test("lth marks a blocker as the repeat of a delivered one only on the same code
   assert.equal(c.sealed("review-code.json").findings.find((f: { quote: { line: number } }) => f.quote.line === 2)?.repeat, undefined);
   assert.equal(r.code, 3, "it blocks");
 });
+
+test("a decision naming an answered one, with a new scenario, reaches the user even where a defect was settled (C1-1)", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()]);
+  c.change();
+  c.review("code", [], {}, { "C1-1": "the greeting is right" });
+  c.log({ event: "queued-seen", decisions: [{ id: "Q1", doubt: "greet whom?", proposal: "the world" }] });
+  c.log({ event: "queued-answered", ids: ["Q1"], by: "preview" });
+  c.change();
+  c.review("code", [finding({ kind: "decision", title: "greet the user by name", scenario: "a user wants their name", repeats: "Q1" })]);
+
+  assert.deepEqual(c.kept(), ["greet the user by name"]);
+});
+
+test("with no `repeats`, a decision repeating word for word any answered one of the other lens on that code is dropped (C1-3)", (t) => {
+  const c = judged(t);
+  const decision = (title: string, scenario: string) => finding({ kind: "decision", title, scenario });
+
+  c.review("security", [decision("who may read it", "a stranger reads it"), decision("who may write it", "a stranger writes to it")]);
+  c.log({ event: "pr-opened", number: "1", answered: { unverifiable: [], decisions: ["S1-1", "S1-2"] } });
+  c.change();
+  c.review("code", [decision("may a stranger write?", "a stranger writes to it")]);
+
+  assert.deepEqual(c.kept(), []);
+});
+
+test("the repeat mark names the latest earlier finding on that code, so one the user delivered is not taken for an older one (C1-2)", (t) => {
+  const c = judged(t);
+  const same = (extra: Record<string, unknown> = {}) => finding({ class: "injection", ...extra });
+
+  c.review("code", [same()]);
+  c.change();
+  c.review("code", [same({ title: "a.txt runs the greeting", scenario: "s2" })]);
+  c.change();
+  c.review("code", [same({ title: "a.txt runs it", scenario: "s3" })]);
+
+  assert.equal(c.sealed("review-code.json").findings.find((f: { title: string }) => f.title === "a.txt runs it").repeat, "C2-1");
+});
