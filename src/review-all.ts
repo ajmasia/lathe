@@ -4,9 +4,19 @@ import type { Forge, Tracker } from "./contract.ts";
 import { act, done, fail, type Result } from "./output.ts";
 import { writeFileSync } from "node:fs";
 import { taskOf } from "./inspect.ts";
-import { type Finding, type Lens, LENSES, parseDeclined, readReview, reviewFile, reviewPlan, type SealedReview } from "./review.ts";
+import {
+  deliveredInTask,
+  type Finding,
+  type Lens,
+  LENSES,
+  parseDeclined,
+  readReview,
+  reviewFile,
+  reviewPlan,
+  type SealedReview,
+} from "./review.ts";
 import { sameDefect } from "./review-filter.ts";
-import { blocks, deliveredOf, severityOf, stillBlocks } from "./review-rounds.ts";
+import { blocks, severityOf, stillBlocks } from "./review-rounds.ts";
 
 const LTH = new URL("../bin/lth.js", import.meta.url).pathname;
 
@@ -179,7 +189,7 @@ export function reviewAll(
 
     if (merged.length === 0 || (!said && !parked) || review?.head !== data.head) return [r];
 
-    const delivered = deliveredOf(dir, [...review.earlier, ...review.findings]);
+    const delivered = deliveredInTask(dir);
     const open = review.findings.filter((f) => stillBlocks(f, delivered));
     const waiting = (said ? said[4] : parked![2]) ?? "";
 

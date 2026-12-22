@@ -171,6 +171,20 @@ export interface SealedReview {
 
 export const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
 
+/**
+ * The blockers the user chose to deliver and lth's repeats of them, down the chain across both lenses' findings and
+ * `more` (a round's own, not sealed yet): a repeat marked against the other lens's repeat is one too (C3-1).
+ */
+export function deliveredInTask(dir: string, more: { id: string; repeat?: string }[] = []): Set<string> {
+  const sealed = LENSES.flatMap((lens) => {
+    const r = readReview(dir, lens);
+
+    return r ? [...r.earlier, ...r.findings] : [];
+  });
+
+  return deliveredOf(dir, [...sealed, ...more]);
+}
+
 export function readReview(dir: string, lens: Lens): SealedReview | undefined {
   if (!existsSync(reviewFile(dir, lens))) return undefined;
 
@@ -219,7 +233,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     if (sealed.head !== head || sealed.spec !== spec) return "stale";
 
     // Only a blocker is to fix: a should-fix, a nit or a question is a note, and the lens passed (ADR 0025, C1-1).
-    const known = deliveredOf(dir, [...sealed.earlier, ...sealed.findings]);
+    const known = deliveredInTask(dir);
 
     if (sealed.findings.some((f) => stillBlocks(f, known))) return "blockers to fix";
 
@@ -415,7 +429,7 @@ export function reviewTask(
     .map((f) => (forUser(f) && answered.has(f.id) ? { ...f, status: `${ANSWERED}: by the user, on the pull request's preview` } : f))
     .filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
   // The blockers the user chose to deliver, and lth's repeats of them, as the round starts: a repeat is marked against them first.
-  const deliveredBefore = deliveredOf(dir, [...earlier, ...others]);
+  const deliveredBefore = deliveredInTask(dir, earlier);
   // What the reviewer and each blocker's verifier both read (#176).
   const shared = {
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
@@ -714,7 +728,7 @@ export function reviewTask(
   };
   // Only a blocker is to fix (ADR 0025); every other technical finding, and a question, is a note for the user.
   // A blocker the user chose to deliver, or its repeat, is a note now: it never parks the task again (#180).
-  const delivered = deliveredOf(dir, [...earlier, ...findings]);
+  const delivered = deliveredInTask(dir, [...earlier, ...findings]);
   const technical = findings.filter((f) => stillBlocks(f, delivered));
   const notes = findings.filter(isNote);
   const decisions = findings.filter((f) => f.kind === "decision");

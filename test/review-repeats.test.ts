@@ -208,3 +208,28 @@ test("a question naming a declined defect on its code, with nothing new, is drop
   assert.deepEqual(c.kept(), []);
   assert.match(c.sealed("review-code.json").dropped.at(-1).why, /repeats C1-1/);
 });
+
+test("a repeat marked against the other lens's repeat of a delivered blocker is a note too (C3-1)", (t) => {
+  const c = judged(t);
+  const same = (extra: Record<string, unknown> = {}) => finding({ class: "injection", ...extra });
+
+  c.review("code", [same()]);
+  c.change();
+  c.review("code", [same({ scenario: "s2", repeats: "C1-1" })]);
+  c.change();
+  c.review("code");
+
+  const preview = c.move("6", "built", { way: "deliver" });
+
+  c.move("6", "built", { way: "deliver", approve: preview.data.hash });
+  c.change();
+  // Security raises the bug again: lth marks it as the delivered one's repeat.
+  assert.equal(c.review("security", [same({ title: "a.txt runs input", scenario: "s4" })]).code, 0);
+  c.change();
+
+  // Then code raises it once more: marked against security's repeat, it is still the delivered blocker.
+  const r = c.review("code", [same({ title: "a.txt runs input", scenario: "s5" })]);
+
+  assert.equal(r.code, 0, JSON.stringify(r.error));
+  assert.notEqual(c.state().state, "blocked");
+});
