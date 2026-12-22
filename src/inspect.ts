@@ -522,7 +522,8 @@ function present(path: string): boolean {
  * runs) that the run created: a path git lists now and did not before, under a folder of that name
  * that held nothing git listed or tracked before. A link is removed itself, never what it points to.
  * One that cannot be removed stays, and the comparison after reports it. What a removed folder held
- * besides the sandbox's `scratch` is returned as `wrote`: the run wrote it, whatever happens to it.
+ * besides the sandbox's `scratch` is returned as `wrote`: the run wrote it, whatever happens to it. With another run
+ * `overlapping` in the checkout, a folder already gone was its clean-up, not a write.
  */
 export function removeLeftovers(
   checkout: string,
@@ -531,6 +532,7 @@ export function removeLeftovers(
   topBefore: Set<string>,
   after: ReturnType<typeof filesOf> = filesOf(checkout),
   scratch: string[] = [],
+  overlapping = false,
 ): { removed: string[]; wrote: string[] } {
   const removed: string[] = [];
   const wrote: string[] = [];
@@ -575,9 +577,10 @@ export function removeLeftovers(
 
       removed.push(folder);
     } catch {
-      // Already gone: another run in the checkout removed it first, and nothing of it is left to write (#191). Only
-      // a folder that does not exist: one that cannot be read, for a permission, is still a write (S2-1).
-      if (missing(join(checkout, folder))) continue;
+      // Already gone: another run live in the checkout removed it first, and nothing of it is left to write (#191).
+      // Only with another run live, only under a name lth could decode, and only a folder that does not exist: one
+      // that cannot be read, for a permission, is still a write (S2-1, S3-1).
+      if (overlapping && !folder.includes("\uFFFD") && missing(join(checkout, folder))) continue;
 
       // Left in place, and a write: git may list it whole as ignored, where the comparison would not see it.
       const whole = after.has(`${folder}/`) || after.has(folder);
@@ -639,10 +642,11 @@ export function watchedRun(
   }
 
   // Its own scratch goes first (#49): what is left after it is what the checkout compares.
-  const { removed, wrote } = removeLeftovers(checkout, adapter.runLeftovers, before, there, undefined, adapter.runScratch);
+  const overlapping = overlapped || othersRunning(checkout);
+  const { removed, wrote } = removeLeftovers(checkout, adapter.runLeftovers, before, there, undefined, adapter.runScratch, overlapping);
   // The sandbox's scratch is never a change: another lens running at once in this checkout writes and removes its
   // own there (#180, C2-5); what an agent plants outside it is still a write.
-  const compared = changedBy(checkout, head, before, scratchOf(adapter, before, wholeScratch, overlapped || othersRunning(checkout)));
+  const compared = changedBy(checkout, head, before, scratchOf(adapter, before, wholeScratch, overlapping || othersRunning(checkout)));
 
   if (marked) rmSync(marked, { force: true });
 

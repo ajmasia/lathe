@@ -406,9 +406,24 @@ test("an agent folder another run removed first is no write of this run (#191)",
   git(checkout, process.env, "init", "-q");
 
   // Listed whole after the run, then gone before this run removes it: the other run's clean-up won the race.
-  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude/", { kind: "!!" }]]), [".cc-writes"]);
+  const listed = new Map([[".claude/", { kind: "!!" }]]);
+  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed, [".cc-writes"], true);
 
   assert.deepEqual(r, { removed: [], wrote: [] });
+
+  // With no other run live, no one else could have removed it: a write (S3-1).
+  assert.deepEqual(removeLeftovers(checkout, [".claude"], new Map(), new Set(), listed, [".cc-writes"], false), {
+    removed: [],
+    wrote: [".claude"],
+  });
+
+  // A name lth cannot decode is not the one it looked up: never taken as gone (S3-1).
+  const undecoded = new Map([["x\uFFFD/.claude/", { kind: "!!" }]]);
+
+  assert.deepEqual(removeLeftovers(checkout, [".claude"], new Map(), new Set(), undecoded, [".cc-writes"], true), {
+    removed: [],
+    wrote: ["x\uFFFD/.claude"],
+  });
 });
 
 test("an agent folder that cannot be read for a permission is not taken as removed by another run: it is a write (S2-1)", (t) => {
@@ -420,7 +435,7 @@ test("an agent folder that cannot be read for a permission is not taken as remov
   writeFileSync(join(sub, ".claude", "settings.json"), "{}\n");
   chmodSync(sub, 0o600);
 
-  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([["sub/.claude/", { kind: "!!" }]]), [".cc-writes"]);
+  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([["sub/.claude/", { kind: "!!" }]]), [".cc-writes"], true);
 
   chmodSync(sub, 0o700);
   assert.deepEqual(r, { removed: [], wrote: ["sub/.claude"] });
