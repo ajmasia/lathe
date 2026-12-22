@@ -26,9 +26,14 @@ export function addedLines(checkout: string, from: string): Map<string, Set<numb
 
   const out = new Map<string, Set<number>>();
   let file: string | undefined;
+  // A file's header runs from its `diff --git` to its first hunk: an added line that reads `++ …` is no header (S1-2).
+  let header = false;
 
   for (const line of diff.out.split("\n")) {
-    if (line.startsWith("+++ ")) {
+    if (line.startsWith("diff --git ")) header = true;
+    else if (line.startsWith("@@")) header = false;
+
+    if (header && line.startsWith("+++ ")) {
       // git ends the name with a tab when it holds a space (C2-1).
       const name = line.slice(4).replace(/\t$/, "");
 

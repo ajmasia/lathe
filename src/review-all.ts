@@ -46,7 +46,8 @@ process.stdout.write(JSON.stringify(await Promise.all(runs.map(one))));
   return JSON.parse(child.stdout) as LensRun[];
 }
 
-const rank = (f: Finding) => ({ blocker: 0, "should-fix": 1, nit: 2 })[severityOf(f.severity)];
+/** A finding that blocks ranks above any that does not, a note older than the change included (S3-1). */
+const rank = (f: Finding) => (blocks(f) ? 0 : 1 + { blocker: 0, "should-fix": 1, nit: 2 }[severityOf(f.severity)]);
 
 /**
  * Lenses run at once never see each other's findings: once both are sealed on the commit, of a new finding and

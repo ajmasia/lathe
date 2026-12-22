@@ -248,3 +248,43 @@ test("with --all the same defect is one finding whichever lens rates it more sev
   assert.deepEqual(c.sealed("review-code.json").findings, []);
   assert.equal(c.sealed("review-security.json").findings[0].severity, "blocker");
 });
+
+test("with --all a confirmed blocker is never merged away into the other lens's note older than the change (S3-1)", (t) => {
+  const c = judged(t);
+
+  c.commit("old.txt", "older code\nnew code\n", "feat(forge): new code");
+
+  const run = () => {
+    const code = c.review("code", [
+      finding({ quote: { path: "old.txt", line: 1, text: "older code" }, title: "old code is wrong", class: "stale-state" }),
+    ]);
+    const sealed = join(c.dir(), "review-code.json");
+
+    renameSync(sealed, `${sealed}.away`);
+
+    const security = c.review("security", [
+      finding({ quote: { path: "old.txt", line: 2, text: "new code" }, title: "new code is wrong", class: "stale-state" }),
+    ]);
+
+    renameSync(`${sealed}.away`, sealed);
+
+    return [
+      { lens: "code" as const, code: code.code, out: JSON.stringify(code) },
+      { lens: "security" as const, code: security.code, out: JSON.stringify(security) },
+    ];
+  };
+
+  const all = call(() => reviewAll(c.mem.hub, "6", c.repo, c.mem.hub, undefined, process.env, run));
+
+  assert.equal(c.sealed("review-security.json").findings.length, 1, "the blocker was kept");
+  assert.match(all.error ?? "", /security blockers/);
+});
+
+test("an added line that reads like a file's header leaves the file's later lines the change's own (S1-2)", (t) => {
+  const c = judged(t);
+
+  c.commit("old.txt", "++ x\nolder code\nnew code\n", "feat(forge): new code");
+
+  assert.equal(c.review("code", [finding({ quote: { path: "old.txt", line: 3, text: "new code" }, title: "new code is wrong" })]).code, 3);
+  assert.equal(c.sealed("review-code.json").findings[0].older, undefined);
+});
