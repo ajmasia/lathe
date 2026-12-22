@@ -12,7 +12,11 @@ export const OPEN = "open";
 /** How far apart two quotes of the same text may be and still be the same code. */
 export const NEAR_LINES = 5;
 export const FOR_THE_USER = "for the user";
-export const settled = (status: string) => status.startsWith("fixed") || status.startsWith("declined") || status.startsWith(ANSWERED);
+export const settled = (status: string) =>
+  status.startsWith("fixed") || status.startsWith("declined") || status.startsWith(ANSWERED) || status.startsWith(MERGED);
+
+/** A carried finding the merge folded into the other lens's more severe one of the same defect (#190): settled. */
+export const MERGED = "merged";
 
 /** A decision the user answered on a pull request's preview: settled, and never raised again without new evidence (#175). */
 export const ANSWERED = "answered";

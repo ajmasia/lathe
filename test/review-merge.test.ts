@@ -99,7 +99,7 @@ test("a new blocker is merged into the other lens's carried blocker of the same 
   assert.doesNotMatch(r.error ?? "", /code/);
 });
 
-test("a new blocker never goes into a carried note: both stay", (t) => {
+test("a new blocker and the other lens's carried note of the same defect are one finding: the blocker, the note settled", (t) => {
   const c = judged(t);
 
   c.review("security", [finding({ severity: "should-fix", title: "the wrong world is greeted in a.txt" })]);
@@ -107,8 +107,14 @@ test("a new blocker never goes into a carried note: both stay", (t) => {
 
   const r = all(c, atOnce(c, [finding()], []));
 
-  assert.equal(r.data.merged, undefined, "the blocker is not folded into the note");
+  assert.deepEqual(r.data.merged, ["S1-1"], "as for the same pair raised this round");
   assert.match(r.error ?? "", /code blockers to fix/);
+  assert.match(c.sealed("review-security.json").earlier[0].status, /^merged: the same defect as C1-1/);
+
+  // Settled, it is not carried into the next round.
+  c.change();
+  c.review("security");
+  assert.equal(c.sealed("review-security.json").findings.length, 0);
 });
 
 test("a quote that differs from the file only in spaces or line breaks counts as on the lines the change adds", (t) => {

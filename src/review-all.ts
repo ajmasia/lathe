@@ -15,7 +15,7 @@ import {
   reviewPlan,
   type SealedReview,
 } from "./review.ts";
-import { sameDefect } from "./review-filter.ts";
+import { MERGED, sameDefect } from "./review-filter.ts";
 import { blocks, severityOf, stillBlocks } from "./review-rounds.ts";
 
 const LTH = new URL("../bin/lth.js", import.meta.url).pathname;
@@ -93,9 +93,18 @@ export function mergeLenses(dir: string, head: string): string[] {
     if (cOld && sOld) return;
 
     if (cOld || sOld) {
-      const [kept, gone_, from] = cOld ? ([c, s, security] as const) : ([s, c, code] as const);
+      const [carriedOne, fresh, freshIn, carriedIn] = cOld ? ([c, s, security, code] as const) : ([s, c, code, security] as const);
 
-      if (rank(kept) <= rank(gone_) && holds(kept, gone_)) drop(from, gone_, kept);
+      if (rank(carriedOne) <= rank(fresh) && holds(carriedOne, fresh)) drop(freshIn, fresh, carriedOne);
+      // A carried one less severe goes, settled in its history, so it is not carried again: the same pair goes the
+      // same way whether the other was raised this round or carried (#190).
+      else if (rank(fresh) < rank(carriedOne) && holds(fresh, carriedOne)) {
+        const was = carriedIn.earlier.find((e) => e.id === carriedOne.id);
+
+        if (was) was.status = `${MERGED}: the same defect as ${fresh.id}, which the other lens raised`;
+
+        drop(carriedIn, carriedOne, fresh);
+      }
 
       return;
     }
