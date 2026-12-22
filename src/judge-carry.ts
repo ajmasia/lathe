@@ -43,10 +43,10 @@ function run(checkout: string, args: string[]): Buffer | undefined {
   return r.status === 0 ? r.stdout : undefined;
 }
 
-/** A name as text, or undefined when its bytes are not UTF-8: it could not be named back to git (S2-3). */
+/** A name as text, a leading byte order mark kept (S3-2), or undefined when its bytes are not UTF-8: it could not be named back to git (S2-3). */
 const utf8 = (bytes: Buffer): string | undefined => {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     return undefined;
   }
@@ -91,8 +91,12 @@ export function changeId(checkout: string, base: string, commit: string): string
 
   if (diff === undefined || diff.length === 0) return undefined;
 
-  // Byte for byte (latin1 maps each byte to one character), each hunk's line numbers taken away.
-  const text = diff.toString("latin1").replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm, "@@");
+  // Byte for byte (latin1 maps each byte to one character), each hunk's line numbers taken away, and the blob ids
+  // too, which change when the base changed another part of the file (C3-1), as git patch-id does.
+  const text = diff
+    .toString("latin1")
+    .replace(/^index [0-9a-f]+\.\.[0-9a-f]+.*$/gm, "index")
+    .replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm, "@@");
 
   return createHash("sha256").update(text, "latin1").digest("hex");
 }

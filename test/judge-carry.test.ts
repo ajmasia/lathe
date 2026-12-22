@@ -197,3 +197,26 @@ test("with diff.submodule=log in the user's config, a submodule moved to another
   assert.notEqual(before, undefined);
   assert.notEqual(changeId(c.repo, "main", c.head()), before);
 });
+
+test("after a clean rebase onto a base that changed another part of a file the task edits, the verdict holds (C3-1)", (t) => {
+  const c = cycle(t);
+  const lines = (from: number) => Array.from({ length: 20 }, (_, i) => `line ${i + from}`).join("\n") + "\n";
+
+  c.commit("shared.txt", lines(1), "feat(forge): shared");
+  git(c.repo, c.env, "push", "-q", "origin", "main");
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "HEAD");
+  c.built();
+  c.commit("shared.txt", lines(1) + "the task's line\n", "feat(forge): the task's line");
+  assert.equal(c.judge().code, 0);
+
+  const branch = git(c.repo, c.env, "rev-parse", "--abbrev-ref", "HEAD").trim();
+
+  git(c.repo, c.env, "checkout", "-q", "main");
+  c.commit("shared.txt", "the base's line\n" + lines(1).split("\n").slice(1).join("\n"), "feat(forge): the base's line");
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "main");
+  git(c.repo, c.env, "checkout", "-q", branch);
+  git(c.repo, c.env, "rebase", "-q", "main");
+  green(c);
+
+  assert.equal(gate(c).problem, undefined);
+});
