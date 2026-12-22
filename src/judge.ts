@@ -7,6 +7,7 @@ import { checkoutOf, config, diffOf, hashOf, quoteProblem, specOf, specProblem, 
 import { act, done, LthError, type Result } from "./output.ts";
 import { answerObject, reason, type Ask } from "./subagent.ts";
 import { greenRunOn, testCommandOf, type TestRun } from "./testrun.ts";
+import { sameChange } from "./judge-carry.ts";
 import { appendEvent, moveTask, readState, section, taskFiles, writeState, type TaskState } from "./task.ts";
 
 export { specHash, specOf } from "./inspect.ts";
@@ -259,6 +260,18 @@ export function judgeTask(
     );
   }
 
+  // One verdict per task (#177): one on an earlier commit, every criterion met or unverifiable, holds while the
+  // change outside the tests is the same and a green run is recorded here. No new round, nothing written.
+  const earlier = readVerdict(dir);
+  const holds =
+    earlier !== undefined &&
+    earlier.head !== head &&
+    earlier.spec === hashOf(spec) &&
+    earlier.criteria.every((c) => c.verdict !== "not met") &&
+    !carried(earlier, issue, head, { checkout, base: task.base }, dir).problem;
+
+  if (holds) return done({ ...earlier, carried: earlier.head });
+
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
   const tests = testsOf(checkout);
 
@@ -428,18 +441,15 @@ export function verdictGate(
   issue: string,
   head: string,
   spec: string,
-): { problem?: string; hint?: string; unverifiable: CriterionVerdict[] } {
+  where: { checkout: string; base: string },
+): { problem?: string; hint?: string; unverifiable: CriterionVerdict[]; carried?: string } {
   const verdict = readVerdict(dir);
 
   if (!verdict) return { problem: "the task has no verdict from the judge", hint: `judge it first: lth judge ${issue}`, unverifiable: [] };
 
-  if (verdict.head !== head) {
-    return {
-      problem: `the verdict judged ${verdict.head.slice(0, 7)}, not this commit`,
-      hint: `judge it again: lth judge ${issue}`,
-      unverifiable: [],
-    };
-  }
+  const held = verdict.head === head ? undefined : carried(verdict, issue, head, where, dir);
+
+  if (held?.problem) return { ...held, unverifiable: [] };
 
   if (verdict.spec !== spec) {
     return {
@@ -459,5 +469,36 @@ export function verdictGate(
     };
   }
 
-  return { unverifiable: verdict.criteria.filter((c) => c.verdict === "unverifiable") };
+  return {
+    unverifiable: verdict.criteria.filter((c) => c.verdict === "unverifiable"),
+    ...(held ? { carried: verdict.head } : {}),
+  };
+}
+
+/**
+ * Whether a verdict on an earlier commit holds on `head` (#177): the task's change outside test files is the
+ * same, and lth recorded a green run of the whole suite on `head`. Otherwise the judge runs again.
+ */
+export function carried(
+  verdict: SealedVerdict,
+  issue: string,
+  head: string,
+  where: { checkout: string; base: string },
+  dir: string,
+): { problem?: string; hint?: string } {
+  if (!sameChange(where.checkout, where.base, verdict.head, head)) {
+    return {
+      problem: `the verdict judged ${verdict.head.slice(0, 7)}, not this commit, and the change outside the tests is not the same`,
+      hint: `judge it again: lth test ${issue}, then lth judge ${issue}`,
+    };
+  }
+
+  if (!greenRunOn(dir, head, testCommandOf(where.checkout))) {
+    return {
+      problem: `the verdict on ${verdict.head.slice(0, 7)} holds for this commit's change, but this commit has no green test run`,
+      hint: `run the whole suite on it: lth test ${issue}`,
+    };
+  }
+
+  return {};
 }

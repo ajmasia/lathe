@@ -373,7 +373,7 @@ export function createPr(
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 
-  const gate = verdictGate(dir, task.issue, head, spec);
+  const gate = verdictGate(dir, task.issue, head, spec, { checkout: cwd, base: task.base });
 
   if (gate.problem) return act(`the judge does not allow it yet: ${gate.problem}`, back(gate.hint!));
 
