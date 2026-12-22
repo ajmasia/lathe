@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mergeLenses, reviewAll } from "../src/review-all.ts";
+import { linkedPairs, mergeLenses, reviewAll } from "../src/review-all.ts";
 import { call, cycle } from "./harness.ts";
 import { git, tempDir } from "./helpers.ts";
+import { quoteProblem } from "../src/inspect.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -70,7 +71,7 @@ test("two findings of the same class within five lines, with different titles an
   assert.equal(c.sealed("review-security.json").findings.length, 1);
 });
 
-test("a blocker and its duplicate are merged whatever order the other lens's findings come in (C4-1)", (t) => {
+test("a blocker is linked to its duplicate whatever order the other lens's findings come in, and a note of it goes (C4-1)", (t) => {
   const dir = tempDir(t);
   const sealed = (lens: string, findings: unknown[]) =>
     writeFileSync(
@@ -83,10 +84,11 @@ test("a blocker and its duplicate are merged whatever order the other lens's fin
   sealed("code", [note, { ...finding(), id: "C1-2" }]);
   sealed("security", [{ ...finding({ title: "the wrong world is greeted in a.txt" }), id: "S1-1" }]);
 
-  assert.deepEqual(mergeLenses(dir, "h"), ["S1-1"]);
+  assert.deepEqual(mergeLenses(dir, "h"), ["C1-1"]);
+  assert.deepEqual(linkedPairs(dir, "h"), ["C1-2 with S1-1"]);
 });
 
-test("a new blocker is merged into the other lens's carried blocker of the same defect (C3-3)", (t) => {
+test("a new blocker is linked to the other lens's carried blocker of the same defect, and both stay open (C3-3, ADR 0027)", (t) => {
   const c = judged(t);
 
   c.review("security", [finding({ title: "the wrong world is greeted in a.txt" })]);
@@ -94,9 +96,9 @@ test("a new blocker is merged into the other lens's carried blocker of the same 
 
   const r = all(c, atOnce(c, [finding()], []));
 
-  assert.deepEqual(r.data.merged, ["C1-1"]);
-  assert.match(r.error ?? "", /security blockers to fix/);
-  assert.doesNotMatch(r.error ?? "", /code/);
+  assert.equal(r.data.merged, undefined);
+  assert.deepEqual(r.data.linked, ["C1-1 with S1-1"]);
+  assert.match(r.error ?? "", /code blockers to fix.*security blockers to fix/);
 });
 
 test("a new blocker and the other lens's carried note of the same defect are one finding: the blocker, the note settled", (t) => {
@@ -128,7 +130,7 @@ test("a quote that differs from the file only in spaces or line breaks counts as
   assert.equal(c.sealed("review-code.json").findings[0].older, undefined);
 });
 
-test("no answer of --all, in `ran` or outside it, names a blocker the merge took away", (t) => {
+test("--all takes no blocker away: every answer, in `ran` and outside it, names each one (ADR 0027)", (t) => {
   const c = judged(t);
   const other = finding({
     title: "a.txt shouts",
@@ -149,30 +151,14 @@ test("no answer of --all, in `ran` or outside it, names a blocker the merge took
     ),
   );
 
-  assert.deepEqual(r.data.merged, ["S1-1", "S1-2"]);
+  assert.equal(r.data.merged, undefined);
 
   const said = JSON.stringify([
     r.error,
     r.data.ran.map((x: { error?: string; data?: { findings?: { id: string }[] } }) => [x.error, x.data?.findings?.map((f) => f.id)]),
   ]);
 
-  assert.doesNotMatch(said, /S1-1|S1-2/);
-  assert.match(said, /S1-3/);
-});
-
-test("when a lens parked the task on a blocker the merge took away, --all says the task is parked", (t) => {
-  const c = judged(t);
-
-  c.review("code", [finding()]);
-  c.change();
-  c.review("code", [finding({ scenario: "s2", repeats: "C1-1" })]);
-  c.change();
-
-  const r = all(c, atOnce(c, [], [finding({ title: "the wrong world is greeted in a.txt" })]));
-
-  assert.deepEqual(r.data.merged, ["S1-1"]);
-  assert.match(r.error ?? "", /security lens parked the task after 3 rounds on blockers the merge has since folded/);
-  assert.equal(c.state().state, "blocked");
+  for (const id of ["C1-1", "C1-2", "S1-1", "S1-2", "S1-3"]) assert.match(said, new RegExp(id));
 });
 
 test("a whitespace-free quote counts only the lines it starts on and spans, however many (C1-2, S1-2)", (t) => {
@@ -254,12 +240,27 @@ test("a note settled as merged holds back no different blocker its lens raises l
   assert.ok(c.sealed("review-security.json").findings.some((f: { title: string }) => f.title === "a.txt runs what it reads"));
 });
 
-test("two carried findings of one defect, raised apart on different commits, are merged too (#190)", (t) => {
+test("two carried blockers of one defect, raised apart on different commits, are linked (ADR 0027)", (t) => {
   const c = judged(t);
 
   c.review("code", [finding()]);
   c.change();
   c.review("security", [finding({ title: "the wrong world is greeted in a.txt" })]);
+  c.change();
+
+  const r = all(c, atOnce(c, [], []));
+
+  assert.equal(r.data.merged, undefined);
+  assert.deepEqual(r.data.linked, ["C1-1 with S1-1"]);
+});
+
+test("two carried notes of one defect, raised apart on different commits, are merged too (#190)", (t) => {
+  const c = judged(t);
+  const note = { severity: "should-fix" };
+
+  c.review("code", [finding(note)]);
+  c.change();
+  c.review("security", [finding({ ...note, title: "the wrong world is greeted in a.txt" })]);
   c.change();
 
   const r = all(c, atOnce(c, [], []));
@@ -271,4 +272,41 @@ test("two carried findings of one defect, raised apart on different commits, are
   const answer = r.data.ran.find((x: { lens: string }) => x.lens === "security");
 
   assert.match(answer.data.earlier.find((e: { id: string }) => e.id === "S1-1").status, /^merged/);
+});
+
+test("a passing lens's `waiting` names no decision the merge took away (C4-3)", (t) => {
+  const c = judged(t);
+  const decision = finding({ kind: "decision", title: "who may read it", scenario: "a stranger" });
+
+  c.review("code", [decision]);
+  c.change();
+
+  // Security finishes first with the same decision; code then answers with nothing new, both waiting.
+  const r = all(c, () => {
+    const s = c.review("security", [{ ...decision, title: "who may read a.txt" }]);
+    const k = c.review("code", []);
+
+    return [
+      { lens: "code" as const, code: k.code, out: JSON.stringify(k) },
+      { lens: "security" as const, code: s.code, out: JSON.stringify(s) },
+    ];
+  });
+
+  assert.deepEqual(r.data.merged, ["S1-1"]);
+
+  const code = r.data.ran.find((x: { lens: string }) => x.lens === "code");
+
+  assert.deepEqual(code.data.waiting, ["C1-1"]);
+});
+
+test("a quote that differs from the file only in spaces or line breaks, over any number of lines, passes the quote check", (t) => {
+  const c = judged(t);
+
+  c.commit("call.ts", ["run(", "  a,", "  b,", "  c,", "  d,", "  e,", ");", ""].join("\n"), "feat(forge): a long call");
+
+  const commands = { commands: [] } as unknown as Parameters<typeof quoteProblem>[2];
+
+  assert.equal(quoteProblem({ path: "call.ts", line: 1, text: "run(a, b, c, d, e,);" }, c.repo, commands), undefined);
+  assert.equal(quoteProblem({ path: "call.ts", line: 3, text: "run(a, b, c, d, e,);" }, c.repo, commands), undefined, "a line or two off");
+  assert.match(quoteProblem({ path: "call.ts", line: 1, text: "run(a, b, x);" }, c.repo, commands) ?? "", /does not hold/);
 });

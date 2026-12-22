@@ -27,6 +27,10 @@ export function severityOf(value: unknown): Severity {
 export const blocks = (f: { kind: string; severity: string; older?: boolean }) =>
   f.kind === "technical" && severityOf(f.severity) === "blocker" && f.older !== true;
 
+/** A finding that blocks ranks above any that does not, a note older than the change included (S3-1). */
+export const rank = (f: { kind: string; severity: string; older?: boolean }) =>
+  blocks(f) ? 0 : 1 + { blocker: 0, "should-fix": 1, nit: 2 }[severityOf(f.severity)];
+
 /** A technical finding that does not block, or a question: shown in the pull request's preview, never to fix. */
 export const isNote = (f: { kind: string; severity: string; older?: boolean }) =>
   (f.kind === "technical" && !blocks(f)) || f.kind === "question";

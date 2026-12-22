@@ -149,7 +149,9 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
     // An agent counting lines may be a few off: a few lines either side still hold the quote.
     const near = squash(lines.slice(Math.max(0, at - 3), at + q.text.split("\n").length + 3).join("\n"));
 
-    return wanted !== "" && near.includes(wanted) ? undefined : `${q.path}:${q.line} does not hold that text`;
+    if (wanted !== "" && near.includes(wanted)) return undefined;
+
+    return flatHolds(lines, at, q.text) ? undefined : `${q.path}:${q.line} does not hold that text`;
   }
 
   if (typeof q.command === "string" && typeof q.output === "string") {
@@ -162,6 +164,27 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
   }
 
   return "the quote has neither a path and line nor a command and output";
+}
+
+/** How many lines a quote with its blanks taken away may span (#194). */
+const FLAT_SPAN = 200;
+
+/**
+ * Whether the file holds the quote once every blank is taken away from both, as a reviewer may flatten a call over
+ * many lines into one: it must start within a few lines of the one it names, and may run over any number (#194).
+ */
+function flatHolds(lines: string[], at: number, text: string): boolean {
+  const bare = (t: string) => t.replace(/\s+/g, "");
+  const wanted = bare(text);
+
+  if (wanted === "") return false;
+
+  const from = Math.max(0, at - 3);
+  const start = bare(lines.slice(from, at + 4).join(""));
+  const whole = bare(lines.slice(from, at + 4 + FLAT_SPAN).join(""));
+  const found = whole.indexOf(wanted);
+
+  return found >= 0 && found < start.length;
 }
 
 /**

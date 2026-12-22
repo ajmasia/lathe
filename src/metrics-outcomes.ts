@@ -6,6 +6,7 @@
  */
 import { type Event, readEvents } from "./metrics.ts";
 import { type Finding, LENSES, readReview, type SealedReview } from "./review.ts";
+import { MERGED } from "./review-filter.ts";
 import { blocks } from "./review-rounds.ts";
 import { appendEvent } from "./task.ts";
 
@@ -39,6 +40,13 @@ function leftAs(f: Finding): Outcome {
   return blocks(f) ? "parked" : "irrelevant";
 }
 
+/** The outcome a finding still open or carried would get, found by its id in any lens's last review. */
+function outcomeOfOpen(reviews: SealedReview[], id: string): Outcome | undefined {
+  const f = reviews.flatMap((r) => [...r.findings, ...r.earlier]).find((x) => x.id === id);
+
+  return f ? leftAs(f) : undefined;
+}
+
 /**
  * Each finding of the lenses' last reviews, and each blocker a verifier refuted in any round (the sealed review
  * keeps only its last round's), once, with its outcome.
@@ -66,6 +74,16 @@ export function outcomesOf(reviews: SealedReview[], events: Event[]): FindingOut
     if (e.event !== "reviewed" || !Array.isArray(e.refuted)) continue;
 
     for (const f of e.refuted as { id: string }[]) add(String(e.lens), f, "false");
+  }
+
+  // One settled as merged takes the outcome of the finding it went into, once that has one (ADR 0027).
+  for (const r of reviews) {
+    for (const e of r.earlier) {
+      const into = new RegExp(`^${MERGED}: the same defect as (\\S+?),`).exec(e.status)?.[1];
+      const kept = into ? (out.get(into)?.outcome ?? outcomeOfOpen(reviews, into)) : undefined;
+
+      if (kept) add(r.lens, e, kept);
+    }
   }
 
   // An earlier finding neither settled nor still listed: carried forward in every round, so never lost here.

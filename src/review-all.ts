@@ -4,19 +4,9 @@ import type { Forge, Tracker } from "./contract.ts";
 import { act, done, fail, type Result } from "./output.ts";
 import { writeFileSync } from "node:fs";
 import { taskOf } from "./inspect.ts";
-import {
-  deliveredInTask,
-  type Finding,
-  type Lens,
-  LENSES,
-  parseDeclined,
-  readReview,
-  reviewFile,
-  reviewPlan,
-  type SealedReview,
-} from "./review.ts";
+import { type Finding, type Lens, LENSES, parseDeclined, readReview, reviewFile, reviewPlan, type SealedReview } from "./review.ts";
 import { MERGED, sameDefect } from "./review-filter.ts";
-import { blocks, severityOf, stillBlocks } from "./review-rounds.ts";
+import { blocks, rank } from "./review-rounds.ts";
 
 const LTH = new URL("../bin/lth.js", import.meta.url).pathname;
 
@@ -56,13 +46,11 @@ process.stdout.write(JSON.stringify(await Promise.all(runs.map(one))));
   return JSON.parse(child.stdout) as LensRun[];
 }
 
-/** A finding that blocks ranks above any that does not, a note older than the change included (S3-1). */
-const rank = (f: Finding) => (blocks(f) ? 0 : 1 + { blocker: 0, "should-fix": 1, nit: 2 }[severityOf(f.severity)]);
-
 /**
- * Lenses run at once never see each other's findings: once both are sealed on the commit, of a new finding and
- * the other lens's same defect, the less severe one is dropped, naming the one kept; a tie keeps the code lens's
- * (C1-1, C2-2). The ids dropped.
+ * Lenses run at once never see each other's findings: once both are sealed on the commit, two blockers of one defect
+ * are linked, each naming the other, and both stay open (ADR 0027); of a note or a decision and the other lens's
+ * finding of the same defect, the less severe goes, naming the one kept; a tie keeps the carried one, then the code
+ * lens's (C1-1, C2-2). The ids that went.
  */
 export function mergeLenses(dir: string, head: string): string[] {
   const code = readReview(dir, "code");
@@ -79,10 +67,6 @@ export function mergeLenses(dir: string, head: string): string[] {
     gone.add(f.id);
   };
 
-  // A blocker merges only into a finding that still blocks, never into a note or one the user delivered (S1-1).
-  const delivered = deliveredInTask(dir);
-  const holds = (kept: Finding, gone_: Finding) => !blocks(gone_) || stillBlocks(kept, delivered);
-
   // One that goes: dropped when raised this round; settled as merged in its history when carried, so it is not
   // carried again (#190).
   const goes = (r: SealedReview, f: Finding, kept: Finding) => {
@@ -93,15 +77,31 @@ export function mergeLenses(dir: string, head: string): string[] {
     drop(r, f, kept);
   };
 
-  // The less severe goes, whether raised this round or carried; a tie keeps the carried one, then the code lens's
-  // (C3-3, #190). A blocker goes only into one that still blocks.
+  let linked = false;
+
+  const link = (a: Finding, b: Finding) => {
+    if (a.linked?.includes(b.id)) return;
+
+    a.linked = [...(a.linked ?? []), b.id];
+    linked = true;
+  };
+
+  // Two blockers are linked, never merged (ADR 0027). Otherwise the less severe goes, whether raised this round or
+  // carried; a tie keeps the carried one, then the code lens's (C3-3, #190): a blocker always outranks a note.
   const merge = (c: Finding, s: Finding) => {
+    if (blocks(c) && blocks(s)) {
+      link(c, s);
+      link(s, c);
+
+      return;
+    }
+
     const cOld = old.code.has(c.id);
     const sOld = old.security.has(s.id);
     const keepCode = rank(c) < rank(s) || (rank(c) === rank(s) && !(sOld && !cOld));
 
-    if (keepCode && holds(c, s)) goes(security, s, c);
-    else if (!keepCode && holds(s, c)) goes(code, c, s);
+    if (keepCode) goes(security, s, c);
+    else goes(code, c, s);
   };
 
   for (const s of security.findings) {
@@ -126,18 +126,25 @@ export function mergeLenses(dir: string, head: string): string[] {
 
     r.findings = r.findings.filter((f) => !gone.has(f.id));
 
-    if (r.findings.length !== before) writeFileSync(reviewFile(dir, lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
+    if (r.findings.length !== before || linked) writeFileSync(reviewFile(dir, lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
   }
 
   return [...gone];
 }
 
-/** A lens's answer naming its blockers, and the decisions that wait after them. */
-const BLOCKERS = /^(\d+) \w+ blockers to fix \(round (\d+) of (\d+)\): .*?((?:; [^;]* wait for the user's decision)?)$/s;
+/** Each pair of linked blockers the two lenses hold on the commit, code first: "C1-1 with S1-1" (ADR 0027). */
+export function linkedPairs(dir: string, head: string): string[] {
+  const [code, security] = LENSES.map((l) => readReview(dir, l));
 
-/** A lens's answer when it parked the task, and the decisions that wait after it. */
-const PARKED =
-  /^after (\d+) rounds, the blockers .*? are still open: the task is parked for the user((?:; [^;]* wait for the user's decision)?)$/s;
+  if (!code || !security || code.head !== head || security.head !== head) return [];
+
+  const pairs = new Set<string>();
+
+  for (const c of code.findings)
+    for (const s of security.findings) if (c.linked?.includes(s.id) || s.linked?.includes(c.id)) pairs.add(`${c.id} with ${s.id}`);
+
+  return [...pairs];
+}
 
 /** "; A, B wait for the user's decision" without the ids the merge took away; empty when none is left. */
 function withoutMerged(waiting: string, merged: string[]): string {
@@ -206,6 +213,7 @@ export function reviewAll(
   );
   const merged = mergeLenses(dir, data.head);
   const { head } = data;
+  const linked = linkedPairs(dir, head);
   const results = ran.map(({ lens, code, out }) => {
     try {
       return { lens, ...(JSON.parse(out) as Result) };
@@ -219,66 +227,46 @@ export function reviewAll(
       };
     }
   });
-  // After the merge, each lens's answer names only the blockers still open, in `ran` too (C1-1, #180's C2-6, #190);
-  // one stopped only by blockers the merge took away has passed, unless it parked the task: that is said (#190).
+  // After the merge, each lens's answer names none of the notes and decisions it took away, in `ran` too (C1-1,
+  // #180's C2-6, #190); blockers are never taken away (ADR 0027).
   const after = results.map((r) => {
     const review = readReview(dir, r.lens);
-    const sealed = r.data as { findings?: Finding[] } | undefined;
-    // What the lens's answer holds of its findings: as its sealed review stands after the merge, its history with the
-    // carried ones it settled included (C7-1).
+    const sealed = r.data as { findings?: Finding[]; waiting?: string[] } | undefined;
+    // What the lens's answer holds: as its sealed review stands after the merge, its history with the carried ones
+    // it settled included (C7-1), and only the decisions still waiting (C4-3).
     const data =
-      merged.length > 0 && sealed?.findings
+      (merged.length > 0 || linked.length > 0) && sealed?.findings
         ? {
             ...sealed,
-            findings: sealed.findings.filter((f) => !merged.includes(f.id)),
+            findings: review?.head === head ? review.findings : sealed.findings.filter((f) => !merged.includes(f.id)),
+            ...(Array.isArray(sealed.waiting) ? { waiting: sealed.waiting.filter((id) => !merged.includes(id)) } : {}),
             ...(review?.head === head ? { earlier: review.earlier, dropped: review.dropped } : {}),
           }
         : r.data;
 
-    if (r.ok) return { ...r, data };
+    if (r.ok || merged.length === 0) return { ...r, data };
 
     // An answer that only names decisions waiting: without those the merge took away, or a pass (C3-2).
-    if (merged.length > 0 && /^[^;]* wait for the user's decision$/.test(r.error ?? "")) {
+    if (/^[^;]* wait for the user's decision$/.test(r.error ?? "")) {
       const left = withoutMerged(`; ${r.error}`, merged);
 
       return left ? { ...r, data, error: left.slice(2) } : { lens: r.lens, ok: true as const, code: 0 as const, data };
     }
 
-    const said = BLOCKERS.exec(r.error ?? "");
-    const parked = PARKED.exec(r.error ?? "");
+    // Its blockers stay; the decisions that wait after them lose those the merge took away (C3-2).
+    const [, said, waiting] = /^(.*?)((?:; [^;]* wait for the user's decision)?)$/s.exec(r.error ?? "")!;
 
-    if (merged.length === 0 || (!said && !parked) || review?.head !== head) return { ...r, data };
-
-    const delivered = deliveredInTask(dir);
-    const open = review.findings.filter((f) => stillBlocks(f, delivered));
-    // The decisions that wait, without those the merge took away (C3-2).
-    const waiting = withoutMerged((said ? said[4] : parked![2]) ?? "", merged);
-
-    if (open.length === 0 && parked) {
-      return {
-        ...r,
-        data,
-        error: `the ${r.lens} lens parked the task after ${parked[1]} rounds on blockers the merge has since folded into the other lens's; the task stays parked for the user${waiting}`,
-      };
-    }
-
-    if (open.length === 0)
-      return waiting ? { ...r, data, error: waiting.replace(/^; /, "") } : { lens: r.lens, ok: true as const, code: 0 as const, data };
-
-    const error = said
-      ? `${open.length} ${r.lens} blockers to fix (round ${said[2]} of ${said[3]}): ${open.map((f) => `${f.id} ${f.title}`).join("; ")}`
-      : `after ${parked![1]} rounds, the blockers ${open.map((f) => f.id).join(", ")} are still open: the task is parked for the user`;
-
-    return { ...r, data, error: `${error}${waiting}` };
+    return { ...r, data, error: `${said}${withoutMerged(waiting ?? "", merged)}` };
   });
   const failed = after.filter((r) => !r.ok);
+  const more = { ran: after, ...(merged.length > 0 ? { merged } : {}), ...(linked.length > 0 ? { linked } : {}) };
 
-  if (failed.length === 0) return done({ head: data.head, ran: after, ...(merged.length > 0 ? { merged } : {}) });
+  if (failed.length === 0) return done({ head: data.head, ...more });
 
-  const error = failed.map((r) => r.error).join("; ");
+  // Linked blockers shown together: one fix may answer both (ADR 0027).
+  const together = linked.length > 0 ? `; the same defect, raised by both lenses: ${linked.join(", ")}` : "";
+  const error = failed.map((r) => r.error).join("; ") + together;
   const hint = failed.map((r) => r.hint).join("; ");
-
-  const more = { ran: after, ...(merged.length > 0 ? { merged } : {}) };
 
   return failed.some((r) => r.code === 3) ? act(error, hint, more) : fail(error, hint, more);
 }
