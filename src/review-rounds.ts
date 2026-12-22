@@ -70,16 +70,24 @@ export function focusedFix(dir: string, round: number): boolean {
   return fix !== undefined && typeof fix.round === "number" && round === fix.round + 1;
 }
 
-/** The blockers the user chose to deliver as notes: those open when the task was parked before each deliver. */
+/** The blockers every lens parked the task on since the user last chose a way. */
+export function parkedOn(dir: string): string[] {
+  const events = eventsOf(dir);
+  const since = events.findLastIndex((w) => w.event === "way");
+
+  return events.slice(since + 1).flatMap((p) => (p.event === "parked" && Array.isArray(p.open) ? (p.open as string[]) : []));
+}
+
+/** The blockers the user chose to deliver as notes: those every lens parked the task on before each deliver (C2-1). */
 export function deliveredBlockers(dir: string): string[] {
   const events = eventsOf(dir);
 
   return events.flatMap((e, i) => {
     if (e.event !== "way" || e.way !== "deliver") return [];
 
-    const parkedOn = events.slice(0, i).findLast((p) => p.event === "parked");
+    const since = events.slice(0, i).findLastIndex((w) => w.event === "way");
 
-    return Array.isArray(parkedOn?.open) ? (parkedOn.open as string[]) : [];
+    return events.slice(since + 1, i).flatMap((p) => (p.event === "parked" && Array.isArray(p.open) ? (p.open as string[]) : []));
   });
 }
 

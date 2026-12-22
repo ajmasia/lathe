@@ -9,7 +9,19 @@ import { changedFiles, changedFilesFrom, heldTier2, riskOf } from "./risk.ts";
 import { answerObject, reason } from "./subagent.ts";
 import { appendEvent, moveTask, readState, taskOfBranch, writeState, type TaskState } from "./task.ts";
 import { repoIdentity } from "./identity.ts";
-import { blocks, fixDiff, focusedFix, isNote, markOf, MAX_ROUNDS, roundOf, severityOf, type Severity, waysHint } from "./review-rounds.ts";
+import {
+  blocks,
+  deliveredBlockers,
+  fixDiff,
+  focusedFix,
+  isNote,
+  markOf,
+  MAX_ROUNDS,
+  roundOf,
+  severityOf,
+  type Severity,
+  waysHint,
+} from "./review-rounds.ts";
 
 export { MAX_ROUNDS } from "./review-rounds.ts";
 
@@ -257,6 +269,9 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
   const { tier, why, lenses, fetch } = lensPlan(forge, checkout, task);
 
+  // A blocker the user chose to deliver is a note here too, as at the gate.
+  const delivered = new Set(deliveredBlockers(dir));
+
   const standing = (lens: Lens) => {
     const sealed = readReview(dir, lens);
 
@@ -266,7 +281,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     if (sealed.head !== head || sealed.spec !== spec) return "stale";
 
     // Only a blocker is to fix: a should-fix, a nit or a question is a note, and the lens passed (ADR 0025, C1-1).
-    if (sealed.findings.some(blocks)) return "blockers to fix";
+    if (sealed.findings.some((f) => blocks(f) && !delivered.has(f.id))) return "blockers to fix";
 
     // Read from this checkout's base: the gate, which reads the forge's, may ask for it again (C8-2).
     return sealed.base?.from === "the forge" ? "passed" : "passed on an estimated base";

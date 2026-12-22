@@ -251,3 +251,17 @@ test("delivering a parked task covers the blockers it was parked on, not one fou
 
   assert.equal(c.state().state, "blocked", "a blocker found after the deliver parks the task again");
 });
+
+test("a blocker the user chose to deliver is not to fix in the review's plan (C1-1)", (t) => {
+  const c = judged(t);
+
+  c.park();
+
+  const preview = c.move("6", "built", { way: "deliver" });
+
+  c.move("6", "built", { way: "deliver", approve: preview.data.hash });
+
+  const plan = call(() => reviewPlan(c.mem.hub, "6", c.repo, c.mem.hub));
+
+  assert.match(plan.data.reviews.find((r: { lens: string }) => r.lens === "code").review, /^passed/);
+});

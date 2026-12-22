@@ -2,7 +2,7 @@ import { openQueued, queuedRefusal } from "./decisions.ts";
 import { createHash } from "node:crypto";
 import { alignedGate } from "./judge.ts";
 import { type Lens, readReview } from "./review.ts";
-import { parked, type Way, waysHint, waysOf } from "./review-rounds.ts";
+import { parked, parkedOn, type Way, waysHint, waysOf } from "./review-rounds.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { Tracker } from "./contract.ts";
@@ -506,7 +506,7 @@ function wayOn(dir: string, repo: string, issue: string, to: string, way: string
     return act("the user allowed one focused fix already", waysHint(dir, issue, task.before));
 
   const blocked = lastMove(dir);
-  const open = eventsOf(dir).findLast((e) => e.event === "parked")?.open ?? [];
+  const open = parkedOn(dir);
   const hash = createHash("sha256")
     .update(JSON.stringify({ repo, issue, way, to, at: blocked?.at, open }), "utf8")
     .digest("hex");
