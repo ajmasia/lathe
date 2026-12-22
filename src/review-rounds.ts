@@ -104,11 +104,17 @@ export function roundOf(task: TaskState, head: string, mark: number, declined: n
   return same ? last.n : (last?.n ?? 0) + 1;
 }
 
-/** The diff of a focused fix: only what changed since the lens last looked; undefined when git cannot say, so the whole change is shown (S1-5). */
+/**
+ * What changed since a lens last looked, past the third round; undefined when git cannot say or the history
+ * moved under it (a rebase, a merge of the base: C5-1), so the lens reads the whole change instead (S1-5).
+ */
 export function fixDiff(checkout: string, since: string): string | undefined {
+  if (!git(checkout, "merge-base", "--is-ancestor", since, "HEAD").ok) return undefined;
+
+  if (git(checkout, "rev-list", "--merges", `${since}..HEAD`).out !== "") return undefined;
+
   const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
-  // Three dots: after a rebase, everything on this side since the two met, never the base's own changes.
-  const diff = git(checkout, "diff", ...plain, `${since}...HEAD`);
+  const diff = git(checkout, "diff", ...plain, `${since}..HEAD`);
 
   return diff.ok && diff.out !== "" ? diff.out : undefined;
 }

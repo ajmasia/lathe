@@ -5,6 +5,7 @@ import { inboxFile } from "../src/orchestrate-send.ts";
 import { reviewPlan } from "../src/review.ts";
 import { dropTask } from "../src/work.ts";
 import { call, cycle } from "./harness.ts";
+import { git } from "./helpers.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -283,4 +284,26 @@ test("past the third round, a round only checks the commits since each lens last
   assert.match(shown, /late\.txt/);
   assert.match(shown, /n3\.txt/, "committed after the lens's third look");
   assert.doesNotMatch(shown, /n1\.txt/, "seen in an earlier round");
+});
+
+test("past the third round, a rewritten history or a merge shows the lens the whole change, never the base's commits as new (C5-1)", (t) => {
+  const c = judged(t);
+
+  for (let i = 0; i < 3; i++) {
+    c.review("code");
+    c.change();
+  }
+
+  // n2, which the lens last looked at, squashed with n3: no longer in the history.
+  git(c.repo, c.env, "reset", "-q", "--soft", "HEAD~2");
+  git(c.repo, c.env, "commit", "-q", "-m", "fix(forge): n2 and n3");
+  c.review("code");
+  assert.match(c.inputs().at(-1).diff as string, /n1\.txt/, "after a rewrite: the whole change");
+
+  git(c.repo, c.env, "switch", "-q", "-c", "side", "HEAD~1");
+  c.commit("side.txt", "side\n", "feat(forge): side");
+  git(c.repo, c.env, "switch", "-q", "-");
+  git(c.repo, c.env, "merge", "-q", "--no-ff", "-m", "merge side", "side");
+  c.review("code");
+  assert.match(c.inputs().at(-1).diff as string, /n1\.txt/, "after a merge: the whole change");
 });
