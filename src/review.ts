@@ -24,7 +24,22 @@ import {
   waysHint,
 } from "./review-rounds.ts";
 
-import { EXCLUSIONS, reviewPrompt } from "./review-brief.ts";
+import { reviewPrompt } from "./review-brief.ts";
+import {
+  ANSWERED,
+  dropWhy,
+  exclusionOf,
+  FOR_THE_USER,
+  forUser,
+  NEAR_LINES,
+  OPEN,
+  otherLensRepeat,
+  type Raised,
+  raisedAgain,
+  sameTitle,
+  settled,
+} from "./review-filter.ts";
+import { addedLines, introduced, verify } from "./review-verify.ts";
 
 export { MAX_ROUNDS } from "./review-rounds.ts";
 export { reviewPrompt } from "./review-brief.ts";
@@ -114,6 +129,10 @@ export interface Finding {
   scenario: string;
   /** An earlier finding this one raises again, with a new scenario. */
   repeats?: string;
+  /** On lines the change does not add: a note, never a blocker (#176). */
+  older?: boolean;
+  /** What the verifier said of it, when it was a blocker (#176). */
+  verified?: string;
   /** Its bug class, a short kebab-case name the reviewer gives (#175). */
   class?: string;
   /** An earlier finding of the same file, class and title: lathe marks it, whatever the reviewer said (#175). */
@@ -133,6 +152,8 @@ export interface SealedReview {
   findings: Finding[];
   /** Findings lth dropped, and why: a quote that is not in the code, or a repeat with no new scenario. */
   dropped: { title: string; why: string; quote?: unknown }[];
+  /** Blockers the verifier proved false, each with its reason (#176). */
+  refuted?: (Finding & { why: string })[];
   /** Every finding of the earlier rounds, with what became of it. */
   earlier: (Finding & { status: string })[];
   newIgnored?: string[];
@@ -156,114 +177,6 @@ export function readReview(dir: string, lens: Lens): SealedReview | undefined {
   } catch {
     throw new LthError(`${reviewFile(dir, lens)} is not valid JSON`, "only lth writes it: review again");
   }
-}
-
-/**
- * What became of an earlier finding: "open" (technical, until a reviewer confirms a fix), "fixed: <why>",
- * "declined: <the author's reason>", or "for the user" (a decision, until the preview).
- */
-const OPEN = "open";
-
-/** How far apart two quotes of the same text may be and still be the same code. */
-const NEAR_LINES = 5;
-const FOR_THE_USER = "for the user";
-const settled = (status: string) => status.startsWith("fixed") || status.startsWith("declined") || status.startsWith(ANSWERED);
-
-/** A decision the user answered on a pull request's preview: settled, and never raised again without new evidence (#175). */
-const ANSWERED = "answered";
-
-/** A decision or a question: the user's to answer, never the agent's to fix or decline. */
-const forUser = (f: { kind: string }) => f.kind !== "technical";
-
-/** A decision already open for the task, as the reviewer is told of it. */
-type Raised = Pick<Finding, "id" | "title" | "quote" | "scenario">;
-
-/** The open decision a decision raises again: only one it names in "repeats"; another on the same code is its own. */
-function raisedAgain(item: Record<string, unknown>, raised: Raised[]): Raised | undefined {
-  // Only a decision is carried: a defect that names one is still a defect to fix.
-  if (!forUser(item as { kind: string })) return undefined;
-
-  return raised.find((r) => r.id === item.repeats);
-}
-
-/** The security exclusion a finding names, as the review says it: undefined when it names none that exists. */
-function exclusionOf(item: Record<string, unknown>): string | undefined {
-  const n = Number(item.exclusion);
-
-  return Number.isInteger(n) && n >= 1 && n <= EXCLUSIONS.length ? `security exclusion ${n}: ${EXCLUSIONS[n - 1]}` : undefined;
-}
-
-/**
- * The other lens's settled finding a finding repeats with no new scenario: one it names, or on the same code with the
- * same scenario. Another defect on that code is its own, and an answered decision holds back only a decision.
- */
-function otherLensRepeat(
-  item: Record<string, unknown>,
-  settledThere: (Finding & { status: string })[],
-  checkout: string,
-): string | undefined {
-  const quote = item.quote as Finding["quote"];
-  const path = repoPath(checkout, quote.path);
-  const scenario = squash(String(item.scenario ?? ""));
-  const asked = item.kind === "decision" || item.kind === "question";
-  const before = settledThere
-    .filter((e) => asked || !e.status.startsWith(ANSWERED))
-    .find((e) => e.id === item.repeats || (e.quote.path === path && squash(e.quote.text) === squash(String(quote.text))));
-
-  if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
-
-  return `it repeats ${before.id} with no new scenario`;
-}
-
-/** Whether two titles name the same bug: half the words of the shorter, of four letters or more, in both. */
-function sameTitle(a: string, b: string): boolean {
-  const words = (t: string) =>
-    new Set(
-      t
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter((w) => w.length >= 4),
-    );
-  const [x, y] = [words(a), words(b)];
-
-  if (x.size === 0 || y.size === 0) return squash(a).toLowerCase() === squash(b).toLowerCase();
-
-  return [...x].filter((w) => y.has(w)).length >= Math.min(x.size, y.size) / 2;
-}
-
-/** Why lth drops a finding: no real quote, nothing to confirm it by, or an earlier one raised again with no new scenario. */
-function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: string })[], checkout: string): string | undefined {
-  const problem = quoteProblem(item.quote, checkout, { answer: "", commands: [] });
-
-  if (problem) return problem;
-
-  if (typeof item.confirm !== "string" || item.confirm.trim() === "") return "it says nothing about how to confirm it";
-
-  const quote = { ...(item.quote as Finding["quote"]), path: repoPath(checkout, (item.quote as Finding["quote"]).path)! };
-  const scenario = squash(String(item.scenario ?? ""));
-  // "The same code": the same file and text, at about the same line (lines shift a little as code is
-  // edited above them; a short line like `return out;` recurs, and is not the same code far off).
-  const near = (e: Finding) =>
-    e.quote.path === quote.path &&
-    squash(e.quote.text) === squash(String(quote.text)) &&
-    Math.abs(e.quote.line - Number(quote.line)) <= NEAR_LINES;
-  // An answered decision holds back only a decision or a question: a defect on its code is still a defect (S1-1).
-  const against = item.kind === "decision" || item.kind === "question" ? earlier : earlier.filter((e) => !e.status.startsWith(ANSWERED));
-  const matching = against.filter((e) => e.id === item.repeats || near(e));
-  const named = matching.find((e) => e.id === item.repeats);
-
-  // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real
-  // reviewer words a scenario anew each round, so wording alone cannot tell); naming one is enough, whatever
-  // else was settled on that code. An open one is the same finding when its scenario is.
-  if (named && settled(named.status) && scenario !== "" && scenario !== squash(named.scenario)) return undefined;
-
-  const before =
-    matching.find((e) => settled(e.status)) ??
-    matching.find((e) => !settled(e.status) && (scenario === "" || scenario === squash(e.scenario)));
-
-  if (!before) return undefined;
-
-  return settled(before.status) ? `it repeats ${before.id} with no new scenario` : `the same as ${before.id}, still open`;
 }
 
 /** `--declined "C1-2=why; S1-1=why"`: the author's answer to earlier findings, by id. */
@@ -498,12 +411,16 @@ export function reviewTask(
   const othersSettled = others
     .map((f) => (forUser(f) && answered.has(f.id) ? { ...f, status: `${ANSWERED}: by the user, on the pull request's preview` } : f))
     .filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
-  const input = JSON.stringify({
-    kind: "review",
-    lens,
+  // What the reviewer and each blocker's verifier both read (#176).
+  const shared = {
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
     agreement: spec.agreement,
     diff: (since && fixDiff(checkout, since)) || diffOf(checkout, task.base, from.commit),
+  };
+  const input = JSON.stringify({
+    kind: "review",
+    lens,
+    ...shared,
     // What is decided, so no lens reopens it without new evidence (#175).
     decided: {
       answered: [
@@ -592,8 +509,31 @@ export function reviewTask(
 
   const bySeverity = (i: Record<string, unknown>) => ({ blocker: 0, "should-fix": 1, nit: 2 })[severityOf(i.severity)];
 
-  for (const item of [...items].sort((a, b) => bySeverity(a) - bySeverity(b))) {
+  // The lines the change adds, and what the other lens holds open, for each finding below (#176).
+  const added = addedLines(checkout, from.commit);
+  const otherOpen = LENSES.filter((l) => l !== lens).flatMap((l) => readReview(dir, l)?.findings ?? []);
+
+  for (let item of [...items].sort((a, b) => bySeverity(a) - bySeverity(b))) {
     const title = String(item.title ?? "(no title)");
+
+    // A blocker with no place in the code, or no scenario, is a question for the user, never a fix (#176).
+    if (item.kind !== "decision" && item.kind !== "question" && severityOf(item.severity) === "blocker") {
+      if (typeof item.quote !== "object" || item.quote === null) {
+        findings.push({
+          id: `${lens[0]!.toUpperCase()}${seq}-${findings.length + 1}`,
+          title,
+          severity: "blocker",
+          kind: "question",
+          quote: { path: "", line: 0, text: "" },
+          confirm: String(item.confirm ?? ""),
+          scenario: String(item.scenario ?? ""),
+        });
+        continue;
+      }
+
+      if (squash(String(item.scenario ?? "")) === "") item = { ...item, kind: "question" };
+    }
+
     const again = raisedAgain(item, raised);
 
     // An open decision raised again keeps its id: carried below in its own lens, not new here.
@@ -629,6 +569,20 @@ export function reviewTask(
     const path = repoPath(checkout, quote.path)!;
     const bugClass = typeof item.class === "string" && item.class.trim() ? item.class.trim().toLowerCase() : undefined;
     const repeat = bugClass ? earlier.find((e) => e.quote.path === path && e.class === bugClass && sameTitle(e.title, title)) : undefined;
+    // The same defect the other lens holds, at least as severe there: one finding, not two (#176).
+    const same = otherOpen.find(
+      (o) =>
+        o.kind === (item.kind === "decision" || item.kind === "question" ? item.kind : "technical") &&
+        o.quote.path === path &&
+        Math.abs(o.quote.line - Number(quote.line)) <= NEAR_LINES &&
+        (o.class && bugClass ? o.class === bugClass : sameTitle(o.title, title)) &&
+        bySeverity(o as unknown as Record<string, unknown>) <= bySeverity(item),
+    );
+
+    if (same) {
+      dropped.push({ title, why: `the same defect as ${same.id}, which the other lens raised`, quote: item.quote });
+      continue;
+    }
 
     findings.push({
       id: `${lens[0]!.toUpperCase()}${seq}-${findings.length + 1}`,
@@ -641,7 +595,37 @@ export function reviewTask(
       ...(typeof item.repeats === "string" && item.repeats ? { repeats: item.repeats } : {}),
       ...(bugClass ? { class: bugClass } : {}),
       ...(repeat ? { repeat: repeat.id } : {}),
+      // Older than the change: a note, never a blocker (#176).
+      ...(introduced(added, { ...quote, path }) ? {} : { older: true }),
     });
+  }
+
+  // Each new blocker is verified apart, by a reviewer told to prove it false: only a confirmed one blocks, a
+  // refuted one is listed with its reason, an unproven one is a question (#176). A verifier that cannot answer
+  // fails the review: nothing is let through unverified.
+  const refuted: (Finding & { why: string })[] = [];
+
+  for (const f of findings.filter(blocks)) {
+    const v = verify(
+      adapter,
+      checkout,
+      head,
+      { lens, ...shared, finding: { title: f.title, quote: f.quote, confirm: f.confirm, scenario: f.scenario } },
+      env,
+    );
+
+    if ("failed" in v) {
+      appendEvent(dir, { event: "review-failed", lens, error: `verifying ${f.id}: ${v.failed}` });
+
+      return act(`the ${lens} review could not verify ${f.id} (${v.failed})`, `run it again: lth review ${issue} --lens ${lens}`);
+    }
+
+    if (v.verdict === "confirmed") f.verified = v.why;
+    else if (v.verdict === "unproven") Object.assign(f, { kind: "question", verified: `unproven: ${v.why}` });
+    else {
+      findings.splice(findings.indexOf(f), 1);
+      refuted.push({ ...f, why: v.why });
+    }
   }
 
   // An open finding is fixed only when this reviewer says so, quoting the code that fixes it.
@@ -676,6 +660,7 @@ export function reviewTask(
     spec: hashOf(spec),
     findings,
     dropped,
+    ...(refuted.length > 0 ? { refuted } : {}),
     earlier,
     ...(watched.newIgnored.length > 0 ? { newIgnored: watched.newIgnored } : {}),
     ...(watched.removed.length > 0 ? { removed: watched.removed } : {}),

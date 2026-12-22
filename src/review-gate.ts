@@ -115,8 +115,16 @@ export function reviewGate(
         .filter((f) => isNote(f) || (blocks(f) && delivered.has(f.id)))
         .map((f) => ({
           ...f,
-          note: blocks(f) ? "a blocker the user chose to deliver" : f.kind === "question" ? "question" : severityOf(f.severity),
+          note: blocks(f)
+            ? "a blocker the user chose to deliver"
+            : f.kind === "question"
+              ? "question"
+              : f.older
+                ? `${severityOf(f.severity)}, older than the change`
+                : severityOf(f.severity),
         })),
+      // A blocker the verifier proved false: the user sees it, with the reason (#176).
+      ...(review.refuted ?? []).map((f) => ({ ...f, note: `refuted: ${f.why}` })),
     );
 
     if (open.length > 0) {

@@ -78,6 +78,15 @@ if (task.kind === "criteria") {
   const resolved = process.env.FAKE_REVIEW_RESOLVED ? JSON.parse(process.env.FAKE_REVIEW_RESOLVED) : [];
 
   writeSync(1, JSON.stringify({ type: "result", subtype: "success", result: JSON.stringify({ findings, resolved }) }) + "\n");
+} else if (task.kind === "verify") {
+  // The verifier of a blocker (#176): it confirms, unless FAKE_VERIFY (a JSON object, by the finding's title)
+  // says "refuted" or "unproven"; "fail" answers nothing usable.
+  const title = (task as { finding?: { title?: string } }).finding?.title ?? "";
+  const verdict =
+    (process.env.FAKE_VERIFY ? (JSON.parse(process.env.FAKE_VERIFY) as Record<string, string>)[title] : undefined) ?? "confirmed";
+  const answer = verdict === "fail" ? "I cannot tell." : JSON.stringify({ verdict, why: `the verifier: ${verdict}` });
+
+  writeSync(1, JSON.stringify({ type: "result", subtype: "success", result: answer }) + "\n");
 } else if (task.kind === "judge") {
   // The judge, as the agent's stream of events: it runs the first test command, then answers. Each
   // criterion is met with a quote of that output, unless FAKE_JUDGE_VERDICT and FAKE_JUDGE_QUOTE set
