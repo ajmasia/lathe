@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
 import { specHash } from "../src/inspect.ts";
 import { reviewGate } from "../src/review-gate.ts";
 import { readEvents } from "../src/metrics.ts";
@@ -27,8 +29,10 @@ function judged(t: T) {
 
   let n = 0;
   const change = () => c.commit(`n${++n}.txt`, `${n}\n`, `fix(forge): n${n}`);
+  const log = (e: Record<string, unknown>) =>
+    appendFileSync(join(c.dir(), "events.jsonl"), `${JSON.stringify({ ...e, at: new Date().toISOString() })}\n`);
 
-  return { ...c, change };
+  return { ...c, change, log };
 }
 
 const refuting = { FAKE_VERIFY: JSON.stringify({ "a.txt greets the wrong world": "refuted" }) };
@@ -124,4 +128,40 @@ test("a dropped task has an outcome for each finding in its event log", (t) => {
     ["C1-1", "parked"],
     ["C1-2", "irrelevant"],
   ]);
+});
+
+test("a refuted blocker holds back only itself raised again as it was, never another defect on its line (S1-1)", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()], refuting);
+  c.change();
+
+  const other = finding({ title: "a.txt runs what it reads", class: "injection", scenario: "a shell runs the greeting" });
+
+  assert.equal(c.review("code", [other]).code, 3, "verified, and it blocks");
+  assert.ok(c.sealed("review-code.json").findings.some((f: { title: string }) => f.title === other.title));
+});
+
+test("a question with no place answered in the other lens comes back with a new scenario, and not with none (C1-1, C1-2)", (t) => {
+  const c = judged(t);
+  const nowhere = finding({ quote: undefined, title: "who reads the log?", scenario: "a stranger reads it" });
+
+  c.review("security", [nowhere]);
+  c.log({ event: "pr-opened", number: "1", answered: { unverifiable: [], decisions: ["S1-1"] } });
+  c.change();
+
+  c.review("code", [{ ...nowhere, title: "who may read the log?", scenario: "an admin of another team reads it" }]);
+  assert.equal(c.sealed("review-code.json").findings.length, 1, "a new scenario reaches the user");
+
+  // One answered in its own lens, raised again with no scenario: not new.
+  const bare = finding({ quote: undefined, title: "is the cache shared?", scenario: "" });
+
+  c.review("security", [bare]);
+  c.log({ event: "pr-opened", number: "1", answered: { unverifiable: [], decisions: ["S2-1"] } });
+  c.change();
+  c.review("security", [bare]);
+  assert.deepEqual(
+    c.sealed("review-security.json").findings.map((f: { title: string }) => f.title),
+    [],
+  );
 });

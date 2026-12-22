@@ -429,9 +429,11 @@ export function reviewTask(
     return all.filter((f, i) => all.findIndex((g) => g.id === f.id) === i);
   });
   // Of those, what is settled: a repeat of one, with no new scenario, is dropped here too (C2-1).
-  const othersSettled = others
-    .map((f) => (forUser(f) && answered.has(f.id) ? { ...f, status: `${ANSWERED}: by the user, on the pull request's preview` } : f))
-    .filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
+  // The other lens's findings as they stand now: one the user answered is settled (C1-1).
+  const othersNow = others.map((f) =>
+    forUser(f) && answered.has(f.id) ? { ...f, status: `${ANSWERED}: by the user, on the pull request's preview` } : f,
+  );
+  const othersSettled = othersNow.filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
   // The blockers the user chose to deliver, and lth's repeats of them, as the round starts: a repeat is marked against them first.
   const deliveredBefore = deliveredInTask(dir, earlier);
   // What the reviewer and each blocker's verifier both read (#176).
@@ -564,7 +566,7 @@ export function reviewTask(
     if (item.kind !== "decision" && item.kind !== "question" && severityOf(item.severity) === "blocker") {
       if (!hasPlace(item.quote)) {
         // One raised before: carried while open, back after an answer only with a new scenario (#187).
-        const before = nowhereRepeat({ title, scenario: String(item.scenario ?? "") }, [...earlier, ...others]);
+        const before = nowhereRepeat({ title, scenario: String(item.scenario ?? "") }, [...earlier, ...othersNow]);
 
         if (before) {
           dropped.push({ title, why: `already raised as ${before.id}: carried` });
