@@ -162,3 +162,44 @@ test("each finding carries its bug class, and one of an earlier finding's file, 
     ],
   );
 });
+
+test("what is decided under one lens reaches the other, and a different answer is given, never the proposal turned down", (t) => {
+  const c = judged(t);
+
+  c.commit("n0.txt", "0\n", "feat(forge): n0");
+  c.review("code", [
+    finding(),
+    finding({ kind: "decision", title: "who may read it", scenario: "a stranger", quote: { path: "n0.txt", line: 1, text: "0" } }),
+  ]);
+  c.change();
+  c.review("code", [], {}, { "C1-1": "the greeting is right" });
+  c.log({ event: "pr-opened", number: "1", answered: { unverifiable: [], decisions: ["C1-2"] } });
+  c.log({ event: "queued-seen", decisions: [{ id: "Q1", doubt: "sort by date?", proposal: "by date" }] });
+  c.log({ event: "queued-answered", ids: ["Q1"], by: "send", answer: "the user's, sent with lth work send: by name" });
+  c.review("security");
+
+  const { decided } = c.inputs().at(-1);
+
+  assert.deepEqual(
+    decided.answered.map((d: { id: string }) => d.id),
+    ["C1-2", "Q1"],
+  );
+  assert.equal(decided.answered[1].answer, "the user's, sent with lth work send: by name");
+  assert.equal(decided.answered[1].proposal, undefined, "the proposal turned down is not given as decided");
+  assert.deepEqual(
+    decided.declined.map((d: { id: string }) => d.id),
+    ["C1-1"],
+  );
+});
+
+test("an answered decision holds back no defect on its code (S1-1)", (t) => {
+  const c = judged(t);
+  const decision = finding({ kind: "decision", title: "who may read it", scenario: "a stranger" });
+
+  c.review("code", [decision]);
+  c.log({ event: "pr-opened", number: "1", answered: { unverifiable: [], decisions: ["C1-1"] } });
+  c.change();
+
+  assert.equal(c.review("code", [finding()]).code, 3, "the defect on the decision's line blocks");
+  assert.equal(c.sealed("review-code.json").findings[0].title, "a.txt greets the wrong world");
+});

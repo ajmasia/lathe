@@ -94,17 +94,21 @@ const workOf = (dir: string) => (existsSync(taskFiles(dir).work) ? readFileSync(
 /** The decisions in a task's work file. */
 export const taskDecisions = (dir: string): Decisions => decisionsOf(workOf(dir));
 
-type Logged = { at?: string; event?: string; decisions?: Queued[]; ids?: string[]; by?: string };
+type Logged = { at?: string; event?: string; decisions?: Queued[]; ids?: string[]; by?: string; answer?: string };
 
 /** A queued decision the user answered, with how (the preview's OK, `accept` or `send`) and when. */
-export type Answered = Queued & { by: string; at: string };
+export type Answered = Queued & { by: string; at: string; answer?: string };
 
 /** What the task's event log records of its queued decisions: those seen, and each answer given. */
-function record(dir: string): { seen: Queued[]; answered: Set<string>; answers: { id: string; by: string; at: string }[] } {
+function record(dir: string): {
+  seen: Queued[];
+  answered: Set<string>;
+  answers: { id: string; by: string; at: string; answer?: string }[];
+} {
   const file = taskFiles(dir).events;
   const seen: Queued[] = [];
   const answered = new Set<string>();
-  const answers: { id: string; by: string; at: string }[] = [];
+  const answers: { id: string; by: string; at: string; answer?: string }[] = [];
 
   if (!existsSync(file)) return { seen, answered, answers };
 
@@ -122,7 +126,7 @@ function record(dir: string): { seen: Queued[]; answered: Set<string>; answers: 
     if (e.event === "queued-answered")
       for (const id of e.ids ?? []) {
         answered.add(id);
-        answers.push({ id, by: String(e.by), at: String(e.at) });
+        answers.push({ id, by: String(e.by), at: String(e.at), ...(typeof e.answer === "string" ? { answer: e.answer } : {}) });
       }
   }
 
@@ -139,7 +143,19 @@ export function answeredQueued(dir: string): Answered[] {
   return answers.flatMap((a) => {
     const q = seen.find((s) => s.id === a.id);
 
-    return q ? [{ id: q.id, doubt: q.doubt, proposal: q.proposal, by: a.by, at: a.at }] : [];
+    // A different answer, sent with lth work send, is kept: the proposal is not what was decided (#175).
+    return q
+      ? [
+          {
+            id: q.id,
+            doubt: q.doubt,
+            proposal: q.proposal,
+            by: a.by,
+            at: a.at,
+            ...(a.by === "send" && a.answer ? { answer: a.answer } : {}),
+          },
+        ]
+      : [];
   });
 }
 
@@ -172,7 +188,7 @@ export function answerQueued(dir: string, ids: string[], answer: string, by: "pr
   if (ids.length === 0) return;
 
   // An id named twice is one answer.
-  appendEvent(dir, { event: "queued-answered", ids: [...new Set(ids)], by });
+  appendEvent(dir, { event: "queued-answered", ids: [...new Set(ids)], by, answer });
 
   const file = taskFiles(dir).work;
   const work = workOf(dir);

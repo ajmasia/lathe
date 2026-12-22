@@ -225,7 +225,9 @@ function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: st
     e.quote.path === quote.path &&
     squash(e.quote.text) === squash(String(quote.text)) &&
     Math.abs(e.quote.line - Number(quote.line)) <= NEAR_LINES;
-  const matching = earlier.filter((e) => e.id === item.repeats || near(e));
+  // An answered decision holds back only a decision or a question: a defect on its code is still a defect (S1-1).
+  const against = item.kind === "decision" || item.kind === "question" ? earlier : earlier.filter((e) => !e.status.startsWith(ANSWERED));
+  const matching = against.filter((e) => e.id === item.repeats || near(e));
   const named = matching.find((e) => e.id === item.repeats);
 
   // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real
@@ -463,6 +465,13 @@ export function reviewTask(
   // Past the third round a round only checks new commits (ADR 0025): each lens reads what changed since it last
   // looked, so no commit goes unseen by any lens (C1-2, S1-1); when git cannot say, the whole change.
   const since = round > MAX_ROUNDS && previous !== undefined ? previous.head : undefined;
+  // The other lens's findings, so what the user answered or the author declined there is decided here too (#175).
+  const others = LENSES.filter((l) => l !== lens).flatMap((l) => {
+    const r = readReview(dir, l);
+    const all: (Finding & { status?: string })[] = [...(r?.earlier ?? []), ...(r?.findings ?? [])];
+
+    return all.filter((f, i) => all.findIndex((g) => g.id === f.id) === i);
+  });
   const input = JSON.stringify({
     kind: "review",
     lens,
@@ -473,11 +482,17 @@ export function reviewTask(
     decided: {
       answered: [
         ...earlier.filter((f) => f.status.startsWith(ANSWERED)).map(({ id, title, scenario }) => ({ id, title, scenario })),
-        ...queued.map(({ id, doubt, proposal }) => ({ id, doubt, proposal })),
+        ...others.filter((f) => forUser(f) && answered.has(f.id)).map(({ id, title, scenario }) => ({ id, title, scenario })),
+        // What the user decided: the proposal they accepted, or their own answer, never a proposal they turned down.
+        ...queued.map(({ id, doubt, proposal, by, answer }) => ({
+          id,
+          doubt,
+          answer: by === "send" ? (answer ?? "the user's own, not the proposal") : proposal,
+        })),
       ],
-      declined: earlier
-        .filter((f) => f.status.startsWith("declined"))
-        .map(({ id, title, scenario, status }) => ({ id, title, scenario, why: status.slice("declined: ".length) })),
+      declined: [...earlier, ...others]
+        .filter((f) => f.status?.startsWith("declined"))
+        .map(({ id, title, scenario, status }) => ({ id, title, scenario, why: status!.slice("declined: ".length) })),
     },
     earlier: earlier.map(({ id, title, quote, scenario, status, class: c }) => ({
       id,
