@@ -18,6 +18,12 @@ export const settled = (status: string) =>
 /** A carried finding the merge folded into the other lens's more severe one of the same defect (#190): settled. */
 export const MERGED = "merged";
 
+/**
+ * Whether an earlier finding holds back a new one on its code: one the merge folded into the other lens's never does,
+ * since its defect lives on there; a different defect raised on its line is the lens's own (C5-1).
+ */
+const holdsBack = (e: { status?: string }) => !e.status?.startsWith(MERGED);
+
 /** A decision the user answered on a pull request's preview: settled, and never raised again without new evidence (#175). */
 export const ANSWERED = "answered";
 
@@ -74,7 +80,7 @@ export function otherLensRepeat(
   const asked = item.kind === "decision" || item.kind === "question";
   // Only on the same code and of the same kind (a decision or question is held back by one, a defect by a defect);
   // of those, the one it names, else one with its scenario, whatever else was settled there (#186, C1-1, C1-3).
-  const there = settledThere.filter((e) => sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
+  const there = settledThere.filter((e) => holdsBack(e) && sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
   const before = there.find((e) => e.id === item.repeats) ?? there.find((e) => scenario === "" || scenario === squash(e.scenario));
 
   if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
@@ -147,7 +153,7 @@ export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { sta
   const asked = item.kind === "decision" || item.kind === "question";
   // A decision or a question is held back only by one, a defect only by a defect: never one by the other (S1-1, C1-1).
   // Only on the same code: the id named in `repeats` alone never drops a finding (#186).
-  const matching = earlier.filter((e) => sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
+  const matching = earlier.filter((e) => holdsBack(e) && sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
   const named = matching.find((e) => e.id === item.repeats);
 
   // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real

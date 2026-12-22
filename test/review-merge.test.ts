@@ -239,3 +239,17 @@ test("a decision the merge took away is not named as waiting for the user (C3-2)
   assert.deepEqual(r.data.merged, ["S1-1"]);
   assert.doesNotMatch(JSON.stringify(r), /S1-1 wait/);
 });
+
+test("a note settled as merged holds back no different blocker its lens raises later on the same line (C5-1)", (t) => {
+  const c = judged(t);
+
+  c.review("security", [finding({ severity: "should-fix", title: "the wrong world is greeted in a.txt" })]);
+  c.change();
+  all(c, atOnce(c, [finding()], []));
+  c.change();
+
+  const r = c.review("security", [finding({ class: "injection", title: "a.txt runs what it reads", scenario: "a shell runs it" })]);
+
+  assert.equal(r.code, 3, JSON.stringify(c.sealed("review-security.json").dropped));
+  assert.ok(c.sealed("review-security.json").findings.some((f: { title: string }) => f.title === "a.txt runs what it reads"));
+});
