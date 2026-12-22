@@ -1,6 +1,6 @@
 /** The review's gate before a pull request opens: the lenses its tier asks for, and what goes to the user's preview. */
-import { blocks, deliveredOf, isNote, severityOf, stillBlocks } from "./review-rounds.ts";
-import { type Finding, type Lens, LENSES, readReview } from "./review.ts";
+import { blocks, isNote, severityOf, stillBlocks } from "./review-rounds.ts";
+import { deliveredInTask, type Finding, type Lens, LENSES, readReview } from "./review.ts";
 
 /**
  * The reviews a pull request may open with, or why not; returns the decisions for the preview. Only the
@@ -113,7 +113,7 @@ export function reviewGate(
       };
     }
 
-    const delivered = deliveredOf(dir, [...review.earlier, ...review.findings]);
+    const delivered = deliveredInTask(dir);
     const open = review.findings.filter((f) => stillBlocks(f, delivered));
 
     notes.push(

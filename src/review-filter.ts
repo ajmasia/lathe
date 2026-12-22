@@ -23,12 +23,31 @@ export const forUser = (f: { kind: string }) => f.kind !== "technical";
 /** A decision already open for the task, as the reviewer is told of it. */
 export type Raised = Pick<Finding, "id" | "title" | "quote" | "scenario">;
 
-/** The open decision a decision raises again: only one it names in "repeats"; another on the same code is its own. */
-export function raisedAgain(item: Record<string, unknown>, raised: Raised[]): Raised | undefined {
+/**
+ * Whether a finding's quote is on the same code as an earlier one: the same file and text, at about the same line
+ * (lines shift a little as code is edited above them; a short line like `return out;` recurs, and is not the same code
+ * far off). The id a reviewer names in `repeats` never stands for it (#186).
+ */
+export function sameCode(e: Pick<Finding, "quote">, item: Record<string, unknown>, checkout: string): boolean {
+  const quote = item.quote as Finding["quote"] | undefined;
+
+  if (!quote || typeof quote.path !== "string") return false;
+
+  const path = quote.path === "" ? "" : repoPath(checkout, quote.path);
+
+  return (
+    e.quote.path === path &&
+    squash(e.quote.text) === squash(String(quote.text ?? "")) &&
+    Math.abs(e.quote.line - Number(quote.line)) <= NEAR_LINES
+  );
+}
+
+/** The open decision a decision raises again: only one it names in "repeats", on the same code; another is its own. */
+export function raisedAgain(item: Record<string, unknown>, raised: Raised[], checkout: string): Raised | undefined {
   // Only a decision is carried: a defect that names one is still a defect to fix.
   if (!forUser(item as { kind: string })) return undefined;
 
-  return raised.find((r) => r.id === item.repeats);
+  return raised.find((r) => r.id === item.repeats && sameCode(r, item, checkout));
 }
 
 /** The security exclusion a finding names, as the review says it: undefined when it names none that exists. */
@@ -47,13 +66,12 @@ export function otherLensRepeat(
   settledThere: (Finding & { status: string })[],
   checkout: string,
 ): string | undefined {
-  const quote = item.quote as Finding["quote"];
-  const path = repoPath(checkout, quote.path);
   const scenario = squash(String(item.scenario ?? ""));
   const asked = item.kind === "decision" || item.kind === "question";
-  const before = settledThere
-    .filter((e) => asked || !e.status.startsWith(ANSWERED))
-    .find((e) => e.id === item.repeats || (e.quote.path === path && squash(e.quote.text) === squash(String(quote.text))));
+  // Only on the same code and of the same kind (a decision or question is held back by one, a defect by a defect);
+  // of those, the one it names, else one with its scenario, whatever else was settled there (#186, C1-1, C1-3).
+  const there = settledThere.filter((e) => sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
+  const before = there.find((e) => e.id === item.repeats) ?? there.find((e) => scenario === "" || scenario === squash(e.scenario));
 
   if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
 
@@ -88,6 +106,13 @@ export function sameTitle(a: string, b: string): boolean {
   return [...x].filter((w) => y.has(w)).length >= Math.min(x.size, y.size) / 2;
 }
 
+/**
+ * Whether a finding of the other kind is the one a finding names in `repeats`: a question that names a defect (a blocker
+ * lth turned into one, say) repeats it (C2-2); a defect that names an answered decision is still a defect (S1-1).
+ */
+const namedAcross = (e: Finding & { status: string }, item: Record<string, unknown>) =>
+  e.id === item.repeats && !(!forUser(item as { kind: string }) && e.status.startsWith(ANSWERED));
+
 /** Why lth drops a finding: no real quote, nothing to confirm it by, or an earlier one raised again with no new scenario. */
 export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: string })[], checkout: string): string | undefined {
   const problem = quoteProblem(item.quote, checkout, { answer: "", commands: [] });
@@ -96,17 +121,11 @@ export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { sta
 
   if (typeof item.confirm !== "string" || item.confirm.trim() === "") return "it says nothing about how to confirm it";
 
-  const quote = { ...(item.quote as Finding["quote"]), path: repoPath(checkout, (item.quote as Finding["quote"]).path)! };
   const scenario = squash(String(item.scenario ?? ""));
-  // "The same code": the same file and text, at about the same line (lines shift a little as code is
-  // edited above them; a short line like `return out;` recurs, and is not the same code far off).
-  const near = (e: Finding) =>
-    e.quote.path === quote.path &&
-    squash(e.quote.text) === squash(String(quote.text)) &&
-    Math.abs(e.quote.line - Number(quote.line)) <= NEAR_LINES;
-  // An answered decision holds back only a decision or a question: a defect on its code is still a defect (S1-1).
-  const against = item.kind === "decision" || item.kind === "question" ? earlier : earlier.filter((e) => !e.status.startsWith(ANSWERED));
-  const matching = against.filter((e) => e.id === item.repeats || near(e));
+  const asked = item.kind === "decision" || item.kind === "question";
+  // A decision or a question is held back only by one, a defect only by a defect: never one by the other (S1-1, C1-1).
+  // Only on the same code: the id named in `repeats` alone never drops a finding (#186).
+  const matching = earlier.filter((e) => sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
   const named = matching.find((e) => e.id === item.repeats);
 
   // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real
@@ -114,8 +133,11 @@ export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { sta
   // else was settled on that code. An open one is the same finding when its scenario is.
   if (named && settled(named.status) && scenario !== "" && scenario !== squash(named.scenario)) return undefined;
 
+  // A decision the user answered holds back one asking the same thing: with another scenario, it reaches them (#186).
+  const asksAnew = (e: Finding & { status: string }) =>
+    asked && e.status.startsWith(ANSWERED) && scenario !== "" && scenario !== squash(e.scenario);
   const before =
-    matching.find((e) => settled(e.status)) ??
+    matching.find((e) => settled(e.status) && !asksAnew(e)) ??
     matching.find((e) => !settled(e.status) && (scenario === "" || scenario === squash(e.scenario)));
 
   if (!before) return undefined;

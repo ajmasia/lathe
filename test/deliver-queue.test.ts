@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, cycle } from "./harness.ts";
 import { claude } from "../src/agent/claude.ts";
-import { acceptDecisions, openQueued } from "../src/decisions.ts";
+import { acceptDecisions, answeredQueued, openQueued } from "../src/decisions.ts";
 import { sendTo } from "../src/orchestrate-send.ts";
 import { QUEUED, ciFix, inReview } from "./harness-deliver.ts";
 
@@ -203,4 +203,22 @@ test("once the pull request is merged, a different answer to a queued decision i
   assert.match(sent.hint!, /lth issue create.*lth decisions --accept 6 /s);
   assert.equal(openQueued(c.dir()).length, 1, "nothing recorded");
   assert.equal(c.state().state, "in_review", "what was merged stays as it is");
+});
+
+test("a different answer reaches the reviewer whole, every line of it, and the work file's line holds its first (#186)", (t) => {
+  const c = cycle(t);
+
+  c.ready();
+  appendFileSync(join(c.dir(), "work.md"), QUEUED);
+
+  const [q] = c.pr().data.queued;
+  const file = join(c.home, "answer.md");
+
+  writeFileSync(file, "Call it --every.\nAnd keep --all as an alias.\n");
+  assert.equal(call(() => sendTo(() => c.mem.hub, claude, c.repo, "6", { file, ci: false, queued: [q.id] })).code, 0);
+
+  const [answered] = answeredQueued(c.dir());
+
+  assert.match(answered!.answer!, /Call it --every\.\nAnd keep --all as an alias\./);
+  assert.match(readFileSync(join(c.dir(), "work.md"), "utf8"), /Answer: the user's, sent with lth work send: Call it --every\. …/);
 });
