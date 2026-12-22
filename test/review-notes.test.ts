@@ -181,6 +181,15 @@ test("another lens removing its agent folder while this one runs is no change to
   rmSync(join(c.repo, ".gitignore"));
   git(c.repo, c.env, "commit", "-qam", "chore: no ignore");
 
+  // An agent folder in a folder below the top, removed by the other lens: no change either.
+  mkdirSync(join(c.repo, "pkg", ".claude", ".cc-writes"), { recursive: true });
+  writeFileSync(join(c.repo, "pkg", ".claude", ".cc-writes", "other"), "x\n");
+  c.change();
+
+  const nested = c.review("code", [], { FAKE_REVIEW_CLEANS: "pkg/.claude" });
+
+  assert.equal(nested.code, 0, JSON.stringify(nested.error));
+
   // A file planted outside the scratch is still a write.
   mkdirSync(join(c.repo, ".claude", ".cc-writes"), { recursive: true });
   c.change();

@@ -417,9 +417,11 @@ function scratchOf(
   wholeScratch: Set<string>,
   others: boolean,
 ): (path: string) => boolean {
+  // At any depth, as the sandbox writes it and the clean-up removes it (pkg/.claude/.cc-writes/).
   const inside = adapter.runLeftovers.flatMap((l) => adapter.runScratch.map((s) => `${l}/${s}/`));
+  const under = (path: string) => inside.some((p) => path === p || path.startsWith(p) || path.includes(`/${p}`));
 
-  return (path) => (before.has(path) || others) && (inside.some((p) => path === p || path.startsWith(p)) || wholeScratch.has(path));
+  return (path) => (before.has(path) || others) && (under(path) || wholeScratch.has(path));
 }
 
 /**
@@ -429,7 +431,7 @@ function scratchOf(
 function scratchFolders(checkout: string, adapter: AgentAdapter, before: ReturnType<typeof filesOf>): Set<string> {
   return new Set(
     [...before.keys()].filter((path) => {
-      if (!adapter.runLeftovers.some((l) => path === `${l}/`)) return false;
+      if (!adapter.runLeftovers.some((l) => path === `${l}/` || path.endsWith(`/${l}/`))) return false;
 
       try {
         return plantedIn(join(checkout, path), adapter.runScratch).length === 0;

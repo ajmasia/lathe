@@ -83,7 +83,8 @@ if (task.kind === "criteria") {
   }
 
   // FAKE_REVIEW_CLEANS: another lens, run at once, removes its agent folder while this one works (#180, C2-5).
-  if (process.env.FAKE_REVIEW_CLEANS) rmSync(".claude", { recursive: true, force: true });
+  if (process.env.FAKE_REVIEW_CLEANS)
+    rmSync(process.env.FAKE_REVIEW_CLEANS === "1" ? ".claude" : process.env.FAKE_REVIEW_CLEANS, { recursive: true, force: true });
 
   // FAKE_REVIEW_RESOLVED: its answer for earlier findings (a JSON list).
   const resolved = process.env.FAKE_REVIEW_RESOLVED ? JSON.parse(process.env.FAKE_REVIEW_RESOLVED) : [];
