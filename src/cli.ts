@@ -425,7 +425,7 @@ const commands: Command[] = [
     name: "metrics",
     usage: "lth metrics [<issue>]",
     summary:
-      "a task's time in each state, judge and review rounds, CI waits and fix loops, from its event log; with no issue, their totals over the repo's closed tasks (no tokens or cost yet)",
+      "a task's time in each state, judge and review rounds and their time, CI waits, fix loops and each finding's outcome, from its event log; with no issue, their totals over the repo's closed tasks with the false-positive rate (no tokens or cost yet)",
     positional: 1,
     run: ([issue]) => metricsCommand(repoIdentity(process.cwd()).id, issue),
   },

@@ -249,3 +249,36 @@ test("a push records its commit, and lth pr checks records CI settling on it onc
     ],
   );
 });
+
+test("lth metrics with no issue totals each lens's and the judge's time, the outcomes, and the false-positive rate", (t) => {
+  const inHome = home(t);
+  const outcome = (s: number, id: string, o: string) => at(s, "finding", { lens: "code", id, outcome: o });
+
+  inHome(() => {
+    recorded("1", "done", [
+      at(0, "started"),
+      at(10, "judged", { round: 1, seconds: 30 }),
+      at(20, "reviewed", { lens: "code", round: 1, seconds: 100 }),
+      outcome(30, "C1-1", "fixed"),
+      outcome(30, "C1-2", "false"),
+      moved(40, "new", "done"),
+    ]);
+    recorded("2", "done", [
+      at(0, "started"),
+      at(10, "judged", { round: 1, seconds: 50 }),
+      at(20, "reviewed", { lens: "code", round: 1, seconds: 60 }),
+      outcome(30, "C1-1", "fixed"),
+      outcome(30, "C1-2", "irrelevant"),
+      moved(40, "new", "done"),
+    ]);
+    // A task from before outcomes were recorded counts in neither the outcomes nor the rate.
+    recorded("3", "done", [at(0, "started"), at(20, "reviewed", { lens: "code", round: 1 }), moved(40, "new", "done")]);
+
+    const r = call(() => metricsCommand(REPO_ID, undefined));
+
+    assert.deepEqual(r.data.reviewTime.code, { sum: 160, mean: 80, tasks: 2 });
+    assert.deepEqual(r.data.judgeTime, { sum: 80, mean: 40, tasks: 2 });
+    assert.deepEqual(r.data.outcomes, { fixed: 2, false: 1, intentional: 0, irrelevant: 1, parked: 0 });
+    assert.deepEqual(r.data.falsePositives, { rate: 0.25, false: 1, findings: 4, tasks: 2 });
+  });
+});
