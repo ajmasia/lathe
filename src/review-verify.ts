@@ -115,6 +115,10 @@ export function introduced(
 
   for (let s = Math.max(1, quote.line - NEAR); s <= quote.line + NEAR && s <= file.length; s++) {
     const head = file[s - 1]!.replace(/\s+/g, "");
+
+    // A quote never starts on a blank line: one the change adds above old code is not part of it (C2-1).
+    if (head === "") continue;
+
     let text = "";
 
     // As far as the quote can reach: a call flattened into one line may run over many (S1-2).
@@ -124,7 +128,7 @@ export function introduced(
       const at = text.indexOf(bare);
 
       // It must start on line s: lines above the quote are not part of it (C1-2).
-      if (at < 0 || at >= Math.max(1, head.length)) continue;
+      if (at < 0 || at >= head.length) continue;
 
       for (let n = s; n <= e; n++) if (lines.has(n)) return true;
 

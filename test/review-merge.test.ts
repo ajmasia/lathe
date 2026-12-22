@@ -99,7 +99,7 @@ test("a new blocker is merged into the other lens's carried blocker of the same 
   assert.doesNotMatch(r.error ?? "", /code/);
 });
 
-test("a new blocker never goes into a carried note, nor into a blocker the user delivered: both stay (S1-1)", (t) => {
+test("a new blocker never goes into a carried note: both stay", (t) => {
   const c = judged(t);
 
   c.review("security", [finding({ severity: "should-fix", title: "the wrong world is greeted in a.txt" })]);
@@ -189,4 +189,16 @@ test("a whitespace-free quote counts only the lines it starts on and spans, howe
     true,
     "an added line above old code is not part of its quote",
   );
+});
+
+test("a blank line the change adds just above old code is not part of a quote of it (C2-1)", (t) => {
+  const c = judged(t);
+
+  c.commit("old.ts", "old()\n", "feat(forge): base");
+  git(c.repo, c.env, "push", "-q", "origin", "HEAD:main");
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "HEAD");
+  c.commit("old.ts", "added()\n\nold()\n", "feat(forge): added above");
+  c.review("code", [finding({ title: "old runs input", quote: { path: "old.ts", line: 3, text: "old()" } })]);
+
+  assert.equal(c.sealed("review-code.json").findings[0].older, true);
 });
