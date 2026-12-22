@@ -1,0 +1,124 @@
+/** Which of a reviewer's findings lathe keeps: what an earlier finding became, and why a finding is dropped. */
+import { quoteProblem, repoPath, squash } from "./inspect.ts";
+import { EXCLUSIONS } from "./review-brief.ts";
+import type { Finding } from "./review.ts";
+
+/**
+ * What became of an earlier finding: "open" (technical, until a reviewer confirms a fix), "fixed: <why>",
+ * "declined: <the author's reason>", or "for the user" (a decision, until the preview).
+ */
+export const OPEN = "open";
+
+/** How far apart two quotes of the same text may be and still be the same code. */
+export const NEAR_LINES = 5;
+export const FOR_THE_USER = "for the user";
+export const settled = (status: string) => status.startsWith("fixed") || status.startsWith("declined") || status.startsWith(ANSWERED);
+
+/** A decision the user answered on a pull request's preview: settled, and never raised again without new evidence (#175). */
+export const ANSWERED = "answered";
+
+/** A decision or a question: the user's to answer, never the agent's to fix or decline. */
+export const forUser = (f: { kind: string }) => f.kind !== "technical";
+
+/** A decision already open for the task, as the reviewer is told of it. */
+export type Raised = Pick<Finding, "id" | "title" | "quote" | "scenario">;
+
+/** The open decision a decision raises again: only one it names in "repeats"; another on the same code is its own. */
+export function raisedAgain(item: Record<string, unknown>, raised: Raised[]): Raised | undefined {
+  // Only a decision is carried: a defect that names one is still a defect to fix.
+  if (!forUser(item as { kind: string })) return undefined;
+
+  return raised.find((r) => r.id === item.repeats);
+}
+
+/** The security exclusion a finding names, as the review says it: undefined when it names none that exists. */
+export function exclusionOf(item: Record<string, unknown>): string | undefined {
+  const n = Number(item.exclusion);
+
+  return Number.isInteger(n) && n >= 1 && n <= EXCLUSIONS.length ? `security exclusion ${n}: ${EXCLUSIONS[n - 1]}` : undefined;
+}
+
+/**
+ * The other lens's settled finding a finding repeats with no new scenario: one it names, or on the same code with the
+ * same scenario. Another defect on that code is its own, and an answered decision holds back only a decision.
+ */
+export function otherLensRepeat(
+  item: Record<string, unknown>,
+  settledThere: (Finding & { status: string })[],
+  checkout: string,
+): string | undefined {
+  const quote = item.quote as Finding["quote"];
+  const path = repoPath(checkout, quote.path);
+  const scenario = squash(String(item.scenario ?? ""));
+  const asked = item.kind === "decision" || item.kind === "question";
+  const before = settledThere
+    .filter((e) => asked || !e.status.startsWith(ANSWERED))
+    .find((e) => e.id === item.repeats || (e.quote.path === path && squash(e.quote.text) === squash(String(quote.text))));
+
+  if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
+
+  return `it repeats ${before.id} with no new scenario`;
+}
+
+/** Whether the other lens's finding `o` is the same defect as `f`, at least as severe, and blocking when `f` blocks (#176). */
+export function sameDefect(o: Finding, f: Finding, blocks: (x: Finding) => boolean, rank: (x: Finding) => number): boolean {
+  return (
+    o.kind === f.kind &&
+    o.quote.path === f.quote.path &&
+    Math.abs(o.quote.line - f.quote.line) <= NEAR_LINES &&
+    (o.class && f.class ? o.class === f.class : sameTitle(o.title, f.title)) &&
+    rank(o) <= rank(f) &&
+    (!blocks(f) || blocks(o))
+  );
+}
+
+/** Whether two titles name the same bug: half the words of the shorter, of four letters or more, in both. */
+export function sameTitle(a: string, b: string): boolean {
+  const words = (t: string) =>
+    new Set(
+      t
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 4),
+    );
+  const [x, y] = [words(a), words(b)];
+
+  if (x.size === 0 || y.size === 0) return squash(a).toLowerCase() === squash(b).toLowerCase();
+
+  return [...x].filter((w) => y.has(w)).length >= Math.min(x.size, y.size) / 2;
+}
+
+/** Why lth drops a finding: no real quote, nothing to confirm it by, or an earlier one raised again with no new scenario. */
+export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: string })[], checkout: string): string | undefined {
+  const problem = quoteProblem(item.quote, checkout, { answer: "", commands: [] });
+
+  if (problem) return problem;
+
+  if (typeof item.confirm !== "string" || item.confirm.trim() === "") return "it says nothing about how to confirm it";
+
+  const quote = { ...(item.quote as Finding["quote"]), path: repoPath(checkout, (item.quote as Finding["quote"]).path)! };
+  const scenario = squash(String(item.scenario ?? ""));
+  // "The same code": the same file and text, at about the same line (lines shift a little as code is
+  // edited above them; a short line like `return out;` recurs, and is not the same code far off).
+  const near = (e: Finding) =>
+    e.quote.path === quote.path &&
+    squash(e.quote.text) === squash(String(quote.text)) &&
+    Math.abs(e.quote.line - Number(quote.line)) <= NEAR_LINES;
+  // An answered decision holds back only a decision or a question: a defect on its code is still a defect (S1-1).
+  const against = item.kind === "decision" || item.kind === "question" ? earlier : earlier.filter((e) => !e.status.startsWith(ANSWERED));
+  const matching = against.filter((e) => e.id === item.repeats || near(e));
+  const named = matching.find((e) => e.id === item.repeats);
+
+  // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real
+  // reviewer words a scenario anew each round, so wording alone cannot tell); naming one is enough, whatever
+  // else was settled on that code. An open one is the same finding when its scenario is.
+  if (named && settled(named.status) && scenario !== "" && scenario !== squash(named.scenario)) return undefined;
+
+  const before =
+    matching.find((e) => settled(e.status)) ??
+    matching.find((e) => !settled(e.status) && (scenario === "" || scenario === squash(e.scenario)));
+
+  if (!before) return undefined;
+
+  return settled(before.status) ? `it repeats ${before.id} with no new scenario` : `the same as ${before.id}, still open`;
+}

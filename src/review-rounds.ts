@@ -23,10 +23,12 @@ export function severityOf(value: unknown): Severity {
 }
 
 /** Only a technical blocker stops the task; any other finding is a note for the user (a decision is answered in the preview). */
-export const blocks = (f: { kind: string; severity: string }) => f.kind === "technical" && severityOf(f.severity) === "blocker";
+export const blocks = (f: { kind: string; severity: string; older?: boolean }) =>
+  f.kind === "technical" && severityOf(f.severity) === "blocker" && f.older !== true;
 
 /** A technical finding that does not block, or a question: shown in the pull request's preview, never to fix. */
-export const isNote = (f: { kind: string; severity: string }) => (f.kind === "technical" && !blocks(f)) || f.kind === "question";
+export const isNote = (f: { kind: string; severity: string; older?: boolean }) =>
+  (f.kind === "technical" && !blocks(f)) || f.kind === "question";
 
 /** What the user has said to the task since it started: each answer sent to it is something new to review against. */
 export function markOf(dir: string): number {
