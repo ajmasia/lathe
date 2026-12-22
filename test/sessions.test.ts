@@ -319,3 +319,21 @@ test("the pull request's draft keeps its own headings and ends at the work file'
     "a quoted heading is not the draft",
   );
 });
+
+test("a report after a commit touching only tests takes the earlier verdict, once a green run is recorded on it (#177)", (t) => {
+  const c = inWorktree(t);
+
+  c.commit("a.test.ts");
+  assert.equal(c.review("code", [], {}, {}, "6", c.wt).code, 0);
+  assert.equal(c.review("security", [], {}, {}, "6", c.wt).code, 0);
+
+  const without = c.report();
+
+  assert.equal(without.code, 3);
+  assert.match(without.hint!, /lth test 6/);
+
+  const head = git(c.wt, c.env, "rev-parse", "HEAD").trim();
+
+  writeFileSync(join(c.dir(), "test-run.json"), JSON.stringify({ head, command: "node --test", exit: 0, summary: "", at: "" }));
+  assert.equal(c.report().code, 0);
+});

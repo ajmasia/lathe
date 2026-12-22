@@ -1,6 +1,6 @@
 # 0021. The judge takes a test run lathe recorded on the same commit
 
-- Status: accepted · 2026-12-18 · amends ADR 0012
+- Status: accepted · 2026-12-18 · amends ADR 0012 · amended by ADR 0026
 
 ## Context
 ADR 0012 has the judge run the test commands again itself. lathe's whole suite takes about four

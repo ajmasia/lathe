@@ -9,7 +9,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import { git, mainWorktree } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
-import { readVerdict } from "./judge.ts";
+import { carried, readVerdict } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { ESTIMATE, lensPlan, readReview } from "./review.ts";
 import { appendEvent, headingLines, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
@@ -219,8 +219,13 @@ export function reportTask(cwd: string, issue?: string, forge?: Forge): Result {
   if (stale)
     return act(`the ${stale.lens} review has not looked at this commit`, `review it first: lth review ${name} --lens ${stale.lens}`);
 
-  if (!verdict || verdict.head !== head)
+  if (!verdict)
     return act("the judge has not judged this commit", `once the lenses lth review ${name} names pass on it, judge it: lth judge ${name}`);
+
+  // A verdict on an earlier commit holds when the change outside the tests is the same, with a green run here (#177).
+  const held = verdict.head === head ? {} : carried(verdict, name, head, { checkout: cwd, base: task.base }, dir);
+
+  if (held.problem) return act(held.problem, held.hint!);
 
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
   const summary = section(work, "Summary");

@@ -5,8 +5,7 @@ description: Takes a built lathe task to a pull request with green CI - pushes t
 
 # Deliver
 
-A built task, reviewed and judged, taken to a pull request with green CI. The user merges; you never
-do.
+A built task, reviewed and judged, taken to a pull request with green CI. The user merges; you never do.
 
 A task in its own worktree is delivered from the orchestrating session, the repo's main checkout,
 naming it: `lth work push <id>`, `lth pr create <id> …`, `lth pr checks <id>`, `lth work close <id>`.
@@ -31,7 +30,8 @@ They refuse inside the task's worktree, and need the task session's fresh report
    the Risk section itself; any of yours stays above it. The title is
    `<type>(<scope>): <summary>`, at most 100 characters.
 2. `lth pr create <id> --title "<title>" --body-file <file>`.
-   - The judge or the review refuse it: do what the hint says, back in the build skill.
+   - The judge or the review refuse it: do what the hint says, back in the build skill. The judge runs once:
+     after a clean rebase or a commit touching only tests, `lth test <id>` green on it keeps its verdict.
    - Exit 3 with a `hash`: this is the preview. Show the user the exact title and description, the
      second review when it ran, the criteria the judge could not verify, the review's decisions
      and declined findings, the task's `queued` decisions with their proposals, and those already `answered`
