@@ -152,7 +152,7 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       key: `unread:${pending.at(-1)!.n}:${String(opened.pid)}`,
     });
 
-  const approved = new Set(events.filter((e) => e.event === "rounds-reset").map((e) => e.hash));
+  const approved = new Set(events.filter((e) => e.event === "rounds-reset" || e.event === "way").map((e) => e.hash));
 
   for (const e of events) {
     if (e.event === "preview" && typeof e.hash === "string" && !approved.has(e.hash))

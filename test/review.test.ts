@@ -13,7 +13,7 @@ type T = Parameters<typeof cycle>[0];
 /** A finding on a.txt's first line ("hello world"), as the stand-in reviewer gives it; `extra` changes any field. */
 const finding = (extra: Record<string, unknown> = {}) => ({
   title: "a.txt greets the wrong world",
-  severity: "P2",
+  severity: "blocker",
   kind: "technical",
   quote: { path: "a.txt", line: 1, text: "hello world" },
   confirm: "read a.txt",
@@ -32,8 +32,24 @@ function judged(t: T) {
   const ids = (lens: string) => sealed(lens).findings.map((f: { id: string }) => f.id);
   const dropped = (lens: string) => sealed(lens).dropped.map((d: { why: string }) => d.why);
   const gate = () => reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), LENSES);
+  // A lens run again on the commit it reviewed, with nothing declined, gets a commit of its own first: a lens is
+  // not run again on a commit it already reviewed (ADR 0025).
+  let n = 0;
+  const seen: Record<string, string> = {};
 
-  return { ...c, sealed, ids, dropped, gate };
+  const review = (...args: Parameters<typeof c.review>) => {
+    const [lens, , , declined = {}] = args;
+
+    if (seen[lens] === c.head() && Object.keys(declined).length === 0) c.commit(`r${++n}.txt`, `${n}\n`, `fix(forge): r${n}`);
+
+    const r = c.review(...args);
+
+    seen[lens] = c.head();
+
+    return r;
+  };
+
+  return { ...c, review, sealed, ids, dropped, gate };
 }
 
 test("the whole cycle through lth: a planted defect is kept, sealed with HEAD, and stops the pull request", (t) => {
@@ -182,46 +198,6 @@ test("an open finding stays open when its line only changes, or when the reviewe
   assert.equal(c.sealed("code").earlier[0].status, "open");
 });
 
-test("after three rounds with findings to fix, the task is blocked and goes to the user; a clean round starts the count again", (t) => {
-  const c = judged(t);
-
-  c.review("code", [finding()]);
-
-  assert.equal(c.state().reviewRounds.code, 1);
-  assert.equal(c.review("code", [], {}, { "C1-1": "wording" }).code, 0);
-  assert.equal(c.state().reviewRounds, undefined, "a clean round");
-
-  // A new finding, then rounds that say nothing: it stays open, and each round counts.
-  c.review("code", [finding({ scenario: "s2", repeats: "C1-1" })]);
-  c.review("code");
-
-  assert.equal(c.state().reviewRounds.code, 2);
-  assert.equal(c.review("code").code, 3);
-  assert.equal(c.state().state, "blocked");
-  assert.equal(c.review("code").code, 3, "a blocked task is not reviewed");
-  assert.equal(c.sealed("code").round, 3);
-});
-
-test("an unblock the user did not approve keeps the review's count: the next round with findings blocks it again", (t) => {
-  const c = judged(t);
-
-  for (let i = 0; i < 3; i++) c.review("code", [finding({ scenario: `s${i}` })]);
-
-  assert.equal(c.state().state, "blocked");
-
-  const preview = c.move("6", "built");
-
-  assert.equal(preview.code, 3);
-  assert.equal(preview.data.found.event, "reviewed");
-  assert.equal(preview.data.found.findings.length, 3, "the three still to fix that blocked it, by title");
-  assert.equal(c.state().reviewRounds.code, 3);
-  assert.match(c.review("code", [finding({ scenario: "s9" })]).error ?? "", /the unblock was not approved/);
-  assert.equal(c.state().state, "blocked");
-
-  c.move("6", "built", { approve: c.move("6", "built").data.hash });
-  assert.equal(c.state().reviewRounds, undefined);
-});
-
 test("ids never repeat, even after a clean round", (t) => {
   const c = judged(t);
 
@@ -286,7 +262,7 @@ test("of two settled findings on one line, the one named comes back; the same te
 
   c.review("code", [finding(), finding({ title: "second", scenario: "scenario B" })]);
   c.review("code", [], {}, { "C1-1": "a", "C1-2": "b" });
-  c.review("code", [finding({ title: "second, again", scenario: "scenario C", repeats: "C1-2" })]);
+  c.review("code", [finding({ title: "second, again", scenario: "scenario C", repeats: "C1-2", severity: "should-fix" })]);
 
   assert.equal(c.sealed("code").findings[0]?.repeats, "C1-2");
 
@@ -309,17 +285,17 @@ test("decisions and declined defects reach the user in the preview: a decision c
   assert.equal(c.review("security", [decision]).code, 3);
   assert.equal(c.sealed("security").findings[0].quote.path, "a.txt", "a quote by absolute path is the same file");
 
-  // Rounds that do not mention it keep it; with nothing to fix, none of them counts.
-  c.review("security");
+  // A round that does not mention it keeps it.
   c.review("security");
   c.review("code", [finding()]);
   c.review("code", [], {}, { "C1-1": "only a test file" });
+  c.judge();
   c.push();
 
   const preview = c.pr();
 
-  assert.equal(preview.code, 3);
-  assert.ok(preview.data.hash);
+  assert.equal(preview.code, 3, JSON.stringify(preview));
+  assert.ok(preview.data?.hash, preview.error);
   assert.deepEqual(preview.data.decisions, [
     { id: "S1-1", title: "who may read it", scenario: "a reader expects a greeting to the user" },
     {
@@ -332,8 +308,8 @@ test("decisions and declined defects reach the user in the preview: a decision c
   assert.deepEqual(
     preview.data.reviews.map((s: { lens: string; round: number }) => [s.lens, s.round]),
     [
-      ["code", 2],
-      ["security", 1],
+      ["code", 3],
+      ["security", 2],
     ],
   );
 });
@@ -344,7 +320,7 @@ test("a review does not undo a move made while it ran", (t) => {
   c.review("code", [finding()], { FAKE_REVIEW_MOVES: "blocked" });
 
   assert.equal(c.state().state, "blocked");
-  assert.equal(c.state().reviewRounds.code, 1);
+  assert.equal(c.state().reviewRound.n, 1);
 });
 
 test("a reviewer that plants a file next to the sandbox's scratch has its review thrown away, and nothing is left", (t) => {
@@ -404,7 +380,7 @@ test("the reviewer is asked for every finding of its lens in one round, ordered 
     const prompt = reviewPrompt(lens);
 
     assert.match(prompt, /every finding .* in this one round/s, lens);
-    assert.match(prompt, /ordered by severity, P1 first/, lens);
+    assert.match(prompt, /ordered by severity, blockers first/, lens);
   }
 });
 
@@ -441,15 +417,19 @@ test("a decision already open is given to the reviewer as raised, and raised aga
   assert.deepEqual(c.ids("code"), []);
 
   // Only a decision is carried: a defect that names one in "repeats" is a finding to fix.
-  c.review("code", [finding({ title: "and it leaks", scenario: "the log shows it", repeats: "S1-1" })]);
+  c.review("code", [finding({ title: "and it leaks", scenario: "the log shows it", repeats: "S1-1", severity: "should-fix" })]);
 
   assert.deepEqual(c.ids("code"), ["C2-1"]);
 
   c.review("code", [], {}, { "C2-1": "only a test file" });
+  c.review("security");
 
   assert.deepEqual(
-    c.gate().decisions.map((d) => d.id),
-    ["S3-1", "S1-1"],
+    c
+      .gate()
+      .decisions.map((d) => d.id)
+      .sort(),
+    ["S1-1", "S3-1"],
     "the preview shows each once",
   );
 });

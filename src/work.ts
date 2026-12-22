@@ -2,6 +2,7 @@ import { openQueued, queuedRefusal } from "./decisions.ts";
 import { createHash } from "node:crypto";
 import { alignedGate } from "./judge.ts";
 import { type Lens, readReview } from "./review.ts";
+import { parked, type Way, waysHint, waysOf } from "./review-rounds.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { getValue, readRepoConfig } from "./config.ts";
 import type { Tracker } from "./contract.ts";
@@ -334,12 +335,19 @@ function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | un
 }
 
 /** `lth work move <issue> <state>`: the only way a task changes state. */
-export function moveCommand(issue: string, to: string, cwd: string, tracker: () => Tracker, approve?: string): Result {
+export function moveCommand(issue: string, to: string, cwd: string, tracker: () => Tracker, approve?: string, way?: string): Result {
   const repo = repoIdentity(cwd).id;
   const dir = taskDir(repo, issue);
   const current = readState(dir);
 
+  if (way !== undefined) return wayOn(dir, repo, issue, to, way, approve);
+
   if (approve !== undefined) return approveUnblock(dir, repo, issue, to, approve);
+
+  // A task the review parked moves on only by the way the user chose (ADR 0025).
+  if (current?.state === "blocked" && to !== "blocked" && parked(dir)) {
+    return act(`the review parked the task: it moves on only by the way the user chooses`, waysHint(dir, issue));
+  }
 
   // Every move records the queued decisions lathe has not seen yet; a move to done needs them answered.
   const queued = to === "done" ? queuedRefusal(dir, issue) : (openQueued(dir), undefined);
@@ -375,13 +383,14 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
   appendEvent(dir, { event: "preview", what: `unblock to ${to}`, hash: preview.hash });
 
   return act(
-    "moved, but the judge's and the review's round counts were kept: show the user what blocked it and this move; the counts start again only with their approval",
+    "moved, but the judge's round count was kept: show the user what blocked it and this move; the count starts again only with their approval",
     `after the user's OK: lth work move ${issue} ${to} --approve ${preview.hash}`,
     preview,
   );
 }
 
-const hasRounds = (task: TaskState) => task.judgeRounds !== undefined || task.reviewRounds !== undefined;
+/** Only the judge's count is started again by an unblock: the review's never is (ADR 0025). */
+const hasRounds = (task: TaskState) => task.judgeRounds !== undefined;
 
 type TaskEvent = { at: string; event: string; [key: string]: unknown };
 
@@ -429,10 +438,10 @@ function unblockPreview(dir: string, repo: string, issue: string, task: TaskStat
   const unblock = lastMove(dir);
   const found = foundOf(dir);
   const judge = { rounds: task.judgeRounds ?? 0 };
-  const review = { rounds: task.reviewRounds ?? {} };
+  const review = { round: task.reviewRound?.n ?? 0 };
   const move = { from: "blocked", to: task.state };
   const hash = createHash("sha256")
-    .update(JSON.stringify({ repo, issue, at: unblock?.at, move, judge: judge.rounds, review: review.rounds }), "utf8")
+    .update(JSON.stringify({ repo, issue, at: unblock?.at, move, judge: judge.rounds, review: review.round }), "utf8")
     .digest("hex");
 
   return { task, move, ...(found ? { found } : {}), judge, review, hash };
@@ -466,11 +475,65 @@ function approveUnblock(dir: string, repo: string, issue: string, to: string, ap
   const next: TaskState = { ...task, updatedAt: new Date().toISOString() };
 
   delete next.judgeRounds;
-  delete next.reviewRounds;
   writeState(dir, next);
   appendEvent(dir, { event: "rounds-reset", to, hash: approve });
 
   return done({ task: next, next: nextStep(next) });
+}
+
+/**
+ * `lth work move <issue> <state> --way deliver|fix`: the user's way on for a parked task, previewed, then with
+ * their approved hash taken. Deliver goes back to built with the blockers as notes; fix goes back to building
+ * for one focused round, once.
+ */
+function wayOn(dir: string, repo: string, issue: string, to: string, way: string, approve?: string): Result {
+  const task = readState(dir);
+
+  if (!task) throw new LthError("no such task", "start it with lth work start <issue>");
+
+  if (task.state !== "blocked" || !parked(dir))
+    return act("the task is not parked by the review: there is no way to choose", `lth resume ${issue}`);
+
+  // Deliver goes back to where the task was blocked from; fix, through it, to building.
+  const wants: Record<string, string> = { deliver: task.before ?? "built", fix: "building" };
+
+  if (!(way in wants)) return act(`no way "${way}": deliver or fix`, waysHint(dir, issue));
+
+  if (to !== wants[way])
+    return act(`the way ${way} moves the task to ${wants[way]}, not ${to}`, `lth work move ${issue} ${wants[way]} --way ${way}`);
+
+  if (way === "fix" && waysOf(dir).includes("fix")) return act("the user allowed one focused fix already", waysHint(dir, issue));
+
+  const blocked = lastMove(dir);
+  const open = eventsOf(dir).findLast((e) => e.event === "parked")?.open ?? [];
+  const hash = createHash("sha256")
+    .update(JSON.stringify({ repo, issue, way, to, at: blocked?.at }), "utf8")
+    .digest("hex");
+  const preview = { way, move: { from: "blocked", to }, open, hash };
+
+  if (approve === undefined) {
+    appendEvent(dir, { event: "preview", what: `parked: ${way}`, hash });
+
+    return act(
+      `preview: show the user the way on (${way}) and what is still open, and move it only after their OK`,
+      `after the user's OK: lth work move ${issue} ${to} --way ${way} --approve <hash>`,
+      preview,
+    );
+  }
+
+  if (approve !== hash)
+    return act(
+      "the approved way is not this preview's: the task moved since",
+      `preview it again: lth work move ${issue} ${to} --way ${way}`,
+      preview,
+    );
+
+  const back = moveTask(dir, task.before ?? "built");
+  const moved = back.state === to ? back : moveTask(dir, to);
+
+  appendEvent(dir, { event: "way", way: way as Way, hash });
+
+  return done({ task: moved, way, next: nextStep(moved) });
 }
 
 /** The task of the branch checked out, when no issue is given: the one whose state names that branch. */

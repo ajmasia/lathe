@@ -468,7 +468,7 @@ test("a lens the tier does not ask for still brings its decisions to the preview
   const c = builtWith(t, "test/a.test.ts");
   const decision = {
     title: "greet whom?",
-    severity: "P2",
+    severity: "blocker",
     kind: "decision",
     quote: { path: "test/a.test.ts", line: 1, text: "hello world" },
     confirm: "read it",
@@ -500,7 +500,7 @@ test("an open finding of a lens the tier does not ask for is shown in the previe
   const c = builtWith(t, "test/a.test.ts");
   const defect = {
     title: "the greeting leaks a path",
-    severity: "P2",
+    severity: "blocker",
     kind: "technical",
     quote: { path: "test/a.test.ts", line: 1, text: "hello world" },
     confirm: "read it",

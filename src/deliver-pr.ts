@@ -386,6 +386,8 @@ export function createPr(
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
     ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
+    // A finding that does not block (ADR 0025): the user sees it as a note, and their OK covers it.
+    ...(reviewed.notes ?? []).map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, note: f.note })),
     // Never hidden: an open defect of a lens the tier does not ask for, which the user's OK covers.
     ...reviewed.unrequired.map((f) => ({
       id: f.id,

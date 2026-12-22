@@ -46,8 +46,10 @@ export interface TaskState {
   before?: State;
   /** The judge's rounds in a row with a criterion not met, since it last passed or the user approved an unblock (ADR 0012: at most three; #43). */
   judgeRounds?: number;
-  /** The review's rounds in a row with findings to fix, per lens, since it last came out clean or the user approved an unblock (ADR 0013: at most three; #43). */
+  /** Kept from before ADR 0025, read by nothing: the review's rounds per lens. */
   reviewRounds?: Partial<Record<"code" | "security", number>>;
+  /** The review's last round, every lens's together (ADR 0025): its number, never reset, the commit it looked at and what the user had said by then. */
+  reviewRound?: { n: number; head: string; mark: number };
   /** The issue's id as its tracker shows it (a ClickUp task's custom id), for branch and title patterns. */
   ticket?: string;
   /** The status the issue was moved to, once the tracker took it. */
