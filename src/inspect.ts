@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -17,7 +18,7 @@ import { criteriaOf, readState, taskDir, type TaskState } from "./task.ts";
  */
 
 /** The most of the diff a subagent gets inline; past it, the list of files, which it reads itself. */
-const DIFF_MAX = 200_000;
+export const DIFF_MAX = 200_000;
 
 /** How long a subagent may take unless the repo's config says otherwise. */
 const DEFAULT_TIMEOUT_S = 600;
@@ -172,11 +173,31 @@ export function diffOf(cwd: string, base: string, commit?: string): string {
 
   if (!from) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
 
-  const point = git(cwd, "merge-base", "HEAD", from).out;
+  const start = git(cwd, "merge-base", "HEAD", from);
+
+  // Where the change starts, or no diff at all: never one from the wrong place (#180).
+  if (!start.ok)
+    throw new LthError(
+      `git could not say where the change starts from ${from}: ${start.err || "no merge base"}`,
+      "fetch the base, then run it again",
+      3,
+    );
+
+  const point = start.out;
   // Every line as committed: no attribute, text conversion, external driver or submodule setting in the checkout
   // hides any (S12-1, S14-1).
   const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
-  const diff = git(cwd, "diff", ...plain, `${point}..HEAD`).out;
+  const given = git(cwd, "diff", ...plain, `${point}..HEAD`);
+
+  // A diff git could not give never reaches a reviewer as an empty one (#180).
+  if (!given.ok)
+    throw new LthError(
+      `git could not give the change's diff: ${given.err || "no reason given"}`,
+      "run it again; if it fails again, look at the checkout with git diff",
+      3,
+    );
+
+  const diff = given.out;
 
   if (diff.length <= DIFF_MAX) return diff;
 
@@ -312,7 +333,12 @@ function filesOf(checkout: string): Map<string, { kind: string; hash?: string }>
  * ignored file that was there before. New ignored entries (a test run's caches) are not a change: they
  * come back in `newIgnored`, for the user to see.
  */
-function changedBy(checkout: string, head: string, before: ReturnType<typeof filesOf>): { changed?: string; newIgnored: string[] } {
+function changedBy(
+  checkout: string,
+  head: string,
+  before: ReturnType<typeof filesOf>,
+  scratch: (path: string) => boolean = () => false,
+): { changed?: string; newIgnored: string[] } {
   const now = git(checkout, "rev-parse", "HEAD").out;
 
   if (now !== head) return { changed: `HEAD moved from ${head.slice(0, 7)} to ${now.slice(0, 7)}`, newIgnored: [] };
@@ -324,13 +350,96 @@ function changedBy(checkout: string, head: string, before: ReturnType<typeof fil
   for (const [path, entry] of after) {
     const was = before.get(path);
 
+    if (scratch(path)) continue;
+
     if (!was && entry.kind === "!!") newIgnored.push(path);
     else if (!was || was.kind !== entry.kind || was.hash !== entry.hash) changed.push(path);
   }
 
-  for (const path of before.keys()) if (!after.has(path)) changed.push(path);
+  for (const path of before.keys()) if (!after.has(path) && !scratch(path)) changed.push(path);
 
   return { ...(changed.length > 0 ? { changed: `files: ${changed.join(", ")}` } : {}), newIgnored };
+}
+
+/** Where the watched runs in a checkout mark themselves, outside the repo (ADR 0002): one file per process. */
+export const runsDir = (checkout: string) =>
+  join(tmpdir(), `lth-runs-${userInfo().uid}`, createHash("sha256").update(realpathSync(checkout)).digest("hex").slice(0, 16));
+
+/** Marks a watched run in the checkout as live; the mark's path, to remove once it ends. */
+function markRun(checkout: string): string | undefined {
+  const mark = join(runsDir(checkout), `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+  // A folder per user (C1-6, S1-3); one that cannot be made only leaves this run unmarked: never a crash.
+  try {
+    mkdirSync(runsDir(checkout), { recursive: true, mode: 0o700 });
+    writeFileSync(mark, String(process.pid), { mode: 0o600 });
+
+    return mark;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether another process's watched run is live in the checkout now: another lens, run at once. */
+function othersRunning(checkout: string): boolean {
+  let names: string[];
+
+  try {
+    names = readdirSync(runsDir(checkout));
+  } catch {
+    return false;
+  }
+
+  return names.some((name) => {
+    const pid = Number(name.split("-")[0]);
+
+    if (!(pid > 0) || pid === process.pid) return false;
+
+    try {
+      process.kill(pid, 0);
+
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Whether a path is the agent sandbox's scratch, which is no change: under `<leftover>/<scratch>/`, or an agent's
+ * folder listed whole that held nothing but scratch when the run started. One that was there and is gone, another
+ * run's clean-up, never is; one that appeared is only while another run is live in the checkout, since this run's
+ * own scratch left behind (a folder it could not remove) is still a change (C2-5).
+ */
+function scratchOf(
+  adapter: AgentAdapter,
+  before: ReturnType<typeof filesOf>,
+  wholeScratch: Set<string>,
+  others: boolean,
+): (path: string) => boolean {
+  // At any depth, as the sandbox writes it and the clean-up removes it (in a folder below the top too).
+  const inside = adapter.runLeftovers.flatMap((l) => adapter.runScratch.map((s) => `${l}/${s}/`));
+  const under = (path: string) => inside.some((p) => path === p || path.startsWith(p) || path.includes(`/${p}`));
+
+  return (path) => (before.has(path) || others) && (under(path) || wholeScratch.has(path));
+}
+
+/**
+ * The agent folders git lists whole (ignored) that hold nothing but the sandbox's scratch, read when the run starts:
+ * once another run removed one, its content can no longer be read (S1-1).
+ */
+function scratchFolders(checkout: string, adapter: AgentAdapter, before: ReturnType<typeof filesOf>): Set<string> {
+  return new Set(
+    [...before.keys()].filter((path) => {
+      if (!adapter.runLeftovers.some((l) => path === `${l}/` || path.endsWith(`/${l}/`))) return false;
+
+      try {
+        return plantedIn(join(checkout, path), adapter.runScratch).length === 0;
+      } catch {
+        return false;
+      }
+    }),
+  );
 }
 
 /** Where the task's branch is checked out: its worktree, or this checkout. */
@@ -474,6 +583,8 @@ export function watchedRun(
 ): Watched {
   const before = filesOf(checkout);
   const there = new Set(adapter.runLeftovers.filter((name) => present(join(checkout, name))));
+  const marked = markRun(checkout);
+  const wholeScratch = scratchFolders(checkout, adapter, before);
   let run: JudgeRun = { answer: "", commands: [] };
   let failed: unknown;
 
@@ -485,7 +596,12 @@ export function watchedRun(
 
   // Its own scratch goes first (#49): what is left after it is what the checkout compares.
   const { removed, wrote } = removeLeftovers(checkout, adapter.runLeftovers, before, there, undefined, adapter.runScratch);
-  const compared = changedBy(checkout, head, before);
+  // The sandbox's scratch is never a change: another lens running at once in this checkout writes and removes its
+  // own there (#180, C2-5); what an agent plants outside it is still a write.
+  const compared = changedBy(checkout, head, before, scratchOf(adapter, before, wholeScratch, othersRunning(checkout)));
+
+  if (marked) rmSync(marked, { force: true });
+
   const { newIgnored } = compared;
   // A file planted in the agent's own folder is a write even though the folder is gone now (#95).
   // What the comparison already names (a leftover it could not remove) is not named twice.

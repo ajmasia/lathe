@@ -13,7 +13,8 @@ import { answeredQueued } from "./decisions.ts";
 import {
   answeredDecisions,
   blocks,
-  deliveredBlockers,
+  deliveredOf,
+  stillBlocks,
   fixDiff,
   isNote,
   markOf,
@@ -207,7 +208,6 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const { tier, why, lenses, fetch } = lensPlan(forge, checkout, task);
 
   // A blocker the user chose to deliver is a note here too, as at the gate.
-  const delivered = new Set(deliveredBlockers(dir));
 
   const standing = (lens: Lens) => {
     const sealed = readReview(dir, lens);
@@ -218,7 +218,9 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     if (sealed.head !== head || sealed.spec !== spec) return "stale";
 
     // Only a blocker is to fix: a should-fix, a nit or a question is a note, and the lens passed (ADR 0025, C1-1).
-    if (sealed.findings.some((f) => blocks(f) && !delivered.has(f.id))) return "blockers to fix";
+    const known = deliveredOf(dir, [...sealed.earlier, ...sealed.findings]);
+
+    if (sealed.findings.some((f) => stillBlocks(f, known))) return "blockers to fix";
 
     // Read from this checkout's base: the gate, which reads the forge's, may ask for it again (C8-2).
     return sealed.base?.from === "the forge" ? "passed" : "passed on an estimated base";
@@ -417,6 +419,14 @@ export function reviewTask(
     agreement: spec.agreement,
     diff: (since && fixDiff(checkout, since)) || diffOf(checkout, task.base, from.commit),
   };
+
+  // An empty diff is nothing to review: the reviewer would pass a change it never saw (#180).
+  if (shared.diff.trim() === "")
+    return act(
+      "the change's diff is empty: nothing to review against the base",
+      `look at what the branch holds against its base (git log ${task.base}..HEAD), then review it again`,
+    );
+
   const input = JSON.stringify({
     kind: "review",
     lens,
@@ -456,10 +466,12 @@ export function reviewTask(
   // The state is read again before it is written: the run may have taken minutes, and the other lens,
   // the judge or the user may have moved the task meanwhile (blocked it, say).
   // The task's round, every lens's together and never reset (ADR 0025).
+  // Another lens may have ended a later round meanwhile: the count never goes back (#180).
   const save = () => {
     const now = readState(dir) ?? task;
+    const later = now.reviewRound !== undefined && now.reviewRound.n > round;
 
-    writeState(dir, { ...now, reviewRound: { n: round, head, mark }, updatedAt: new Date().toISOString() });
+    writeState(dir, { ...now, ...(later ? {} : { reviewRound: { n: round, head, mark } }), updatedAt: new Date().toISOString() });
   };
 
   // Parked: blocked for the user to choose the way on. Blocked by the judge meanwhile: it is not blocked twice.
@@ -690,7 +702,9 @@ export function reviewTask(
     },
   };
   // Only a blocker is to fix (ADR 0025); every other technical finding, and a question, is a note for the user.
-  const technical = findings.filter(blocks);
+  // A blocker the user chose to deliver, or its repeat, is a note now: it never parks the task again (#180).
+  const delivered = deliveredOf(dir, [...earlier, ...findings]);
+  const technical = findings.filter((f) => stillBlocks(f, delivered));
   const notes = findings.filter(isNote);
   const decisions = findings.filter((f) => f.kind === "decision");
   // Every answer names the decisions that wait for the user, new or carried, this lens's and then the other's,

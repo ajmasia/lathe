@@ -478,6 +478,12 @@ const commands: Command[] = [
 
       if (issue === undefined) return fail("which issue?", "lth review <issue> [--lens code|security]");
 
+      if (options.flags.all === true && lens !== "")
+        return fail(
+          "--all runs every lens the tier names: no --lens with it",
+          `lth review ${issue} --all, or lth review ${issue} --lens ${lens}`,
+        );
+
       if (options.flags.all === true) return reviewAll(trackerFor(cwd), issue, cwd, forgeHere(cwd), options.values.declined, process.env);
 
       if (lens === "" && options.values.declined === undefined) return reviewPlan(trackerFor(cwd), issue, cwd, forgeHere(cwd));

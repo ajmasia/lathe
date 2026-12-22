@@ -5,7 +5,7 @@
  * plays the judge and its light pass (`kind` in the task), see below.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 
 const input = readFileSync(0, "utf8");
 
@@ -73,6 +73,18 @@ if (task.kind === "criteria") {
 
     execFileSync(process.execPath, [bin, "work", "move", "6", process.env.FAKE_REVIEW_MOVES]);
   }
+
+  // FAKE_REVIEW_BUMP: the task's state file, whose round another lens moves on while this one works (#180).
+  if (process.env.FAKE_REVIEW_BUMP) {
+    const state = JSON.parse(readFileSync(process.env.FAKE_REVIEW_BUMP, "utf8"));
+
+    state.reviewRound = { ...state.reviewRound, n: 7 };
+    writeFileSync(process.env.FAKE_REVIEW_BUMP, JSON.stringify(state));
+  }
+
+  // FAKE_REVIEW_CLEANS: another lens, run at once, removes its agent folder while this one works (#180, C2-5).
+  if (process.env.FAKE_REVIEW_CLEANS)
+    rmSync(process.env.FAKE_REVIEW_CLEANS === "1" ? ".claude" : process.env.FAKE_REVIEW_CLEANS, { recursive: true, force: true });
 
   // FAKE_REVIEW_RESOLVED: its answer for earlier findings (a JSON list).
   const resolved = process.env.FAKE_REVIEW_RESOLVED ? JSON.parse(process.env.FAKE_REVIEW_RESOLVED) : [];
