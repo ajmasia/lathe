@@ -33,3 +33,4 @@ consequences.
 | [0023](0023-an-approval-policy.md) | An approval policy: the user approves what is new, lathe reports what derives from it (amends 0003; the retro joins it in 0024) |
 | [0024](0024-the-retro-joins-the-approval-policy.md) | The retro joins the approval policy with the closing summary (amends 0023) |
 | [0025](0025-the-review-converges.md) | The review and the judge converge, after rsc's review (amends 0012 and 0013) |
+| [0026](0026-one-verdict-per-change.md) | One verdict per change: the judge's holds while the task's change is the same (amends 0012 and 0021) |
