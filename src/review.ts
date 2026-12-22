@@ -414,6 +414,8 @@ export function reviewTask(
   const othersSettled = others
     .map((f) => (forUser(f) && answered.has(f.id) ? { ...f, status: `${ANSWERED}: by the user, on the pull request's preview` } : f))
     .filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
+  // The blockers the user chose to deliver, and lth's repeats of them, as the round starts: a repeat is marked against them first.
+  const deliveredBefore = deliveredOf(dir, [...earlier, ...others]);
   // What the reviewer and each blocker's verifier both read (#176).
   const shared = {
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
@@ -598,8 +600,14 @@ export function reviewTask(
     const path = repoPath(checkout, quote.path)!;
     const bugClass = typeof item.class === "string" && item.class.trim() ? item.class.trim().toLowerCase() : undefined;
     // An earlier finding of either lens on the same code, of the same class (#186): never one elsewhere in the file.
-    // The latest of them, so a repeat of one the user delivered is marked against it, not an older one (C1-2).
-    const repeat = bugClass ? [...earlier, ...others].findLast((e) => e.class === bugClass && sameCode(e, item, checkout)) : undefined;
+    // One the user delivered first, then this lens's latest, then the other's, so a repeat of a delivered blocker
+    // is marked against it (C1-2, C2-1).
+    const match = (e: Finding) => e.class === bugClass && sameCode(e, item, checkout);
+    const repeat = bugClass
+      ? ([...earlier, ...others].findLast((e) => match(e) && deliveredBefore.has(e.id)) ??
+        earlier.findLast(match) ??
+        others.findLast(match))
+      : undefined;
     // The same defect the other lens holds, at least as severe there: one finding, not two (#176).
     const same = otherOpen.find(
       (o) =>

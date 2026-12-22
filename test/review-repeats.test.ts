@@ -171,3 +171,40 @@ test("the repeat mark names the latest earlier finding on that code, so one the 
 
   assert.equal(c.sealed("review-code.json").findings.find((f: { title: string }) => f.title === "a.txt runs it").repeat, "C2-1");
 });
+
+test("a repeat is marked against the blocker the user delivered before any other finding on that code (C2-1)", (t) => {
+  const c = judged(t);
+  const same = (extra: Record<string, unknown> = {}) => finding({ class: "injection", ...extra });
+
+  // A note of the other lens on the same code, and the blocker the task parks on.
+  c.review("security", [same({ severity: "should-fix", title: "a.txt may run input", scenario: "a note" })]);
+  c.review("code", [same()]);
+  c.change();
+  c.review("code", [same({ scenario: "s2", repeats: "C1-1" })]);
+  c.change();
+  c.review("code");
+
+  const preview = c.move("6", "built", { way: "deliver" });
+
+  c.move("6", "built", { way: "deliver", approve: preview.data.hash });
+  c.change();
+
+  const r = c.review("code", [same({ title: "a.txt runs input", scenario: "s5" })]);
+  const raised = c.sealed("review-code.json").findings.find((f: { title: string }) => f.title === "a.txt runs input");
+
+  assert.ok(["C1-1", "C2-1"].includes(raised.repeat), raised.repeat);
+  assert.equal(r.code, 0, "a note, never parking the task again");
+});
+
+test("a question naming a declined defect on its code, with nothing new, is dropped as its repeat (C2-2)", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()]);
+  c.change();
+  c.review("code", [], {}, { "C1-1": "the greeting is right" });
+  c.change();
+  c.review("code", [finding({ kind: "question", repeats: "C1-1" })]);
+
+  assert.deepEqual(c.kept(), []);
+  assert.match(c.sealed("review-code.json").dropped.at(-1).why, /repeats C1-1/);
+});

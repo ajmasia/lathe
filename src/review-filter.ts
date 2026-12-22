@@ -70,7 +70,7 @@ export function otherLensRepeat(
   const asked = item.kind === "decision" || item.kind === "question";
   // Only on the same code and of the same kind (a decision or question is held back by one, a defect by a defect);
   // of those, the one it names, else one with its scenario, whatever else was settled there (#186, C1-1, C1-3).
-  const there = settledThere.filter((e) => forUser(e) === asked && sameCode(e, item, checkout));
+  const there = settledThere.filter((e) => sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
   const before = there.find((e) => e.id === item.repeats) ?? there.find((e) => scenario === "" || scenario === squash(e.scenario));
 
   if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
@@ -106,6 +106,13 @@ export function sameTitle(a: string, b: string): boolean {
   return [...x].filter((w) => y.has(w)).length >= Math.min(x.size, y.size) / 2;
 }
 
+/**
+ * Whether a finding of the other kind is the one a finding names in `repeats`: a question that names a defect (a blocker
+ * lth turned into one, say) repeats it (C2-2); a defect that names an answered decision is still a defect (S1-1).
+ */
+const namedAcross = (e: Finding & { status: string }, item: Record<string, unknown>) =>
+  e.id === item.repeats && !(!forUser(item as { kind: string }) && e.status.startsWith(ANSWERED));
+
 /** Why lth drops a finding: no real quote, nothing to confirm it by, or an earlier one raised again with no new scenario. */
 export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: string })[], checkout: string): string | undefined {
   const problem = quoteProblem(item.quote, checkout, { answer: "", commands: [] });
@@ -117,9 +124,8 @@ export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { sta
   const scenario = squash(String(item.scenario ?? ""));
   const asked = item.kind === "decision" || item.kind === "question";
   // A decision or a question is held back only by one, a defect only by a defect: never one by the other (S1-1, C1-1).
-  const against = earlier.filter((e) => forUser(e) === asked);
   // Only on the same code: the id named in `repeats` alone never drops a finding (#186).
-  const matching = against.filter((e) => sameCode(e, item, checkout));
+  const matching = earlier.filter((e) => sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
   const named = matching.find((e) => e.id === item.repeats);
 
   // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real
