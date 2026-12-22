@@ -256,6 +256,16 @@ test("the build skill runs the lenses the tier names until they pass, then the j
   assert.match(prose(build), /`ci`:[^]*run the tier's lenses, then the judge, and report again/);
   assert.match(prose(deliver), /The fix loop:[^]*run the tier's lenses, then the judge \(the build skill\)/);
   assert.match(prose(deliver), /HEAD changed: run the tier's lenses \(`lth review <id>` names them\), then the judge, first/);
+
+  // The judge runs once (#177): a clean rebase or a commit touching only tests keeps its verdict with a green run.
+  assert.match(
+    prose(build),
+    /The judge runs once: a later commit touching only tests, or a clean rebase, keeps its verdict once `lth test <id>` is green on it/,
+  );
+  assert.match(
+    prose(deliver),
+    /The judge runs once: after a clean rebase or a commit touching only tests, `lth test <id>` green on it keeps its verdict/,
+  );
 });
 
 test("through lth, install puts the skills in the agent's user folder, in a throwaway home, and uninstall takes them away", (t) => {

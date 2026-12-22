@@ -23,8 +23,7 @@ says. The orchestrating session brings it to the user and sends the answer back.
    - `building`: go on from the evidence it gives back.
    - `built` or `delivering` (after a break, or sent back by the deliver skill): the review, section 3.
    - Any other state: say so to the user and stop.
-2. When `lth resume` gives a `wiki`, read that index of the project's wiki first, then open only the
-   pages the criteria touch.
+2. When `lth resume` gives a `wiki`, read that index of the wiki first, then only the pages the criteria touch.
 3. Read what the criteria touch: the repo's docs, its decision records, the code of the area.
 
 ## 2. Build, tests first
@@ -74,7 +73,8 @@ On every tier, once its lenses pass on the commit that goes to the pull request:
 - Blocked after three rounds, or any other refusal: as for the review.
 
 Done when the tier's lenses and then the judge pass on the same commit; outside a task's worktree, next
-is the deliver skill.
+is the deliver skill. The judge runs once: a later commit touching only tests, or a clean rebase, keeps
+its verdict once `lth test <id>` is green on it (`lth judge <id>` then answers at once, with `carried`).
 
 ## 5. In a task session: report and hand over
 
