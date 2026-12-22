@@ -417,7 +417,7 @@ function scratchOf(
   wholeScratch: Set<string>,
   others: boolean,
 ): (path: string) => boolean {
-  // At any depth, as the sandbox writes it and the clean-up removes it (pkg/.claude/.cc-writes/).
+  // At any depth, as the sandbox writes it and the clean-up removes it (in a folder below the top too).
   const inside = adapter.runLeftovers.flatMap((l) => adapter.runScratch.map((s) => `${l}/${s}/`));
   const under = (path: string) => inside.some((p) => path === p || path.startsWith(p) || path.includes(`/${p}`));
 
