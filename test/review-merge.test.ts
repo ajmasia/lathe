@@ -253,3 +253,17 @@ test("a note settled as merged holds back no different blocker its lens raises l
   assert.equal(r.code, 3, JSON.stringify(c.sealed("review-security.json").dropped));
   assert.ok(c.sealed("review-security.json").findings.some((f: { title: string }) => f.title === "a.txt runs what it reads"));
 });
+
+test("two carried findings of one defect, raised apart on different commits, are merged too (#190)", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()]);
+  c.change();
+  c.review("security", [finding({ title: "the wrong world is greeted in a.txt" })]);
+  c.change();
+
+  const r = all(c, atOnce(c, [], []));
+
+  assert.deepEqual(r.data.merged, ["S1-1"]);
+  assert.match(c.sealed("review-security.json").earlier[0].status, /^merged: the same defect as C1-1/);
+});

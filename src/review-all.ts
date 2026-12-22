@@ -83,34 +83,25 @@ export function mergeLenses(dir: string, head: string): string[] {
   const delivered = deliveredInTask(dir);
   const holds = (kept: Finding, gone_: Finding) => !blocks(gone_) || stillBlocks(kept, delivered);
 
-  // The less severe goes; a tie keeps the code lens's. A finding carried from an earlier round stays, with its
-  // history: a new one of the same defect goes into it when it is at least as severe, else both stay (C3-3, #190).
-  // Two carried ones are left as they are.
+  // One that goes: dropped when raised this round; settled as merged in its history when carried, so it is not
+  // carried again (#190).
+  const goes = (r: SealedReview, f: Finding, kept: Finding) => {
+    const was = r.earlier.find((e) => e.id === f.id);
+
+    if (was) was.status = `${MERGED}: the same defect as ${kept.id}, which the other lens raised`;
+
+    drop(r, f, kept);
+  };
+
+  // The less severe goes, whether raised this round or carried; a tie keeps the carried one, then the code lens's
+  // (C3-3, #190). A blocker goes only into one that still blocks.
   const merge = (c: Finding, s: Finding) => {
     const cOld = old.code.has(c.id);
     const sOld = old.security.has(s.id);
+    const keepCode = rank(c) < rank(s) || (rank(c) === rank(s) && !(sOld && !cOld));
 
-    if (cOld && sOld) return;
-
-    if (cOld || sOld) {
-      const [carriedOne, fresh, freshIn, carriedIn] = cOld ? ([c, s, security, code] as const) : ([s, c, code, security] as const);
-
-      if (rank(carriedOne) <= rank(fresh) && holds(carriedOne, fresh)) drop(freshIn, fresh, carriedOne);
-      // A carried one less severe goes, settled in its history, so it is not carried again: the same pair goes the
-      // same way whether the other was raised this round or carried (#190).
-      else if (rank(fresh) < rank(carriedOne) && holds(fresh, carriedOne)) {
-        const was = carriedIn.earlier.find((e) => e.id === carriedOne.id);
-
-        if (was) was.status = `${MERGED}: the same defect as ${fresh.id}, which the other lens raised`;
-
-        drop(carriedIn, carriedOne, fresh);
-      }
-
-      return;
-    }
-
-    if (rank(c) <= rank(s) && holds(c, s)) drop(security, s, c);
-    else if (rank(s) < rank(c) && holds(s, c)) drop(code, c, s);
+    if (keepCode && holds(c, s)) goes(security, s, c);
+    else if (!keepCode && holds(s, c)) goes(code, c, s);
   };
 
   for (const s of security.findings) {
