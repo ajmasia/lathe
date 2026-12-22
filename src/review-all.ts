@@ -4,7 +4,7 @@ import type { Forge, Tracker } from "./contract.ts";
 import { act, done, fail, type Result } from "./output.ts";
 import { writeFileSync } from "node:fs";
 import { taskOf } from "./inspect.ts";
-import { type Finding, type Lens, readReview, reviewFile, reviewPlan } from "./review.ts";
+import { type Finding, type Lens, readReview, reviewFile, reviewPlan, type SealedReview } from "./review.ts";
 import { sameDefect } from "./review-filter.ts";
 import { blocks, severityOf } from "./review-rounds.ts";
 
@@ -49,8 +49,9 @@ process.stdout.write(JSON.stringify(await Promise.all(runs.map(one))));
 const rank = (f: Finding) => ({ blocker: 0, "should-fix": 1, nit: 2 })[severityOf(f.severity)];
 
 /**
- * Lenses run at once never see each other's findings: once both are sealed on the commit, the security lens's
- * new finding that is the same defect as one of the code lens's is dropped, naming it (C1-1). Its ids.
+ * Lenses run at once never see each other's findings: once both are sealed on the commit, of a new finding and
+ * the other lens's same defect, the less severe one is dropped, naming the one kept; a tie keeps the code lens's
+ * (C1-1, C2-2). The ids dropped.
  */
 export function mergeLenses(dir: string, head: string): string[] {
   const code = readReview(dir, "code");
@@ -58,23 +59,37 @@ export function mergeLenses(dir: string, head: string): string[] {
 
   if (!code || !security || code.head !== head || security.head !== head) return [];
 
-  const carried = new Set(security.earlier.map((e) => e.id));
-  const merged: string[] = [];
+  const carried = (r: SealedReview) => new Set(r.earlier.map((e) => e.id));
+  const old = { code: carried(code), security: carried(security) };
+  const gone = new Set<string>();
 
-  security.findings = security.findings.filter((f) => {
-    const o = carried.has(f.id) ? undefined : code.findings.find((c) => sameDefect(c, f, blocks, rank));
+  const drop = (r: SealedReview, f: Finding, kept: Finding) => {
+    r.dropped.push({ title: f.title, why: `the same defect as ${kept.id}, which the other lens raised`, quote: f.quote });
+    gone.add(f.id);
+  };
 
-    if (!o) return true;
+  for (const s of security.findings) {
+    const c = code.findings.find((o) => !gone.has(o.id) && (sameDefect(o, s, blocks, rank) || sameDefect(s, o, blocks, rank)));
 
-    security.dropped.push({ title: f.title, why: `the same defect as ${o.id}, which the other lens raised`, quote: f.quote });
-    merged.push(f.id);
+    if (!c) continue;
 
-    return false;
-  });
+    // The less severe goes, unless it was carried from an earlier round: then neither does.
+    if (rank(c) <= rank(s) && !old.security.has(s.id)) drop(security, s, c);
+    else if (rank(s) < rank(c) && !old.code.has(c.id)) drop(code, c, s);
+  }
 
-  if (merged.length > 0) writeFileSync(reviewFile(dir, "security"), JSON.stringify(security, null, 2) + "\n", { mode: 0o600 });
+  for (const [lens, r] of [
+    ["code", code],
+    ["security", security],
+  ] as const) {
+    const before = r.findings.length;
 
-  return merged;
+    r.findings = r.findings.filter((f) => !gone.has(f.id));
+
+    if (r.findings.length !== before) writeFileSync(reviewFile(dir, lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
+  }
+
+  return [...gone];
 }
 
 /** The author's declines, each to the lens whose finding it is: C to code, S to security. */

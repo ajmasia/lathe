@@ -210,3 +210,41 @@ test("a blocker is never merged into the other lens's note older than the change
     "code's review of another commit merges nothing",
   );
 });
+
+test("a file whose name holds a space, and a quote of part of a line a few lines off, are the change's own (C2-1, S2-1)", (t) => {
+  const c = judged(t);
+
+  c.commit("a b.txt", "first\nlet x = compute(1);\n", "feat(forge): a b");
+
+  assert.equal(
+    c.review("code", [finding({ quote: { path: "a b.txt", line: 1, text: "compute(1)" }, title: "computes the wrong thing" })]).code,
+    3,
+  );
+  assert.equal(c.sealed("review-code.json").findings[0].older, undefined);
+});
+
+test("with --all the same defect is one finding whichever lens rates it more severe: the more severe is kept (C2-2)", (t) => {
+  const c = judged(t);
+
+  const run = () => {
+    const code = c.review("code", [finding({ severity: "should-fix" })]);
+    const sealed = join(c.dir(), "review-code.json");
+
+    renameSync(sealed, `${sealed}.away`);
+
+    const security = c.review("security", [finding({ title: "the wrong world is greeted in a.txt", scenario: "a leak" })]);
+
+    renameSync(`${sealed}.away`, sealed);
+
+    return [
+      { lens: "code" as const, code: code.code, out: JSON.stringify(code) },
+      { lens: "security" as const, code: security.code, out: JSON.stringify(security) },
+    ];
+  };
+
+  const all = call(() => reviewAll(c.mem.hub, "6", c.repo, c.mem.hub, undefined, process.env, run));
+
+  assert.deepEqual(all.data.merged, ["C1-1"]);
+  assert.deepEqual(c.sealed("review-code.json").findings, []);
+  assert.equal(c.sealed("review-security.json").findings[0].severity, "blocker");
+});

@@ -29,7 +29,8 @@ export function addedLines(checkout: string, from: string): Map<string, Set<numb
 
   for (const line of diff.out.split("\n")) {
     if (line.startsWith("+++ ")) {
-      const name = line.slice(4);
+      // git ends the name with a tab when it holds a space (C2-1).
+      const name = line.slice(4).replace(/\t$/, "");
 
       file = name === "/dev/null" ? undefined : name.startsWith('"') ? unquote(name) : name;
 
@@ -85,8 +86,9 @@ export function introduced(
   const first = quoted[0]!.trim();
   const starts = [quote.line];
 
+  // A quote may be part of a line (S2-1).
   for (let n = Math.max(1, quote.line - NEAR); n <= quote.line + NEAR; n++)
-    if (first !== "" && file[n - 1]?.trim() === first) starts.push(n);
+    if (first !== "" && file[n - 1]?.includes(first)) starts.push(n);
 
   return starts.some((s) => {
     for (let n = s; n < s + span; n++) if (lines.has(n)) return true;
