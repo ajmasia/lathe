@@ -139,6 +139,17 @@ const BLOCKERS = /^(\d+) \w+ blockers to fix \(round (\d+) of (\d+)\): .*?((?:; 
 const PARKED =
   /^after (\d+) rounds, the blockers .*? are still open: the task is parked for the user((?:; [^;]* wait for the user's decision)?)$/s;
 
+/** "; A, B wait for the user's decision" without the ids the merge took away; empty when none is left. */
+function withoutMerged(waiting: string, merged: string[]): string {
+  const m = /^; (.*) wait for the user's decision$/s.exec(waiting);
+
+  if (!m) return waiting;
+
+  const left = m[1]!.split(", ").filter((id) => !merged.includes(id));
+
+  return left.length > 0 ? `; ${left.join(", ")} wait for the user's decision` : "";
+}
+
 /** The author's declines, each to the lens whose finding it is: C to code, S to security. */
 function declinedFor(lens: Lens, declined: string | undefined): string | undefined {
   const mine = (declined ?? "")
@@ -219,6 +230,13 @@ export function reviewAll(
 
     if (r.ok) return { ...r, data };
 
+    // An answer that only names decisions waiting: without those the merge took away, or a pass (C3-2).
+    if (merged.length > 0 && /^[^;]* wait for the user's decision$/.test(r.error ?? "")) {
+      const left = withoutMerged(`; ${r.error}`, merged);
+
+      return left ? { ...r, data, error: left.slice(2) } : { lens: r.lens, ok: true as const, code: 0 as const, data };
+    }
+
     const said = BLOCKERS.exec(r.error ?? "");
     const parked = PARKED.exec(r.error ?? "");
 
@@ -226,7 +244,8 @@ export function reviewAll(
 
     const delivered = deliveredInTask(dir);
     const open = review.findings.filter((f) => stillBlocks(f, delivered));
-    const waiting = (said ? said[4] : parked![2]) ?? "";
+    // The decisions that wait, without those the merge took away (C3-2).
+    const waiting = withoutMerged((said ? said[4] : parked![2]) ?? "", merged);
 
     if (open.length === 0 && parked) {
       return {

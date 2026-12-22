@@ -89,8 +89,18 @@ export function oneDefect(o: Finding, f: Finding): boolean {
     o.quote.path === f.quote.path &&
     Math.abs(o.quote.line - f.quote.line) <= NEAR_LINES &&
     (o.class && f.class ? o.class === f.class : sameTitle(o.title, f.title)) &&
-    (sameTitle(o.title, f.title) || squash(o.scenario) === squash(f.scenario))
+    sayTheSame(o, f)
   );
+}
+
+/**
+ * Whether two findings of one class that close say the same defect: the same scenario, or the same quoted code with
+ * titles that say the same. Titles alone are not enough: two lines building two queries share most words (C3-1).
+ */
+export function sayTheSame(o: Pick<Finding, "title" | "scenario" | "quote">, f: Pick<Finding, "title" | "scenario" | "quote">): boolean {
+  if (squash(o.scenario) !== "" && squash(o.scenario) === squash(f.scenario)) return true;
+
+  return squash(o.quote.text) === squash(f.quote.text) && sameTitle(o.title, f.title);
 }
 
 /** Whether the other lens's finding `o` is the same defect as `f`, at least as severe, and blocking when `f` blocks (#176). */

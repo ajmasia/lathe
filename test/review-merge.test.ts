@@ -202,3 +202,34 @@ test("a blank line the change adds just above old code is not part of a quote of
 
   assert.equal(c.sealed("review-code.json").findings[0].older, true);
 });
+
+test("two blockers of one class on two lines, with titles sharing most words but other scenarios, are both kept (C3-1)", (t) => {
+  const c = judged(t);
+
+  c.commit("q.ts", "query(name)\nquery(email)\n", "feat(forge): queries");
+
+  const name = finding({
+    class: "injection",
+    title: "the user name is not escaped before the query",
+    scenario: "a name with a quote breaks the query",
+    quote: { path: "q.ts", line: 1, text: "query(name)" },
+  });
+  const email = finding({
+    class: "injection",
+    title: "the user email is not escaped before the query",
+    scenario: "an email with a quote breaks the query",
+    quote: { path: "q.ts", line: 2, text: "query(email)" },
+  });
+  const r = all(c, atOnce(c, [name], [email]));
+
+  assert.equal(r.data.merged, undefined);
+});
+
+test("a decision the merge took away is not named as waiting for the user (C3-2)", (t) => {
+  const c = judged(t);
+  const decision = finding({ kind: "decision", title: "who may read it", scenario: "a stranger" });
+  const r = all(c, atOnce(c, [decision], [{ ...decision, title: "who may read a.txt" }]));
+
+  assert.deepEqual(r.data.merged, ["S1-1"]);
+  assert.doesNotMatch(JSON.stringify(r), /S1-1 wait/);
+});
