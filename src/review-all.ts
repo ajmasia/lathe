@@ -5,7 +5,7 @@ import { act, done, fail, type Result } from "./output.ts";
 import { writeFileSync } from "node:fs";
 import { taskOf } from "./inspect.ts";
 import { type Finding, type Lens, LENSES, parseDeclined, readReview, reviewFile, reviewPlan, type SealedReview } from "./review.ts";
-import { MERGED, sameDefect } from "./review-filter.ts";
+import { forUser, MERGED, sameDefect } from "./review-filter.ts";
 import { blocks, rank } from "./review-rounds.ts";
 
 const LTH = new URL("../bin/lth.js", import.meta.url).pathname;
@@ -200,6 +200,24 @@ export function reviewAll(
     return act(
       `no lens of this tier (${tier.join(", ") || "none"}) has ${stray.join(", ")} in its last round`,
       `decline only the findings of the lenses lth review ${issue} names; one of another lens: lth review ${issue} --lens <lens> --declined "<id>=<why>"`,
+    );
+  }
+
+  // A decline its lens would refuse is refused here, before any lens runs and uses a round (#191).
+  const reasons = parseDeclined(declined);
+  const bare = Object.keys(reasons).filter((id) => reasons[id]!.trim() === "");
+
+  if (bare.length > 0) return act(`declining ${bare.join(", ")} needs a reason`, `--declined "${bare[0]}=<why>"`);
+
+  const theirs = Object.keys(reasons).filter((id) =>
+    // The lens's own rule: only a technical finding may be declined, never a decision or a question (C1-1).
+    LENSES.some((l) => readReview(dir, l)?.findings.some((f) => f.id === id && forUser(f))),
+  );
+
+  if (theirs.length > 0) {
+    return act(
+      `${theirs.join(", ")} is a decision: only the user answers it`,
+      "leave it: the pull request's preview shows them to the user",
     );
   }
 
