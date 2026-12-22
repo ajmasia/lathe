@@ -10,9 +10,11 @@ verdict on the commit delivered, judging the task's own patches against its base
 
 ## Decision
 - **A verdict holds on a later commit** when the task's own change outside test files is the same as the one judged,
-  and lathe recorded a green run of the whole suite on that commit (ADR 0021). The change is measured as git's patch id,
-  whitespace kept (`--verbatim`), of the diff from where the task leaves its base, the later of the forge's copy and the local branch, to
-  the commit; so a clean rebase keeps it, and a change of context around the task's lines does not.
+  and lathe recorded a green run of the whole suite on that commit (ADR 0021). The change is measured as a patch id, as
+  `git patch-id` does: a hash of the diff's bytes as they are, whitespace and encodings kept, without its line
+  numbers, from where the task leaves the forge's copy of its base (the local branch only when there is none) to the
+  commit, submodules shown whatever the user's config says. So a clean rebase keeps it; a change of context around
+  the task's lines, or commits only the local base holds, do not.
 - **Test files** are those under a `test`, `tests`, `__tests__` or `spec` folder, or named as a test (`*.test.*`,
   `*.spec.*`, `*_test.*`, `*_spec.*`, `test_*.py`).
 - `lth pr create` and a task session's report take such a verdict; `lth judge` answers with it at once, as `carried`,

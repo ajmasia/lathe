@@ -36,6 +36,8 @@ test("after a clean rebase the earlier verdict holds, once a green test run is r
   c.commit("z.txt", "elsewhere\n", "feat(forge): z");
   git(c.repo, c.env, "checkout", "-q", branch);
   git(c.repo, c.env, "rebase", "-q", "main");
+  // The base moved on the forge too: the branch was rebased onto what the pull request is measured against.
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "main");
   assert.notEqual(c.head(), judgedHead);
 
   assert.match(gate(c).problem ?? "", /green test run/, "no run on the new HEAD yet");
@@ -146,4 +148,52 @@ test("a verdict with a criterion unverifiable is judged again on the next commit
   c.judge();
 
   assert.equal(c.inputs().length, runs + 1, "the judge ran again");
+});
+
+test("rebased onto a local base the forge does not have, the commits only it holds are the task's: the judge runs again (S2-1)", (t) => {
+  const c = judged(t);
+  const branch = git(c.repo, c.env, "rev-parse", "--abbrev-ref", "HEAD").trim();
+
+  git(c.repo, c.env, "checkout", "-q", "main");
+  c.commit("n.txt", "never pushed\n", "feat(forge): n");
+  git(c.repo, c.env, "checkout", "-q", branch);
+  git(c.repo, c.env, "rebase", "-q", "main");
+  green(c);
+
+  assert.match(gate(c).problem ?? "", /not this commit/);
+});
+
+test("a commit that changes only bytes that are not UTF-8 in code still needs the judge (C2-1)", (t) => {
+  const c = judged(t);
+
+  writeFileSync(join(c.repo, "l.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+  git(c.repo, c.env, "add", "l.txt");
+  git(c.repo, c.env, "commit", "-q", "-m", "feat(forge): l");
+  green(c);
+  // A new verdict on the Latin-1 file, then one byte of it changed.
+  assert.equal(c.judge().code, 0);
+  writeFileSync(join(c.repo, "l.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe8, 0x0a]));
+  git(c.repo, c.env, "commit", "-q", "-am", "fix(forge): l");
+  green(c);
+
+  assert.match(gate(c).problem ?? "", /not this commit/);
+});
+
+test("with diff.submodule=log in the user's config, a submodule moved to another commit is a change (C2-2, S2-2)", (t) => {
+  const c = judged(t);
+
+  const link = (sha: string) => {
+    git(c.repo, c.env, "update-index", "--add", "--cacheinfo", `160000,${sha},lib`);
+    git(c.repo, c.env, "commit", "-q", "-m", "feat(forge): lib");
+  };
+
+  git(c.repo, c.env, "config", "diff.submodule", "log");
+  link("1".repeat(40));
+
+  const before = changeId(c.repo, "main", c.head());
+
+  link("2".repeat(40));
+
+  assert.notEqual(before, undefined);
+  assert.notEqual(changeId(c.repo, "main", c.head()), before);
 });
