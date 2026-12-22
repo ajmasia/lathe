@@ -410,3 +410,18 @@ test("an agent folder another run removed first is no write of this run (#191)",
 
   assert.deepEqual(r, { removed: [], wrote: [] });
 });
+
+test("an agent folder that cannot be read for a permission is not taken as removed by another run: it is a write (S2-1)", (t) => {
+  const checkout = tempDir(t);
+  const sub = join(checkout, "sub");
+
+  git(checkout, process.env, "init", "-q");
+  mkdirSync(join(sub, ".claude"), { recursive: true });
+  writeFileSync(join(sub, ".claude", "settings.json"), "{}\n");
+  chmodSync(sub, 0o600);
+
+  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([["sub/.claude/", { kind: "!!" }]]), [".cc-writes"]);
+
+  chmodSync(sub, 0o700);
+  assert.deepEqual(r, { removed: [], wrote: ["sub/.claude"] });
+});

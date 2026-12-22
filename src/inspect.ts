@@ -495,6 +495,17 @@ export interface Watched {
   removed: string[];
 }
 
+/** Whether a path does not exist at all; one that cannot be read, for a permission say, is not missing. */
+function missing(path: string): boolean {
+  try {
+    lstatSync(path);
+
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
 /** Whether a path exists, a dangling link included. */
 function present(path: string): boolean {
   try {
@@ -564,8 +575,9 @@ export function removeLeftovers(
 
       removed.push(folder);
     } catch {
-      // Already gone: another run in the checkout removed it first, and nothing of it is left to write (#191).
-      if (!present(join(checkout, folder))) continue;
+      // Already gone: another run in the checkout removed it first, and nothing of it is left to write (#191). Only
+      // a folder that does not exist: one that cannot be read, for a permission, is still a write (S2-1).
+      if (missing(join(checkout, folder))) continue;
 
       // Left in place, and a write: git may list it whole as ignored, where the comparison would not see it.
       const whole = after.has(`${folder}/`) || after.has(folder);
