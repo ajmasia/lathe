@@ -447,6 +447,8 @@ export function reviewTask(
     })),
     raised,
   });
+  // How long the round takes, the verifier's runs included, for lth metrics (#178).
+  const started = Date.now();
   const watched = watchedRun(adapter, checkout, head, { what: "review", system: reviewPrompt(lens), input, tests: [] }, env);
 
   if (watched.removed.length > 0) appendEvent(dir, { event: "review-removed", lens, what: watched.removed, round });
@@ -716,6 +718,9 @@ export function reviewTask(
     technical: technical.map((f) => f.id),
     notes: notes.map((f) => f.id),
     decisions: decisions.map((f) => f.id),
+    // The verifier's refutals of this round: the sealed review keeps only the last round's (#178).
+    refuted: refuted.map(({ id, why }) => ({ id, why })),
+    seconds: Math.round((Date.now() - started) / 1000),
   });
 
   if (technical.length > 0 && round >= MAX_ROUNDS) {

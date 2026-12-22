@@ -292,6 +292,8 @@ export function judgeTask(
     ...(recorded ? { recorded: { command: recorded.command, head: recorded.head, exit: recorded.exit, summary: recorded.summary } } : {}),
   });
 
+  // How long the round takes, for lth metrics (#178).
+  const started = Date.now();
   const watched = watchedRun(adapter, checkout, head, { what: "judge", system: JUDGE_SYSTEM, input, tests }, env);
   const { run, changed, newIgnored, removed } = watched;
 
@@ -393,6 +395,7 @@ export function judgeTask(
     criteria: judged.length,
     notMet: notMet.map((c) => c.n),
     unverifiable: unverifiable.map((c) => c.n),
+    seconds: Math.round((Date.now() - started) / 1000),
   });
 
   if (notMet.length > 0 && round >= MAX_ROUNDS) {
