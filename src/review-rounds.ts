@@ -63,6 +63,15 @@ export function parked(dir: string): boolean {
   return blockedAt > 0 && events[blockedAt - 1]!.event === "parked";
 }
 
+/** The review decisions the user answered on a pull request's preview, by id (#175). */
+export function answeredDecisions(dir: string): Set<string> {
+  return new Set(
+    eventsOf(dir)
+      .filter((e) => e.event === "pr-opened" || e.event === "pr-adopted")
+      .flatMap((e) => (e.answered as { decisions?: string[] } | undefined)?.decisions ?? []),
+  );
+}
+
 /** The blockers every lens parked the task on since the user last chose a way. */
 export function parkedOn(dir: string): string[] {
   const events = eventsOf(dir);
