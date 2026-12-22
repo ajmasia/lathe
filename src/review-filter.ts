@@ -14,7 +14,45 @@ export const OPEN = "open";
 export const NEAR_LINES = 5;
 export const FOR_THE_USER = "for the user";
 export const settled = (status: string) =>
-  status.startsWith("fixed") || status.startsWith("declined") || status.startsWith(ANSWERED) || status.startsWith(MERGED);
+  status.startsWith("fixed") ||
+  status.startsWith("declined") ||
+  status.startsWith(ANSWERED) ||
+  status.startsWith(MERGED) ||
+  status.startsWith(REFUTED);
+
+/** A blocker the verifier proved false, kept with its reason from round to round (#187): settled, as a declined one is. */
+export const REFUTED = "refuted";
+
+/** Whether a finding's quote gives a place in the code: a file and a line. */
+export function hasPlace(quote: unknown): boolean {
+  const at = quote as { path?: unknown; line?: unknown } | null | undefined;
+
+  return (
+    typeof at === "object" &&
+    at !== null &&
+    typeof at.path === "string" &&
+    at.path.trim() !== "" &&
+    Number.isInteger(Number(at.line)) &&
+    Number(at.line) >= 1
+  );
+}
+
+/**
+ * An earlier question with no place in the code, of either lens, that a new one with no place repeats: a title that
+ * says the same, or the same scenario (#187). One still open is carried; one settled comes back only with a new
+ * scenario, so it repeats it only when it says the same.
+ */
+export function nowhereRepeat(
+  item: { title: string; scenario: string },
+  earlier: (Finding & { status?: string })[],
+): (Finding & { status?: string }) | undefined {
+  const same = (e: Finding) => squash(item.scenario) !== "" && squash(e.scenario) === squash(item.scenario);
+
+  return earlier.find(
+    (e) =>
+      e.kind === "question" && e.quote.path === "" && (e.status && settled(e.status) ? same(e) : sameTitle(e.title, item.title) || same(e)),
+  );
+}
 
 /** A carried finding the merge folded into the other lens's more severe one of the same defect (#190): settled. */
 export const MERGED = "merged";

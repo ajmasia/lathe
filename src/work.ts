@@ -1,4 +1,5 @@
 import { openQueued, queuedRefusal } from "./decisions.ts";
+import { recordOutcomes } from "./metrics-outcomes.ts";
 import { createHash } from "node:crypto";
 import { alignedGate } from "./judge.ts";
 import { type Lens, readReview } from "./review.ts";
@@ -669,6 +670,8 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
   }
 
   appendEvent(dir, { event: "dropped", reason });
+  // Each finding closes with an outcome, as on closing (#187).
+  recordOutcomes(dir);
 
   // Its own rule for the branch, from the repo's own checkout: only one with no commits of its own goes.
   const branch = dropBranch(mainWorktree(cwd) ?? cwd, task.branch, task.base);

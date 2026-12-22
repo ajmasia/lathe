@@ -26,7 +26,7 @@ export interface FindingOutcome {
 function settledAs(status: string): Outcome | undefined {
   if (status.startsWith("fixed")) return "fixed";
 
-  if (status.startsWith("declined")) return "false";
+  if (status.startsWith("declined") || status.startsWith("refuted")) return "false";
 
   if (status.startsWith("answered")) return "intentional";
 

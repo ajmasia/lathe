@@ -1,6 +1,11 @@
 /** The review's gate before a pull request opens: the lenses its tier asks for, and what goes to the user's preview. */
 import { blocks, isNote, severityOf, stillBlocks } from "./review-rounds.ts";
-import { deliveredInTask, type Finding, type Lens, LENSES, readReview } from "./review.ts";
+import { deliveredInTask, type Finding, type Lens, LENSES, readReview, type SealedReview } from "./review.ts";
+import { REFUTED } from "./review-filter.ts";
+
+/** A review's blockers its verifiers proved false, in any round, each with the reason (#187). */
+const refutedOf = (review: SealedReview): (Finding & { note: string })[] =>
+  review.earlier.filter((f) => f.status.startsWith(`${REFUTED}: `)).map(({ status, ...f }) => ({ ...f, note: status }));
 
 /**
  * The reviews a pull request may open with, or why not; returns the decisions for the preview. Only the
@@ -46,11 +51,13 @@ export function reviewGate(
       const older = review && (review.head !== head || review.spec !== spec) ? { on: review.head } : {};
 
       unrequired.push(...(review?.findings.filter((f) => f.kind === "technical").map((f) => ({ ...f, ...older })) ?? []));
-      // Its questions too, as notes: the required lens may not raise them again (#180).
+      // Its questions too, as notes: the required lens may not raise them again (#180); and what its verifier
+      // proved false (#187).
       notes.push(
         ...(review?.findings
           .filter((f) => f.kind === "question")
           .map((f) => ({ ...f, ...older, note: "question, in a lens this tier does not ask for" })) ?? []),
+        ...(review ? refutedOf(review).map((f) => ({ ...f, ...older })) : []),
       );
       declined.push(...(review?.earlier.filter((f) => f.kind === "technical" && f.status.startsWith("declined")) ?? []));
 
@@ -129,8 +136,8 @@ export function reviewGate(
                 ? `${severityOf(f.severity)}, older than the change`
                 : severityOf(f.severity),
         })),
-      // A blocker the verifier proved false: the user sees it, with the reason (#176).
-      ...(review.refuted ?? []).map((f) => ({ ...f, note: `refuted: ${f.why}` })),
+      // A blocker the verifier proved false, in any round: the user sees it, with the reason (#176, #187).
+      ...refutedOf(review),
     );
 
     if (open.length > 0) {
