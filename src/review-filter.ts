@@ -12,7 +12,17 @@ export const OPEN = "open";
 /** How far apart two quotes of the same text may be and still be the same code. */
 export const NEAR_LINES = 5;
 export const FOR_THE_USER = "for the user";
-export const settled = (status: string) => status.startsWith("fixed") || status.startsWith("declined") || status.startsWith(ANSWERED);
+export const settled = (status: string) =>
+  status.startsWith("fixed") || status.startsWith("declined") || status.startsWith(ANSWERED) || status.startsWith(MERGED);
+
+/** A carried finding the merge folded into the other lens's more severe one of the same defect (#190): settled. */
+export const MERGED = "merged";
+
+/**
+ * Whether an earlier finding holds back a new one on its code: one the merge folded into the other lens's never does,
+ * since its defect lives on there; a different defect raised on its line is the lens's own (C5-1).
+ */
+const holdsBack = (e: { status?: string }) => !e.status?.startsWith(MERGED);
 
 /** A decision the user answered on a pull request's preview: settled, and never raised again without new evidence (#175). */
 export const ANSWERED = "answered";
@@ -70,7 +80,7 @@ export function otherLensRepeat(
   const asked = item.kind === "decision" || item.kind === "question";
   // Only on the same code and of the same kind (a decision or question is held back by one, a defect by a defect);
   // of those, the one it names, else one with its scenario, whatever else was settled there (#186, C1-1, C1-3).
-  const there = settledThere.filter((e) => sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
+  const there = settledThere.filter((e) => holdsBack(e) && sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
   const before = there.find((e) => e.id === item.repeats) ?? there.find((e) => scenario === "" || scenario === squash(e.scenario));
 
   if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
@@ -78,16 +88,34 @@ export function otherLensRepeat(
   return `it repeats ${before.id} with no new scenario`;
 }
 
-/** Whether the other lens's finding `o` is the same defect as `f`, at least as severe, and blocking when `f` blocks (#176). */
-export function sameDefect(o: Finding, f: Finding, blocks: (x: Finding) => boolean, rank: (x: Finding) => number): boolean {
+/**
+ * Whether two findings of the two lenses tell of one defect (#190): the same kind, file and class (or, with no class,
+ * titles that say the same), within five lines, and titles or scenarios that say the same. Two defects of one class
+ * that close are told apart by what they say.
+ */
+export function oneDefect(o: Finding, f: Finding): boolean {
   return (
     o.kind === f.kind &&
     o.quote.path === f.quote.path &&
     Math.abs(o.quote.line - f.quote.line) <= NEAR_LINES &&
     (o.class && f.class ? o.class === f.class : sameTitle(o.title, f.title)) &&
-    rank(o) <= rank(f) &&
-    (!blocks(f) || blocks(o))
+    sayTheSame(o, f)
   );
+}
+
+/**
+ * Whether two findings of one class that close say the same defect: the same scenario, or the same quoted code with
+ * titles that say the same. Titles alone are not enough: two lines building two queries share most words (C3-1).
+ */
+export function sayTheSame(o: Pick<Finding, "title" | "scenario" | "quote">, f: Pick<Finding, "title" | "scenario" | "quote">): boolean {
+  if (squash(o.scenario) !== "" && squash(o.scenario) === squash(f.scenario)) return true;
+
+  return squash(o.quote.text) === squash(f.quote.text) && sameTitle(o.title, f.title);
+}
+
+/** Whether the other lens's finding `o` is the same defect as `f`, at least as severe, and blocking when `f` blocks (#176). */
+export function sameDefect(o: Finding, f: Finding, blocks: (x: Finding) => boolean, rank: (x: Finding) => number): boolean {
+  return oneDefect(o, f) && rank(o) <= rank(f) && (!blocks(f) || blocks(o));
 }
 
 /** Whether two titles name the same bug: half the words of the shorter, of four letters or more, in both. */
@@ -125,7 +153,7 @@ export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { sta
   const asked = item.kind === "decision" || item.kind === "question";
   // A decision or a question is held back only by one, a defect only by a defect: never one by the other (S1-1, C1-1).
   // Only on the same code: the id named in `repeats` alone never drops a finding (#186).
-  const matching = earlier.filter((e) => sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
+  const matching = earlier.filter((e) => holdsBack(e) && sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
   const named = matching.find((e) => e.id === item.repeats);
 
   // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real

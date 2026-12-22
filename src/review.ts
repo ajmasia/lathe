@@ -38,6 +38,7 @@ import {
   type Raised,
   raisedAgain,
   sameCode,
+  sayTheSame,
   sameTitle,
   settled,
 } from "./review-filter.ts";
@@ -629,6 +630,8 @@ export function reviewTask(
         o.quote.path === path &&
         Math.abs(o.quote.line - Number(quote.line)) <= NEAR_LINES &&
         (o.class && bugClass ? o.class === bugClass : sameTitle(o.title, title)) &&
+        // Two defects of one class that close are told apart by what they say (#190).
+        sayTheSame(o, { title, scenario: String(item.scenario ?? ""), quote }) &&
         bySeverity(o as unknown as Record<string, unknown>) <= bySeverity(item) &&
         // A blocker merges only into one that blocks, never into a note older than the change (S1-3).
         (severityOf(item.severity) !== "blocker" || blocks(o)),

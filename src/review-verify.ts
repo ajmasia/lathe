@@ -67,6 +67,9 @@ function unquote(name: string): string {
   }
 }
 
+/** How many lines a quote with its blanks taken away may span (#190). */
+const MAX_SPAN = 200;
+
 /** How far a quote's line may be off and still be found by its text (S1-1). */
 const NEAR = 5;
 
@@ -95,11 +98,45 @@ export function introduced(
   for (let n = Math.max(1, quote.line - NEAR); n <= quote.line + NEAR; n++)
     if (first !== "" && file[n - 1]?.includes(first)) starts.push(n);
 
-  return starts.some((s) => {
-    for (let n = s; n < s + span; n++) if (lines.has(n)) return true;
+  if (
+    starts.some((s) => {
+      for (let n = s; n < s + span; n++) if (lines.has(n)) return true;
 
-    return false;
-  });
+      return false;
+    })
+  )
+    return true;
+
+  // A quote whose spaces or line breaks differ from the file's (#190): found with every blank taken away, its
+  // lines are the ones it spans there.
+  const bare = String(quote.text).replace(/\s+/g, "");
+
+  if (bare === "") return false;
+
+  for (let s = Math.max(1, quote.line - NEAR); s <= quote.line + NEAR && s <= file.length; s++) {
+    const head = file[s - 1]!.replace(/\s+/g, "");
+
+    // A quote never starts on a blank line: one the change adds above old code is not part of it (C2-1).
+    if (head === "") continue;
+
+    let text = "";
+
+    // As far as the quote can reach: a call flattened into one line may run over many (S1-2).
+    for (let e = s; e <= file.length && text.length < head.length + bare.length && e < s + MAX_SPAN; e++) {
+      text += file[e - 1]!.replace(/\s+/g, "");
+
+      const at = text.indexOf(bare);
+
+      // It must start on line s: lines above the quote are not part of it (C1-2).
+      if (at < 0 || at >= head.length) continue;
+
+      for (let n = s; n <= e; n++) if (lines.has(n)) return true;
+
+      break;
+    }
+  }
+
+  return false;
 }
 
 export const verifyPrompt = `You are a verifier with a clean context. A reviewer reported the finding in "finding" as a blocker in
