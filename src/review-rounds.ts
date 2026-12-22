@@ -63,13 +63,6 @@ export function parked(dir: string): boolean {
   return blockedAt > 0 && events[blockedAt - 1]!.event === "parked";
 }
 
-/** Whether `round` is the focused fix the user allowed: the first round after they chose it, every lens's. */
-export function focusedFix(dir: string, round: number): boolean {
-  const fix = eventsOf(dir).findLast((e) => e.event === "way" && e.way === "fix");
-
-  return fix !== undefined && typeof fix.round === "number" && round === fix.round + 1;
-}
-
 /** The blockers every lens parked the task on since the user last chose a way. */
 export function parkedOn(dir: string): string[] {
   const events = eventsOf(dir);
@@ -114,7 +107,8 @@ export function roundOf(task: TaskState, head: string, mark: number, declined: n
 /** The diff of a focused fix: only what changed since the lens last looked; undefined when git cannot say, so the whole change is shown (S1-5). */
 export function fixDiff(checkout: string, since: string): string | undefined {
   const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
-  const diff = git(checkout, "diff", ...plain, `${since}..HEAD`);
+  // Three dots: after a rebase, everything on this side since the two met, never the base's own changes.
+  const diff = git(checkout, "diff", ...plain, `${since}...HEAD`);
 
   return diff.ok && diff.out !== "" ? diff.out : undefined;
 }

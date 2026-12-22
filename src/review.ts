@@ -13,7 +13,6 @@ import {
   blocks,
   deliveredBlockers,
   fixDiff,
-  focusedFix,
   isNote,
   markOf,
   MAX_ROUNDS,
@@ -456,15 +455,15 @@ export function reviewTask(
   }
 
   const round = roundOf(task, head, mark, declines);
-  // The focused fix the user allowed a parked task: each lens of its round reads what changed since that lens
-  // last looked, so no commit goes unseen by any lens (C1-2, S1-1).
-  const focused = focusedFix(dir, round) && previous !== undefined ? previous.head : undefined;
+  // Past the third round a round only checks new commits (ADR 0025): each lens reads what changed since it last
+  // looked, so no commit goes unseen by any lens (C1-2, S1-1); when git cannot say, the whole change.
+  const since = round > MAX_ROUNDS && previous !== undefined ? previous.head : undefined;
   const input = JSON.stringify({
     kind: "review",
     lens,
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
     agreement: spec.agreement,
-    diff: (focused && fixDiff(checkout, focused)) || diffOf(checkout, task.base, from.commit),
+    diff: (since && fixDiff(checkout, since)) || diffOf(checkout, task.base, from.commit),
     earlier: earlier.map(({ id, title, quote, scenario, status }) => ({ id, title, quote, scenario, status })),
     raised,
   });

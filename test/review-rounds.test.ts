@@ -265,3 +265,22 @@ test("a blocker the user chose to deliver is not to fix in the review's plan (C1
 
   assert.match(plan.data.reviews.find((r: { lens: string }) => r.lens === "code").review, /^passed/);
 });
+
+test("past the third round, a round only checks the commits since each lens last looked", (t) => {
+  const c = judged(t);
+
+  for (let i = 0; i < 3; i++) {
+    c.review("code");
+    c.change();
+  }
+
+  c.commit("late.txt", "a CI fix\n", "fix(forge): a CI fix");
+  c.review("code");
+
+  const shown = c.inputs().at(-1).diff as string;
+
+  assert.equal(c.state().reviewRound.n, 4);
+  assert.match(shown, /late\.txt/);
+  assert.match(shown, /n3\.txt/, "committed after the lens's third look");
+  assert.doesNotMatch(shown, /n1\.txt/, "seen in an earlier round");
+});
