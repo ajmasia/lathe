@@ -496,3 +496,25 @@ test("after a merge, the deliver and orchestrate skills run lth install with pol
     assert.match(rules, /`policy`[^.]*only[^.]*the closing summary[^.]*`lth install`/, `${name}'s rules name the policy's two exceptions`);
   }
 });
+
+test("no skill asks to show the user a hash, and each that approves one says the hash stays between lathe and the agent (ADR 0025)", () => {
+  for (const name of readdirSync(skills)) {
+    const text = readFileSync(join(skills, name, "SKILL.md"), "utf8").replace(/\s+/g, " ");
+    const rest = text.replace("Never show the user a hash", "");
+
+    assert.doesNotMatch(rest, /show[^.;:]*\bhash\b/i, `${name} asks to show a hash`);
+
+    if (text.includes("--approve")) assert.match(text, /Never show the user a hash/, `${name} says nothing of the hash`);
+  }
+});
+
+test("no hint of lathe's asks to show the user a hash (ADR 0025)", () => {
+  const src = join(import.meta.dirname, "..", "src");
+
+  for (const file of readdirSync(src).filter((f) => f.endsWith(".ts"))) {
+    const text = readFileSync(join(src, file), "utf8");
+
+    assert.doesNotMatch(text, /\bshow\b[^.;:`]*\bhash\b/i, file);
+    assert.doesNotMatch(text, /approve the hash/i, file);
+  }
+});

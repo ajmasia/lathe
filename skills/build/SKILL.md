@@ -55,13 +55,12 @@ command and records the run on HEAD, outside the repo), fix what it finds, then 
 `lth review <id>` gives the change's risk tier, why, and its lenses: none for documentation only, code
 for tier 1, code and security for tier 2. Run each with `--lens <lens>` until all pass on one commit.
 
-- A technical finding: confirm it (its "confirm" says how), fix it with a test that fails without the
-  fix, commit, then review that lens again, and the tier's other: a commit makes its review stale.
+- A blocker: confirm it, fix it with a test that fails without the fix, commit, then review the tier's
+  lenses again on that commit. A task has three rounds in all, every lens's together, never reset.
+- A should-fix, a nit or a question: a note the preview shows; fix it only if the user asks.
 - One you are sure is wrong: review again with `--declined "<id>=<why>"`. The user sees every decline.
-- A decision: leave it; the user answers it in the preview.
-- Blocked after three rounds: show the user what is open and stop. Once they decide, the unblock
-  (`lth work move`) keeps the round count and gives a hash: show them its preview, and only after
-  their OK run it again with `--approve <hash>` to give the review and the judge their rounds again.
+- A decision: leave it; the user answers it in the preview. Never run a lens again on an unchanged commit.
+- Parked (a blocker left at round three): show the user what is open and the ways on its hint names; stop.
 - Any other refusal: show the error and its hint to the user. Never edit lathe's files to get past it.
 
 ## 4. The judge
@@ -115,4 +114,5 @@ A blocking decision (section 2) or a block: a `[blocking]` line, then hand over 
 
 - Never weaken or skip a test to make it pass; never write lathe's state files.
 - Never push, open a pull request or merge here.
+- Never show the user a hash: the exact text and their OK; a refused hash published nothing: say so.
 - In a task session, never ask the user anything: everything goes through the orchestrating session.

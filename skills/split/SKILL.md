@@ -57,7 +57,7 @@ After the OK, in the order of the slice:
 2. Once every child exists, record the blockers between them, which had no number before:
    `lth issue block <child> --by <blocker>`. It changes directly; an exit 3 with a `hash` is a tracker
    that keeps blockers only as `Blocked by #N` lines in the body, which the batch did not show: show the
-   user the lines `added` and `removed`, and after their OK run it again with `--approve <hash>`.
+   user the lines `added` and `removed`; after their OK, run it again with `--approve <hash>`.
 3. Read the parent with `lth issue <parent>`: its `relations.children` must list every child. Then
    read each child with `lth issue <child>`: its `relations.parent` and `relations.blockers` must be
    the ones the batch showed. Tell the user each child's number, title and blockers, and anything
@@ -99,3 +99,4 @@ each with the branch it stacks on and its task's state.
   with every preview's findings in it.
 - Never add anything to the scanner's allow list, whatever a refusal's recovery says.
 - Never write anything in the repo.
+- Never show the user a hash: the exact text and their OK; a refused hash published nothing: say so.

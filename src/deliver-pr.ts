@@ -1,5 +1,6 @@
 import { specHash, verdictGate } from "./judge.ts";
-import { type Lens, LENSES, reviewGate, TIER_LENSES } from "./review.ts";
+import { type Lens, LENSES, TIER_LENSES } from "./review.ts";
+import { reviewGate } from "./review-gate.ts";
 import { checkoutFor } from "./sessions.ts";
 import { changedFiles, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
@@ -386,6 +387,8 @@ export function createPr(
   const decisions = [
     ...reviewed.decisions.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario })),
     ...reviewed.declined.map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, declined: f.status.replace(/^declined: /, "") })),
+    // A finding that does not block (ADR 0025): the user sees it as a note, and their OK covers it.
+    ...(reviewed.notes ?? []).map((f) => ({ id: f.id, title: f.title, scenario: f.scenario, note: f.note })),
     // Never hidden: an open defect of a lens the tier does not ask for, which the user's OK covers.
     ...reviewed.unrequired.map((f) => ({
       id: f.id,

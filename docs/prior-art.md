@@ -43,6 +43,13 @@ Taken:
   a read-only connection cannot write (kept outside the repo in lathe).
 
 - Its threat model: accidents, not a model trying to escape, with the platform doing the rest.
+- Its review (ADR 0025): rounds per task, never reset, that end in a parked task instead of a loop; only a
+  blocker blocks, the rest are notes; findings of every lens merged, each blocker verified apart, and one
+  older than the change a note; the reviewer given the task's contract and what the user approved, severity
+  rules and a list of false positives; the bug class, not the line; repeats marked; each finding closed with
+  an outcome, measured. Its fix budget is left out.
+- Its seal kept internal: the hash guards against drift between the preview and the publication, and the
+  user approves the text, never a hash they cannot check.
 
 Left out: files committed into every repo, a bootstrap script run from the repo, unreviewed automatic
 commits to a shared branch, silent updates, guards that fail open in silence, and unwrapping shell

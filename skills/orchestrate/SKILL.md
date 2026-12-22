@@ -68,9 +68,9 @@ a task needs, the user answers here.
   - `preview` with a `publication`: a comment or an issue the task's session wants published, already
     through the scanner. `lth work publish <id> <n>` previews it from here (the scanner and the
     second review again): show the user where it goes (a comment's issue, the tracker and repo), its
-    exact `text` (and an issue's title and labels, who it notifies, the second review), then on their OK `lth work publish <id> <n> --approve <hash>`;
+    exact `text` (and an issue's title and labels, who it notifies, the second review); on their OK, `lth work publish <id> <n> --approve <hash>`;
     if they turn it down, their reason in a temporary file and `lth work publish <id> <n> --reject --file <file>`. Either way the result goes back.
-  - `preview` without one: the task's session raised a preview (an unblock): show it to the user and take their OK back with its hash.
+  - `preview` without one: the task's session raised a preview (a judge's unblock, a parked task's way on): show it to the user and approve it after their OK.
   - `blocked`: show the user what blocks it, from `lth resume <id>`; take what they decide back.
   - `unread`: a background session ended before it read what you sent: open it again with
     `lth work open <id> --launcher background`.
@@ -113,6 +113,6 @@ run only with their OK. Anything else only they stop. That frees a place for the
 ## Rules
 
 - Start a task only on the user's word; never more than the limit.
-- The user talks only to this session: the grill, every preview and every decision happen here, and
-  each answer is taken back to the task.
+- Never show the user a hash: the exact text and their OK; a refused hash published nothing: say so.
+- The user talks only to this session: every grill, preview and decision is here; each answer goes back.
 - Never merge, never push the base branch, never publish without the user's OK (with `policy`, only the deliver skill's two exceptions go ahead: the closing summary and `lth install`).
