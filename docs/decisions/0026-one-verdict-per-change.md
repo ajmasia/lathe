@@ -10,13 +10,14 @@ verdict on the commit delivered, judging the task's own patches against its base
 
 ## Decision
 - **A verdict holds on a later commit** when the task's own change outside test files is the same as the one judged,
-  and lathe recorded a green run of the whole suite on that commit (ADR 0021). The change is measured as git's stable
-  patch id of the diff from where the task leaves its base, the later of the forge's copy and the local branch, to
+  and lathe recorded a green run of the whole suite on that commit (ADR 0021). The change is measured as git's patch id,
+  whitespace kept (`--verbatim`), of the diff from where the task leaves its base, the later of the forge's copy and the local branch, to
   the commit; so a clean rebase keeps it, and a change of context around the task's lines does not.
 - **Test files** are those under a `test`, `tests`, `__tests__` or `spec` folder, or named as a test (`*.test.*`,
   `*.spec.*`, `*_test.*`, `*_spec.*`, `test_*.py`).
 - `lth pr create` and a task session's report take such a verdict; `lth judge` answers with it at once, as `carried`,
-  with no new round. Otherwise, or when git cannot tell, the judge runs again: the rule fails closed.
+  with no new round, when every criterion was met (a commit may add the test an unverifiable one lacked). Otherwise,
+  when the task changes nothing against its base, or when git cannot tell, the judge runs again: the rule fails closed.
 - The rest of ADR 0012 stands: the verdict is sealed with the `HEAD` it judged, and a change to the criteria or the
   agreement, or a criterion not met, still stops the pull request.
 

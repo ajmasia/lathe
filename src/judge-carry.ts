@@ -4,7 +4,8 @@
  * whole suite on that commit. A clean rebase, or a fix that touches only tests, keeps the verdict.
  */
 import { spawnSync } from "node:child_process";
-import { git, gitRaw } from "./git.ts";
+import { devNull } from "node:os";
+import { git } from "./git.ts";
 
 /** A file of the tests: under a test folder, or named as a test, by the usual conventions. */
 export function isTestFile(path: string): boolean {
@@ -32,31 +33,55 @@ function startOf(checkout: string, base: string, commit: string): string | undef
   return points.find((p) => points.every((q) => git(checkout, "merge-base", "--is-ancestor", q, p).ok));
 }
 
+/** Runs git with room for a large diff (C1-5); undefined when it fails. */
+function run(checkout: string, args: string[], input?: string): string | undefined {
+  const r = spawnSync("git", args, {
+    cwd: checkout,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: devNull },
+    ...(input === undefined ? {} : { input }),
+  });
+
+  return r.status === 0 ? r.stdout : undefined;
+}
+
 /**
- * The task's own change at `commit`, outside test files, as git's stable patch id: the same after a clean
- * rebase. Empty when it changes only tests; undefined when git cannot say, so nothing is carried (fail closed).
+ * The task's own change at `commit`, outside test files, as git's patch id with whitespace kept (C1-2): the same
+ * after a clean rebase. Empty when it changes only tests; undefined when git cannot say or the task changes
+ * nothing against its base, so nothing is carried (fail closed, S1-3).
  */
 export function changeId(checkout: string, base: string, commit: string): string | undefined {
   const point = startOf(checkout, base, commit);
 
   if (point === undefined) return undefined;
 
-  const plain = ["--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--full-index", "--binary"];
-  const names = gitRaw(checkout, "-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", `${point}..${commit}`);
+  // Paths from the top whatever the folder lth runs in (C1-1), submodules always shown (C1-4).
+  const plain = ["--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--ignore-submodules=none"];
+  const names = run(checkout, ["-c", "core.quotePath=false", "diff", ...plain, "--name-only", "-z", `${point}..${commit}`]);
+  const all = names?.split("\0").filter((f) => f !== "");
 
-  if (!names.ok) return undefined;
+  if (all === undefined || all.length === 0) return undefined;
 
-  const files = names.out.split("\0").filter((f) => f !== "" && !isTestFile(f));
+  const files = all.filter((f) => !isTestFile(f));
 
   if (files.length === 0) return "";
 
-  const diff = gitRaw(checkout, "diff", ...plain, `${point}..${commit}`, "--", ...files.map((f) => `:(literal)${f}`));
+  const diff = run(checkout, [
+    "diff",
+    ...plain,
+    "--full-index",
+    "--binary",
+    `${point}..${commit}`,
+    "--",
+    ...files.map((f) => `:(top,literal)${f}`),
+  ]);
 
-  if (!diff.ok) return undefined;
+  if (!diff) return undefined;
 
-  const id = spawnSync("git", ["patch-id", "--stable"], { cwd: checkout, input: diff.out, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  const id = run(checkout, ["patch-id", "--verbatim"], diff)?.trim().split(/\s+/)[0];
 
-  return id.status === 0 ? (id.stdout.trim().split(/\s+/)[0] ?? "") : undefined;
+  return id ? id : undefined;
 }
 
 /** Whether a verdict on `judged` holds on `head`: the same change outside test files, as git can tell. */

@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isTestFile } from "../src/judge-carry.ts";
+import { specHash, verdictGate } from "../src/judge.ts";
+import { changeId, isTestFile } from "../src/judge-carry.ts";
 import { cycle } from "./harness.ts";
 import { gate } from "./harness-judge.ts";
 import { git } from "./helpers.ts";
@@ -97,4 +98,52 @@ test("lth judge on a commit whose change outside the tests was judged, with a gr
   assert.notEqual(kept.data.carried, undefined);
   assert.equal(c.inputs().length, runs + 1, "the judge did not run");
   assert.notEqual(first, c.head());
+});
+
+test("from a folder below the top, a commit changing code still needs the judge (C1-1)", (t) => {
+  const c = judged(t);
+
+  mkdirSync(join(c.repo, "src"));
+  c.commit("src/b.ts", "export const b = 1;\n");
+  green(c);
+
+  const below = verdictGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), { checkout: join(c.repo, "src"), base: "main" });
+
+  assert.match(below.problem ?? "", /not this commit/);
+});
+
+test("a commit that changes only whitespace in code still needs the judge (C1-2)", (t) => {
+  const c = judged(t);
+
+  c.commit("a.txt", "hello  world\n");
+  green(c);
+
+  assert.match(gate(c).problem ?? "", /not this commit/);
+});
+
+test("a task whose commits the base already holds has no change to carry (S1-3)", (t) => {
+  const c = judged(t);
+  const branch = git(c.repo, c.env, "rev-parse", "--abbrev-ref", "HEAD").trim();
+
+  git(c.repo, c.env, "checkout", "-q", "main");
+  git(c.repo, c.env, "merge", "-q", "--ff-only", branch);
+  git(c.repo, c.env, "checkout", "-q", branch);
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "main");
+
+  assert.equal(changeId(c.repo, "main", c.head()), undefined);
+});
+
+test("a verdict with a criterion unverifiable is judged again on the next commit, which may add its test (C1-3)", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.judge({ FAKE_JUDGE_SKIP_TESTS: "1" });
+
+  const runs = c.inputs().length;
+
+  c.commit("a.test.ts", "// a test\n", "test(forge): a");
+  green(c);
+  c.judge();
+
+  assert.equal(c.inputs().length, runs + 1, "the judge ran again");
 });

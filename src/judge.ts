@@ -260,14 +260,15 @@ export function judgeTask(
     );
   }
 
-  // One verdict per task (#177): one on an earlier commit, every criterion met or unverifiable, holds while the
+  // One verdict per task (#177): one on an earlier commit, every criterion met, holds while the
   // change outside the tests is the same and a green run is recorded here. No new round, nothing written.
   const earlier = readVerdict(dir);
   const holds =
     earlier !== undefined &&
     earlier.head !== head &&
     earlier.spec === hashOf(spec) &&
-    earlier.criteria.every((c) => c.verdict !== "not met") &&
+    // An unverifiable criterion is judged again: the commit may add the test that shows it (C1-3).
+    earlier.criteria.every((c) => c.verdict === "met") &&
     !carried(earlier, issue, head, { checkout, base: task.base }, dir).problem;
 
   if (holds) return done({ ...earlier, carried: earlier.head });
