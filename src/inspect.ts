@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -381,16 +381,23 @@ function changedBy(
   return { ...(changed.length > 0 ? { changed: `files: ${changed.join(", ")}` } : {}), newIgnored };
 }
 
-/** Where the watched runs in a checkout mark themselves, outside the repo (ADR 0002): one file per process. */
+/**
+ * Where the watched runs in a checkout mark themselves, outside the repo (ADR 0002): one file per process, in a folder
+ * per user. The uid is the process's own, not read from the user database, which may have no entry for it (#191).
+ */
 export const runsDir = (checkout: string) =>
-  join(tmpdir(), `lth-runs-${userInfo().uid}`, createHash("sha256").update(realpathSync(checkout)).digest("hex").slice(0, 16));
+  join(
+    tmpdir(),
+    `lth-runs-${process.getuid?.() ?? "user"}`,
+    createHash("sha256").update(realpathSync(checkout)).digest("hex").slice(0, 16),
+  );
 
 /** Marks a watched run in the checkout as live; the mark's path, to remove once it ends. */
 function markRun(checkout: string): string | undefined {
-  const mark = join(runsDir(checkout), `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-
-  // A folder per user (C1-6, S1-3); one that cannot be made only leaves this run unmarked: never a crash.
+  // A folder per user (C1-6, S1-3); one that cannot be worked out or made only leaves this run unmarked: never a crash.
   try {
+    const mark = join(runsDir(checkout), `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
     mkdirSync(runsDir(checkout), { recursive: true, mode: 0o700 });
     writeFileSync(mark, String(process.pid), { mode: 0o600 });
 
@@ -428,8 +435,8 @@ function othersRunning(checkout: string): boolean {
 /**
  * Whether a path is the agent sandbox's scratch, which is no change: under `<leftover>/<scratch>/`, or an agent's
  * folder listed whole that held nothing but scratch when the run started. One that was there and is gone, another
- * run's clean-up, never is; one that appeared is only while another run is live in the checkout, since this run's
- * own scratch left behind (a folder it could not remove) is still a change (C2-5).
+ * run's clean-up, never is; one that appeared is only when another run was live in the checkout as this one started or
+ * ended, since this run's own scratch left behind (a folder it could not remove) is still a change (C2-5, #191).
  */
 function scratchOf(
   adapter: AgentAdapter,
@@ -557,6 +564,9 @@ export function removeLeftovers(
 
       removed.push(folder);
     } catch {
+      // Already gone: another run in the checkout removed it first, and nothing of it is left to write (#191).
+      if (!present(join(checkout, folder))) continue;
+
       // Left in place, and a write: git may list it whole as ignored, where the comparison would not see it.
       const whole = after.has(`${folder}/`) || after.has(folder);
 
@@ -604,6 +614,8 @@ export function watchedRun(
   const before = filesOf(checkout);
   const there = new Set(adapter.runLeftovers.filter((name) => present(join(checkout, name))));
   const marked = markRun(checkout);
+  // Another run live when this one starts: one that ends before this one compares still overlapped it (#191).
+  const overlapped = othersRunning(checkout);
   const wholeScratch = scratchFolders(checkout, adapter, before);
   let run: JudgeRun = { answer: "", commands: [] };
   let failed: unknown;
@@ -618,7 +630,7 @@ export function watchedRun(
   const { removed, wrote } = removeLeftovers(checkout, adapter.runLeftovers, before, there, undefined, adapter.runScratch);
   // The sandbox's scratch is never a change: another lens running at once in this checkout writes and removes its
   // own there (#180, C2-5); what an agent plants outside it is still a write.
-  const compared = changedBy(checkout, head, before, scratchOf(adapter, before, wholeScratch, othersRunning(checkout)));
+  const compared = changedBy(checkout, head, before, scratchOf(adapter, before, wholeScratch, overlapped || othersRunning(checkout)));
 
   if (marked) rmSync(marked, { force: true });
 

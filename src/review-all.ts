@@ -203,6 +203,23 @@ export function reviewAll(
     );
   }
 
+  // A decline its lens would refuse is refused here, before any lens runs and uses a round (#191).
+  const reasons = parseDeclined(declined);
+  const bare = Object.keys(reasons).filter((id) => reasons[id]!.trim() === "");
+
+  if (bare.length > 0) return act(`declining ${bare.join(", ")} needs a reason`, `--declined "${bare[0]}=<why>"`);
+
+  const theirs = Object.keys(reasons).filter((id) =>
+    LENSES.some((l) => readReview(dir, l)?.findings.some((f) => f.id === id && f.kind === "decision")),
+  );
+
+  if (theirs.length > 0) {
+    return act(
+      `${theirs.join(", ")} is a decision: only the user answers it`,
+      "leave it: the pull request's preview shows them to the user",
+    );
+  }
+
   if (toRun.length === 0) return done({ ...data, ran: [] });
 
   const ran = run(

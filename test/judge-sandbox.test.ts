@@ -399,3 +399,14 @@ test("an agent folder whose removal fails part way names each planted file once"
   assert.deepEqual(r.removed, []);
   assert.equal(new Set(r.wrote).size, r.wrote.length, JSON.stringify(r.wrote));
 });
+
+test("an agent folder another run removed first is no write of this run (#191)", (t) => {
+  const checkout = tempDir(t);
+
+  git(checkout, process.env, "init", "-q");
+
+  // Listed whole after the run, then gone before this run removes it: the other run's clean-up won the race.
+  const r = removeLeftovers(checkout, [".claude"], new Map(), new Set(), new Map([[".claude/", { kind: "!!" }]]), [".cc-writes"]);
+
+  assert.deepEqual(r, { removed: [], wrote: [] });
+});

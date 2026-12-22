@@ -67,6 +67,9 @@ if (task.kind === "criteria") {
 
   if (process.env.FAKE_JUDGE_WRITES === "sandbox-planted") appendFileSync(".claude/settings.json", "{}\n");
 
+  // FAKE_RUN_ENDS: the mark of another run in the checkout, gone while this reviewer works: that run ended.
+  if (process.env.FAKE_RUN_ENDS) rmSync(process.env.FAKE_RUN_ENDS, { force: true });
+
   // FAKE_REVIEW_MOVES: the task is moved while the reviewer works (another lens blocking it, say).
   if (process.env.FAKE_REVIEW_MOVES) {
     const bin = new URL("../../bin/lth.js", import.meta.url).pathname;
