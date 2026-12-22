@@ -1,5 +1,5 @@
 /** The review's gate before a pull request opens: the lenses its tier asks for, and what goes to the user's preview. */
-import { blocks, deliveredBlockers, isNote, severityOf, stillBlocks } from "./review-rounds.ts";
+import { blocks, deliveredOf, isNote, severityOf, stillBlocks } from "./review-rounds.ts";
 import { type Finding, type Lens, LENSES, readReview } from "./review.ts";
 
 /**
@@ -26,7 +26,6 @@ export function reviewGate(
 } {
   // A parked task the user chose to deliver: the blockers it was parked on go to the preview as notes; one
   // found later blocks as any other (S1-3, C1-4).
-  const delivered = new Set(deliveredBlockers(dir));
   const notes: (Finding & { note: string })[] = [];
   const decisions: Finding[] = [];
   const declined: (Finding & { status: string })[] = [];
@@ -114,6 +113,7 @@ export function reviewGate(
       };
     }
 
+    const delivered = deliveredOf(dir, [...review.earlier, ...review.findings]);
     const open = review.findings.filter((f) => stillBlocks(f, delivered));
 
     notes.push(

@@ -13,7 +13,7 @@ import { answeredQueued } from "./decisions.ts";
 import {
   answeredDecisions,
   blocks,
-  deliveredBlockers,
+  deliveredOf,
   stillBlocks,
   fixDiff,
   isNote,
@@ -208,7 +208,6 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const { tier, why, lenses, fetch } = lensPlan(forge, checkout, task);
 
   // A blocker the user chose to deliver is a note here too, as at the gate.
-  const delivered = new Set(deliveredBlockers(dir));
 
   const standing = (lens: Lens) => {
     const sealed = readReview(dir, lens);
@@ -219,7 +218,9 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     if (sealed.head !== head || sealed.spec !== spec) return "stale";
 
     // Only a blocker is to fix: a should-fix, a nit or a question is a note, and the lens passed (ADR 0025, C1-1).
-    if (sealed.findings.some((f) => stillBlocks(f, delivered))) return "blockers to fix";
+    const known = deliveredOf(dir, [...sealed.earlier, ...sealed.findings]);
+
+    if (sealed.findings.some((f) => stillBlocks(f, known))) return "blockers to fix";
 
     // Read from this checkout's base: the gate, which reads the forge's, may ask for it again (C8-2).
     return sealed.base?.from === "the forge" ? "passed" : "passed on an estimated base";
@@ -702,7 +703,7 @@ export function reviewTask(
   };
   // Only a blocker is to fix (ADR 0025); every other technical finding, and a question, is a note for the user.
   // A blocker the user chose to deliver, or its repeat, is a note now: it never parks the task again (#180).
-  const delivered = new Set(deliveredBlockers(dir));
+  const delivered = deliveredOf(dir, [...earlier, ...findings]);
   const technical = findings.filter((f) => stillBlocks(f, delivered));
   const notes = findings.filter(isNote);
   const decisions = findings.filter((f) => f.kind === "decision");

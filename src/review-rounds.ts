@@ -107,14 +107,29 @@ export function deliveredBlockers(dir: string): string[] {
 }
 
 /**
- * Whether a finding stops the task: a blocker, unless the user chose to deliver it, or it is the repeat of one they
- * did (#180), so a delivered blocker raised again in a later round is a note and never parks the task again.
+ * The blockers the user chose to deliver, and every finding lth marked as a repeat of one, however far down the
+ * chain (#180, C1-4). Only lth's own mark counts, never the reviewer's `repeats`, which could name any id (S1-2).
  */
-export const stillBlocks = (f: Parameters<typeof blocks>[0] & { id: string; repeat?: string; repeats?: string }, delivered: Set<string>) =>
-  blocks(f) &&
-  !delivered.has(f.id) &&
-  !(f.repeat !== undefined && delivered.has(f.repeat)) &&
-  !(f.repeats !== undefined && delivered.has(f.repeats));
+export function deliveredOf(dir: string, known: { id: string; repeat?: string }[]): Set<string> {
+  const out = new Set(deliveredBlockers(dir));
+
+  for (let grew = true; grew;) {
+    grew = false;
+
+    for (const f of known) {
+      if (f.repeat !== undefined && out.has(f.repeat) && !out.has(f.id)) {
+        out.add(f.id);
+        grew = true;
+      }
+    }
+  }
+
+  return out;
+}
+
+/** Whether a finding stops the task: a blocker, unless it is one the user chose to deliver or its repeat (#180). */
+export const stillBlocks = (f: Parameters<typeof blocks>[0] & { id: string; repeat?: string }, delivered: Set<string>) =>
+  blocks(f) && !delivered.has(f.id) && !(f.repeat !== undefined && delivered.has(f.repeat));
 
 /** The ways on from a parked task, as the hint names them: a focused fix only once. */
 export function waysHint(dir: string, issue: string, back = "built"): string {

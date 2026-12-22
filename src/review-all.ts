@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { taskOf } from "./inspect.ts";
 import { type Finding, type Lens, LENSES, parseDeclined, readReview, reviewFile, reviewPlan, type SealedReview } from "./review.ts";
 import { sameDefect } from "./review-filter.ts";
-import { blocks, deliveredBlockers, severityOf, stillBlocks } from "./review-rounds.ts";
+import { blocks, deliveredOf, severityOf, stillBlocks } from "./review-rounds.ts";
 
 const LTH = new URL("../bin/lth.js", import.meta.url).pathname;
 
@@ -96,6 +96,10 @@ export function mergeLenses(dir: string, head: string): string[] {
 /** A lens's answer naming its blockers, and the decisions that wait after them. */
 const BLOCKERS = /^(\d+) \w+ blockers to fix \(round (\d+) of (\d+)\): .*?((?:; [^;]* wait for the user's decision)?)$/s;
 
+/** A lens's answer when it parked the task, and the decisions that wait after it. */
+const PARKED =
+  /^after (\d+) rounds, the blockers .*? are still open: the task is parked for the user((?:; [^;]* wait for the user's decision)?)$/s;
+
 /** The author's declines, each to the lens whose finding it is: C to code, S to security. */
 function declinedFor(lens: Lens, declined: string | undefined): string | undefined {
   const mine = (declined ?? "")
@@ -126,16 +130,18 @@ export function reviewAll(
 
   // A decline goes to the lens whose finding it is: one for a lens this tier does not run, or of no lens, is
   // refused rather than dropped without a word (#180, C1-4).
+  // An id its lens's last round does not have is refused before any lens runs, so a typo costs no round (C1-5).
   const tier = data.reviews.map((r) => r.lens);
+  const { dir } = taskOf(cwd, issue);
   const stray = Object.keys(parseDeclined(declined)).filter((id) => {
     const lens = LENSES.find((l) => id.toUpperCase().startsWith(l[0]!.toUpperCase()));
 
-    return lens === undefined || !tier.includes(lens);
+    return lens === undefined || !tier.includes(lens) || !readReview(dir, lens)?.findings.some((f) => f.id === id);
   });
 
   if (stray.length > 0) {
     return act(
-      `no lens of this tier (${tier.join(", ") || "none"}) has ${stray.join(", ")}`,
+      `no lens of this tier (${tier.join(", ") || "none"}) has ${stray.join(", ")} in its last round`,
       `decline only the findings of the lenses lth review ${issue} names; one of another lens: lth review ${issue} --lens <lens> --declined "<id>=<why>"`,
     );
   }
@@ -148,7 +154,6 @@ export function reviewAll(
     toRun.map((lens) => ({ lens, declined: declinedFor(lens, declined) })),
     env,
   );
-  const { dir } = taskOf(cwd, issue);
   const merged = mergeLenses(dir, data.head);
   const results = ran.map(({ lens, code, out }) => {
     try {
@@ -165,25 +170,26 @@ export function reviewAll(
   });
   // After the merge, each lens's answer names only the blockers still open; one stopped only by blockers the merge
   // took away has passed (C1-1, #180's C2-6).
-  const delivered = new Set(deliveredBlockers(dir));
   const failed = results.flatMap((r) => {
     if (r.ok) return [];
 
     const review = readReview(dir, r.lens);
     const said = BLOCKERS.exec(r.error ?? "");
+    const parked = PARKED.exec(r.error ?? "");
 
-    if (merged.length === 0 || !said || review?.head !== data.head) return [r];
+    if (merged.length === 0 || (!said && !parked) || review?.head !== data.head) return [r];
 
+    const delivered = deliveredOf(dir, [...review.earlier, ...review.findings]);
     const open = review.findings.filter((f) => stillBlocks(f, delivered));
-    const waiting = said[4] ?? "";
+    const waiting = (said ? said[4] : parked![2]) ?? "";
 
-    if (open.length > 0) {
-      const list = open.map((f) => `${f.id} ${f.title}`).join("; ");
+    if (open.length === 0) return waiting ? [{ ...r, error: waiting.replace(/^; /, "") }] : [];
 
-      return [{ ...r, error: `${open.length} ${r.lens} blockers to fix (round ${said[2]} of ${said[3]}): ${list}${waiting}` }];
-    }
+    const error = said
+      ? `${open.length} ${r.lens} blockers to fix (round ${said[2]} of ${said[3]}): ${open.map((f) => `${f.id} ${f.title}`).join("; ")}`
+      : `after ${parked![1]} rounds, the blockers ${open.map((f) => f.id).join(", ")} are still open: the task is parked for the user`;
 
-    return waiting ? [{ ...r, error: waiting.replace(/^; /, "") }] : [];
+    return [{ ...r, error: `${error}${waiting}` }];
   });
 
   if (failed.length === 0) return done({ head: data.head, ran: results, ...(merged.length > 0 ? { merged } : {}) });

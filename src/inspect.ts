@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -363,23 +363,34 @@ function changedBy(
 
 /** Where the watched runs in a checkout mark themselves, outside the repo (ADR 0002): one file per process. */
 export const runsDir = (checkout: string) =>
-  join(tmpdir(), "lth-runs", createHash("sha256").update(realpathSync(checkout)).digest("hex").slice(0, 16));
+  join(tmpdir(), `lth-runs-${userInfo().uid}`, createHash("sha256").update(realpathSync(checkout)).digest("hex").slice(0, 16));
 
 /** Marks a watched run in the checkout as live; the mark's path, to remove once it ends. */
-function markRun(checkout: string): string {
+function markRun(checkout: string): string | undefined {
   const mark = join(runsDir(checkout), `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-  mkdirSync(runsDir(checkout), { recursive: true, mode: 0o700 });
-  writeFileSync(mark, String(process.pid), { mode: 0o600 });
+  // A folder per user (C1-6, S1-3); one that cannot be made only leaves this run unmarked: never a crash.
+  try {
+    mkdirSync(runsDir(checkout), { recursive: true, mode: 0o700 });
+    writeFileSync(mark, String(process.pid), { mode: 0o600 });
 
-  return mark;
+    return mark;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether another process's watched run is live in the checkout now: another lens, run at once. */
 function othersRunning(checkout: string): boolean {
-  if (!existsSync(runsDir(checkout))) return false;
+  let names: string[];
 
-  return readdirSync(runsDir(checkout)).some((name) => {
+  try {
+    names = readdirSync(runsDir(checkout));
+  } catch {
+    return false;
+  }
+
+  return names.some((name) => {
     const pid = Number(name.split("-")[0]);
 
     if (!(pid > 0) || pid === process.pid) return false;
@@ -401,13 +412,22 @@ function othersRunning(checkout: string): boolean {
  * own scratch left behind (a folder it could not remove) is still a change (C2-5).
  */
 function scratchOf(
-  checkout: string,
   adapter: AgentAdapter,
   before: ReturnType<typeof filesOf>,
+  wholeScratch: Set<string>,
   others: boolean,
 ): (path: string) => boolean {
   const inside = adapter.runLeftovers.flatMap((l) => adapter.runScratch.map((s) => `${l}/${s}/`));
-  const wholeScratch = new Set(
+
+  return (path) => (before.has(path) || others) && (inside.some((p) => path === p || path.startsWith(p)) || wholeScratch.has(path));
+}
+
+/**
+ * The agent folders git lists whole (ignored) that hold nothing but the sandbox's scratch, read when the run starts:
+ * once another run removed one, its content can no longer be read (S1-1).
+ */
+function scratchFolders(checkout: string, adapter: AgentAdapter, before: ReturnType<typeof filesOf>): Set<string> {
+  return new Set(
     [...before.keys()].filter((path) => {
       if (!adapter.runLeftovers.some((l) => path === `${l}/`)) return false;
 
@@ -418,8 +438,6 @@ function scratchOf(
       }
     }),
   );
-
-  return (path) => (before.has(path) || others) && (inside.some((p) => path === p || path.startsWith(p)) || wholeScratch.has(path));
 }
 
 /** Where the task's branch is checked out: its worktree, or this checkout. */
@@ -564,6 +582,7 @@ export function watchedRun(
   const before = filesOf(checkout);
   const there = new Set(adapter.runLeftovers.filter((name) => present(join(checkout, name))));
   const marked = markRun(checkout);
+  const wholeScratch = scratchFolders(checkout, adapter, before);
   let run: JudgeRun = { answer: "", commands: [] };
   let failed: unknown;
 
@@ -577,9 +596,9 @@ export function watchedRun(
   const { removed, wrote } = removeLeftovers(checkout, adapter.runLeftovers, before, there, undefined, adapter.runScratch);
   // The sandbox's scratch is never a change: another lens running at once in this checkout writes and removes its
   // own there (#180, C2-5); what an agent plants outside it is still a write.
-  const compared = changedBy(checkout, head, before, scratchOf(checkout, adapter, before, othersRunning(checkout)));
+  const compared = changedBy(checkout, head, before, scratchOf(adapter, before, wholeScratch, othersRunning(checkout)));
 
-  rmSync(marked, { force: true });
+  if (marked) rmSync(marked, { force: true });
 
   const { newIgnored } = compared;
   // A file planted in the agent's own folder is a write even though the folder is gone now (#95).
