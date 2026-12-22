@@ -4,7 +4,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mergeLenses, reviewAll } from "../src/review-all.ts";
 import { call, cycle } from "./harness.ts";
-import { tempDir } from "./helpers.ts";
+import { git, tempDir } from "./helpers.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -86,7 +86,20 @@ test("a blocker and its duplicate are merged whatever order the other lens's fin
   assert.deepEqual(mergeLenses(dir, "h"), ["S1-1"]);
 });
 
-test("a new blocker is merged into the other lens's carried finding, raising it to a blocker when it was less", (t) => {
+test("a new blocker is merged into the other lens's carried blocker of the same defect (C3-3)", (t) => {
+  const c = judged(t);
+
+  c.review("security", [finding({ title: "the wrong world is greeted in a.txt" })]);
+  c.change();
+
+  const r = all(c, atOnce(c, [finding()], []));
+
+  assert.deepEqual(r.data.merged, ["C1-1"]);
+  assert.match(r.error ?? "", /security blockers to fix/);
+  assert.doesNotMatch(r.error ?? "", /code/);
+});
+
+test("a new blocker never goes into a carried note, nor into a blocker the user delivered: both stay (S1-1)", (t) => {
   const c = judged(t);
 
   c.review("security", [finding({ severity: "should-fix", title: "the wrong world is greeted in a.txt" })]);
@@ -94,12 +107,8 @@ test("a new blocker is merged into the other lens's carried finding, raising it 
 
   const r = all(c, atOnce(c, [finding()], []));
 
-  assert.deepEqual(r.data.merged, ["C1-1"]);
-
-  const kept = c.sealed("review-security.json").findings.find((f: { id: string }) => f.id === "S1-1");
-
-  assert.equal(kept.severity, "blocker", "one finding, at the higher severity, with its history");
-  assert.match(r.error ?? "", /security blockers to fix/);
+  assert.equal(r.data.merged, undefined, "the blocker is not folded into the note");
+  assert.match(r.error ?? "", /code blockers to fix/);
 });
 
 test("a quote that differs from the file only in spaces or line breaks counts as on the lines the change adds", (t) => {
@@ -158,4 +167,26 @@ test("when a lens parked the task on a blocker the merge took away, --all says t
   assert.deepEqual(r.data.merged, ["S1-1"]);
   assert.match(r.error ?? "", /security lens parked the task after 3 rounds on blockers the merge has since folded/);
   assert.equal(c.state().state, "blocked");
+});
+
+test("a whitespace-free quote counts only the lines it starts on and spans, however many (C1-2, S1-2)", (t) => {
+  const c = judged(t);
+  const call7 = ["run(", "  a,", "  b,", "  c,", "  d,", "  e,", ");"];
+
+  // Old lines on the base: the change adds only the call's last line, and a line above old code.
+  c.commit("call.ts", [...call7.slice(0, 6), "", "old()", ""].join("\n"), "feat(forge): base");
+  git(c.repo, c.env, "push", "-q", "origin", "HEAD:main");
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "HEAD");
+  c.commit("call.ts", [...call7, "added()", "", "old()", ""].join("\n"), "feat(forge): the call ends");
+
+  c.review("code", [finding({ title: "the call runs input", quote: { path: "call.ts", line: 4, text: "run( a, b, c, d, e, );" } })]);
+  assert.equal(c.sealed("review-code.json").findings[0].older, undefined, "it spans the added last line");
+
+  c.change();
+  c.review("code", [finding({ title: "old runs input", scenario: "old", quote: { path: "call.ts", line: 10, text: "old()" } })]);
+  assert.equal(
+    c.sealed("review-code.json").findings.find((f: { title: string }) => f.title === "old runs input").older,
+    true,
+    "an added line above old code is not part of its quote",
+  );
 });

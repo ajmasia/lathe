@@ -16,7 +16,7 @@ import {
   type SealedReview,
 } from "./review.ts";
 import { sameDefect } from "./review-filter.ts";
-import { blocks, MAX_ROUNDS, severityOf, stillBlocks } from "./review-rounds.ts";
+import { blocks, severityOf, stillBlocks } from "./review-rounds.ts";
 
 const LTH = new URL("../bin/lth.js", import.meta.url).pathname;
 
@@ -79,11 +79,13 @@ export function mergeLenses(dir: string, head: string): string[] {
     gone.add(f.id);
   };
 
-  const changed = new Set<Lens>();
+  // A blocker merges only into a finding that still blocks, never into a note or one the user delivered (S1-1).
+  const delivered = deliveredInTask(dir);
+  const holds = (kept: Finding, gone_: Finding) => !blocks(gone_) || stillBlocks(kept, delivered);
 
-  // The less severe goes; a tie keeps the code lens's. A finding carried from an earlier round always stays, with
-  // its history: a new one of the same defect goes into it, raising it to the new one's severity when that is
-  // higher (C3-3, #190). Two carried ones are left as they are.
+  // The less severe goes; a tie keeps the code lens's. A finding carried from an earlier round stays, with its
+  // history: a new one of the same defect goes into it when it is at least as severe, else both stay (C3-3, #190).
+  // Two carried ones are left as they are.
   const merge = (c: Finding, s: Finding) => {
     const cOld = old.code.has(c.id);
     const sOld = old.security.has(s.id);
@@ -93,19 +95,13 @@ export function mergeLenses(dir: string, head: string): string[] {
     if (cOld || sOld) {
       const [kept, gone_, from] = cOld ? ([c, s, security] as const) : ([s, c, code] as const);
 
-      if (rank(gone_) < rank(kept))
-        Object.assign(kept, { severity: gone_.severity, ...(gone_.verified ? { verified: gone_.verified } : {}) });
-
-      if (blocks(gone_) && !blocks(kept)) return;
-
-      drop(from, gone_, kept);
-      changed.add(kept === c ? "code" : "security");
+      if (rank(kept) <= rank(gone_) && holds(kept, gone_)) drop(from, gone_, kept);
 
       return;
     }
 
-    if (rank(c) <= rank(s)) drop(security, s, c);
-    else drop(code, c, s);
+    if (rank(c) <= rank(s) && holds(c, s)) drop(security, s, c);
+    else if (rank(s) < rank(c) && holds(s, c)) drop(code, c, s);
   };
 
   for (const s of security.findings) {
@@ -130,8 +126,7 @@ export function mergeLenses(dir: string, head: string): string[] {
 
     r.findings = r.findings.filter((f) => !gone.has(f.id));
 
-    if (r.findings.length !== before || changed.has(lens))
-      writeFileSync(reviewFile(dir, lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
+    if (r.findings.length !== before) writeFileSync(reviewFile(dir, lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
   }
 
   return [...gone];
@@ -222,21 +217,7 @@ export function reviewAll(
     const data =
       merged.length > 0 && sealed?.findings ? { ...sealed, findings: sealed.findings.filter((f) => !merged.includes(f.id)) } : r.data;
 
-    // A lens that passed may hold a blocker now: the merge raised its carried finding to the other's severity (#190).
-    if (r.ok) {
-      const raised = merged.length > 0 && review?.head === head ? review.findings.filter((f) => stillBlocks(f, deliveredInTask(dir))) : [];
-
-      if (raised.length === 0) return { ...r, data };
-
-      return {
-        lens: r.lens,
-        ok: false as const,
-        code: 3 as const,
-        data,
-        error: `${raised.length} ${r.lens} blockers to fix (round ${review!.round} of ${MAX_ROUNDS}), raised by the merge: ${raised.map((f) => `${f.id} ${f.title}`).join("; ")}`,
-        hint: `fix each with a test, commit, then lth review ${issue} --all`,
-      };
-    }
+    if (r.ok) return { ...r, data };
 
     const said = BLOCKERS.exec(r.error ?? "");
     const parked = PARKED.exec(r.error ?? "");

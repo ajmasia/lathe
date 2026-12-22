@@ -67,6 +67,9 @@ function unquote(name: string): string {
   }
 }
 
+/** How many lines a quote with its blanks taken away may span (#190). */
+const MAX_SPAN = 200;
+
 /** How far a quote's line may be off and still be found by its text (S1-1). */
 const NEAR = 5;
 
@@ -111,12 +114,17 @@ export function introduced(
   if (bare === "") return false;
 
   for (let s = Math.max(1, quote.line - NEAR); s <= quote.line + NEAR && s <= file.length; s++) {
+    const head = file[s - 1]!.replace(/\s+/g, "");
     let text = "";
 
-    for (let e = s; e <= file.length && e < s + span + NEAR; e++) {
+    // As far as the quote can reach: a call flattened into one line may run over many (S1-2).
+    for (let e = s; e <= file.length && text.length < head.length + bare.length && e < s + MAX_SPAN; e++) {
       text += file[e - 1]!.replace(/\s+/g, "");
 
-      if (!text.includes(bare)) continue;
+      const at = text.indexOf(bare);
+
+      // It must start on line s: lines above the quote are not part of it (C1-2).
+      if (at < 0 || at >= Math.max(1, head.length)) continue;
 
       for (let n = s; n <= e; n++) if (lines.has(n)) return true;
 
