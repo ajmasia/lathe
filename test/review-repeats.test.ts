@@ -97,7 +97,6 @@ test("a finding naming another in `repeats` is dropped only on the same code: el
 
   assert.equal(r.code, 3);
   assert.ok(c.kept().includes("n0.txt runs what it reads"));
-
 });
 
 test("an open decision named in `repeats` from other code is not carried as it: it is a decision of its own", (t) => {
