@@ -224,7 +224,8 @@ export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { sta
   const matching = earlier.filter(
     (e) => holdsBack(e, item) && sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)),
   );
-  const named = matching.find((e) => e.id === item.repeats);
+  // The one it names, whatever holds back the rest: a refuted one named with a new scenario comes back (C2-1).
+  const named = earlier.find((e) => e.id === item.repeats && sameCode(e, item, checkout) && (forUser(e) === asked || namedAcross(e, item)));
 
   // A settled finding comes back only when the reviewer names it in "repeats", with a new scenario (a real
   // reviewer words a scenario anew each round, so wording alone cannot tell); naming one is enough, whatever

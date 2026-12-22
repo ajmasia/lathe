@@ -165,3 +165,17 @@ test("a question with no place answered in the other lens comes back with a new 
     [],
   );
 });
+
+test("a refuted blocker named in repeats with a new scenario comes back, whatever else was settled on its code (C2-1)", (t) => {
+  const c = judged(t);
+  const declined = finding({ title: "a.txt shouts", class: "style", scenario: "it shouts" });
+
+  c.review("code", [finding(), declined], refuting);
+  c.change();
+  c.review("code", [], {}, { "C1-2": "it does not shout" });
+  c.change();
+
+  const again = finding({ repeats: "C1-1", scenario: "a reader in another locale gets no greeting at all" });
+
+  assert.equal(c.review("code", [again]).code, 3, "verified, and it blocks");
+});
