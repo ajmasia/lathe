@@ -209,7 +209,10 @@ export function answerQueued(dir: string, ids: string[], answer: string, by: "pr
 
     if (!queued || !wanted.has(queued.id)) continue;
 
-    lines[i] = `${line.replace(/\[queue\]/i, "[answered]").trimEnd()} — Answer: ${answer}${cr}`;
+    // The work file's line holds the answer's first line; the event above keeps it whole for the reviewer (#186).
+    const [first, ...rest] = answer.split("\n");
+
+    lines[i] = `${line.replace(/\[queue\]/i, "[answered]").trimEnd()} — Answer: ${first}${rest.length > 0 ? " …" : ""}${cr}`;
     marked = true;
   }
 

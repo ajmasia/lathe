@@ -107,7 +107,8 @@ test("a finding that repeats an answered decision or a declined finding with no 
       finding({
         kind: "decision",
         title: "sort by name instead",
-        scenario: "s",
+        // Nothing new: with a scenario, it would reach the user (#186).
+        scenario: "",
         quote: { path: "n0.txt", line: 1, text: "0" },
         repeats: "Q1",
       }),

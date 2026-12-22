@@ -37,6 +37,7 @@ import {
   otherLensRepeat,
   type Raised,
   raisedAgain,
+  sameCode,
   sameTitle,
   settled,
 } from "./review-filter.ts";
@@ -562,7 +563,7 @@ export function reviewTask(
       if (squash(String(item.scenario ?? "")) === "") item = { ...item, kind: "question" };
     }
 
-    const again = raisedAgain(item, raised);
+    const again = raisedAgain(item, raised, checkout);
 
     // An open decision raised again keeps its id: carried below in its own lens, not new here.
     if (again) {
@@ -580,8 +581,8 @@ export function reviewTask(
 
     const decidedBefore = queued.find((q) => q.id === item.repeats);
 
-    // A decision the user answered is not raised again as one; a defect that names it is still a defect.
-    if (decidedBefore && forUser(item as { kind: string })) {
+    // A decision the user answered is not raised again as one with nothing new; with a scenario, it reaches them (#186).
+    if (decidedBefore && forUser(item as { kind: string }) && squash(String(item.scenario ?? "")) === "") {
       dropped.push({ title, why: `it repeats ${decidedBefore.id}, which the user answered` });
       continue;
     }
@@ -596,7 +597,8 @@ export function reviewTask(
     const quote = item.quote as Finding["quote"];
     const path = repoPath(checkout, quote.path)!;
     const bugClass = typeof item.class === "string" && item.class.trim() ? item.class.trim().toLowerCase() : undefined;
-    const repeat = bugClass ? earlier.find((e) => e.quote.path === path && e.class === bugClass && sameTitle(e.title, title)) : undefined;
+    // An earlier finding of either lens on the same code, of the same class (#186): never one elsewhere in the file.
+    const repeat = bugClass ? [...earlier, ...others].find((e) => e.class === bugClass && sameCode(e, item, checkout)) : undefined;
     // The same defect the other lens holds, at least as severe there: one finding, not two (#176).
     const same = otherOpen.find(
       (o) =>

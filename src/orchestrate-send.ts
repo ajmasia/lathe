@@ -205,7 +205,7 @@ export function sendTo(
 
       if (ids.length > 0 && ["built", "delivering", "in_review"].includes(task.state)) moveTask(dir, "building");
 
-      answerQueued(dir, ids, `the user's, sent with lth work send: ${words.trim().split("\n")[0]}`, "send");
+      answerQueued(dir, ids, `the user's, sent with lth work send: ${words.trim()}`, "send");
     },
   );
 
