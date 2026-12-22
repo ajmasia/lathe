@@ -1,0 +1,161 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { mergeLenses, reviewAll } from "../src/review-all.ts";
+import { call, cycle } from "./harness.ts";
+import { tempDir } from "./helpers.ts";
+
+type T = Parameters<typeof cycle>[0];
+
+/** A finding on a.txt's first line, as the stand-in reviewer gives it; `extra` changes any field. */
+const finding = (extra: Record<string, unknown> = {}) => ({
+  title: "a.txt greets the wrong world",
+  severity: "blocker",
+  kind: "technical",
+  class: "wrong-data",
+  quote: { path: "a.txt", line: 1, text: "hello world" },
+  confirm: "read a.txt",
+  scenario: "a reader expects a greeting to the user",
+  ...extra,
+});
+
+/** A task built and judged, ready for review; `change` makes a new commit. */
+function judged(t: T) {
+  const c = cycle(t);
+
+  c.built();
+  c.judge();
+
+  let n = 0;
+  const change = () => c.commit(`n${++n}.txt`, `${n}\n`, `fix(forge): n${n}`);
+
+  return { ...c, change };
+}
+
+/**
+ * Both lenses as `--all` runs them, each blind to the other and both started before either parks the task: the code
+ * review is out of sight, and the task as it was, while security runs.
+ */
+const atOnce = (c: ReturnType<typeof judged>, code: unknown[], security: unknown[]) => () => {
+  const state = join(c.dir(), "state.json");
+  const was = readFileSync(state, "utf8");
+  const a = c.review("code", code);
+  const sealed = join(c.dir(), "review-code.json");
+  const after = readFileSync(state, "utf8");
+
+  renameSync(sealed, `${sealed}.away`);
+  writeFileSync(state, was);
+
+  const b = c.review("security", security);
+
+  renameSync(`${sealed}.away`, sealed);
+
+  if (JSON.parse(after).state === "blocked") writeFileSync(state, after);
+
+  return [
+    { lens: "code" as const, code: a.code, out: JSON.stringify(a) },
+    { lens: "security" as const, code: b.code, out: JSON.stringify(b) },
+  ];
+};
+
+const all = (c: ReturnType<typeof judged>, run: ReturnType<typeof atOnce>) =>
+  call(() => reviewAll(c.mem.hub, "6", c.repo, c.mem.hub, undefined, process.env, run));
+
+test("two findings of the same class within five lines, with different titles and scenarios, are both kept", (t) => {
+  const c = judged(t);
+  const r = all(c, atOnce(c, [finding()], [finding({ title: "the world leaks secrets", scenario: "a stranger reads the log" })]));
+
+  assert.equal(r.data.merged, undefined);
+  assert.equal(c.sealed("review-security.json").findings.length, 1);
+});
+
+test("a blocker and its duplicate are merged whatever order the other lens's findings come in (C4-1)", (t) => {
+  const dir = tempDir(t);
+  const sealed = (lens: string, findings: unknown[]) =>
+    writeFileSync(
+      join(dir, `review-${lens}.json`),
+      JSON.stringify({ lens, head: "h", round: 1, seq: 1, at: "", spec: "", findings, dropped: [], earlier: [] }),
+    );
+  const note = { ...finding({ severity: "should-fix", title: "a.txt greets the world badly" }), id: "C1-1", older: true };
+
+  // A note older than the change listed first, before the blocker of the same defect.
+  sealed("code", [note, { ...finding(), id: "C1-2" }]);
+  sealed("security", [{ ...finding({ title: "the wrong world is greeted in a.txt" }), id: "S1-1" }]);
+
+  assert.deepEqual(mergeLenses(dir, "h"), ["S1-1"]);
+});
+
+test("a new blocker is merged into the other lens's carried finding, raising it to a blocker when it was less", (t) => {
+  const c = judged(t);
+
+  c.review("security", [finding({ severity: "should-fix", title: "the wrong world is greeted in a.txt" })]);
+  c.change();
+
+  const r = all(c, atOnce(c, [finding()], []));
+
+  assert.deepEqual(r.data.merged, ["C1-1"]);
+
+  const kept = c.sealed("review-security.json").findings.find((f: { id: string }) => f.id === "S1-1");
+
+  assert.equal(kept.severity, "blocker", "one finding, at the higher severity, with its history");
+  assert.match(r.error ?? "", /security blockers to fix/);
+});
+
+test("a quote that differs from the file only in spaces or line breaks counts as on the lines the change adds", (t) => {
+  const c = judged(t);
+
+  c.commit("calc.ts", "let total =\n  compute(1,   2);\n", "feat(forge): calc");
+  c.review("code", [
+    finding({ title: "computes the wrong total", quote: { path: "calc.ts", line: 3, text: "let total = compute(1, 2);" } }),
+  ]);
+
+  assert.equal(c.sealed("review-code.json").findings[0].older, undefined);
+});
+
+test("no answer of --all, in `ran` or outside it, names a blocker the merge took away", (t) => {
+  const c = judged(t);
+  const other = finding({
+    title: "a.txt shouts",
+    class: "missing-case",
+    quote: { path: "a.txt", line: 1, text: "hello" },
+    scenario: "it shouts",
+  });
+  const r = all(
+    c,
+    atOnce(
+      c,
+      [finding(), other],
+      [
+        finding({ title: "the wrong world is greeted in a.txt" }),
+        { ...other, title: "a.txt shouts at the reader" },
+        finding({ class: "injection", title: "a.txt runs what it reads", scenario: "a shell runs it" }),
+      ],
+    ),
+  );
+
+  assert.deepEqual(r.data.merged, ["S1-1", "S1-2"]);
+
+  const said = JSON.stringify([
+    r.error,
+    r.data.ran.map((x: { error?: string; data?: { findings?: { id: string }[] } }) => [x.error, x.data?.findings?.map((f) => f.id)]),
+  ]);
+
+  assert.doesNotMatch(said, /S1-1|S1-2/);
+  assert.match(said, /S1-3/);
+});
+
+test("when a lens parked the task on a blocker the merge took away, --all says the task is parked", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()]);
+  c.change();
+  c.review("code", [finding({ scenario: "s2", repeats: "C1-1" })]);
+  c.change();
+
+  const r = all(c, atOnce(c, [], [finding({ title: "the wrong world is greeted in a.txt" })]));
+
+  assert.deepEqual(r.data.merged, ["S1-1"]);
+  assert.match(r.error ?? "", /security lens parked the task after 3 rounds on blockers the merge has since folded/);
+  assert.equal(c.state().state, "blocked");
+});

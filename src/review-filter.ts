@@ -78,16 +78,24 @@ export function otherLensRepeat(
   return `it repeats ${before.id} with no new scenario`;
 }
 
-/** Whether the other lens's finding `o` is the same defect as `f`, at least as severe, and blocking when `f` blocks (#176). */
-export function sameDefect(o: Finding, f: Finding, blocks: (x: Finding) => boolean, rank: (x: Finding) => number): boolean {
+/**
+ * Whether two findings of the two lenses tell of one defect (#190): the same kind, file and class (or, with no class,
+ * titles that say the same), within five lines, and titles or scenarios that say the same. Two defects of one class
+ * that close are told apart by what they say.
+ */
+export function oneDefect(o: Finding, f: Finding): boolean {
   return (
     o.kind === f.kind &&
     o.quote.path === f.quote.path &&
     Math.abs(o.quote.line - f.quote.line) <= NEAR_LINES &&
     (o.class && f.class ? o.class === f.class : sameTitle(o.title, f.title)) &&
-    rank(o) <= rank(f) &&
-    (!blocks(f) || blocks(o))
+    (sameTitle(o.title, f.title) || squash(o.scenario) === squash(f.scenario))
   );
+}
+
+/** Whether the other lens's finding `o` is the same defect as `f`, at least as severe, and blocking when `f` blocks (#176). */
+export function sameDefect(o: Finding, f: Finding, blocks: (x: Finding) => boolean, rank: (x: Finding) => number): boolean {
+  return oneDefect(o, f) && rank(o) <= rank(f) && (!blocks(f) || blocks(o));
 }
 
 /** Whether two titles name the same bug: half the words of the shorter, of four letters or more, in both. */

@@ -95,11 +95,36 @@ export function introduced(
   for (let n = Math.max(1, quote.line - NEAR); n <= quote.line + NEAR; n++)
     if (first !== "" && file[n - 1]?.includes(first)) starts.push(n);
 
-  return starts.some((s) => {
-    for (let n = s; n < s + span; n++) if (lines.has(n)) return true;
+  if (
+    starts.some((s) => {
+      for (let n = s; n < s + span; n++) if (lines.has(n)) return true;
 
-    return false;
-  });
+      return false;
+    })
+  )
+    return true;
+
+  // A quote whose spaces or line breaks differ from the file's (#190): found with every blank taken away, its
+  // lines are the ones it spans there.
+  const bare = String(quote.text).replace(/\s+/g, "");
+
+  if (bare === "") return false;
+
+  for (let s = Math.max(1, quote.line - NEAR); s <= quote.line + NEAR && s <= file.length; s++) {
+    let text = "";
+
+    for (let e = s; e <= file.length && e < s + span + NEAR; e++) {
+      text += file[e - 1]!.replace(/\s+/g, "");
+
+      if (!text.includes(bare)) continue;
+
+      for (let n = s; n <= e; n++) if (lines.has(n)) return true;
+
+      break;
+    }
+  }
+
+  return false;
 }
 
 export const verifyPrompt = `You are a verifier with a clean context. A reviewer reported the finding in "finding" as a blocker in

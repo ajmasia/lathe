@@ -16,7 +16,7 @@ import {
   type SealedReview,
 } from "./review.ts";
 import { sameDefect } from "./review-filter.ts";
-import { blocks, severityOf, stillBlocks } from "./review-rounds.ts";
+import { blocks, MAX_ROUNDS, severityOf, stillBlocks } from "./review-rounds.ts";
 
 const LTH = new URL("../bin/lth.js", import.meta.url).pathname;
 
@@ -79,14 +79,47 @@ export function mergeLenses(dir: string, head: string): string[] {
     gone.add(f.id);
   };
 
+  const changed = new Set<Lens>();
+
+  // The less severe goes; a tie keeps the code lens's. A finding carried from an earlier round always stays, with
+  // its history: a new one of the same defect goes into it, raising it to the new one's severity when that is
+  // higher (C3-3, #190). Two carried ones are left as they are.
+  const merge = (c: Finding, s: Finding) => {
+    const cOld = old.code.has(c.id);
+    const sOld = old.security.has(s.id);
+
+    if (cOld && sOld) return;
+
+    if (cOld || sOld) {
+      const [kept, gone_, from] = cOld ? ([c, s, security] as const) : ([s, c, code] as const);
+
+      if (rank(gone_) < rank(kept))
+        Object.assign(kept, { severity: gone_.severity, ...(gone_.verified ? { verified: gone_.verified } : {}) });
+
+      if (blocks(gone_) && !blocks(kept)) return;
+
+      drop(from, gone_, kept);
+      changed.add(kept === c ? "code" : "security");
+
+      return;
+    }
+
+    if (rank(c) <= rank(s)) drop(security, s, c);
+    else drop(code, c, s);
+  };
+
   for (const s of security.findings) {
-    const c = code.findings.find((o) => !gone.has(o.id) && (sameDefect(o, s, blocks, rank) || sameDefect(s, o, blocks, rank)));
+    // Every code finding of the same defect, the most severe first, so a note listed first never hides the
+    // blocker after it (C4-1, #190).
+    const matches = code.findings
+      .filter((o) => !gone.has(o.id) && (sameDefect(o, s, blocks, rank) || sameDefect(s, o, blocks, rank)))
+      .sort((a, b) => rank(a) - rank(b));
 
-    if (!c) continue;
+    for (const c of matches) {
+      if (gone.has(s.id)) break;
 
-    // The less severe goes, unless it was carried from an earlier round: then neither does.
-    if (rank(c) <= rank(s) && !old.security.has(s.id)) drop(security, s, c);
-    else if (rank(s) < rank(c) && !old.code.has(c.id)) drop(code, c, s);
+      merge(c, s);
+    }
   }
 
   for (const [lens, r] of [
@@ -97,7 +130,8 @@ export function mergeLenses(dir: string, head: string): string[] {
 
     r.findings = r.findings.filter((f) => !gone.has(f.id));
 
-    if (r.findings.length !== before) writeFileSync(reviewFile(dir, lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
+    if (r.findings.length !== before || changed.has(lens))
+      writeFileSync(reviewFile(dir, lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
   }
 
   return [...gone];
@@ -165,6 +199,7 @@ export function reviewAll(
     env,
   );
   const merged = mergeLenses(dir, data.head);
+  const { head } = data;
   const results = ran.map(({ lens, code, out }) => {
     try {
       return { lens, ...(JSON.parse(out) as Result) };
@@ -178,36 +213,65 @@ export function reviewAll(
       };
     }
   });
-  // After the merge, each lens's answer names only the blockers still open; one stopped only by blockers the merge
-  // took away has passed (C1-1, #180's C2-6).
-  const failed = results.flatMap((r) => {
-    if (r.ok) return [];
-
+  // After the merge, each lens's answer names only the blockers still open, in `ran` too (C1-1, #180's C2-6, #190);
+  // one stopped only by blockers the merge took away has passed, unless it parked the task: that is said (#190).
+  const after = results.map((r) => {
     const review = readReview(dir, r.lens);
+    const sealed = r.data as { findings?: Finding[] } | undefined;
+    // What the lens's answer holds of its findings: only those the merge left.
+    const data =
+      merged.length > 0 && sealed?.findings ? { ...sealed, findings: sealed.findings.filter((f) => !merged.includes(f.id)) } : r.data;
+
+    // A lens that passed may hold a blocker now: the merge raised its carried finding to the other's severity (#190).
+    if (r.ok) {
+      const raised = merged.length > 0 && review?.head === head ? review.findings.filter((f) => stillBlocks(f, deliveredInTask(dir))) : [];
+
+      if (raised.length === 0) return { ...r, data };
+
+      return {
+        lens: r.lens,
+        ok: false as const,
+        code: 3 as const,
+        data,
+        error: `${raised.length} ${r.lens} blockers to fix (round ${review!.round} of ${MAX_ROUNDS}), raised by the merge: ${raised.map((f) => `${f.id} ${f.title}`).join("; ")}`,
+        hint: `fix each with a test, commit, then lth review ${issue} --all`,
+      };
+    }
+
     const said = BLOCKERS.exec(r.error ?? "");
     const parked = PARKED.exec(r.error ?? "");
 
-    if (merged.length === 0 || (!said && !parked) || review?.head !== data.head) return [r];
+    if (merged.length === 0 || (!said && !parked) || review?.head !== head) return { ...r, data };
 
     const delivered = deliveredInTask(dir);
     const open = review.findings.filter((f) => stillBlocks(f, delivered));
     const waiting = (said ? said[4] : parked![2]) ?? "";
 
-    if (open.length === 0) return waiting ? [{ ...r, error: waiting.replace(/^; /, "") }] : [];
+    if (open.length === 0 && parked) {
+      return {
+        ...r,
+        data,
+        error: `the ${r.lens} lens parked the task after ${parked[1]} rounds on blockers the merge has since folded into the other lens's; the task stays parked for the user${waiting}`,
+      };
+    }
+
+    if (open.length === 0)
+      return waiting ? { ...r, data, error: waiting.replace(/^; /, "") } : { lens: r.lens, ok: true as const, code: 0 as const, data };
 
     const error = said
       ? `${open.length} ${r.lens} blockers to fix (round ${said[2]} of ${said[3]}): ${open.map((f) => `${f.id} ${f.title}`).join("; ")}`
       : `after ${parked![1]} rounds, the blockers ${open.map((f) => f.id).join(", ")} are still open: the task is parked for the user`;
 
-    return [{ ...r, error: `${error}${waiting}` }];
+    return { ...r, data, error: `${error}${waiting}` };
   });
+  const failed = after.filter((r) => !r.ok);
 
-  if (failed.length === 0) return done({ head: data.head, ran: results, ...(merged.length > 0 ? { merged } : {}) });
+  if (failed.length === 0) return done({ head: data.head, ran: after, ...(merged.length > 0 ? { merged } : {}) });
 
   const error = failed.map((r) => r.error).join("; ");
   const hint = failed.map((r) => r.hint).join("; ");
 
-  const more = { ran: results, ...(merged.length > 0 ? { merged } : {}) };
+  const more = { ran: after, ...(merged.length > 0 ? { merged } : {}) };
 
   return failed.some((r) => r.code === 3) ? act(error, hint, more) : fail(error, hint, more);
 }
