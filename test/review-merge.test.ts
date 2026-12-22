@@ -266,4 +266,9 @@ test("two carried findings of one defect, raised apart on different commits, are
 
   assert.deepEqual(r.data.merged, ["S1-1"]);
   assert.match(c.sealed("review-security.json").earlier[0].status, /^merged: the same defect as C1-1/);
+
+  // The lens's answer in `ran` says so too: never open (C7-1).
+  const answer = r.data.ran.find((x: { lens: string }) => x.lens === "security");
+
+  assert.match(answer.data.earlier.find((e: { id: string }) => e.id === "S1-1").status, /^merged/);
 });

@@ -224,9 +224,16 @@ export function reviewAll(
   const after = results.map((r) => {
     const review = readReview(dir, r.lens);
     const sealed = r.data as { findings?: Finding[] } | undefined;
-    // What the lens's answer holds of its findings: only those the merge left.
+    // What the lens's answer holds of its findings: as its sealed review stands after the merge, its history with the
+    // carried ones it settled included (C7-1).
     const data =
-      merged.length > 0 && sealed?.findings ? { ...sealed, findings: sealed.findings.filter((f) => !merged.includes(f.id)) } : r.data;
+      merged.length > 0 && sealed?.findings
+        ? {
+            ...sealed,
+            findings: sealed.findings.filter((f) => !merged.includes(f.id)),
+            ...(review?.head === head ? { earlier: review.earlier, dropped: review.dropped } : {}),
+          }
+        : r.data;
 
     if (r.ok) return { ...r, data };
 
