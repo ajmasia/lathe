@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { done, LthError, type Result } from "./output.ts";
 import { readState, taskDir, taskFiles, type State } from "./task.ts";
 import { listTasks } from "./worktree.ts";
+import { OUTCOMES, type Outcome } from "./metrics-outcomes.ts";
 
 /**
  * `lth metrics` (#64): a task's numbers, read from its event log (ADR 0006), and their totals over
@@ -22,6 +23,12 @@ export interface TaskMetrics {
   states: Partial<Record<State, number>>;
   judgeRounds: number;
   reviewRounds: Record<string, number>;
+  /** Seconds each lens's rounds took, together; null for a lens whose log predates timing rounds (#178). */
+  reviewTime: Record<string, number | null>;
+  /** Seconds the judge's rounds took, together; null when its log predates timing them. */
+  judgeTime: number | null;
+  /** How many findings closed with each outcome; all zero until the task closes (#178). */
+  outcomes: Record<Outcome, number>;
   /** Each pushed commit's wait for CI to settle on it; null when the log predates recording CI. */
   ciWaits: CiWait[] | null;
   ciWait: number | null;
@@ -109,17 +116,35 @@ function ci(events: Event[]): { waits: CiWait[]; fixLoops: number } | null {
   return { waits, fixLoops };
 }
 
+/** The seconds the rounds took, together; null when any of them was not timed (a log from before #178). */
+function timeOf(rounds: Event[]): number | null {
+  if (rounds.length === 0 || rounds.some((e) => typeof e.seconds !== "number")) return null;
+
+  return rounds.reduce((s, e) => s + (e.seconds as number), 0);
+}
+
 export function taskMetrics(events: Event[], now: Date): TaskMetrics {
   const reviewRounds: Record<string, number> = {};
 
   for (const e of events) if (e.event === "reviewed") reviewRounds[String(e.lens)] = (reviewRounds[String(e.lens)] ?? 0) + 1;
 
+  const reviewTime = Object.fromEntries(
+    Object.keys(reviewRounds).map((lens) => [lens, timeOf(events.filter((e) => e.event === "reviewed" && String(e.lens) === lens))]),
+  );
+  const judged = events.filter((e) => e.event === "judged");
+  const outcomes = Object.fromEntries(OUTCOMES.map((o) => [o, 0])) as Record<Outcome, number>;
+
+  for (const e of events) if (e.event === "finding" && OUTCOMES.includes(e.outcome as Outcome)) outcomes[e.outcome as Outcome]++;
+
   const waits = ci(events);
 
   return {
     states: timeInStates(events, now),
-    judgeRounds: events.filter((e) => e.event === "judged").length,
+    judgeRounds: judged.length,
     reviewRounds,
+    reviewTime,
+    judgeTime: timeOf(judged),
+    outcomes,
     ciWaits: waits?.waits ?? null,
     ciWait: waits ? waits.waits.reduce((s, w) => s + w.seconds, 0) : null,
     fixLoops: waits?.fixLoops ?? null,
@@ -127,7 +152,7 @@ export function taskMetrics(events: Event[], now: Date): TaskMetrics {
   };
 }
 
-function readEvents(dir: string): Event[] {
+export function readEvents(dir: string): Event[] {
   const file = taskFiles(dir).events;
 
   if (!existsSync(file)) return [];
@@ -150,6 +175,13 @@ const total = (values: number[], over = values.length): Total => {
   return { sum, mean: over === 0 ? 0 : Math.round((sum / over) * 10) / 10 };
 };
 
+/** A total over the tasks with a time recorded, and how many they are. */
+const timed = (values: (number | null | undefined)[]) => {
+  const known = values.filter((v): v is number => typeof v === "number");
+
+  return { ...total(known), tasks: known.length };
+};
+
 /** `lth metrics [<issue>]`: one task's numbers, or their totals over the repo's closed tasks. */
 export function metricsCommand(repoId: string, issue: string | undefined, now = new Date()): Result {
   if (issue !== undefined) {
@@ -169,6 +201,13 @@ export function metricsCommand(repoId: string, issue: string | undefined, now = 
   const recorded = all.filter((m) => m.ciWait !== null);
   const states = [...new Set(all.flatMap((m) => Object.keys(m.states) as State[]))];
   const lenses = [...new Set(all.flatMap((m) => Object.keys(m.reviewRounds)))];
+  // The outcomes, and the rate of false findings, over the tasks that recorded them (#178).
+  const withOutcomes = all.filter((m) => OUTCOMES.some((o) => m.outcomes[o] > 0));
+  const outcomes = Object.fromEntries(OUTCOMES.map((o) => [o, withOutcomes.reduce((s, m) => s + m.outcomes[o], 0)])) as Record<
+    Outcome,
+    number
+  >;
+  const findings = OUTCOMES.reduce((s, o) => s + outcomes[o], 0);
 
   return done({
     issues: closed.map(({ task }) => task.issue),
@@ -184,6 +223,16 @@ export function metricsCommand(repoId: string, issue: string | undefined, now = 
     ),
     judgeRounds: total(all.map((m) => m.judgeRounds)),
     reviewRounds: Object.fromEntries(lenses.map((l) => [l, total(all.map((m) => m.reviewRounds[l] ?? 0))])),
+    // Times over the tasks whose rounds were timed only: one from before #178 would count as zero.
+    reviewTime: Object.fromEntries(lenses.map((l) => [l, timed(all.map((m) => m.reviewTime[l]))])),
+    judgeTime: timed(all.map((m) => m.judgeTime)),
+    outcomes,
+    falsePositives: {
+      rate: findings === 0 ? 0 : Math.round((outcomes.false / findings) * 1000) / 1000,
+      false: outcomes.false,
+      findings,
+      tasks: withOutcomes.length,
+    },
     ciWait: { ...total(recorded.map((m) => m.ciWait!)), tasks: recorded.length },
     fixLoops: { ...total(recorded.map((m) => m.fixLoops!)), tasks: recorded.length },
     reruns: total(all.map((m) => m.reruns)),

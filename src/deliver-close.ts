@@ -1,3 +1,4 @@
+import { recordOutcomes } from "./metrics-outcomes.ts";
 import type { Forge, Tracker } from "./contract.ts";
 import { createHash } from "node:crypto";
 import { quoted, readBody, scan } from "./publish.ts";
@@ -303,6 +304,9 @@ export function closeTask(
         : advance(dir, task, ["built", "delivering", "in_review", "done"]);
 
   appendEvent(dir, { event: "closed", issue: closed, summary, status, ...(pr ? {} : { parent: true, children }) });
+
+  // What became of each finding of the review, for lth metrics (#178): once, however often the task is closed.
+  if (final.state === "done") recordOutcomes(dir);
 
   const stacked = pr ? restack(forge, repoIdentity(cwd).id, { branch: task.branch, base: pr.base, headSha: pr.headSha }) : [];
 
