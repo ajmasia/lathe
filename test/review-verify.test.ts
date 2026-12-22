@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseDeclined } from "../src/review.ts";
 import { reviewAll, runLenses } from "../src/review-all.ts";
@@ -141,4 +141,72 @@ test("a verifier that cannot answer fails the review: nothing passes unverified"
 
   assert.equal(ran.code, 3);
   assert.match(ran.error ?? "", /could not verify/);
+});
+
+test("with --all the lenses run blind to each other, and the same defect is merged once both are sealed (C1-1)", (t) => {
+  const c = judged(t);
+
+  // Each lens blind to the other, as two lths run at once: the code review is out of sight while security runs.
+  const run = () => {
+    const code = c.review("code", [finding()]);
+    const sealed = join(c.dir(), "review-code.json");
+
+    renameSync(sealed, `${sealed}.away`);
+
+    const security = c.review("security", [finding({ title: "the wrong world is greeted in a.txt", scenario: "a leak" })]);
+
+    renameSync(`${sealed}.away`, sealed);
+
+    return [
+      { lens: "code" as const, code: code.code, out: JSON.stringify(code) },
+      { lens: "security" as const, code: security.code, out: JSON.stringify(security) },
+    ];
+  };
+
+  const all = call(() => reviewAll(c.mem.hub, "6", c.repo, c.mem.hub, undefined, process.env, run));
+
+  assert.deepEqual(all.data.merged, ["S1-1"]);
+  assert.deepEqual(c.sealed("review-security.json").findings, []);
+  assert.match(all.error ?? "", /code blockers/);
+  assert.doesNotMatch(all.error ?? "", /security/, "security passed once its duplicate went");
+});
+
+test("a blocker whose quote gives no usable place is a question (C1-2)", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding({ quote: { path: "", line: 0, text: "" } })]);
+  assert.equal(c.sealed("review-code.json").findings[0].kind, "question");
+});
+
+test("a quote a few lines off, or a checkout whose diffs have no prefix, still counts as the change's own (S1-1, S1-2)", (t) => {
+  const c = judged(t);
+
+  git(c.repo, c.env, "config", "diff.noprefix", "true");
+  c.commit("old.txt", "older code\nnew code\n", "feat(forge): new code");
+
+  assert.equal(c.review("code", [finding({ quote: { path: "old.txt", line: 1, text: "new code" }, title: "new code is wrong" })]).code, 3);
+  assert.equal(c.sealed("review-code.json").findings[0].older, undefined);
+});
+
+test("a blocker is never merged into the other lens's note older than the change, or its review of another commit (S1-3)", (t) => {
+  const c = judged(t);
+
+  c.review("code", [
+    finding({ quote: { path: "old.txt", line: 1, text: "older code" }, title: "old code is wrong", class: "stale-state" }),
+  ]);
+  assert.equal(
+    c.review("security", [
+      finding({ quote: { path: "old.txt", line: 1, text: "older code" }, title: "old code is wrong", class: "stale-state" }),
+    ]).code,
+    0,
+  );
+  assert.equal(c.sealed("review-security.json").findings.length, 1, "the older note was not taken as the same blocker");
+
+  c.review("code", [finding()]);
+  c.commit("n1.txt", "1\n", "fix(forge): n1");
+  assert.equal(
+    c.review("security", [finding({ title: "the wrong world is greeted in a.txt", scenario: "a leak" })]).code,
+    3,
+    "code's review of another commit merges nothing",
+  );
 });

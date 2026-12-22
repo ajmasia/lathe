@@ -2,6 +2,8 @@
  * What a review keeps of a reviewer's findings (#176, after rsc's review): a blocker counts only on lines the
  * change adds, and only once a second clean-context reviewer, the verifier, fails to prove it false.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { git } from "./git.ts";
 import { watchedRun } from "./inspect.ts";
@@ -10,16 +12,26 @@ import { answerObject, reason } from "./subagent.ts";
 /** What the verifier answers of a blocker. */
 export type Verdict = { verdict: "confirmed" | "refuted" | "unproven"; why: string };
 
-/** The lines the change adds, by file: a finding elsewhere is older than the change. */
-export function addedLines(checkout: string, from: string): Map<string, Set<number>> {
-  const point = git(checkout, "merge-base", "HEAD", from).out;
-  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
+/**
+ * The lines the change adds, by file: a finding elsewhere is older than the change. Undefined when git cannot say,
+ * so every finding counts as the change's own: the filter fails closed (S1-4).
+ */
+export function addedLines(checkout: string, from: string): Map<string, Set<number>> | undefined {
+  const point = git(checkout, "merge-base", "HEAD", from);
+  // No prefix and no quoting of non-ASCII paths, whatever the checkout's config says (S1-2).
+  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none", "--no-prefix", "--no-renames"];
+  const diff = point.ok ? git(checkout, "-c", "core.quotePath=false", "diff", ...plain, "-U0", `${point.out}..HEAD`) : point;
+
+  if (!diff.ok) return undefined;
+
   const out = new Map<string, Set<number>>();
   let file: string | undefined;
 
-  for (const line of git(checkout, "diff", ...plain, "-U0", `${point}..HEAD`).out.split("\n")) {
+  for (const line of diff.out.split("\n")) {
     if (line.startsWith("+++ ")) {
-      file = line === "+++ /dev/null" ? undefined : line.slice(6);
+      const name = line.slice(4);
+
+      file = name === "/dev/null" ? undefined : name.startsWith('"') ? unquote(name) : name;
 
       continue;
     }
@@ -40,14 +52,47 @@ export function addedLines(checkout: string, from: string): Map<string, Set<numb
   return out;
 }
 
-/** Whether a quote is on lines the change adds: any of its lines. */
-export function introduced(added: Map<string, Set<number>>, quote: { path: string; line: number; text: string }): boolean {
+/** A path git quoted, as C quotes it: JSON reads the same escapes for what a path holds. */
+function unquote(name: string): string {
+  try {
+    return JSON.parse(name) as string;
+  } catch {
+    return name.slice(1, -1);
+  }
+}
+
+/** How far a quote's line may be off and still be found by its text (S1-1). */
+const NEAR = 5;
+
+/**
+ * Whether a quote is on lines the change adds: its text found in the file at HEAD near the line it gives, so a
+ * line number a little off still counts (S1-1); unknown added lines count as the change's own.
+ */
+export function introduced(
+  checkout: string,
+  added: Map<string, Set<number>> | undefined,
+  quote: { path: string; line: number; text: string },
+): boolean {
+  if (added === undefined) return true;
+
   const lines = added.get(quote.path);
-  const span = Math.max(1, String(quote.text).split("\n").length);
 
-  for (let n = quote.line; n < quote.line + span; n++) if (lines?.has(n)) return true;
+  if (!lines) return false;
 
-  return false;
+  const quoted = String(quote.text).split("\n");
+  const span = Math.max(1, quoted.length);
+  const file = existsSync(join(checkout, quote.path)) ? readFileSync(join(checkout, quote.path), "utf8").split("\n") : [];
+  const first = quoted[0]!.trim();
+  const starts = [quote.line];
+
+  for (let n = Math.max(1, quote.line - NEAR); n <= quote.line + NEAR; n++)
+    if (first !== "" && file[n - 1]?.trim() === first) starts.push(n);
+
+  return starts.some((s) => {
+    for (let n = s; n < s + span; n++) if (lines.has(n)) return true;
+
+    return false;
+  });
 }
 
 export const verifyPrompt = `You are a verifier with a clean context. A reviewer reported the finding in "finding" as a blocker in

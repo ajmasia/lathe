@@ -167,7 +167,7 @@ export interface SealedReview {
   base?: { commit: string; point?: string; from: string };
 }
 
-const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
+export const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
 
 export function readReview(dir: string, lens: Lens): SealedReview | undefined {
   if (!existsSync(reviewFile(dir, lens))) return undefined;
@@ -511,14 +511,28 @@ export function reviewTask(
 
   // The lines the change adds, and what the other lens holds open, for each finding below (#176).
   const added = addedLines(checkout, from.commit);
-  const otherOpen = LENSES.filter((l) => l !== lens).flatMap((l) => readReview(dir, l)?.findings ?? []);
+  // Only the other lens's review of this commit: one of another commit may be stale (S1-3).
+  const otherOpen = LENSES.filter((l) => l !== lens).flatMap((l) => {
+    const r = readReview(dir, l);
+
+    return r && r.head === head ? r.findings : [];
+  });
 
   for (let item of [...items].sort((a, b) => bySeverity(a) - bySeverity(b))) {
     const title = String(item.title ?? "(no title)");
 
     // A blocker with no place in the code, or no scenario, is a question for the user, never a fix (#176).
     if (item.kind !== "decision" && item.kind !== "question" && severityOf(item.severity) === "blocker") {
-      if (typeof item.quote !== "object" || item.quote === null) {
+      const at = item.quote as { path?: unknown; line?: unknown } | null | undefined;
+
+      if (
+        typeof at !== "object" ||
+        at === null ||
+        typeof at.path !== "string" ||
+        at.path.trim() === "" ||
+        !Number.isInteger(Number(at.line)) ||
+        Number(at.line) < 1
+      ) {
         findings.push({
           id: `${lens[0]!.toUpperCase()}${seq}-${findings.length + 1}`,
           title,
@@ -576,7 +590,9 @@ export function reviewTask(
         o.quote.path === path &&
         Math.abs(o.quote.line - Number(quote.line)) <= NEAR_LINES &&
         (o.class && bugClass ? o.class === bugClass : sameTitle(o.title, title)) &&
-        bySeverity(o as unknown as Record<string, unknown>) <= bySeverity(item),
+        bySeverity(o as unknown as Record<string, unknown>) <= bySeverity(item) &&
+        // A blocker merges only into one that blocks, never into a note older than the change (S1-3).
+        (severityOf(item.severity) !== "blocker" || blocks(o)),
     );
 
     if (same) {
@@ -596,7 +612,7 @@ export function reviewTask(
       ...(bugClass ? { class: bugClass } : {}),
       ...(repeat ? { repeat: repeat.id } : {}),
       // Older than the change: a note, never a blocker (#176).
-      ...(introduced(added, { ...quote, path }) ? {} : { older: true }),
+      ...(introduced(checkout, added, { ...quote, path }) ? {} : { older: true }),
     });
   }
 

@@ -60,6 +60,18 @@ export function otherLensRepeat(
   return `it repeats ${before.id} with no new scenario`;
 }
 
+/** Whether the other lens's finding `o` is the same defect as `f`, at least as severe, and blocking when `f` blocks (#176). */
+export function sameDefect(o: Finding, f: Finding, blocks: (x: Finding) => boolean, rank: (x: Finding) => number): boolean {
+  return (
+    o.kind === f.kind &&
+    o.quote.path === f.quote.path &&
+    Math.abs(o.quote.line - f.quote.line) <= NEAR_LINES &&
+    (o.class && f.class ? o.class === f.class : sameTitle(o.title, f.title)) &&
+    rank(o) <= rank(f) &&
+    (!blocks(f) || blocks(o))
+  );
+}
+
 /** Whether two titles name the same bug: half the words of the shorter, of four letters or more, in both. */
 export function sameTitle(a: string, b: string): boolean {
   const words = (t: string) =>
