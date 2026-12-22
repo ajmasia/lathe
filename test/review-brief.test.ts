@@ -203,3 +203,22 @@ test("an answered decision holds back no defect on its code (S1-1)", (t) => {
   assert.equal(c.review("code", [finding()]).code, 3, "the defect on the decision's line blocks");
   assert.equal(c.sealed("review-code.json").findings[0].title, "a.txt greets the wrong world");
 });
+
+test("a finding that repeats what the other lens settled, with no new scenario, is dropped (C2-1)", (t) => {
+  const c = judged(t);
+
+  c.review("code", [finding()]);
+  c.change();
+  c.review("code", [], {}, { "C1-1": "the greeting is right" });
+
+  assert.equal(c.review("security", [finding({ repeats: "C1-1" }), finding({ title: "a leak", scenario: "a stranger reads it" })]).code, 3);
+  assert.deepEqual(
+    c.sealed("review-security.json").dropped.map((d: { why: string }) => d.why),
+    ["it repeats C1-1 with no new scenario"],
+  );
+  assert.deepEqual(
+    c.sealed("review-security.json").findings.map((f: { title: string }) => f.title),
+    ["a leak"],
+    "another defect on that code is its own",
+  );
+});

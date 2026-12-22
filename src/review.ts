@@ -193,6 +193,28 @@ function exclusionOf(item: Record<string, unknown>): string | undefined {
   return Number.isInteger(n) && n >= 1 && n <= EXCLUSIONS.length ? `security exclusion ${n}: ${EXCLUSIONS[n - 1]}` : undefined;
 }
 
+/**
+ * The other lens's settled finding a finding repeats with no new scenario: one it names, or on the same code with the
+ * same scenario. Another defect on that code is its own, and an answered decision holds back only a decision.
+ */
+function otherLensRepeat(
+  item: Record<string, unknown>,
+  settledThere: (Finding & { status: string })[],
+  checkout: string,
+): string | undefined {
+  const quote = item.quote as Finding["quote"];
+  const path = repoPath(checkout, quote.path);
+  const scenario = squash(String(item.scenario ?? ""));
+  const asked = item.kind === "decision" || item.kind === "question";
+  const before = settledThere
+    .filter((e) => asked || !e.status.startsWith(ANSWERED))
+    .find((e) => e.id === item.repeats || (e.quote.path === path && squash(e.quote.text) === squash(String(quote.text))));
+
+  if (!before || (scenario !== "" && scenario !== squash(before.scenario))) return undefined;
+
+  return `it repeats ${before.id} with no new scenario`;
+}
+
 /** Whether two titles name the same bug: half the words of the shorter, of four letters or more, in both. */
 function sameTitle(a: string, b: string): boolean {
   const words = (t: string) =>
@@ -472,6 +494,10 @@ export function reviewTask(
 
     return all.filter((f, i) => all.findIndex((g) => g.id === f.id) === i);
   });
+  // Of those, what is settled: a repeat of one, with no new scenario, is dropped here too (C2-1).
+  const othersSettled = others
+    .map((f) => (forUser(f) && answered.has(f.id) ? { ...f, status: `${ANSWERED}: by the user, on the pull request's preview` } : f))
+    .filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
   const input = JSON.stringify({
     kind: "review",
     lens,
@@ -592,7 +618,7 @@ export function reviewTask(
       continue;
     }
 
-    const why = dropWhy(item, earlier, checkout);
+    const why = dropWhy(item, earlier, checkout) ?? otherLensRepeat(item, othersSettled, checkout);
 
     if (why) {
       dropped.push({ title, why, ...(item.quote !== undefined ? { quote: item.quote } : {}) });
