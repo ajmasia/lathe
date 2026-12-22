@@ -34,10 +34,14 @@ function judged(t: T) {
   return { ...c, change };
 }
 
-test("--all refuses a decline with no reason, or of a decision, before any lens runs", (t) => {
+test("--all refuses a decline with no reason, or of a decision or a question, before any lens runs", (t) => {
   const c = judged(t);
 
-  c.review("code", [finding(), finding({ kind: "decision", title: "who may read it", scenario: "a stranger" })]);
+  c.review("code", [
+    finding(),
+    finding({ kind: "decision", title: "who may read it", scenario: "a stranger" }),
+    finding({ kind: "question", title: "is it reachable", scenario: "a path in" }),
+  ]);
   c.change();
 
   let ran = 0;
@@ -52,6 +56,8 @@ test("--all refuses a decline with no reason, or of a decision, before any lens 
 
   assert.match(all("C1-1=").error ?? "", /declining C1-1 needs a reason/);
   assert.match(all("C1-2=we keep it").error ?? "", /C1-2 is a decision: only the user answers it/);
+  // A question is the user's too: its lens refuses its decline, so --all does first (C1-1).
+  assert.match(all("C1-3=not reachable").error ?? "", /C1-3 is a decision: only the user answers it/);
   assert.equal(ran, 0, "no lens ran, and no round was used");
 });
 
