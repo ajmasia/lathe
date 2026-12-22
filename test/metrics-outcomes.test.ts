@@ -126,3 +126,27 @@ test("a log from before rounds were timed gives their time as not recorded, not 
   assert.deepEqual(m.reviewTime, { code: null });
   assert.equal(m.judgeTime, null);
 });
+
+test("a finding settled as merged counts with the outcome of the finding it was merged into (ADR 0027)", () => {
+  const code = sealed("code", { earlier: [{ ...finding("C1-1"), status: "fixed: the guard is in" }] });
+  const security = sealed("security", {
+    earlier: [{ ...finding("S1-1", { severity: "should-fix" }), status: "merged: the same defect as C1-1, which the other lens raised" }],
+  });
+  const outcome = Object.fromEntries(outcomesOf([code, security], []).map((o) => [o.id, o.outcome]));
+
+  assert.equal(outcome["S1-1"], "fixed");
+});
+
+test("along a chain of merges, each finding counts with the outcome of the last one it went into (ADR 0027)", () => {
+  const merged = (into: string) => `merged: the same defect as ${into}, which the other lens raised`;
+  const code = sealed("code", {
+    earlier: [
+      { ...finding("C1-1", { severity: "nit" }), status: merged("S2-1") },
+      { ...finding("C3-1"), status: "fixed: the guard is in" },
+    ],
+  });
+  const security = sealed("security", { earlier: [{ ...finding("S2-1", { severity: "should-fix" }), status: merged("C3-1") }] });
+  const outcome = Object.fromEntries(outcomesOf([code, security], []).map((o) => [o.id, o.outcome]));
+
+  assert.deepEqual([outcome["C1-1"], outcome["S2-1"]], ["fixed", "fixed"]);
+});

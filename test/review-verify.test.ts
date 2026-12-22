@@ -76,14 +76,23 @@ test("lth review --all runs the tier's lenses on one commit, in one round, each 
   );
 });
 
-test("the same defect raised by both lenses is one finding", (t) => {
+test("a lens run alone after the other links its blocker of the same defect, and merges its note of it (ADR 0027)", (t) => {
   const c = judged(t);
 
   c.review("code", [finding()]);
-  c.review("security", [finding({ title: "the wrong world is greeted in a.txt", scenario: "a leak of the greeting" })]);
+  c.review("security", [
+    finding({ title: "the wrong world is greeted in a.txt", scenario: "a leak of the greeting" }),
+    finding({ title: "the wrong world is greeted in a.txt", scenario: "a leak of the greeting", severity: "should-fix" }),
+  ]);
 
-  assert.deepEqual(c.sealed("review-security.json").findings, []);
-  assert.match(c.sealed("review-security.json").dropped[0].why, /the same defect as C1-1/);
+  const security = c.sealed("review-security.json");
+
+  assert.deepEqual(
+    security.findings.map((f: { id: string; linked?: string[] }) => [f.id, f.linked]),
+    [["S1-1", ["C1-1"]]],
+    "the blocker stays, linked",
+  );
+  assert.match(security.dropped[0].why, /the same defect as C1-1/, "the note goes into it");
 });
 
 test("a blocker with no place in the code, or no scenario, is a question", (t) => {
@@ -143,7 +152,7 @@ test("a verifier that cannot answer fails the review: nothing passes unverified"
   assert.match(ran.error ?? "", /could not verify/);
 });
 
-test("with --all the lenses run blind to each other, and the same defect is merged once both are sealed (C1-1)", (t) => {
+test("with --all the lenses run blind to each other, and their blockers of one defect are linked once both are sealed (C1-1)", (t) => {
   const c = judged(t);
 
   // Each lens blind to the other, as two lths run at once: the code review is out of sight while security runs.
@@ -165,10 +174,11 @@ test("with --all the lenses run blind to each other, and the same defect is merg
 
   const all = call(() => reviewAll(c.mem.hub, "6", c.repo, c.mem.hub, undefined, process.env, run));
 
-  assert.deepEqual(all.data.merged, ["S1-1"]);
-  assert.deepEqual(c.sealed("review-security.json").findings, []);
-  assert.match(all.error ?? "", /code blockers/);
-  assert.doesNotMatch(all.error ?? "", /security/, "security passed once its duplicate went");
+  assert.equal(all.data.merged, undefined);
+  assert.deepEqual(all.data.linked, ["C1-1 with S1-1"]);
+  assert.deepEqual(c.sealed("review-security.json").findings[0].linked, ["C1-1"]);
+  assert.deepEqual(c.sealed("review-code.json").findings[0].linked, ["S1-1"]);
+  assert.match(all.error ?? "", /code blockers.*security blockers.*the same defect, raised by both lenses: C1-1 with S1-1$/);
 });
 
 test("a blocker whose quote gives no usable place is a question (C1-2)", (t) => {
@@ -188,7 +198,7 @@ test("a quote a few lines off, or a checkout whose diffs have no prefix, still c
   assert.equal(c.sealed("review-code.json").findings[0].older, undefined);
 });
 
-test("a blocker is never merged into the other lens's note older than the change, or its review of another commit (S1-3)", (t) => {
+test("two notes older than the change are one finding, and nothing merges with a review of another commit (S1-3)", (t) => {
   const c = judged(t);
 
   c.review("code", [
@@ -200,7 +210,8 @@ test("a blocker is never merged into the other lens's note older than the change
     ]).code,
     0,
   );
-  assert.equal(c.sealed("review-security.json").findings.length, 1, "the older note was not taken as the same blocker");
+  // Older than the change, both are notes: one finding, the code lens's (ADR 0027).
+  assert.equal(c.sealed("review-security.json").findings.length, 0);
 
   c.review("code", [finding()]);
   c.commit("n1.txt", "1\n", "fix(forge): n1");

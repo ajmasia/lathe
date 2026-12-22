@@ -2,6 +2,7 @@
 import { quoteProblem, repoPath, squash } from "./inspect.ts";
 import { EXCLUSIONS } from "./review-brief.ts";
 import type { Finding } from "./review.ts";
+import { blocks, rank } from "./review-rounds.ts";
 
 /**
  * What became of an earlier finding: "open" (technical, until a reviewer confirms a fix), "fixed: <why>",
@@ -111,6 +112,23 @@ export function sayTheSame(o: Pick<Finding, "title" | "scenario" | "quote">, f: 
   if (squash(o.scenario) !== "" && squash(o.scenario) === squash(f.scenario)) return true;
 
   return squash(o.quote.text) === squash(f.quote.text) && sameTitle(o.title, f.title);
+}
+
+/**
+ * What the other lens's open findings make of a new one: a blocker is linked to the other's blocker of the same
+ * defect, both staying open (ADR 0027); a note or a decision goes into the other's finding of the same defect, at
+ * least as severe (#176).
+ */
+export function againstOther(other: Finding[], f: Finding): { into?: Finding; link?: Finding } {
+  if (blocks(f)) {
+    const link = other.find((o) => blocks(o) && oneDefect(o, f));
+
+    return link ? { link } : {};
+  }
+
+  const into = other.find((o) => sameDefect(o, f, blocks, rank));
+
+  return into ? { into } : {};
 }
 
 /** Whether the other lens's finding `o` is the same defect as `f`, at least as severe, and blocking when `f` blocks (#176). */

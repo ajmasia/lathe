@@ -227,7 +227,7 @@ test("--all refuses a decline for a lens the tier does not run, or of no lens, a
   assert.match(both.json.error ?? "", /no --lens with it/);
 });
 
-test("after the merge, the answer of --all names only the blockers still open (C2-6)", (t) => {
+test("after the merge, the answer of --all names every blocker, the same defect of both lenses linked (C2-6, ADR 0027)", (t) => {
   const c = judged(t);
   const other = finding({
     title: "a.txt shouts",
@@ -247,9 +247,10 @@ test("after the merge, the answer of --all names only the blockers still open (C
 
   const all = call(() => reviewAll(c.mem.hub, "6", c.repo, c.mem.hub, undefined, process.env, run));
 
-  assert.deepEqual(all.data.merged, ["S1-1", "S1-2"]);
-  assert.match(all.error ?? "", /1 security blockers to fix \(round 1 of 3\): S1-3 a\.txt runs what it reads/);
-  assert.doesNotMatch(all.error ?? "", /S1-1|S1-2/);
+  assert.equal(all.data.merged, undefined);
+  assert.deepEqual(all.data.linked, ["C1-1 with S1-1", "C1-2 with S1-2"]);
+  assert.match(all.error ?? "", /3 security blockers to fix \(round 1 of 3\): S1-1 .*S1-2 .*S1-3 a\.txt runs what it reads/);
+  assert.match(all.error ?? "", /the same defect, raised by both lenses: C1-1 with S1-1, C1-2 with S1-2$/);
 });
 
 test("scratch that appears while another run is live in the checkout is that run's; with none, it is this run's change", (t) => {
@@ -278,7 +279,7 @@ test("scratch that appears while another run is live in the checkout is that run
   assert.notEqual(c.review("code", [], { FAKE_JUDGE_WRITES: "sandbox" }).code, 0, "no other run: this run's scratch left behind");
 });
 
-test("in the third round, a lens that parked the task on a blocker the merge took away is not named (C1-1)", (t) => {
+test("in the third round, a lens that parked the task and the other's blocker linked to its own are both named (C1-1, ADR 0027)", (t) => {
   const c = judged(t);
 
   c.review("code", [finding({ class: "wrong-data" })]);
@@ -313,7 +314,8 @@ test("in the third round, a lens that parked the task on a blocker the merge too
 
   const all = call(() => reviewAll(c.mem.hub, "6", c.repo, c.mem.hub, undefined, process.env, run));
 
-  assert.deepEqual(all.data.merged, ["S1-1"]);
+  assert.equal(all.data.merged, undefined);
   assert.match(all.error ?? "", /after 3 rounds, the blockers C1-1, C2-1 are still open/);
-  assert.doesNotMatch(all.error ?? "", /S1-1/);
+  assert.match(all.error ?? "", /the blockers S1-1 are still open/);
+  assert.match(all.error ?? "", /the same defect, raised by both lenses: .*with S1-1/);
 });

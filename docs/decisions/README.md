@@ -34,3 +34,4 @@ consequences.
 | [0024](0024-the-retro-joins-the-approval-policy.md) | The retro joins the approval policy with the closing summary (amends 0023) |
 | [0025](0025-the-review-converges.md) | The review and the judge converge, after rsc's review (amends 0012 and 0013) |
 | [0026](0026-one-verdict-per-change.md) | One verdict per change: the judge's holds while the task's change is the same (amends 0012 and 0021) |
+| [0027](0027-the-merge-never-takes-a-blocker-away.md) | The lenses' merge never takes a blocker away: look-alike blockers are linked (amends 0025) |

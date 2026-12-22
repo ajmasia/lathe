@@ -32,14 +32,12 @@ import {
   exclusionOf,
   FOR_THE_USER,
   forUser,
-  NEAR_LINES,
   OPEN,
   otherLensRepeat,
   type Raised,
   raisedAgain,
+  againstOther,
   sameCode,
-  sayTheSame,
-  sameTitle,
   settled,
 } from "./review-filter.ts";
 import { addedLines, introduced, verify } from "./review-verify.ts";
@@ -140,6 +138,8 @@ export interface Finding {
   class?: string;
   /** An earlier finding of the same file, class and title: lathe marks it, whatever the reviewer said (#175). */
   repeat?: string;
+  /** The other lens's blockers of the same defect: both stay open, never merged (ADR 0027). */
+  linked?: string[];
 }
 
 /** One lens's review as lth writes it in the task's folder, sealed with the commit it reviewed. */
@@ -623,26 +623,7 @@ export function reviewTask(
         earlier.findLast(match) ??
         others.findLast(match))
       : undefined;
-    // The same defect the other lens holds, at least as severe there: one finding, not two (#176).
-    const same = otherOpen.find(
-      (o) =>
-        o.kind === (item.kind === "decision" || item.kind === "question" ? item.kind : "technical") &&
-        o.quote.path === path &&
-        Math.abs(o.quote.line - Number(quote.line)) <= NEAR_LINES &&
-        (o.class && bugClass ? o.class === bugClass : sameTitle(o.title, title)) &&
-        // Two defects of one class that close are told apart by what they say (#190).
-        sayTheSame(o, { title, scenario: String(item.scenario ?? ""), quote }) &&
-        bySeverity(o as unknown as Record<string, unknown>) <= bySeverity(item) &&
-        // A blocker merges only into one that blocks, never into a note older than the change (S1-3).
-        (severityOf(item.severity) !== "blocker" || blocks(o)),
-    );
-
-    if (same) {
-      dropped.push({ title, why: `the same defect as ${same.id}, which the other lens raised`, quote: item.quote });
-      continue;
-    }
-
-    findings.push({
+    const f: Finding = {
       id: `${lens[0]!.toUpperCase()}${seq}-${findings.length + 1}`,
       title,
       severity: severityOf(item.severity),
@@ -655,7 +636,17 @@ export function reviewTask(
       ...(repeat ? { repeat: repeat.id } : {}),
       // Older than the change: a note, never a blocker (#176).
       ...(introduced(checkout, added, { ...quote, path }) ? {} : { older: true }),
-    });
+    };
+    // The same defect the other lens holds: a note or a decision goes into it (#176); a blocker is linked to it,
+    // never dropped (ADR 0027).
+    const other = againstOther(otherOpen, f);
+
+    if (other.into) {
+      dropped.push({ title, why: `the same defect as ${other.into.id}, which the other lens raised`, quote: item.quote });
+      continue;
+    }
+
+    findings.push(other.link ? { ...f, linked: [other.link.id] } : f);
   }
 
   // Each new blocker is verified apart, by a reviewer told to prove it false: only a confirmed one blocks, a

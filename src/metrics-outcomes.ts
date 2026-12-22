@@ -6,6 +6,7 @@
  */
 import { type Event, readEvents } from "./metrics.ts";
 import { type Finding, LENSES, readReview, type SealedReview } from "./review.ts";
+import { MERGED } from "./review-filter.ts";
 import { blocks } from "./review-rounds.ts";
 import { appendEvent } from "./task.ts";
 
@@ -39,6 +40,39 @@ function leftAs(f: Finding): Outcome {
   return blocks(f) ? "parked" : "irrelevant";
 }
 
+/** The id of the finding a merged one went into. */
+const mergedInto = (status: string) => new RegExp(`^${MERGED}: the same defect as (\\S+?),`).exec(status)?.[1];
+
+/**
+ * The outcome of a finding found by its id in any lens's last review: settled, or as it was left; one merged takes
+ * that of the finding it went into, along the chain, never round a loop.
+ */
+function outcomeAlong(
+  reviews: SealedReview[],
+  id: string,
+  out: Map<string, FindingOutcome>,
+  seen = new Set<string>(),
+): Outcome | undefined {
+  if (seen.has(id)) return undefined;
+
+  seen.add(id);
+
+  const known = out.get(id)?.outcome;
+
+  if (known) return known;
+
+  const f = reviews.flatMap((r) => [...r.findings, ...r.earlier]).find((x) => x.id === id);
+
+  if (!f) return undefined;
+
+  const status = (f as { status?: string }).status ?? "";
+  const into = mergedInto(status);
+
+  if (into) return outcomeAlong(reviews, into, out, seen);
+
+  return settledAs(status) ?? leftAs(f);
+}
+
 /**
  * Each finding of the lenses' last reviews, and each blocker a verifier refuted in any round (the sealed review
  * keeps only its last round's), once, with its outcome.
@@ -66,6 +100,15 @@ export function outcomesOf(reviews: SealedReview[], events: Event[]): FindingOut
     if (e.event !== "reviewed" || !Array.isArray(e.refuted)) continue;
 
     for (const f of e.refuted as { id: string }[]) add(String(e.lens), f, "false");
+  }
+
+  // One settled as merged takes the outcome of the finding it went into, along a chain of merges (ADR 0027).
+  for (const r of reviews) {
+    for (const e of r.earlier) {
+      const kept = mergedInto(e.status) ? outcomeAlong(reviews, e.id, out) : undefined;
+
+      if (kept) add(r.lens, e, kept);
+    }
   }
 
   // An earlier finding neither settled nor still listed: carried forward in every round, so never lost here.
