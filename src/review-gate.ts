@@ -1,5 +1,5 @@
 /** The review's gate before a pull request opens: the lenses its tier asks for, and what goes to the user's preview. */
-import { blocks, deliveredBlockers, isNote, severityOf } from "./review-rounds.ts";
+import { blocks, deliveredBlockers, isNote, severityOf, stillBlocks } from "./review-rounds.ts";
 import { type Finding, type Lens, LENSES, readReview } from "./review.ts";
 
 /**
@@ -47,6 +47,12 @@ export function reviewGate(
       const older = review && (review.head !== head || review.spec !== spec) ? { on: review.head } : {};
 
       unrequired.push(...(review?.findings.filter((f) => f.kind === "technical").map((f) => ({ ...f, ...older })) ?? []));
+      // Its questions too, as notes: the required lens may not raise them again (#180).
+      notes.push(
+        ...(review?.findings
+          .filter((f) => f.kind === "question")
+          .map((f) => ({ ...f, ...older, note: "question, in a lens this tier does not ask for" })) ?? []),
+      );
       declined.push(...(review?.earlier.filter((f) => f.kind === "technical" && f.status.startsWith("declined")) ?? []));
 
       continue;
@@ -108,11 +114,11 @@ export function reviewGate(
       };
     }
 
-    const open = review.findings.filter((f) => blocks(f) && !delivered.has(f.id));
+    const open = review.findings.filter((f) => stillBlocks(f, delivered));
 
     notes.push(
       ...review.findings
-        .filter((f) => isNote(f) || (blocks(f) && delivered.has(f.id)))
+        .filter((f) => isNote(f) || (blocks(f) && !stillBlocks(f, delivered)))
         .map((f) => ({
           ...f,
           note: blocks(f)

@@ -4,9 +4,9 @@ import type { Forge, Tracker } from "./contract.ts";
 import { act, done, fail, type Result } from "./output.ts";
 import { writeFileSync } from "node:fs";
 import { taskOf } from "./inspect.ts";
-import { type Finding, type Lens, readReview, reviewFile, reviewPlan, type SealedReview } from "./review.ts";
+import { type Finding, type Lens, LENSES, parseDeclined, readReview, reviewFile, reviewPlan, type SealedReview } from "./review.ts";
 import { sameDefect } from "./review-filter.ts";
-import { blocks, severityOf } from "./review-rounds.ts";
+import { blocks, deliveredBlockers, severityOf, stillBlocks } from "./review-rounds.ts";
 
 const LTH = new URL("../bin/lth.js", import.meta.url).pathname;
 
@@ -93,6 +93,9 @@ export function mergeLenses(dir: string, head: string): string[] {
   return [...gone];
 }
 
+/** A lens's answer naming its blockers, and the decisions that wait after them. */
+const BLOCKERS = /^(\d+) \w+ blockers to fix \(round (\d+) of (\d+)\): .*?((?:; [^;]* wait for the user's decision)?)$/s;
+
 /** The author's declines, each to the lens whose finding it is: C to code, S to security. */
 function declinedFor(lens: Lens, declined: string | undefined): string | undefined {
   const mine = (declined ?? "")
@@ -121,6 +124,22 @@ export function reviewAll(
 
   if (/ first: /.test(data.next)) return act(data.next, data.next);
 
+  // A decline goes to the lens whose finding it is: one for a lens this tier does not run, or of no lens, is
+  // refused rather than dropped without a word (#180, C1-4).
+  const tier = data.reviews.map((r) => r.lens);
+  const stray = Object.keys(parseDeclined(declined)).filter((id) => {
+    const lens = LENSES.find((l) => id.toUpperCase().startsWith(l[0]!.toUpperCase()));
+
+    return lens === undefined || !tier.includes(lens);
+  });
+
+  if (stray.length > 0) {
+    return act(
+      `no lens of this tier (${tier.join(", ") || "none"}) has ${stray.join(", ")}`,
+      `decline only the findings of the lenses lth review ${issue} names; one of another lens: lth review ${issue} --lens <lens> --declined "<id>=<why>"`,
+    );
+  }
+
   if (toRun.length === 0) return done({ ...data, ran: [] });
 
   const ran = run(
@@ -144,14 +163,27 @@ export function reviewAll(
       };
     }
   });
-  // A lens stopped only by blockers the merge took away has passed (C1-1).
-  const failed = results.filter((r) => {
-    if (r.ok) return false;
+  // After the merge, each lens's answer names only the blockers still open; one stopped only by blockers the merge
+  // took away has passed (C1-1, #180's C2-6).
+  const delivered = new Set(deliveredBlockers(dir));
+  const failed = results.flatMap((r) => {
+    if (r.ok) return [];
 
     const review = readReview(dir, r.lens);
-    const onlyBlockers = /blockers to fix \(round \d+ of \d+\): [^;]*$/.test(r.error ?? "");
+    const said = BLOCKERS.exec(r.error ?? "");
 
-    return !(merged.length > 0 && onlyBlockers && review?.head === data.head && !review.findings.some(blocks));
+    if (merged.length === 0 || !said || review?.head !== data.head) return [r];
+
+    const open = review.findings.filter((f) => stillBlocks(f, delivered));
+    const waiting = said[4] ?? "";
+
+    if (open.length > 0) {
+      const list = open.map((f) => `${f.id} ${f.title}`).join("; ");
+
+      return [{ ...r, error: `${open.length} ${r.lens} blockers to fix (round ${said[2]} of ${said[3]}): ${list}${waiting}` }];
+    }
+
+    return waiting ? [{ ...r, error: waiting.replace(/^; /, "") }] : [];
   });
 
   if (failed.length === 0) return done({ head: data.head, ran: results, ...(merged.length > 0 ? { merged } : {}) });

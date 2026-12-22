@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "./git.ts";
+import { DIFF_MAX } from "./inspect.ts";
 import type { TaskState } from "./task.ts";
 
 /** A task's review rounds, every lens's together: past this, a round with a blocker open parks the task. */
@@ -36,7 +37,17 @@ export function markOf(dir: string): number {
 
   if (!existsSync(inbox)) return 0;
 
-  return readFileSync(inbox, "utf8").split("\n").filter(Boolean).length;
+  // Only the user's answers: a publication's result or a CI failure is nothing new to review against (#180).
+  return readFileSync(inbox, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .filter((line) => {
+      try {
+        return (JSON.parse(line) as { kind?: unknown }).kind === "answer";
+      } catch {
+        return false;
+      }
+    }).length;
 }
 
 type Event = { at: string; event: string; [key: string]: unknown };
@@ -95,6 +106,16 @@ export function deliveredBlockers(dir: string): string[] {
   });
 }
 
+/**
+ * Whether a finding stops the task: a blocker, unless the user chose to deliver it, or it is the repeat of one they
+ * did (#180), so a delivered blocker raised again in a later round is a note and never parks the task again.
+ */
+export const stillBlocks = (f: Parameters<typeof blocks>[0] & { id: string; repeat?: string; repeats?: string }, delivered: Set<string>) =>
+  blocks(f) &&
+  !delivered.has(f.id) &&
+  !(f.repeat !== undefined && delivered.has(f.repeat)) &&
+  !(f.repeats !== undefined && delivered.has(f.repeats));
+
 /** The ways on from a parked task, as the hint names them: a focused fix only once. */
 export function waysHint(dir: string, issue: string, back = "built"): string {
   const fix = waysOf(dir).includes("fix")
@@ -127,5 +148,6 @@ export function fixDiff(checkout: string, since: string): string | undefined {
   const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
   const diff = git(checkout, "diff", ...plain, `${since}..HEAD`);
 
-  return diff.ok && diff.out !== "" ? diff.out : undefined;
+  // Over the whole change's size limit, the whole change: it gives the reviewer the files to read instead (#180).
+  return diff.ok && diff.out !== "" && diff.out.length <= DIFF_MAX ? diff.out : undefined;
 }
