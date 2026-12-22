@@ -166,12 +166,9 @@ export function quoteProblem(quote: unknown, cwd: string, run: JudgeRun): string
   return "the quote has neither a path and line nor a command and output";
 }
 
-/** How many lines a quote with its blanks taken away may span (#194). */
-const FLAT_SPAN = 200;
-
 /**
  * Whether the file holds the quote once every blank is taken away from both, as a reviewer may flatten a call over
- * many lines into one: it must start within a few lines of the one it names, and may run over any number (#194).
+ * many lines into one: it must start within a few lines of the one it names, and may run to the file's end (#194).
  */
 function flatHolds(lines: string[], at: number, text: string): boolean {
   const bare = (t: string) => t.replace(/\s+/g, "");
@@ -181,7 +178,7 @@ function flatHolds(lines: string[], at: number, text: string): boolean {
 
   const from = Math.max(0, at - 3);
   const start = bare(lines.slice(from, at + 4).join(""));
-  const whole = bare(lines.slice(from, at + 4 + FLAT_SPAN).join(""));
+  const whole = bare(lines.slice(from).join(""));
   const found = whole.indexOf(wanted);
 
   return found >= 0 && found < start.length;

@@ -40,11 +40,37 @@ function leftAs(f: Finding): Outcome {
   return blocks(f) ? "parked" : "irrelevant";
 }
 
-/** The outcome a finding still open or carried would get, found by its id in any lens's last review. */
-function outcomeOfOpen(reviews: SealedReview[], id: string): Outcome | undefined {
+/** The id of the finding a merged one went into. */
+const mergedInto = (status: string) => new RegExp(`^${MERGED}: the same defect as (\\S+?),`).exec(status)?.[1];
+
+/**
+ * The outcome of a finding found by its id in any lens's last review: settled, or as it was left; one merged takes
+ * that of the finding it went into, along the chain, never round a loop.
+ */
+function outcomeAlong(
+  reviews: SealedReview[],
+  id: string,
+  out: Map<string, FindingOutcome>,
+  seen = new Set<string>(),
+): Outcome | undefined {
+  if (seen.has(id)) return undefined;
+
+  seen.add(id);
+
+  const known = out.get(id)?.outcome;
+
+  if (known) return known;
+
   const f = reviews.flatMap((r) => [...r.findings, ...r.earlier]).find((x) => x.id === id);
 
-  return f ? leftAs(f) : undefined;
+  if (!f) return undefined;
+
+  const status = (f as { status?: string }).status ?? "";
+  const into = mergedInto(status);
+
+  if (into) return outcomeAlong(reviews, into, out, seen);
+
+  return settledAs(status) ?? leftAs(f);
 }
 
 /**
@@ -76,11 +102,10 @@ export function outcomesOf(reviews: SealedReview[], events: Event[]): FindingOut
     for (const f of e.refuted as { id: string }[]) add(String(e.lens), f, "false");
   }
 
-  // One settled as merged takes the outcome of the finding it went into, once that has one (ADR 0027).
+  // One settled as merged takes the outcome of the finding it went into, along a chain of merges (ADR 0027).
   for (const r of reviews) {
     for (const e of r.earlier) {
-      const into = new RegExp(`^${MERGED}: the same defect as (\\S+?),`).exec(e.status)?.[1];
-      const kept = into ? (out.get(into)?.outcome ?? outcomeOfOpen(reviews, into)) : undefined;
+      const kept = mergedInto(e.status) ? outcomeAlong(reviews, e.id, out) : undefined;
 
       if (kept) add(r.lens, e, kept);
     }

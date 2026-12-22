@@ -309,4 +309,10 @@ test("a quote that differs from the file only in spaces or line breaks, over any
   assert.equal(quoteProblem({ path: "call.ts", line: 1, text: "run(a, b, c, d, e,);" }, c.repo, commands), undefined);
   assert.equal(quoteProblem({ path: "call.ts", line: 3, text: "run(a, b, c, d, e,);" }, c.repo, commands), undefined, "a line or two off");
   assert.match(quoteProblem({ path: "call.ts", line: 1, text: "run(a, b, x);" }, c.repo, commands) ?? "", /does not hold/);
+
+  // A table flattened over hundreds of lines.
+  const rows = Array.from({ length: 400 }, (_, n) => `  ${n},`);
+
+  c.commit("table.ts", ["const t = [", ...rows, "];", ""].join("\n"), "feat(forge): a long table");
+  assert.equal(quoteProblem({ path: "table.ts", line: 1, text: `const t = [${rows.join(" ")}];` }, c.repo, commands), undefined);
 });
