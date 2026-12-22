@@ -306,7 +306,7 @@ export function judgeTask(
 
       return act(
         `the judge changed the checkout (${changed}) in round ${round}: its verdict is thrown away, and the task is blocked and goes to the user${kept}`,
-        `show the user what changed (git status, git log); they put it back and unblock it with lth work move ${issue} ${task.state} and approve the hash it gives`,
+        `show the user what changed (git status, git log); they put it back; then lth work move ${issue} ${task.state}, and after their OK on its preview, the same with --approve`,
       );
     }
 
@@ -388,7 +388,7 @@ export function judgeTask(
 
     return act(
       `after ${round} rounds, criteria ${notMet.map((c) => `#${c.n}`).join(", ")} are still not met: the task is blocked and goes to the user${kept}`,
-      `tell the user what the judge found; they decide, then unblock it with lth work move ${issue} ${task.state} and approve the hash it gives`,
+      `tell the user what the judge found; they decide; then lth work move ${issue} ${task.state}, and after their OK on its preview, the same with --approve`,
       sealed,
     );
   }

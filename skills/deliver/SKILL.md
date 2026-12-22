@@ -65,9 +65,8 @@ They refuse inside the task's worktree, and need the task session's fresh report
   `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run
   the tier's lenses, then the judge (the build skill). Then `lth work push <id>`,
   then the same `lth pr create` command: with the pull request open it checks the same gates and
-  moves the task back to in review. Anything new the judge or the review gave since it opened (a
-  criterion it could not verify, a decision, a declined finding) comes as a preview with a hash:
-  show it to the user and run it again with `--approve <hash>` only after their OK.
+  moves the task back to in review. Anything new since it opened (an unverified criterion, a decision, a
+  declined finding or a note) comes as a preview: show it; after their OK, run it again with `--approve <hash>`.
 - `missing`: a required check has not reported 10 minutes after the others settled
   (`--missing-after <s>` changes the wait); it may never run. Tell the user which one.
 - `pending` at the timeout: tell the user what it waits for.
@@ -81,7 +80,7 @@ They refuse inside the task's worktree, and need the task session's fresh report
 Only once the user says it is merged: write a closing summary to a temporary file (what was done, the
 criteria, the review), and the retro to another (what went wrong, what changed from the plan, the lessons), from the
 work file's review rounds and `## Decisions`; then `lth work close <id> --summary-file <file> --retro-file <retro>`.
-It previews both: show them, then the same command with `--approve <hash>`. The retro goes to the task's note in the
+It previews both: show them; after their OK, the same command with `--approve <hash>`. The retro goes to the task's note in the
 vault as its `## Retro` (a read-only tracker takes no summary: give the retro alone); without it, none, and it says so. With `approvals` set to `policy` (`lth doctor` shows it, ADR
 0023, 0024) and a clean preview, it posts it at once instead (`byPolicy`), the retro with it: tell the user what it
 posted and its URL, and the retro and its note (`retroByPolicy`).
@@ -113,6 +112,7 @@ With no vault set, each step answers `skipped`: say so and go on.
 ## Rules
 
 - Never merge, never push the base branch, never force-push without the user's yes.
+- Never show the user a hash: the exact text and their OK; a refused hash published nothing: say so.
 - Never write a wiki page the user did not approve in its preview, and never edit `raw/` or the wiki by hand.
 - Never publish anything that did not go through its preview and the user's OK, but with `policy` (ADR 0023)
   only these two, then reported: the closing summary `lth work close` posts, and `lth install` as section 4 says.
