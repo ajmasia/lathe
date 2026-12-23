@@ -89,10 +89,15 @@ test("an answer left for a task whose window is gone is reported at once, with l
   assert.match(r[0].detail, /lth work open 6/);
 });
 
-test("an answer read through lth resume is no longer reported", (t) => {
+test("an answer read through lth resume or lth work wait is no longer reported", (t) => {
   const { o } = windowed(t);
 
   age(o, 11);
   assert.match(call(() => resumeTask("6", o.wt("6"))).data.inbox[0].text, /Ship it/);
-  assert.deepEqual(unreads(o), []);
+  assert.deepEqual(unreads(o), [], "read through lth resume");
+
+  o.send("6", { text: "And then everyone." });
+  age(o, 11);
+  assert.match(o.inbox("6").data.messages[0].text, /everyone/);
+  assert.deepEqual(unreads(o), [], "read through lth work wait");
 });
