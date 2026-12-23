@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateUserConfig } from "../src/config.ts";
@@ -12,7 +12,7 @@ import { openTask, sessionNote } from "../src/worktree.ts";
 import { ask, call, REPO_ID } from "./harness.ts";
 import { isolatedEnv, lth, makeRepo, tempDir } from "./helpers.ts";
 import { ghState, standIns, withStandIns } from "./trackers.ts";
-import { fakeBin, issue, setup, TO_DONE } from "./harness-tasks.ts";
+import { fakeBin, firstAgentCall, issue, setup, TO_DONE } from "./harness-tasks.ts";
 
 type T = Parameters<typeof tempDir>[0];
 
@@ -44,11 +44,7 @@ test("a task's session starts with the message its agent's adapter builds, in tm
 
   call(() => done(openTask(agent, REPO_ID, "6", "background")));
 
-  const until = Date.now() + 5000;
-
-  while (!existsSync(log) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-
-  assert.equal(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!).at(-1), "build 6 alone");
+  assert.equal(firstAgentCall(log).at(-1), "build 6 alone");
 });
 
 test("Claude's task message resumes the task, builds it with the build skill and says no one is attached (#121)", () => {
@@ -110,45 +106,43 @@ test("session.launcher in the user's settings chooses the launcher: by default a
   assert.match(open("8").error ?? "", /session.launcher/);
 });
 
+test("a background session's log is read only once its first line is whole, and a log with none fails saying so (#202)", (t) => {
+  const log = join(tempDir(t), "agent.log");
+  const missing = { message: "the background session wrote no line to its log" };
+
+  assert.throws(() => firstAgentCall(log, 50), missing, "no log");
+  writeFileSync(log, "");
+  assert.throws(() => firstAgentCall(log, 50), missing, "an empty log");
+  writeFileSync(log, '["-p",');
+  assert.throws(() => firstAgentCall(log, 50), missing, "half a line");
+
+  // The rest of the line comes while it waits, from another process: the wait blocks this one.
+  const writer = spawn("sh", ["-c", `sleep 0.2; printf '"go"]\\n' >> "$1"`, "sh", log], { stdio: "ignore" });
+
+  t.after(() => writer.kill());
+  assert.deepEqual(firstAgentCall(log), ["-p", "go"]);
+});
+
 test("the background launcher runs a session with no one attached and keeps its output with the task", (t) => {
   const { home, start, open } = setup(t);
 
   start("6", { worktree: true });
 
   const r = open("6", "background");
-  const log = join(home, "agent.log");
-  const until = Date.now() + 5000;
-
-  while (!existsSync(log) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 
   assert.equal(r.data.launcher, "background");
   assert.equal(r.data.log, join(taskDir(REPO_ID, "6"), "session.log"));
-  assert.deepEqual(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!), [
-    "-p",
-    "--permission-mode",
-    "auto",
-    "--",
-    claude.taskPrompt("6"),
-  ]);
+  assert.deepEqual(firstAgentCall(join(home, "agent.log")), ["-p", "--permission-mode", "auto", "--", claude.taskPrompt("6")]);
 });
 
 test("a background session runs with the permission mode of session.permissions, auto by default", (t) => {
   const { home, start, open } = setup(t);
-  const log = join(home, "agent.log");
-
-  const first = () => {
-    const until = Date.now() + 5000;
-
-    while (!existsSync(log) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-
-    return JSON.parse(readFileSync(log, "utf8").split("\n")[0]!) as string[];
-  };
 
   start("6", { worktree: true });
   updateUserConfig((doc) => setValue(doc, "session.permissions", "acceptEdits"));
   open("6", "background");
 
-  assert.deepEqual(first(), ["-p", "--permission-mode", "acceptEdits", "--", claude.taskPrompt("6")]);
+  assert.deepEqual(firstAgentCall(join(home, "agent.log")), ["-p", "--permission-mode", "acceptEdits", "--", claude.taskPrompt("6")]);
 
   updateUserConfig((doc) => setValue(doc, "session.permissions", "accept edits"));
   assert.match(open("6", "background").error ?? "", /session.permissions/, "one word, the agent's own mode");

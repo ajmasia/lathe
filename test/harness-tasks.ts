@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig } from "../src/config.ts";
@@ -44,6 +44,25 @@ export function fakeBin(t: T) {
   writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGENT}" "$@"\n`, { mode: 0o755 });
 
   return { bin, tmuxLog };
+}
+
+/**
+ * The arguments of the first agent started in the background, from FAKE_AGENT_LOG. The log exists before its
+ * line is written, so this waits for the whole line; it fails after `limit` ms without one.
+ */
+export function firstAgentCall(log: string, limit = 5000): string[] {
+  const end = Date.now() + limit;
+
+  for (;;) {
+    const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+    const eol = text.indexOf("\n");
+
+    if (eol !== -1) return JSON.parse(text.slice(0, eol)) as string[];
+
+    if (Date.now() > end) throw new Error("the background session wrote no line to its log");
+
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
 }
 
 /**
