@@ -26,7 +26,7 @@ consequences.
 | [0016](0016-v0.1-for-daily-work.md) | v0.1 is the harness for daily work (supersedes part of 0010, amends 0001) |
 | [0017](0017-orchestrating-session-and-task-sessions.md) | The orchestrating session and the task sessions (amends 0007; where the user answers amended by 0018) |
 | [0018](0018-the-user-talks-only-to-the-orchestrating-session.md) | The user talks only to the orchestrating session (amends 0017; default launcher amended by 0019) |
-| [0019](0019-subagents-build-tasks-in-parallel.md) | Subagents build tasks in parallel (amends 0018; tasks in parallel superseded by 0020) |
+| [0019](0019-subagents-build-tasks-in-parallel.md) | Subagents build tasks in parallel (amends 0018; tasks in parallel superseded by 0020; `--stop` amended by 0028) |
 | [0020](0020-run-work-in-three-ways.md) | Three ways to run work: one task, a split feature, tasks in parallel (supersedes part of 0019) |
 | [0021](0021-the-judge-takes-a-recorded-test-run.md) | The judge takes a test run lathe recorded on the same commit (amends 0012) |
 | [0022](0022-changelog-fragments.md) | Changelog entries are fragments, gathered at a release (amends 0011) |
@@ -35,3 +35,4 @@ consequences.
 | [0025](0025-the-review-converges.md) | The review and the judge converge, after rsc's review (amends 0012 and 0013) |
 | [0026](0026-one-verdict-per-change.md) | One verdict per change: the judge's holds while the task's change is the same (amends 0012 and 0021) |
 | [0027](0027-the-merge-never-takes-a-blocker-away.md) | The lenses' merge never takes a blocker away: look-alike blockers are linked (amends 0025) |
+| [0028](0028-work-done-ends-the-tasks-own-window-session.md) | `lth work done` ends the task's own window session (amends 0019) |

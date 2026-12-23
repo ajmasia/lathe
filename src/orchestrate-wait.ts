@@ -17,7 +17,9 @@ import { publications, type Publication } from "./publications.ts";
 import { LENSES, readReview } from "./review.ts";
 import { readReport } from "./sessions.ts";
 import { taskFiles, type TaskState } from "./task.ts";
-import { alive, listTasks, windowsOf } from "./worktree.ts";
+import { listTasks } from "./worktree.ts";
+import { alive } from "./worktree-proc.ts";
+import { windowsOf } from "./worktree-window.ts";
 import { unread, waiting } from "./orchestrate-send.ts";
 
 /** How long a window session may leave a message unread, its task quiet, before the user hears of it (#210). */

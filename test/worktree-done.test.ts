@@ -7,7 +7,8 @@ import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { done } from "../src/output.ts";
 import { taskDir } from "../src/task.ts";
-import { alive, leftHint, removeWorktree } from "../src/worktree.ts";
+import { leftHint, removeWorktree } from "../src/worktree.ts";
+import { alive } from "../src/worktree-proc.ts";
 import { call, REPO_ID } from "./harness.ts";
 import { setup } from "./harness-tasks.ts";
 
@@ -60,7 +61,7 @@ test("lth work done closes the task's tmux window when it is in the worktree, an
   assert.deepEqual(kills, ["kill-window -t @1"], "only the window named lth-6 in the worktree");
 });
 
-test("lth work done closes the task's window when any of its panes is in the worktree, once", (t) => {
+test("lth work done finds the task's window by any of its panes, and leaves one with several when no process was recorded", (t) => {
   const { home, worktrees, tmuxLog, start, remove, toDone } = setup(t);
   const path = join(worktrees, "feat", "6-task-6");
   const windows = join(home, "windows.txt");
@@ -71,13 +72,12 @@ test("lth work done closes the task's window when any of its panes is in the wor
   t.after(() => delete process.env.FAKE_TMUX_WINDOWS);
   writeFileSync(windows, [`@1\tlth-6\t${home}`, `@1\tlth-6\t${path}`, `@1\tlth-6\t${join(path, "src")}`].join("\n") + "\n");
 
-  assert.equal(remove("6").data.window, "closed");
+  const r = remove("6");
 
-  const kills = readFileSync(tmuxLog, "utf8")
-    .split("\n")
-    .filter((l) => l.startsWith("kill-window"));
-
-  assert.deepEqual(kills, ["kill-window -t @1"]);
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.equal((r.data as { window?: string }).window, "lth-6");
+  assert.doesNotMatch(readFileSync(tmuxLog, "utf8"), /kill-/);
+  assert.ok(existsSync(path), "the worktree is kept");
 });
 
 test("lth work done with no window of the task, or no tmux server, closes nothing and says so", (t) => {
@@ -515,6 +515,11 @@ test("what lth work done says of the processes left in a worktree follows whose 
     "one of ours that outlived SIGKILL is not called the user's",
   );
   assert.match(leftHint("6", [theirs], true), /not started by this session/);
+
+  const task = { pid: 13, command: "claude", ours: false, task: true };
+
+  assert.match(leftHint("6", [task, theirs], false), /the task's window session with lth work done 6 --stop; anything else/);
+  assert.match(leftHint("6", [task], true), /survived --stop: 13/);
   assert.doesNotMatch(leftHint("6", [theirs], true), /--stop/);
 });
 

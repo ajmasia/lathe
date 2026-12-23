@@ -171,7 +171,7 @@ test("the orchestrate skill builds one task alone itself and starts tasks in par
   );
   assert.match(
     orchestrate,
-    /show the user the list; `--stop` stops this session's, and is\s+run only with their OK/,
+    /show the user the list; `--stop` stops the task's window session\s+and this session's, and is run only with their OK/,
     "nothing is stopped without the user seeing it",
   );
 
