@@ -100,9 +100,9 @@ if it has one; one lth itself runs in is left, and the answer says so.
 ## 5. Ingest the note into the wiki
 
 The wiki's schema is `AGENTS.md` in the vault's project folder (`lth vault init` writes it once when missing). Read
-it, the wiki's `index.md` and the task's note (the close's `note.note`). Choose every page the note touches (a new
-one only for a topic no page holds) and write each page's whole new text to a temporary file, shaped as the schema
-says; lathe sets its `Sources` and `Earlier sources`. Preview each with
+it, the wiki's `index.md` and the task's note (the close's `note.note`). Choose every page the note touches, the
+`- Wiki:` lines in its Decisions included (a new one only for a topic no page holds), and write each page's whole new
+text to a temporary file, shaped as the schema says; lathe sets its `Sources` and `Earlier sources`. Preview each with
 `lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`, then show the user
 all of them in one preview: first a summary (each page, new or changed, and what changes), then each page's text.
 After their OK, run each approved page's command again with `--approve <hash>`: all, or only the ones they pick.

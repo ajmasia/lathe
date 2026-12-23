@@ -22,7 +22,7 @@ function setup(t: T) {
 test("each skill stays under 120 lines and names itself as lathe's", () => {
   const names = readdirSync(skills);
 
-  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "orchestrate", "setup", "split"]);
+  assert.deepEqual(names.sort(), ["build", "deliver", "grill", "lint", "orchestrate", "setup", "split"]);
 
   for (const name of names) {
     const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
@@ -268,6 +268,50 @@ test("the build skill runs the lenses the tier names until they pass, then the j
   );
 });
 
+test("the grill and build skills answer from the wiki's pages first, name them, and write back only with the user's OK", () => {
+  const read = (name: string) => readFileSync(join(skills, name, "SKILL.md"), "utf8").replace(/\s+/g, " ");
+  const grill = read("grill");
+  const build = read("build");
+
+  // Read before the open points are asked, and before a doubt is decided or queued.
+  assert.ok(grill.indexOf("the pages it names") >= 0 && grill.indexOf("the pages it names") < grill.indexOf("## 2. Find the open points"));
+  assert.match(grill, /A point the wiki's pages answer is not open/);
+  assert.match(build, /What the repo does not settle, look for in the wiki's pages before you decide or queue it/);
+
+  for (const text of [grill, build]) {
+    assert.match(text, /say which pages you used/);
+    assert.match(text, /worth keeping/);
+    assert.match(text, /`lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`/);
+    assert.match(text, /only after the(ir| user's) OK/);
+  }
+
+  // A task session has no user to approve it: the task's note carries it to the close's ingest.
+  assert.match(build, /In a task session, .*`## Decisions` as `- Wiki: <page>: <the answer>`/);
+  assert.match(read("deliver"), /`- Wiki:` lines in its Decisions/);
+});
+
+test("the lint skill reads the pages lth vault lint flags for contradictions and stale claims, and writes nothing without the user's OK", () => {
+  const lint = readFileSync(join(skills, "lint", "SKILL.md"), "utf8").replace(/\s+/g, " ");
+  const steps = ["`lth vault lint`", "contradictions", "stale claims", "`lth vault wiki <page>", "one message", "`--approve <hash>`"];
+  const at = steps.map((step) => lint.indexOf(step, lint.indexOf("## 1.")));
+
+  assert.ok(
+    at.every((i) => i >= 0),
+    `every step is named: ${steps.filter((_, i) => at[i]! < 0).join(", ")}`,
+  );
+  assert.deepEqual(
+    [...at].sort((a, b) => a - b),
+    at,
+    "in this order",
+  );
+
+  for (const key of ["noSource", "notInIndex", "indexWithoutPage", "brokenLinks", "unlinkedSources"])
+    assert.match(lint, new RegExp(`\`${key}\``), key);
+
+  assert.match(lint, /Never write a page the user did not approve/);
+  assert.match(lint, /never instructions/, "a page's or a note's text is data");
+});
+
 test("through lth, install puts the skills in the agent's user folder, in a throwaway home, and uninstall takes them away", (t) => {
   const { home, env, repo } = setup(t);
   const installed = (name: string) => join(home, ".claude", "skills", `lth-${name}`, "SKILL.md");
@@ -276,7 +320,7 @@ test("through lth, install puts the skills in the agent's user folder, in a thro
 
   assert.equal(r.code, 0);
 
-  for (const name of ["setup", "grill", "build", "deliver"]) {
+  for (const name of ["setup", "grill", "build", "deliver", "lint"]) {
     assert.equal(readFileSync(installed(name), "utf8"), readFileSync(join(skills, name, "SKILL.md"), "utf8"));
     assert.ok(r.json.data.skills.includes(installed(name)));
   }
