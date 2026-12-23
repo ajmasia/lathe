@@ -112,3 +112,60 @@ test("a deleted quote's path is read as any quote's: ./ or absolute inside the r
   );
   assert.equal(sealed.findings[0].quote.path, "guard.ts");
 });
+
+/** A task judged whose base holds guard.ts; `branch` gives the files the branch commits over it. */
+function onBase(t: T, base: Record<string, string>, branch: (c: ReturnType<typeof cycle>) => void) {
+  const c = cycle(t);
+
+  c.built();
+  c.judge();
+
+  for (const [path, text] of Object.entries(base)) c.commit(path, text, `feat(forge): ${path}`);
+
+  git(c.repo, c.env, "push", "-q", "origin", "HEAD:main");
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "HEAD");
+  branch(c);
+
+  return c;
+}
+
+const guard = "export function open(user) {\n  check(user);\n  return read();\n}\n";
+const kept = (c: ReturnType<typeof cycle>) => c.sealed("review-code.json").findings.map((f: { quote: { path: string } }) => f.quote.path);
+
+test("in a file the change renames and edits, a line that only moved is not accepted as deleted (#199)", (t) => {
+  const c = onBase(t, { "guard.ts": guard }, (c) => {
+    git(c.repo, c.env, "mv", "guard.ts", "access.ts");
+    c.commit("access.ts", guard.replace("read()", "readAll()"), "refactor(forge): access");
+  });
+
+  c.review("code", [finding({ line: 2, text: "check(user);" })]);
+  assert.deepEqual(kept(c), [], JSON.stringify(c.sealed("review-code.json").dropped));
+});
+
+test("a line deleted from a renamed file is accepted under its old path or its new one (#199)", (t) => {
+  const c = onBase(t, { "guard.ts": guard }, (c) => {
+    git(c.repo, c.env, "mv", "guard.ts", "access.ts");
+    c.commit("access.ts", guard.replace("  check(user);\n", ""), "refactor(forge): access");
+  });
+
+  c.review("code", [finding({ path: "access.ts", line: 2, text: "check(user);" })]);
+  assert.deepEqual(kept(c), ["access.ts"], JSON.stringify(c.sealed("review-code.json").dropped));
+
+  c.commit("n1.txt", "1\n", "fix(forge): n1");
+  c.review("code", [finding({ path: "guard.ts", line: 2, text: "check(user);", scenario: "an unchecked user reads" })]);
+  assert.ok(kept(c).includes("guard.ts"), JSON.stringify(c.sealed("review-code.json").dropped));
+});
+
+test("with diff.interHunkContext in the repo's config, a deleted line is found at its own number (#199)", (t) => {
+  const lines = Array.from({ length: 30 }, (_, n) => `line${n + 1}();`);
+
+  lines[19] = "check(user);";
+
+  const c = onBase(t, { "guard.ts": lines.join("\n") + "\n" }, (c) => {
+    git(c.repo, c.env, "config", "diff.interHunkContext", "20");
+    c.commit("guard.ts", lines.filter((_, n) => n !== 2 && n !== 19).join("\n") + "\n", "refactor(forge): fewer lines");
+  });
+
+  c.review("code", [finding({ line: 20, text: "check(user);" })]);
+  assert.deepEqual(kept(c), ["guard.ts"], JSON.stringify(c.sealed("review-code.json").dropped));
+});

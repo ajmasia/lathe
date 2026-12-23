@@ -206,7 +206,7 @@ export function diffOf(cwd: string, base: string, commit?: string): string {
   const point = start.out;
   // Every line as committed: no attribute, text conversion, external driver or submodule setting in the checkout
   // hides any (S12-1, S14-1).
-  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
+  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none", "-M"];
   const given = git(cwd, "diff", ...plain, `${point}..HEAD`);
 
   // A diff git could not give never reaches a reviewer as an empty one (#180).
