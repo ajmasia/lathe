@@ -201,7 +201,7 @@ test(
     assert.match(
       refused.hint!,
       new RegExp(
-        `^stop them, or with the user's OK stop this session's: lth work drop '6' --reason 'not needed' --approve ${preview.data.hash} --stop$`,
+        `^stop them, or with the user's OK stop the task's window session and this session's: lth work drop '6' --reason 'not needed' --approve ${preview.data.hash} --stop$`,
       ),
     );
     assert.equal(readState(taskDir(REPO_ID, "6"))!.state, "new");

@@ -8,8 +8,8 @@ import { git, mainWorktree } from "./git.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
 import { appendEvent, readState, taskDir, taskFiles, writeState, type TaskState } from "./task.ts";
-import { alive, inFolder, isLthOrAncestor, membersIn, procStat, runsInside, signal, waitEnded } from "./worktree-proc.ts";
-import { closeWindow } from "./worktree-window.ts";
+import { alive, inFolder, isLthOrAncestor, membersIn, procStat, runsInside, signal, startOf, waitEnded } from "./worktree-proc.ts";
+import { closeWindow, waitSessions, windowSessions, type WindowSessions } from "./worktree-window.ts";
 
 /** At most this many tasks with a worktree at once, unless the repo's config says otherwise (ADR 0007). */
 const DEFAULT_MAX = 3;
@@ -256,6 +256,10 @@ export function openTask(
       "-n",
       `lth-${issue}`,
       ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+      // It answers with the pane's process: the session, which lth work done tells from any other by it (#207).
+      "-P",
+      "-F",
+      "#{pane_pid}",
       session.map(shellWord).join(" "),
     ];
     const r = spawnSync("tmux", args, { encoding: "utf8" });
@@ -266,7 +270,10 @@ export function openTask(
         "open it yourself: lth work open " + issue + " --launcher print",
       );
 
-    appendEvent(dir, { event: "opened", launcher });
+    const pid = /^\d+$/.test(r.stdout.trim()) ? Number(r.stdout.trim()) : undefined;
+    const started = pid === undefined ? undefined : startOf(pid);
+
+    appendEvent(dir, { event: "opened", launcher, ...(started === undefined ? {} : { pid, started }) });
 
     return { launcher, command: `tmux ${args.map(shellWord).join(" ")}` };
   }
@@ -332,8 +339,14 @@ export function removeWorktree(
 
   // What `lth work open` started there goes first: nothing is left running in a folder that is gone.
   const { session, stopped } = stopSession(dir, task.worktree);
-  const window = closeWindow(issue, task.worktree);
-  const left = leftInside(task.worktree, agent, stop);
+  const sessions = windowSessions(dir, task.worktree, agent);
+  const window = closeWindow(issue, task.worktree, dir, sessions);
+
+  // Closing a window only signals its session, which ends a moment later. With --stop and no window to close, there
+  // is nothing to wait for: what still runs is stopped.
+  if (!stop || window !== "none") waitSessions(sessions, task.worktree);
+
+  const left = leftInside(task.worktree, agent, stop, sessions);
 
   // Recorded now: a removal that fails next still leaves what was stopped in the task's log.
   appendEvent(dir, {
@@ -348,7 +361,7 @@ export function removeWorktree(
   // Nothing is removed from under what still runs there: it is named, and only the user stops what is not this session's.
   if (left.running.length > 0) {
     throw new LthError(
-      `${left.running.length} process(es) still run in the worktree of ${issue}: ${left.running.map((r) => `${r.pid} ${r.command}`).join("; ")}`,
+      `${left.running.length} process(es) still run in the worktree of ${issue}: ${left.running.map((r) => `${r.pid} ${r.command}${r.task ? " (the task's window session)" : ""}`).join("; ")}`,
       leftHint(issue, left.running, stop),
       3,
       { running: left.running, processes: left.processes },
@@ -483,10 +496,19 @@ function stopMembers(pgrp: number, worktree: string): Stop {
   return { end: "not running", stopped };
 }
 
-/** What to do about the processes left in a worktree: this session's with --stop, anyone else's by the user. */
-export function leftHint(issue: string, running: { pid: number; ours: boolean }[], stop: boolean): string {
-  const ours = running.filter((r) => r.ours).map((r) => r.pid);
-  const theirs = running.some((r) => !r.ours) ? "; anything else was not started by this session: the user stops it" : "";
+/** What to do about the processes left in a worktree: the task's window session and this session's with --stop, any other by the user. */
+export function leftHint(issue: string, running: { pid: number; ours: boolean; task?: boolean }[], stop: boolean): string {
+  const task = running.filter((r) => r.task).map((r) => r.pid);
+  const ours = running.filter((r) => r.ours && !r.task).map((r) => r.pid);
+  const theirs = running.some((r) => !r.ours && !r.task) ? "; anything else was not started by this session: the user stops it" : "";
+
+  if (task.length > 0) {
+    const which = `the task's window session${ours.length > 0 ? " and what this session started there" : ""}`;
+
+    return stop
+      ? `${which} survived --stop: ${[...task, ...ours].join(", ")}; look at them, then lth work done ${issue} again${theirs}`
+      : `with the user's OK, end ${which} with lth work done ${issue} --stop${theirs}`;
+  }
 
   if (ours.length > 0 && !stop) return `stop what this session started there with lth work done ${issue} --stop${theirs}`;
 
@@ -496,11 +518,14 @@ export function leftHint(issue: string, running: { pid: number; ours: boolean }[
   return `they were not started by this session: the user stops them, then lth work done ${issue} again`;
 }
 
-/** A process still running inside a task's worktree: its program's name, and whether the agent's session running lth started it. */
-type Running = { pid: number; command: string; ours: boolean };
+/**
+ * A process still running inside a task's worktree: its program's name, whether the agent's session running lth
+ * started it, and whether it is the session lathe opened in the task's window, or was started by it.
+ */
+type Running = { pid: number; command: string; ours: boolean; task: boolean };
 
 /** What still runs inside the worktree, but lth and its ancestors; nothing is looked at outside Linux. */
-function runningInside(worktree: string, agent: AgentAdapter): Running[] {
+function runningInside(worktree: string, agent: AgentAdapter, sessions: WindowSessions): Running[] {
   const session = agent.agentSession();
 
   return membersIn(undefined, worktree)
@@ -519,23 +544,34 @@ function runningInside(worktree: string, agent: AgentAdapter): Running[] {
         }
       }
 
-      return { pid, command, ours: session !== undefined && agent.agentSession(pid) === session };
+      return { pid, command, ours: session !== undefined && agent.agentSession(pid) === session, task: sessions.has(pid) };
     });
 }
 
 /**
  * What still runs inside the worktree after its session was stopped, whatever launcher opened the task
  * (ADR 0019). Nothing is stopped unless asked: with `stop`, what the agent's session running lth started
- * there (a subagent's leftovers, which carry that session even once orphaned) goes, SIGTERM then SIGKILL.
+ * there (a subagent's leftovers, which carry that session even once orphaned) goes, and so do the session lathe
+ * opened in the task's window and what it started (ADR 0028), SIGTERM then SIGKILL.
  * What still runs then is said, and the worktree stays. Anything else (the user's shell, a tmux server,
- * an editor) is only ever stopped by the user. Outside Linux nothing is checked, and that is said.
+ * an editor) is only ever stopped by the user. Outside Linux only the window's session is checked, and that is said.
  */
-function leftInside(worktree: string, agent: AgentAdapter, stop: boolean): { processes: string; stopped: number[]; running: Running[] } {
-  if (!existsSync("/proc/self")) return { processes: `not checked on ${process.platform}`, stopped: [], running: [] };
-
+function leftInside(
+  worktree: string,
+  agent: AgentAdapter,
+  stop: boolean,
+  sessions: WindowSessions,
+): { processes: string; stopped: number[]; running: Running[] } {
+  const linux = existsSync("/proc/self");
+  const look = (): Running[] =>
+    linux
+      ? runningInside(worktree, agent, sessions)
+      : sessions.panes
+          .filter((pid) => alive(pid) && sessions.has(pid))
+          .map((pid) => ({ pid, command: "the agent", ours: false, task: true }));
   const targets = stop
-    ? runningInside(worktree, agent)
-        .filter((r) => r.ours)
+    ? look()
+        .filter((r) => r.ours || r.task)
         .map((r) => r.pid)
     : [];
 
@@ -545,16 +581,21 @@ function leftInside(worktree: string, agent: AgentAdapter, stop: boolean): { pro
 
   // Looked up again, folder and session both: a pid that left the worktree during the wait, or was given to
   // another process (the user's, there), is left.
-  const session = agent.agentSession();
-  const still = membersIn(undefined, worktree).filter((pid) => session !== undefined && agent.agentSession(pid) === session);
+  const still = look()
+    .filter((r) => r.ours || r.task)
+    .map((r) => r.pid);
 
   for (const pid of targets) if (still.includes(pid)) signal(pid, "SIGKILL");
 
   waitEnded(targets.filter((pid) => still.includes(pid)));
 
   const stopped = targets.filter((pid) => !alive(pid));
-  const running = runningInside(worktree, agent);
-  const said = [stopped.length > 0 && `stopped ${stopped.length}`, running.length > 0 && `${running.length} still running`].filter(Boolean);
+  const running = look();
+  const said = [
+    !linux && `not checked on ${process.platform}`,
+    stopped.length > 0 && `stopped ${stopped.length}`,
+    running.length > 0 && `${running.length} still running`,
+  ].filter(Boolean);
 
   return { processes: said.length > 0 ? said.join("; ") : "none", stopped, running };
 }

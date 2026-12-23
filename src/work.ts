@@ -656,7 +656,7 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
       if (e instanceof LthError && (e.data as { running?: unknown } | undefined)?.running)
         throw new LthError(
           e.message,
-          `stop them, or with the user's OK stop this session's: lth work drop ${quoted(issue)} --reason ${quoted(reason)} --approve ${hash} --stop`,
+          `stop them, or with the user's OK stop the task's window session and this session's: lth work drop ${quoted(issue)} --reason ${quoted(reason)} --approve ${hash} --stop`,
           3,
           e.data,
         );

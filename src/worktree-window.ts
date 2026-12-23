@@ -1,35 +1,121 @@
 import { spawnSync } from "node:child_process";
-import { inFolder } from "./worktree-proc.ts";
+import { readFileSync } from "node:fs";
+import type { AgentAdapter } from "./agent/adapter.ts";
+import { taskFiles } from "./task.ts";
+import { alive, inFolder, membersIn, runsInside, sidOf, startOf } from "./worktree-proc.ts";
+
+/** A session `lth work open` started in a tmux window: its pane's process, and when that started. */
+type Opened = { pid: number; started: string };
+
+/** The sessions the task's log says were opened in a window; a line that cannot be read is skipped. */
+function openedInWindow(dir: string): Opened[] {
+  let log: string;
+
+  try {
+    log = readFileSync(taskFiles(dir).events, "utf8");
+  } catch {
+    return [];
+  }
+
+  return log.split("\n").flatMap((line) => {
+    try {
+      const e = JSON.parse(line) as { event?: string; launcher?: string; pid?: unknown; started?: unknown };
+
+      return e.event === "opened" && e.launcher === "tmux" && Number.isInteger(e.pid) && typeof e.started === "string"
+        ? [{ pid: e.pid as number, started: e.started }]
+        : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Whether the recorded pid was given to another process since: whatever goes by it is not the task's. */
+const reused = ({ pid, started }: Opened) => alive(pid) && startOf(pid) !== started;
+
+/** The agent sessions lathe opened in the task's window (#207). */
+export interface WindowSessions {
+  /** The panes' processes, as recorded; one whose pid another process holds is not among them. */
+  panes: number[];
+  /** Whether `pid` is one of those sessions or was started by one, even once orphaned. */
+  has(pid: number): boolean;
+}
+
+/**
+ * The window sessions of a task, read before its window is closed: once a session has ended, only what was read
+ * tells what it left behind. One lth itself runs in is left out: it is never waited for nor stopped.
+ */
+export function windowSessions(dir: string, worktree: string, agent: AgentAdapter): WindowSessions {
+  const opened = openedInWindow(dir).filter((o) => !reused(o) && !runsInside(o.pid));
+  const inSession = (pid: number, o: Opened) => pid === o.pid || sidOf(pid) === o.pid;
+  const running = membersIn(undefined, worktree);
+  // The agent may be the pane's process or, under a shell that stays, one of its session's.
+  const known = opened.map((o) => ({ o, agents: new Set([o.pid, ...running.filter((pid) => inSession(pid, o))].map(String)) }));
+
+  return {
+    panes: opened.map((o) => o.pid),
+    has: (pid) => known.some(({ o, agents }) => !reused(o) && (inSession(pid, o) || agents.has(agent.agentSession(pid) ?? ""))),
+  };
+}
+
+/** How long a session is given to end once its window is closed: it saves its conversation and stops its servers. */
+const endMs = () => Number(process.env.LTH_END_MS) || 10_000;
+
+/** Waits for the task's window sessions, and what they started, to end; it stops nothing. */
+export function waitSessions(sessions: WindowSessions, worktree: string): void {
+  const until = Date.now() + endMs();
+  // Without /proc only the panes' own processes can be followed.
+  const running = () => sessions.panes.some((pid) => alive(pid) && sessions.has(pid)) || membersIn(undefined, worktree).some(sessions.has);
+
+  while (sessions.panes.length > 0 && running() && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+}
 
 /** The task's tmux windows: named `lth-<issue>`, with any of their panes in its worktree; none when tmux does not answer. */
 export const taskWindows = (issue: string, worktree: string): string[] => windowsOf(issue, worktree) ?? [];
 
 /** As `taskWindows`, but undefined when tmux does not answer: no window found is not the same as no window (#210). */
 export function windowsOf(issue: string, worktree: string): string[] | undefined {
-  const list = spawnSync("tmux", ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
-    encoding: "utf8",
-  });
+  const panes = panesOf(issue);
+
+  return panes && [...new Set(panes.filter((p) => inFolder(p.path, worktree)).map((p) => p.window))];
+}
+
+type Pane = { window: string; path: string; pane: string; pid: number };
+
+/** Every pane of the windows named `lth-<issue>`, wherever its folder is; undefined when tmux does not answer. */
+function panesOf(issue: string): Pane[] | undefined {
+  const list = spawnSync(
+    "tmux",
+    ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}\t#{pane_id}\t#{pane_pid}"],
+    {
+      encoding: "utf8",
+    },
+  );
 
   // No server running: no window can be open. Any other failure says nothing about the window.
   if (list.status !== 0 && /no server running|error connecting to .*\(No such file or directory\)/.test(list.stderr ?? "")) return [];
 
   if (list.status !== 0 || typeof list.stdout !== "string") return undefined;
 
-  const ids = list.stdout
+  return list.stdout
     .split("\n")
     .map((l) => l.split("\t"))
-    .filter(([id, name, path]) => id && name === `lth-${issue}` && path && inFolder(path, worktree))
-    .map(([id]) => id!);
-
-  return [...new Set(ids)];
+    .filter(([id, name, path]) => id && name === `lth-${issue}` && path)
+    .map(([id, , path, pane, pid]) => ({ window: id!, path: path!, pane: pane ?? "", pid: Number(pid) }));
 }
 
 /**
  * Closes the tmux window `lth-<issue>` of the tmux server lth talks to, when its folder is still the
  * task's worktree. A window renamed, moved to another folder or on another server is left alone, and
- * so is the window lth itself runs in.
+ * so is the window lth itself runs in. With the task's sessions known, only their panes are closed: one the
+ * user opened next to them is left. A task opened before lathe recorded them has its whole window closed.
  */
-export function closeWindow(issue: string, worktree: string): "closed" | "none" | "left: lth runs in it" {
+export function closeWindow(
+  issue: string,
+  worktree: string,
+  dir: string,
+  sessions: WindowSessions,
+): "closed" | "none" | "left: lth runs in it" | "left: other panes in it" {
   const mine = taskWindows(issue, worktree);
 
   if (mine.length === 0) return "none";
@@ -40,7 +126,23 @@ export function closeWindow(issue: string, worktree: string): "closed" | "none" 
 
   if (mine.includes(own ?? "")) return "left: lth runs in it";
 
-  for (const id of mine) spawnSync("tmux", ["kill-window", "-t", id]);
+  const recorded = openedInWindow(dir).length > 0;
+  const panes = panesOf(issue) ?? [];
+  let others = false;
 
-  return "closed";
+  for (const id of mine) {
+    const inWindow = panes.filter((p) => p.window === id);
+    const task = inWindow.filter((p) => sessions.panes.includes(p.pid));
+
+    if (!recorded || (task.length > 0 && task.length === inWindow.length)) {
+      spawnSync("tmux", ["kill-window", "-t", id]);
+      continue;
+    }
+
+    others = true;
+
+    for (const p of task) spawnSync("tmux", ["kill-pane", "-t", p.pane]);
+  }
+
+  return others ? "left: other panes in it" : "closed";
 }

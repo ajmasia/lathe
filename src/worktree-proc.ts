@@ -50,6 +50,33 @@ export function procStat(pid: number): { ppid: number; pgrp: number } | undefine
   }
 }
 
+/**
+ * When a process started, as the system says it: with its pid it names one process, as a pid alone may be given to
+ * another. From /proc where there is one (Linux), else from ps (macOS); nothing for one that does not run.
+ */
+export function startOf(pid: number): string | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+  } catch {
+    const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+
+    return (ps.status === 0 && ps.stdout.trim()) || undefined;
+  }
+}
+
+/** The system's session of a process (its leader's pid), from /proc only. */
+export function sidOf(pid: number): number | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+
+    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[3]);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether lth itself runs inside the session `pid` started: in its group, or below it. */
 export function runsInside(pid: number): boolean {
   if (procStat(process.pid)?.pgrp === pid) return true;

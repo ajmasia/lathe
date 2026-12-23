@@ -516,6 +516,11 @@ test("what lth work done says of the processes left in a worktree follows whose 
     "one of ours that outlived SIGKILL is not called the user's",
   );
   assert.match(leftHint("6", [theirs], true), /not started by this session/);
+
+  const task = { pid: 13, command: "claude", ours: false, task: true };
+
+  assert.match(leftHint("6", [task, theirs], false), /the task's window session with lth work done 6 --stop; anything else/);
+  assert.match(leftHint("6", [task], true), /survived --stop: 13/);
   assert.doesNotMatch(leftHint("6", [theirs], true), /--stop/);
 });
 

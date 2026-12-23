@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig } from "../src/config.ts";
@@ -47,6 +48,86 @@ export function fakeBin(t: T) {
 }
 
 /**
+ * In place of the fake tmux, one whose windows are real processes: `new-window` starts its command in a session of
+ * its own and prints its pid, as tmux does with `-P -F '#{pane_pid}'`; closing a window or a pane sends SIGHUP and
+ * returns at once. `split` adds a pane of the user's to a window. What is left running ends with the test.
+ */
+export function liveTmux(t: T, bin: string) {
+  const file = join(bin, "..", "panes.tsv");
+  // The test's folder may be gone already when what it left running is ended.
+  const rows = () =>
+    (existsSync(file) ? readFileSync(file, "utf8") : "")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => l.split("\t"));
+  const started = new Set<number>();
+  const plain = { ...process.env };
+
+  delete plain.CLAUDE_PID;
+  writeFileSync(file, "");
+  writeFileSync(
+    join(bin, "tmux"),
+    `#!${process.execPath}
+const { spawn } = require("node:child_process");
+const { readFileSync, writeFileSync } = require("node:fs");
+const file = ${JSON.stringify(file)};
+const args = process.argv.slice(2);
+const rows = readFileSync(file, "utf8").split("\\n").filter(Boolean).map((l) => l.split("\\t"));
+const save = (r) => writeFileSync(file, r.map((c) => c.join("\\t") + "\\n").join(""));
+const of = (flag) => args[args.indexOf(flag) + 1];
+if (args[0] === "new-window") {
+  const n = rows.length + 1;
+  const env = { ...process.env };
+  delete env.CLAUDE_PID;
+  const child = spawn("sh", ["-c", "exec " + args.at(-1)], { cwd: of("-c"), env, detached: true, stdio: "ignore" });
+  child.unref();
+  save([...rows, ["@" + n, of("-n"), of("-c"), "%" + n, String(child.pid)]]);
+  if (args.includes("-P")) console.log(child.pid);
+}
+if (args[0] === "list-panes") process.stdout.write(rows.map((c) => c.join("\\t") + "\\n").join(""));
+if (args[0] === "kill-window" || args[0] === "kill-pane") {
+  const at = args[0] === "kill-window" ? 0 : 3;
+  for (const r of rows.filter((c) => c[at] === of("-t"))) try { process.kill(-Number(r[4]), "SIGHUP"); } catch {}
+  save(rows.filter((c) => c[at] !== of("-t")));
+}
+`,
+    { mode: 0o755 },
+  );
+  t.after(() => {
+    for (const pid of [...started, ...rows().map((r) => Number(r[4]))]) {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+  });
+
+  /** The pid of the only window's first pane, remembered so the test never leaves it running. */
+  const session = () => {
+    const pid = Number(rows()[0]![4]);
+
+    started.add(pid);
+
+    return pid;
+  };
+
+  /** A process of the user's in `cwd`, detached; as a pane of the first window when `pane`. */
+  const user = (cwd: string, pane = false) => {
+    const child = spawn("sleep", ["60"], { cwd, env: plain, detached: true, stdio: "ignore" });
+
+    child.unref();
+    started.add(child.pid!);
+
+    if (pane) appendFileSync(file, [...rows()[0]!.slice(0, 2), cwd, "%9", child.pid].join("\t") + "\n");
+
+    return child.pid!;
+  };
+
+  return { rows, session, user };
+}
+
+/**
  * The arguments of the first agent started in the background, from FAKE_AGENT_LOG. The log exists before its
  * line is written, so this waits for the whole line; it fails after `limit` ms without one.
  */
@@ -83,7 +164,7 @@ export function setup(t: T) {
   const start = (n: string, opts: { worktree?: boolean; after?: string; apart?: boolean } = {}) =>
     call(() => startTask(mem.hub, n, repo, opts.after, opts.worktree === true, opts.apart === true));
   const open = (n: string, launcher?: Launcher) => call(() => done(openTask(claude, REPO_ID, n, launcher)));
-  const remove = (n: string, cwd = repo) => call(() => done(removeWorktree(cwd, REPO_ID, n)));
+  const remove = (n: string, cwd = repo, stop = false) => call(() => done(removeWorktree(cwd, REPO_ID, n, claude, stop)));
   const status = (local = false) => call(() => done(board(local ? undefined : mem.hub, REPO_ID, local ? undefined : () => mem.hub)));
   const move = (n: string, ...states: string[]) => states.map((s) => call(() => moveCommand(n, s, repo, () => mem.hub))).at(-1)!;
 
@@ -94,5 +175,5 @@ export function setup(t: T) {
     return move(n, ...TO_DONE);
   };
 
-  return { home, env, repo, worktrees, tmuxLog, mem, config, start, open, remove, status, move, toDone };
+  return { home, env, bin, repo, worktrees, tmuxLog, mem, config, start, open, remove, status, move, toDone };
 }

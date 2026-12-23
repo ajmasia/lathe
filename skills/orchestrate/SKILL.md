@@ -106,8 +106,8 @@ or a rerun just started are not sent: they are refused.
 
 On a `merged` wait, or once the user says it is merged, as the deliver skill says: the closing summary and the retro with `lth work close <id>`, the base up to date and `lth install` (`policy`: they
 go ahead, then tell the user; `all`: ask first), the note ingested into the wiki in one preview, then `lth work done <id>` (it closes the task's window or session and removes its worktree).
-If it says processes still run there, show the user the list; `--stop` stops this session's, and is
-run only with their OK. Anything else only they stop. That frees a place for the next task the user names.
+If it says processes still run there, show the user the list; `--stop` stops the task's window session
+and this session's, and is run only with their OK. Anything else only they stop. That frees a place for the next task the user names.
 
 ## Rules
 
