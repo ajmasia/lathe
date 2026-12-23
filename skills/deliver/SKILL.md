@@ -77,8 +77,8 @@ They refuse inside the task's worktree, and need the task session's fresh report
 
 ## 4. After the merge
 
-Only once the user says it is merged: write a closing summary to a temporary file (what was done, the
-criteria, the review), and the retro to another (what went wrong, what changed from the plan, the lessons), from the
+Only on a `merged` wait from `lth status --wait`, or once the user says it is merged (`lth work close` checks it on the forge): write a closing summary to a temporary
+file (what was done, the criteria, the review), and the retro to another (what went wrong, what changed from the plan, the lessons), from the
 work file's review rounds and `## Decisions`; then `lth work close <id> --summary-file <file> --retro-file <retro>`.
 It previews both: show them; after their OK, the same command with `--approve <hash>`. The retro goes to the task's note in the
 vault as its `## Retro` (a read-only tracker takes no summary: give the retro alone); without it, none, and it says so. With `approvals` set to `policy` (`lth doctor` shows it, ADR
@@ -87,7 +87,7 @@ posted and its URL, and the retro and its note (`retroByPolicy`).
 Its `stacked` lists the tasks stacked on the merged branch, their pull requests retargeted onto its base:
 tell the user. A `rebase` there is said to that task's session (`lth work send <id> --file <file>`, or
 here in a split's run); its command runs, and the push with `--force`, only on the user's yes.
-A task the user gives up has no merge: `lth work drop <id> --reason <why>` previews it, then
+A `closed` wait is no merge: ask the user how to go on. A task they give up has none either: `lth work drop <id> --reason <why>` previews it, then
 `--approve <hash>` after their OK; the issue stays open for them.
 When the merged change is to lathe itself (the checkout `lth` runs from), bring the base up to date in the main
 checkout (`git pull --ff-only`), then `lth install` from it: with `policy` run it and tell the user, but only when

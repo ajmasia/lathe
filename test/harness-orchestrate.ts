@@ -54,7 +54,7 @@ export function orchestrator(t: T) {
   const start = (issue: string) => call(() => startTask(c.mem.hub, issue, c.repo, undefined, true));
   const open = (issue: string, launcher: Launcher) => call(() => done(openTask(agent, REPO_ID, issue, launcher)));
   const wt = (issue: string): string => c.state(issue).worktree;
-  const wait = (timeout = 0) => call(() => waitStatus(REPO_ID, { timeout }));
+  const wait = (timeout = 0) => call(() => waitStatus(REPO_ID, { timeout }, () => c.mem.hub));
   /** What waits for the user, whatever milestones come with it. */
   const waits = (timeout = 0) => wait(timeout).data?.waits ?? [];
 

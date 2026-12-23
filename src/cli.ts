@@ -372,7 +372,7 @@ const commands: Command[] = [
     name: "status",
     usage: "lth status [--local] [--wait [--timeout <s>]]",
     summary:
-      "every task at a glance: its state, worktree, pull request, CI, the open issues that block it and whether it waits for the user; --local skips the forge and the tracker; --wait returns once a task waits for the user with something new (built, blocked, an open decision, a preview) and notifies them, naming its window or session",
+      "every task at a glance: its state, worktree, pull request, CI, the open issues that block it and whether it waits for the user; --local skips the forge and the tracker; --wait returns once a task waits for the user with something new (built, blocked, an open decision, a preview, its pull request merged or closed) and notifies them, naming its window or session",
     flags: ["local", "wait"],
     values: ["timeout"],
     run: (_args, options) => {
@@ -384,7 +384,7 @@ const commands: Command[] = [
 
         if (!Number.isFinite(timeout) || timeout < 0) return fail("--timeout takes seconds", "lth status --wait --timeout 1800");
 
-        return waitStatus(id, { timeout });
+        return waitStatus(id, { timeout }, () => forgeFor(cwd));
       }
 
       return done(board(options.flags.local ? undefined : forgeFor(cwd), id, options.flags.local ? undefined : () => trackerFor(cwd)));

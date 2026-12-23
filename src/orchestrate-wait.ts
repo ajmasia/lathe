@@ -7,8 +7,10 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getValue, readUserConfig } from "./config.ts";
+import type { Forge } from "./contract.ts";
 import { openQueued, taskDecisions } from "./decisions.ts";
 import { git } from "./git.ts";
+import { forgeWarnings, pullWaits, type PullWait } from "./orchestrate-pulls.ts";
 import { act, done, type Result } from "./output.ts";
 import { repoStateDir } from "./paths.ts";
 import { publications, type Publication } from "./publications.ts";
@@ -21,7 +23,7 @@ import { unread, waiting } from "./orchestrate-send.ts";
 /** How long a window session may leave a message unread, its task quiet, before the user hears of it (#210). */
 export const UNREAD_AFTER_MS = 10 * 60_000;
 
-type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled";
+type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled" | PullWait["reason"];
 
 /** Where the user finds a task's session: its tmux window, its background session and log, or neither. */
 interface Where {
@@ -43,6 +45,8 @@ export interface Waiting {
    * session said beside it: those come from its preview in the main checkout, `lth work publish <id> <n>`.
    */
   publication?: Shown;
+  /** With `merged` and `closed`: the pull request. */
+  pr?: PullWait["pr"];
 }
 
 type TaskEvent = { at: string; event: string; [key: string]: unknown };
@@ -94,7 +98,7 @@ function whereOf(dir: string, issue: string): Where {
 
 type Shown = Omit<Publication, "hash" | "preview">;
 
-type Found = { reason: Reason; detail: string; key: string; publication?: Shown };
+type Found = { reason: Reason; detail: string; key: string; publication?: Shown; pr?: PullWait["pr"] };
 
 /** A publication as `lth status --wait` gives it. */
 const shown = (p: Publication): Shown => {
@@ -244,20 +248,28 @@ function writeSeen(repoId: string, seen: Set<string>): void {
   writeFileSync(seenFile(repoId), JSON.stringify({ milestones: true, seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
 }
 
-/** What waits now that was not said before, every open task in order. */
+/** The repo's open tasks, in order. */
 const openTasks = (repoId: string) =>
   listTasks(repoId)
     .filter(({ task }) => task.state !== "done")
     .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }));
 
-function newWaits(repoId: string, seen: Set<string>): (Waiting & { key: string; dir: string })[] {
-  return openTasks(repoId).flatMap(({ dir, task }) =>
-    waitingOf(dir, task)
-      .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
-      .filter((w) => !seen.has(w.key))
-      .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), dir, ...w })),
-  );
-}
+type NewWait = Waiting & { key: string; dir: string };
+
+/** Those of a task's waits not said before, with the task and where its session is. */
+const unsaid = (dir: string, task: TaskState, found: Found[], seen: Set<string>): NewWait[] =>
+  found
+    .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
+    .filter((w) => !seen.has(w.key))
+    .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), dir, ...w }));
+
+/** What waits now that was not said before, every open task in order. */
+const newWaits = (repoId: string, seen: Set<string>): NewWait[] =>
+  openTasks(repoId).flatMap(({ dir, task }) => unsaid(dir, task, waitingOf(dir, task), seen));
+
+/** The pull requests merged or closed that were not said before, when the forge is due to be asked (#212). */
+const newPulls = (repoId: string, seen: Set<string>, forgeOf: () => Forge): NewWait[] =>
+  pullWaits(repoId, openTasks(repoId), forgeOf).flatMap(({ dir, task, ...w }) => unsaid(dir, task, [w], seen));
 
 /** A step of a task the user hears about without being asked anything (#119). */
 export interface Milestone {
@@ -379,12 +391,19 @@ export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 
 /**
  * `lth status --wait [--timeout <s>]`: returns once a task waits for the user with something not said
- * before (built, blocked, an open decision, a preview), and raises a system notification naming each
- * task and its window or session. Nothing new by the timeout: exit 3, to wait again.
+ * before (built, blocked, an open decision, a preview, its pull request merged or closed), and raises a
+ * system notification naming each task and its window or session. Nothing new by the timeout: exit 3, to
+ * wait again. A forge that did not answer is a warning beside either.
  */
-export function waitStatus(repoId: string, opts: { timeout: number }): Result {
+export function waitStatus(repoId: string, opts: { timeout: number }, forgeOf: () => Forge): Result {
   const interval = Number(process.env.LTH_POLL_MS) || 2000;
   const deadline = Date.now() + opts.timeout * 1000;
+
+  const warned = () => {
+    const warnings = forgeWarnings(repoId, openTasks(repoId));
+
+    return warnings.length > 0 ? { warnings } : {};
+  };
 
   for (;;) {
     const { seen, milestones } = readSeen(repoId);
@@ -397,6 +416,9 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
 
     const found = newWaits(repoId, seen);
     const steps = newMilestones(repoId, seen);
+
+    // The forge last, and only when nothing else is new: a slow one never holds up what the task's files say.
+    if (found.length === 0 && steps.length === 0) found.push(...newPulls(repoId, seen, forgeOf));
 
     if (found.length > 0 || steps.length > 0) {
       [...found, ...steps].forEach((w) => seen.add(w.key));
@@ -413,6 +435,7 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
           where: w.where,
           ...(report ? { report: { summary: report.summary, pullRequest: report.pullRequest, decisions: report.decisions } } : {}),
           ...(w.publication ? { publication: w.publication } : {}),
+          ...(w.pr ? { pr: w.pr } : {}),
         };
       });
       const progress: Milestone[] = steps.map((m) => ({
@@ -424,15 +447,15 @@ export function waitStatus(repoId: string, opts: { timeout: number }): Result {
       }));
 
       // Only what waits for the user interrupts them; milestones are for the orchestrating session to sum up.
-      if (waits.length === 0) return done({ waits, progress, notified: false, reason: "nothing waits for the user" });
+      if (waits.length === 0) return done({ waits, progress, notified: false, reason: "nothing waits for the user", ...warned() });
 
       const body = waits.map((w) => `task ${w.issue} (${w.reason}: ${w.detail}) in ${whereText(w.where)}`).join("\n");
       const shown = notify(`lathe: ${waits.length === 1 ? "a task waits" : `${waits.length} tasks wait`} for you`, body);
 
-      return done({ waits, progress, ...shown });
+      return done({ waits, progress, ...shown, ...warned() });
     }
 
-    if (Date.now() + interval > deadline) return act("no task waits for the user yet", "wait again: lth status --wait");
+    if (Date.now() + interval > deadline) return act("no task waits for the user yet", "wait again: lth status --wait", warned());
 
     sleep(interval);
   }
