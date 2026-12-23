@@ -56,6 +56,19 @@ test("an answer a window session leaves unread for 10 minutes, with its task qui
   assert.deepEqual(unreads(o), [], "said once");
 });
 
+test("a newer answer does not put off the report of an older one still unread", (t) => {
+  const { o } = windowed(t);
+
+  age(o, 11);
+  o.send("6", { text: "More." });
+  back(taskFiles(o.dir("6")).events, 11);
+
+  const r = unreads(o);
+
+  assert.equal(r.length, 1, JSON.stringify(o.waits()));
+  assert.match(r[0].detail, /2 message/);
+});
+
 test("a window session is not reported before 10 minutes, while its task logs something new, or while it waits", (t) => {
   const { o } = windowed(t);
 
