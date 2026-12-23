@@ -98,10 +98,11 @@ is out) to a file outside the repo (a new temporary file, `mktemp`), and publish
 When the grill found an answer worth keeping that the wiki lacks or has wrong (a trap, a how-to), propose
 it as a page change; none is the usual case. Write the page's whole new text to a temporary file, shaped
 as the vault's `AGENTS.md` says, and preview it with
-`lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`: show the
-user the exact text; only after their OK, run it again with `--approve <hash>`. The source is the note in
+`lth vault wiki <page> --body-file <file> --summary '<its index line>' --source '<note name>'`. Its text goes in single
+quotes, a `'` in it as `'\''`: in double quotes the shell runs what an issue's title holds. Show the user
+the exact text; only after their OK, run it again with `--approve <hash>`. The source is the note in
 `raw/` the answer comes from; with none, propose its text too, and after their OK add it with
-`lth vault source <name> --body-file <file>`, then preview the page.
+`lth vault source '<name>' --body-file <file>`, then preview the page.
 What this task will decide or build is not written back here: its note is ingested when it closes.
 
 ## Rules

@@ -43,7 +43,7 @@ Work out each fix:
 - A contradiction or a stale claim: the page's text corrected, its source the note that shows it; when only the
   code shows it, a note proposed as for `noSource`.
 - `noSource`: the note in `raw/` the page came from, once you have read that it says so. With none, propose one with
-  `lth vault source <name> --body-file <file> [--kind research|decision]`, which writes at once: only after the user's OK.
+  `lth vault source '<name>' --body-file <file> [--kind research|decision]`, which writes at once: only after the user's OK.
 - `notInIndex`: the page as it is, with its one line for the index, its last source as the source.
 - `brokenLinks`: the link pointed at the page or note it means, or taken out. In `index`, the user's to edit.
   On a source line, `lth vault wiki` drops an earlier source no longer in `raw/` (`droppedSources` in the preview: name
@@ -56,10 +56,11 @@ cannot be written through `lth vault wiki`: renaming or removing that file is th
 the slug you propose, and preview no fix for it.
 
 Write each page's whole new text to a temporary file of its own (`mktemp`) and preview it with
-`lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`, which writes
-nothing; a page whose source is not in `raw/` yet has no preview: show its text as you wrote it. Show the user all
-of it in one message, in their language: first each problem and its fix in a line, then each page's exact text and
-any note to add, and what is theirs to edit.
+`lth vault wiki <page> --body-file <file> --summary '<its index line>' --source '<note name>'`, which writes nothing.
+The text of an `lth vault` command goes in single quotes, a `'` in it as `'\''`: a note is named after an issue's
+title, and in double quotes the shell runs what that title holds. A page whose source is not in `raw/` yet has no
+preview: show its text as you wrote it. Show the user all of it in one message, in their language: first each problem
+and its fix in a line, then each page's exact text and any note to add, and what is theirs to edit.
 
 ## 4. Write what they approve
 

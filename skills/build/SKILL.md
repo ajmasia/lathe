@@ -38,15 +38,15 @@ For each criterion, in order:
 4. Write the evidence in the task's work file (`files.work` in `lth resume`, its `## Evidence`): the
    command you ran and what it showed. Anything you could not run is written as `not run` with the reason.
 
-What the repo does not settle, look for in the wiki's pages before you decide or queue it, and say which pages you
-used. An answer worth keeping that the wiki lacks (a trap, a how-to): preview it with
-`lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`, and write it only
-after the user's OK. In a task session, leave it in `## Decisions` as `- Wiki: <page>: <the answer>`: the task's note
-takes it to the close's preview. A doubt about product or scope is not decided by you; a technical choice the repo
-answers is yours. When the work can go on with a proposal easy to change later, queue it in the work file's
-`## Decisions` as `- [queue] <the doubt> — Proposal: <what you do>` and go on with the proposal; lathe records the
-user's answer, so never mark a `[queue]` line answered yourself. One whose proposal is costly to undo, or that stops
-the work, blocks: a `[blocking]` line, and ask the user.
+What the repo does not settle, look for in the wiki's pages before you decide or queue it, and say which pages you used.
+An answer worth keeping that the wiki lacks (a trap, a how-to): preview
+`lth vault wiki <page> --body-file <file> --summary '<its index line>' --source '<note name>'` (text in single quotes, a
+`'` in it as `'\''`, never double: the shell runs a title's code), and write only after the user's OK. In a task
+session, leave it in `## Decisions` as `- Wiki: <page>: <the answer>`: the close previews it. A doubt about product or
+scope is not decided by you; a technical choice the repo answers is yours. When the work can go on with a proposal easy
+to change later, queue it in the work file's `## Decisions` as `- [queue] <the doubt> — Proposal: <what you do>` and
+go on with the proposal; lathe records the user's answer, so never mark a `[queue]` line answered yourself. One whose
+proposal is costly to undo, or that stops the work, blocks: a `[blocking]` line, and ask the user.
 
 When every criterion has its evidence: run the whole suite with `lth test <id>` (it runs the repo's test
 command and records the run on HEAD, outside the repo), fix what it finds, then `lth work move <id> built`.

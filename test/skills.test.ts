@@ -281,13 +281,34 @@ test("the grill and build skills answer from the wiki's pages first, name them, 
   for (const text of [grill, build]) {
     assert.match(text, /say which pages you used/);
     assert.match(text, /worth keeping/);
-    assert.match(text, /`lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`/);
+    assert.match(text, /`lth vault wiki <page> --body-file <file> --summary '<its index line>' --source '<note name>'`/);
     assert.match(text, /only after the(ir| user's) OK/);
   }
 
   // A task session has no user to approve it: the task's note carries it to the close's ingest.
   assert.match(build, /In a task session, .*`## Decisions` as `- Wiki: <page>: <the answer>`/);
   assert.match(read("deliver"), /`- Wiki:` lines in its Decisions/);
+});
+
+test("no lth vault command of a skill leaves an issue title's text where the shell would run it: single quotes, its own escaped", () => {
+  const named = readdirSync(skills).flatMap((name) => {
+    const text = readFileSync(join(skills, name, "SKILL.md"), "utf8");
+    const commands = [...text.matchAll(/`(lth vault (?:wiki|source) [^`]*--body-file[^`]*)`/g)].map((m) => m[1]!);
+
+    for (const command of commands) {
+      assert.doesNotMatch(command, /"/, `${name}: ${command}`);
+
+      // Every free text a command takes: the note's name, the index line, a source's name.
+      for (const free of command.match(/.?<(?:note name|its index line|name)>.?/g) ?? [])
+        assert.match(free, /^'.*'$/, `${name}: ${command}`);
+    }
+
+    if (commands.length > 0) assert.ok(text.includes("`'\\''`"), `${name} says how a quote in the text is escaped`);
+
+    return commands.length > 0 ? [name] : [];
+  });
+
+  assert.deepEqual(named.sort(), ["build", "deliver", "grill", "lint"]);
 });
 
 test("the lint skill reads the pages lth vault lint flags for contradictions and stale claims, and writes nothing without the user's OK", () => {
