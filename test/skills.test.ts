@@ -613,3 +613,27 @@ test("no hint of lathe's asks to show the user a hash (ADR 0025)", () => {
     assert.doesNotMatch(text, /approve the hash/i, file);
   }
 });
+
+test("a merged wait starts the after-the-merge steps in the orchestrate and deliver skills, and a closed one closes nothing (#212)", () => {
+  const read = (name: string) => readFileSync(join(skills, name, "SKILL.md"), "utf8");
+
+  for (const name of ["orchestrate", "deliver"]) {
+    const text = read(name);
+    const after = text.slice(text.indexOf("After the merge"), text.indexOf("## Rules")).replace(/\s+/g, " ");
+    const steps = ["`merged` wait", "closing summary", "`lth work close <id>", "base up to date", "`lth install`", "`lth work done <id>`"];
+    const at = steps.map((s) => after.indexOf(s));
+
+    assert.ok(
+      at.every((i) => i >= 0),
+      `${name}: ${steps.filter((_, i) => at[i]! < 0).join(", ")} missing`,
+    );
+    assert.ok(at.indexOf(Math.min(...at)) === 0, `${name} starts from the merged wait`);
+    assert.ok(at.at(-1)! > at[2]! && at[4]! > at[3]!, `${name}: close first, the base before the install, done last`);
+  }
+
+  const orchestrate = read("orchestrate").replace(/\s+/g, " ");
+
+  assert.match(orchestrate, /- `merged`: [^-]*section 5/);
+  assert.match(orchestrate, /- `closed`: [^-]*without a merge[^-]*never close the task/);
+  assert.match(orchestrate, /`warnings`[^.]*forge did not answer/);
+});
