@@ -32,10 +32,13 @@ import {
   exclusionOf,
   FOR_THE_USER,
   forUser,
+  hasPlace,
+  nowhereRepeat,
   OPEN,
   otherLensRepeat,
   type Raised,
   raisedAgain,
+  REFUTED,
   againstOther,
   sameCode,
   settled,
@@ -426,9 +429,11 @@ export function reviewTask(
     return all.filter((f, i) => all.findIndex((g) => g.id === f.id) === i);
   });
   // Of those, what is settled: a repeat of one, with no new scenario, is dropped here too (C2-1).
-  const othersSettled = others
-    .map((f) => (forUser(f) && answered.has(f.id) ? { ...f, status: `${ANSWERED}: by the user, on the pull request's preview` } : f))
-    .filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
+  // The other lens's findings as they stand now: one the user answered is settled (C1-1).
+  const othersNow = others.map((f) =>
+    forUser(f) && answered.has(f.id) ? { ...f, status: `${ANSWERED}: by the user, on the pull request's preview` } : f,
+  );
+  const othersSettled = othersNow.filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
   // The blockers the user chose to deliver, and lth's repeats of them, as the round starts: a repeat is marked against them first.
   const deliveredBefore = deliveredInTask(dir, earlier);
   // What the reviewer and each blocker's verifier both read (#176).
@@ -464,6 +469,10 @@ export function reviewTask(
       declined: [...earlier, ...others]
         .filter((f) => f.status?.startsWith("declined"))
         .map(({ id, title, scenario, status }) => ({ id, title, scenario, why: status!.slice("declined: ".length) })),
+      // What a verifier proved false (#187).
+      refuted: [...earlier, ...others]
+        .filter((f) => f.status?.startsWith(REFUTED))
+        .map(({ id, title, scenario, status }) => ({ id, title, scenario, why: status!.slice(`${REFUTED}: `.length) })),
     },
     earlier: earlier.map(({ id, title, quote, scenario, status, class: c }) => ({
       id,
@@ -555,16 +564,15 @@ export function reviewTask(
 
     // A blocker with no place in the code, or no scenario, is a question for the user, never a fix (#176).
     if (item.kind !== "decision" && item.kind !== "question" && severityOf(item.severity) === "blocker") {
-      const at = item.quote as { path?: unknown; line?: unknown } | null | undefined;
+      if (!hasPlace(item.quote)) {
+        // One raised before: carried while open, back after an answer only with a new scenario (#187).
+        const before = nowhereRepeat({ title, scenario: String(item.scenario ?? "") }, [...earlier, ...othersNow]);
 
-      if (
-        typeof at !== "object" ||
-        at === null ||
-        typeof at.path !== "string" ||
-        at.path.trim() === "" ||
-        !Number.isInteger(Number(at.line)) ||
-        Number(at.line) < 1
-      ) {
+        if (before) {
+          dropped.push({ title, why: `already raised as ${before.id}: carried` });
+          continue;
+        }
+
         findings.push({
           id: `${lens[0]!.toUpperCase()}${seq}-${findings.length + 1}`,
           title,
@@ -674,6 +682,8 @@ export function reviewTask(
     else {
       findings.splice(findings.indexOf(f), 1);
       refuted.push({ ...f, why: v.why });
+      // Kept, with its reason, from round to round: the preview and later reviewers see it (#187).
+      earlier.push({ ...f, status: `${REFUTED}: ${v.why}` });
     }
   }
 

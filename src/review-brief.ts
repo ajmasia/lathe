@@ -55,8 +55,8 @@ ${numbered(EXCLUSIONS)}
 `
     : ""
 }You get a JSON object: the task's criteria and the agreement with the user (what was decided: do not
-reopen it), in "decided" the decisions the user answered and the findings the author declined (do not
-raise them again without new evidence: a new scenario, naming it in "repeats"), the diff of the change,
+reopen it), in "decided" the decisions the user answered, the findings the author declined and those a
+verifier proved false, each with why (do not raise them again without new evidence: a new scenario, naming it in "repeats"), the diff of the change,
 the findings of earlier rounds with what became of each, and in "raised" the decisions already raised
 for the task by either lens, waiting for the user's answer: do not raise them again; if one is what you
 would raise, name it in "repeats" and it is carried. You may read files; you run nothing and change
