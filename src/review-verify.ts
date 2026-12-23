@@ -60,10 +60,12 @@ export function addedLines(checkout: string, from: string): Map<string, Set<numb
 
 /**
  * The lines the change deletes, by file as it was where the change starts, each with its text and its line there
- * (#188). Undefined when git cannot say: then no quote of a deleted line can be checked, and none is kept.
+ * (#188); from `since` when the reviewer was shown only what changed since then (past the third round, C1-1), so
+ * a quote is checked against the diff it was read from. Undefined when git cannot say: then no quote of a deleted
+ * line can be checked, and none is kept.
  */
-export function deletedLines(checkout: string, from: string): Map<string, Map<number, string>> | undefined {
-  const point = git(checkout, "merge-base", "HEAD", from);
+export function deletedLines(checkout: string, from: string, since?: string): Map<string, Map<number, string>> | undefined {
+  const point = since !== undefined ? { ok: true, out: since } : git(checkout, "merge-base", "HEAD", from);
   const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none", "--no-prefix", "--no-renames"];
   const diff = point.ok ? git(checkout, "-c", "core.quotePath=false", "diff", ...plain, "-U0", `${point.out}..HEAD`) : point;
 

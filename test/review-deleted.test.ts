@@ -68,3 +68,29 @@ test("a finding quoting a deleted line that the diff does not show is dropped as
     ],
   );
 });
+
+test("past the third round, a deleted line is checked against the fix's diff the reviewer was shown (C1-1, S1-1)", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.judge();
+  // The branch itself adds the guard: the whole change's diff never deletes it, only the later fix's does.
+  c.commit("guard.ts", "export function open(user) {\n  check(user);\n  return read();\n}\n", "feat(forge): a guard");
+
+  for (let n = 1; n <= 3; n++) {
+    c.review("code");
+    c.commit(`n${n}.txt`, `${n}\n`, `fix(forge): n${n}`);
+  }
+
+  c.commit("guard.ts", "export function open(user) {\n  return read();\n}\n", "refactor(forge): simpler open");
+  c.review("code", [finding({ line: 2, text: "check(user);" })]);
+
+  const sealed = c.sealed("review-code.json");
+
+  assert.equal(sealed.round, 4);
+  assert.deepEqual(
+    sealed.findings.map((f: { title: string }) => f.title),
+    ["open no longer checks the user"],
+    JSON.stringify(sealed.dropped),
+  );
+});

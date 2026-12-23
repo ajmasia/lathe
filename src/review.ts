@@ -436,11 +436,12 @@ export function reviewTask(
   const othersSettled = othersNow.filter((f): f is Finding & { status: string } => typeof f.status === "string" && settled(f.status));
   // The blockers the user chose to deliver, and lth's repeats of them, as the round starts: a repeat is marked against them first.
   const deliveredBefore = deliveredInTask(dir, earlier);
-  // What the reviewer and each blocker's verifier both read (#176).
+  // What the reviewer and each blocker's verifier both read (#176); a deleted line is checked against the same diff.
+  const fix = since && fixDiff(checkout, since);
   const shared = {
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
     agreement: spec.agreement,
-    diff: (since && fixDiff(checkout, since)) || diffOf(checkout, task.base, from.commit),
+    diff: fix || diffOf(checkout, task.base, from.commit),
   };
 
   // An empty diff is nothing to review: the reviewer would pass a change it never saw (#180).
@@ -551,7 +552,7 @@ export function reviewTask(
   const bySeverity = (i: Record<string, unknown>) => ({ blocker: 0, "should-fix": 1, nit: 2 })[severityOf(i.severity)];
 
   // The lines the change adds, and what the other lens holds open, for each finding below (#176).
-  const [added, deleted] = [addedLines(checkout, from.commit), deletedLines(checkout, from.commit)];
+  const [added, deleted] = [addedLines(checkout, from.commit), deletedLines(checkout, from.commit, fix ? since : undefined)];
   // Only the other lens's review of this commit: one of another commit may be stale (S1-3).
   const otherOpen = LENSES.filter((l) => l !== lens).flatMap((l) => {
     const r = readReview(dir, l);
