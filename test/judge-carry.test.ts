@@ -220,3 +220,67 @@ test("after a clean rebase onto a base that changed another part of a file the t
 
   assert.equal(gate(c).problem, undefined);
 });
+
+/** The task's branch, with main given `base` first: the files main holds when the task starts from it. */
+function startingFrom(t: Parameters<typeof cycle>[0], base: Record<string, string>) {
+  const c = judged(t);
+  const branch = git(c.repo, c.env, "rev-parse", "--abbrev-ref", "HEAD").trim();
+
+  git(c.repo, c.env, "checkout", "-q", "main");
+
+  for (const [path, text] of Object.entries(base)) c.commit(path, text, `feat(forge): ${path}`);
+
+  git(c.repo, c.env, "checkout", "-q", branch);
+  git(c.repo, c.env, "rebase", "-q", "main");
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "main");
+
+  return { ...c, branch, id: () => changeId(c.repo, "main", c.head()) };
+}
+
+const block = ["section {", "  one", "  two", "  three", "}", "", "# end"];
+
+test("a commit that moves one of the task's lines to another place with the same context needs the judge again (#184)", (t) => {
+  const lines = [...block, "a()", "b()", "c()", "d()", "e()", ...block];
+  const c = startingFrom(t, { "cfg.txt": lines.join("\n") + "\n" });
+  const at = (n: number) => [...lines.slice(0, n), "  restrict", ...lines.slice(n)].join("\n") + "\n";
+
+  c.commit("cfg.txt", at(4), "feat(forge): restrict the first section");
+
+  const first = c.id();
+
+  c.commit("cfg.txt", at(16), "fix(forge): restrict the second section");
+
+  assert.notEqual(first, undefined);
+  assert.notEqual(c.id(), first);
+});
+
+test("a clean rebase onto a base that changed the line git names after @@ keeps the verdict (#184)", (t) => {
+  const body = Array.from({ length: 12 }, (_, n) => `  step${n}();`);
+  const c = startingFrom(t, { "f.js": ["function f(a) {", ...body, "}"].join("\n") + "\n" });
+
+  c.commit("f.js", ["function f(a) {", ...body.slice(0, 8), "  check();", ...body.slice(8), "}"].join("\n") + "\n", "feat(forge): check");
+
+  const before = c.id();
+
+  git(c.repo, c.env, "checkout", "-q", "main");
+  c.commit("f.js", ["function f(b) {", ...body, "}"].join("\n") + "\n", "refactor(forge): rename the argument");
+  git(c.repo, c.env, "checkout", "-q", c.branch);
+  git(c.repo, c.env, "rebase", "-q", "main");
+  git(c.repo, c.env, "update-ref", "refs/remotes/origin/main", "main");
+
+  assert.notEqual(before, undefined);
+  assert.equal(c.id(), before);
+});
+
+test("a change to the text after a bare carriage return on a line the task adds needs the judge again (#184)", (t) => {
+  const c = startingFrom(t, {});
+
+  c.commit("cr.txt", "x\rindex 0123abc..4567def first\n", "feat(forge): cr");
+
+  const first = c.id();
+
+  c.commit("cr.txt", "x\rindex 0123abc..4567def second\n", "fix(forge): cr");
+
+  assert.notEqual(first, undefined);
+  assert.notEqual(c.id(), first);
+});

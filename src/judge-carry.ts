@@ -91,12 +91,21 @@ export function changeId(checkout: string, base: string, commit: string): string
 
   if (diff === undefined || diff.length === 0) return undefined;
 
-  // Byte for byte (latin1 maps each byte to one character), each hunk's line numbers taken away, and the blob ids
-  // too, which change when the base changed another part of the file (C3-1), as git patch-id does.
+  // Byte for byte (latin1 maps each byte to one character), split on \n alone so a bare carriage return hides
+  // nothing (#184). The blob ids go, which change when the base changed another part of the file (C3-1); of each
+  // hunk's header only the line it starts at where the change starts stays: a line moved elsewhere is a change, and
+  // the function text git prints after it, which the base may change, is not (#184).
   const text = diff
     .toString("latin1")
-    .replace(/^index [0-9a-f]+\.\.[0-9a-f]+.*$/gm, "index")
-    .replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm, "@@");
+    .split("\n")
+    .map((line) => {
+      if (/^index [0-9a-f]+\.\.[0-9a-f]+/.test(line)) return "index";
+
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(line);
+
+      return hunk ? `@@ -${hunk[1]}` : line;
+    })
+    .join("\n");
 
   return createHash("sha256").update(text, "latin1").digest("hex");
 }
