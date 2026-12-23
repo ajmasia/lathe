@@ -3,6 +3,7 @@ import {
   checkIssue,
   checkRelations,
   checkPullRequest,
+  checkPullRequestText,
   checkRuns,
   type Capabilities,
   type Forge,
@@ -328,6 +329,32 @@ export function toolTracker(
         return checkPullRequest(answer);
       } catch (e) {
         throw outside(e instanceof Error ? e.message : String(e));
+      }
+    },
+
+    /** From `pr.view` too, whose title and body an adapter may leave out. */
+    pullRequestText(head) {
+      const answer = call("pr.view", { head });
+
+      try {
+        return checkPullRequestText(answer);
+      } catch (e) {
+        throw outside(e instanceof Error ? e.message : String(e));
+      }
+    },
+
+    /** An adapter that does not know the operation answers its own error: the hint says what it lacks. */
+    editPullRequest(number, { title, body }) {
+      try {
+        call("pr.edit", { number, title, body });
+      } catch (e) {
+        if (!(e instanceof LthError)) throw e;
+
+        throw new LthError(
+          e.message,
+          `look at the pull request before running it again; ${command} needs the pr.edit operation to change one`,
+          e.code,
+        );
       }
     },
 

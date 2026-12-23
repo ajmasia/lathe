@@ -326,6 +326,9 @@ if (pullsMatch) {
   out([
     list.map((p) => ({
       number: p.number,
+      title: p.title,
+      // GitHub gives null for an empty description.
+      body: p.body || null,
       html_url: `https://${state.host}/${pullsMatch[1]}/pull/${p.number}`,
       state: p.state,
       merged_at: p.merged ? "2026-12-14T00:00:00Z" : null,
@@ -360,13 +363,13 @@ if (
 ) {
   const [, owner, name, , number] = rest[2]!.split("/");
   const pr = state.pulls?.[`${owner}/${name}`]?.find((p) => p.number === Number(number));
-  const { base } = JSON.parse(readFileSync(0, "utf8")) as { base: string };
+  const change = JSON.parse(readFileSync(0, "utf8")) as { base?: string; title?: string; body?: string };
 
   if (!pr || pr.state !== "open") die(1, "gh: Not Found (HTTP 404)");
 
-  pr.base = base;
+  Object.assign(pr, change);
   save();
-  out({ number: pr.number, base: { ref: base } });
+  out({ number: pr.number, base: { ref: pr.base } });
 }
 
 const assignable = (repo: string) => state.assignable?.[repo] ?? [state.login, "someone-else"];

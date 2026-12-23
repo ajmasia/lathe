@@ -22,6 +22,7 @@ import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { closeTask } from "./deliver-close.ts";
 import { createPr } from "./deliver-pr.ts";
+import { editPr } from "./deliver-edit.ts";
 import { prChecks } from "./deliver-ci.ts";
 import { pushTask } from "./deliver-push.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
@@ -505,9 +506,9 @@ const commands: Command[] = [
   {
     name: "pr",
     usage:
-      "lth pr create [<issue>] --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]",
+      "lth pr create [<issue>] --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr edit [<issue>] [--title <t>] [--body-file <f>] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]",
     summary:
-      "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; or its CI, typed (green, failing, pending, missing, none), a failure with where its base stands and its likely cause; --rerun starts a failure's failed jobs again, once per commit",
+      "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; edit changes the open one's title or description the same way; or its CI, typed (green, failing, pending, missing, none), a failure with where its base stands and its likely cause; --rerun starts a failure's failed jobs again, once per commit",
     values: ["title", "body-file", "approve", "timeout", "missing-after"],
     flags: ["draft", "wait", "rerun"],
     positional: 2,
@@ -535,6 +536,20 @@ const commands: Command[] = [
         return createPr(forgeFor(cwd), trackerFor(cwd), opts, cwd, process.env.HOME || homedir(), subagent(adapterFor()));
       }
 
+      if (action === "edit") {
+        refuseInTaskSession(cwd, "lth pr edit");
+
+        const opts = {
+          title: options.values.title,
+          file: options.values["body-file"],
+          approve: options.values.approve,
+          attribution: adapterFor().attribution,
+          issue,
+        };
+
+        return editPr(forgeFor(cwd), trackerFor(cwd), opts, cwd, process.env.HOME || homedir(), subagent(adapterFor()));
+      }
+
       if (action === "checks") {
         const timeout = Number(options.values.timeout ?? 1800);
 
@@ -554,7 +569,10 @@ const commands: Command[] = [
         });
       }
 
-      return fail("wrong arguments for pr", "lth pr create --title <t> --body-file <f> | lth pr checks [<issue>] [--wait]");
+      return fail(
+        "wrong arguments for pr",
+        "lth pr create --title <t> --body-file <f> | lth pr edit [<issue>] [--title <t>] [--body-file <f>] | lth pr checks [<issue>] [--wait]",
+      );
     },
   },
   {

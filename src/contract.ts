@@ -141,6 +141,11 @@ export interface Forge {
   /** The newest pull request from `head`, open or not, or undefined when there is none. */
   pullRequest(head: string): PullRequest | undefined;
   /**
+   * The title and description that pull request has now, or undefined when the forge does not give them. Apart
+   * from `pullRequest`, whose answer lathe prints: others can write in a description.
+   */
+  pullRequestText(head: string): { title: string; body: string } | undefined;
+  /**
    * Opens a pull request exactly as given, assigned to `assignee`; lathe calls it only after the scanner
    * and the preview. `assigned` is false when the pull request opened but could not be assigned.
    */
@@ -149,6 +154,8 @@ export interface Forge {
     url: string;
     assigned: boolean;
   };
+  /** Changes an open pull request's title and description exactly as given; lathe calls it only after the scanner and the preview. */
+  editPullRequest(number: string, text: { title: string; body: string }): void;
   /** Every check reported on a commit. */
   checks(sha: string): CheckRun[];
   /** The checks the base branch requires, or undefined when the forge does not say (no protection, or no right to read it). */
@@ -190,6 +197,7 @@ export type Operation =
   | "repo.labels"
   | "pr.view"
   | "pr.create"
+  | "pr.edit"
   | "pr.checks"
   | "pr.required"
   | "pr.compare"
@@ -278,6 +286,20 @@ export function checkPullRequest(value: unknown): PullRequest {
     base: o.base as string,
     headSha: o.headSha as string,
   };
+}
+
+/**
+ * The title and description in an adapter's answer to `pr.view`: undefined when it gives neither or only one,
+ * which an adapter may leave out; throws on one that is not text.
+ */
+export function checkPullRequestText(value: unknown): { title: string; body: string } | undefined {
+  const { title, body } = (value ?? {}) as { title?: unknown; body?: unknown };
+
+  for (const [key, v] of Object.entries({ title, body })) {
+    if (v !== undefined && !isString(v)) throw new Error(`pullRequest.${key} is not text`);
+  }
+
+  return isString(title) && isString(body) ? { title, body } : undefined;
 }
 
 const CHECK_STATES = ["success", "failure", "pending", "skipped"];

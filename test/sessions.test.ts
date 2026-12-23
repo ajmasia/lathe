@@ -87,6 +87,7 @@ test("each publishing command refuses from a task's worktree, saying to run it f
     ["work", "push"],
     ["work", "close", "6"],
     ["pr", "create", "--title", "feat(x): y", "--body-file", body],
+    ["pr", "edit", "6", "--title", "feat(x): y"],
     // Without --approve, these two leave the publication pending for the orchestrating session (#119).
     ["comment", "6", "--body-file", body, "--approve", "0".repeat(64)],
     ["issue", "create", "--title", "x", "--body-file", body, "--approve", "0".repeat(64)],

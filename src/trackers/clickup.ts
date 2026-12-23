@@ -594,7 +594,9 @@ export function clickupTracker({
     },
 
     pullRequest: notForge,
+    pullRequestText: notForge,
     createPullRequest: notForge,
+    editPullRequest: notForge,
     checks: notForge,
     requiredChecks: notForge,
     compare: notForge,

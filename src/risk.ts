@@ -77,16 +77,21 @@ export function heldTier2(task: { tier2?: string[] }, cwd: string): { globs: str
  * branch the task started from. A rename counts as both its names, so moving a file out of a sensitive path shows.
  */
 export function changedFiles(cwd: string, ...bases: string[]): string[] {
+  return changedFilesAt(cwd, "HEAD", ...bases);
+}
+
+/** The same for the change `head` carries, whatever is checked out here. */
+export function changedFilesAt(cwd: string, head: string, ...bases: string[]): string[] {
   const from = bases.flatMap((b) => [`origin/${b}`, b]).find((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
 
   if (!from) throw new LthError(`the base ${bases[0]} is not here`, "fetch it, then preview again");
 
-  return changedFilesFrom(cwd, from);
+  return changedFilesFrom(cwd, from, head);
 }
 
-/** The files the branch changes since where it left `from`, taken as given: a commit's full id, which no ref stands in for. */
-export function changedFilesFrom(cwd: string, from: string): string[] {
-  const point = git(cwd, "merge-base", "HEAD", from);
+/** The files the branch (or `head`) changes since where it left `from`, taken as given: a commit's full id, which no ref stands in for. */
+export function changedFilesFrom(cwd: string, from: string, head = "HEAD"): string[] {
+  const point = git(cwd, "merge-base", head, from);
 
   // No common commit (a shallow clone, unrelated histories): the list would be empty and say nothing.
   if (!point.ok || point.out === "")
@@ -94,7 +99,7 @@ export function changedFilesFrom(cwd: string, from: string): string[] {
 
   // -z: names as they are, quotes and backslashes included, not C-quoted.
   // A submodule bump too, whatever the checkout's settings say (C15-1).
-  return gitRaw(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", `${point.out}..HEAD`)
+  return gitRaw(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", `${point.out}..${head}`)
     .out.split("\0")
     .filter(Boolean);
 }
@@ -161,8 +166,8 @@ export function riskText(risk: Risk): string {
   return [`**Tier ${risk.tier}**: ${risk.why.length > 500 ? risk.why.slice(0, 499) + "…" : risk.why}.`, "", ...lines].join("\n");
 }
 
-/** Each line's kind: a heading outside any fenced code block, or anything else. */
-function headingsOf(lines: string[]): boolean[] {
+/** Whether each line is outside any fenced code block, the fences themselves left out. */
+function outsideFences(lines: string[]): boolean[] {
   let fence: string | undefined;
 
   return lines.map((l) => {
@@ -180,26 +185,58 @@ function headingsOf(lines: string[]): boolean[] {
       return false;
     }
 
-    return /^#{1,2}\s/.test(l);
+    return true;
   });
 }
 
-/** The body with lth's Risk part: under the author's own Risk section when there is one, else as a new section at the end. */
+/** The first line `riskText` writes, and its list's lines. */
+const TIER_LINE = /^\*\*Tier [0-2]\*\*: (?:sensitive paths \(risk\.tier2\): .+|documentation only|code changes)\.$/;
+const AREA_LINE = /^- (?:`.+`: `.+|\d+ more areas, \d+ files)$/;
+
+/** A Risk section's lines without what `riskText` wrote there before; the author's own stay. */
+function withoutRiskText(lines: string[], outside: boolean[]): string[] {
+  const kept: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    if (!outside[i] || !TIER_LINE.test(lines[i]!)) {
+      kept.push(lines[i]!);
+      continue;
+    }
+
+    let next = i + 1;
+
+    while (lines[next] === "") next++;
+
+    while (AREA_LINE.test(lines[next] ?? "")) next++;
+
+    while (lines[next] === "") next++;
+
+    i = next - 1;
+  }
+
+  return kept;
+}
+
+/**
+ * The body with lth's Risk part: under the author's own Risk section when there is one, else as a new section at
+ * the end. A part lth wrote there before is replaced, so a description read back from the forge takes the new one.
+ */
 export function withRisk(body: string, text: string): string {
-  const lines = body.replace(/\s+$/, "").split("\n");
+  // A forge's web editor saves CRLF line ends.
+  const lines = body.replace(/\r\n/g, "\n").replace(/\s+$/, "").split("\n");
   // Headings count only outside fenced code blocks: a sample there is not the author's section.
-  const heading = headingsOf(lines);
+  const outside = outsideFences(lines);
+  const heading = lines.map((l, i) => outside[i]! && /^#{1,2}\s/.test(l));
   const at = lines.findIndex((l, i) => heading[i] && /^##\s+risk\s*$/i.test(l.trim()));
 
-  if (at < 0) return `${lines.join("\n")}\n\n## Risk\n\n${text}\n`;
+  if (at < 0) return `${lines.join("\n")}\n\n## Risk\n\n${text}\n`.replace(/^\n+/, "");
 
   // The author's section runs to the next heading of the same level or above.
   let end = heading.findIndex((h, i) => i > at && h);
 
   if (end < 0) end = lines.length;
 
-  const mine = lines
-    .slice(at + 1, end)
+  const mine = withoutRiskText(lines.slice(at + 1, end), outside.slice(at + 1, end))
     .join("\n")
     .replace(/\s+$/, "");
 
