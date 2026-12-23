@@ -102,6 +102,22 @@ test("an answer left for a task whose window is gone is reported at once, with l
   assert.match(r[0].detail, /lth work open 6/);
 });
 
+test("a tmux that does not answer is not taken as a window gone: the answer waits its 10 quiet minutes", (t) => {
+  const { o } = windowed(t);
+
+  process.env.FAKE_TMUX_FAIL = "1";
+  t.after(() => delete process.env.FAKE_TMUX_FAIL);
+  assert.deepEqual(unreads(o), [], "not said at once");
+
+  age(o, 11);
+
+  const r = unreads(o);
+
+  assert.equal(r.length, 1, JSON.stringify(o.waits()));
+  assert.doesNotMatch(r[0].detail, /gone/);
+  assert.match(r[0].detail, /tmux did not answer/);
+});
+
 test("an answer read through lth resume or lth work wait is no longer reported", (t) => {
   const { o } = windowed(t);
 

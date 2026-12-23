@@ -15,7 +15,7 @@ import { publications, type Publication } from "./publications.ts";
 import { LENSES, readReview } from "./review.ts";
 import { readReport } from "./sessions.ts";
 import { taskFiles, type TaskState } from "./task.ts";
-import { alive, listTasks, taskWindows } from "./worktree.ts";
+import { alive, listTasks, windowsOf } from "./worktree.ts";
 import { unread, waiting } from "./orchestrate-send.ts";
 
 /** How long a window session may leave a message unread, its task quiet, before the user hears of it (#210). */
@@ -158,8 +158,10 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
   const quiet = (at: string | undefined) => !at || Date.parse(at) <= Date.now() - UNREAD_AFTER_MS;
   const windowed = opened?.launcher === "tmux" && pending.length > 0 && !waiting(dir);
 
-  // A window session that does not read: its window gone, or open with no wait and its task quiet a while (#210).
-  if (windowed && !(task.worktree && taskWindows(task.issue, task.worktree).length > 0))
+  // A window session that does not read: its window gone, or open (or tmux silent) with no wait and its task quiet a while (#210).
+  const windows = windowed && task.worktree ? windowsOf(task.issue, task.worktree) : [];
+
+  if (windowed && windows?.length === 0)
     found.push({
       reason: "unread",
       detail: `its window lth-${task.issue} is gone with ${pending.length} message(s) unread: lth work open ${task.issue}`,
@@ -168,7 +170,7 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
   else if (windowed && quiet(pending[0]!.at) && quiet(events.at(-1)?.at))
     found.push({
       reason: "unread",
-      detail: `its window lth-${task.issue} is open and has left ${pending.length} message(s) unread for ${UNREAD_AFTER_MS / 60_000} minutes, with nothing new in its task`,
+      detail: `its window lth-${task.issue} ${windows ? "is open and" : "(tmux did not answer)"} has left ${pending.length} message(s) unread for ${UNREAD_AFTER_MS / 60_000} minutes, with nothing new in its task`,
       // Keyed by the newest message overdue: a later one is said once it is overdue too.
       key: `unread:${pending.filter((m) => quiet(m.at)).at(-1)!.n}:window`,
     });
