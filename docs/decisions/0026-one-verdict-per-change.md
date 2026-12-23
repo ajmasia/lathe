@@ -1,6 +1,6 @@
 # 0026. One verdict per change: the judge's holds while the task's change is the same
 
-- Status: accepted · 2026-12-22 · amends ADR 0012 and ADR 0021
+- Status: accepted · 2026-12-22 · amends ADR 0012 and ADR 0021 · its hash amended by #184 (2026-12-23)
 
 ## Context
 ADR 0012 seals the verdict with the `HEAD` it judged, and any new commit makes it stale. A clean rebase onto a base
@@ -10,11 +10,13 @@ verdict on the commit delivered, judging the task's own patches against its base
 
 ## Decision
 - **A verdict holds on a later commit** when the task's own change outside test files is the same as the one judged,
-  and lathe recorded a green run of the whole suite on that commit (ADR 0021). The change is measured as a patch id, as
-  `git patch-id` does: a hash of the diff's bytes as they are, whitespace and encodings kept, without its line
-  numbers, from where the task leaves the forge's copy of its base (the local branch only when there is none) to the
-  commit, submodules shown whatever the user's config says. So a clean rebase keeps it; a change of context around
-  the task's lines, or commits only the local base holds, do not.
+  and lathe recorded a green run of the whole suite on that commit (ADR 0021). The change is measured as a hash of
+  the diff's bytes as they are, whitespace and encodings kept, its lines split on `\n` alone, from where the task
+  leaves the forge's copy of its base (the local branch only when there is none) to the commit, submodules shown
+  whatever the user's config says. Of each hunk's header it keeps only the line the hunk starts at in the base (#184): a line moved to another
+  place with the same context is a change, and the function text git prints after the header is not. So a clean
+  rebase keeps it unless its base added or removed lines above the task's changes in the same file, which needs the
+  judge again; a change of context around the task's lines, or commits only the local base holds, do not keep it.
 - **Test files** are those under a `test`, `tests`, `__tests__` or `spec` folder, or named as a test (`*.test.*`,
   `*.spec.*`, `*_test.*`, `*_spec.*`, `test_*.py`).
 - `lth pr create` and a task session's report take such a verdict; `lth judge` answers with it at once, as `carried`,
