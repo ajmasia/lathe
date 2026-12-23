@@ -1,0 +1,98 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { inboxFile, waitingDir } from "../src/orchestrate-send.ts";
+import { appendEvent, taskFiles } from "../src/task.ts";
+import { resumeTask } from "../src/work.ts";
+import { call } from "./harness.ts";
+import { orchestrator } from "./harness-orchestrate.ts";
+
+type O = ReturnType<typeof orchestrator>;
+
+/** Task 6 opened in a tmux window that is open (in the fake tmux), with one answer sent to it and left unread. */
+function windowed(t: Parameters<typeof orchestrator>[0]) {
+  const o = orchestrator(t);
+  const windows = join(o.home, "windows.txt");
+
+  process.env.FAKE_TMUX_WINDOWS = windows;
+  t.after(() => delete process.env.FAKE_TMUX_WINDOWS);
+  o.start("6");
+  o.open("6", "tmux");
+  writeFileSync(windows, `@1\tlth-6\t${o.wt("6")}\n`);
+  assert.equal(o.send("6", { text: "Ship it." }).data.delivered, false);
+
+  return { o, windows };
+}
+
+/** Moves every time in a jsonl file `minutes` back. */
+function back(file: string, minutes: number): void {
+  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const at = (s: string) => new Date(Date.parse(s) - minutes * 60_000).toISOString();
+
+  writeFileSync(file, lines.map((l) => JSON.stringify({ ...JSON.parse(l), at: at(JSON.parse(l).at) })).join("\n") + "\n");
+}
+
+/** The task's messages and its event log, both made `minutes` older. */
+function age(o: O, minutes: number): void {
+  back(inboxFile(o.dir("6")), minutes);
+  back(taskFiles(o.dir("6")).events, minutes);
+}
+
+const unreads = (o: O) => o.waits().filter((w: { reason: string }) => w.reason === "unread");
+
+test("an answer a window session leaves unread for 10 minutes, with its task quiet, is reported once, naming its window", (t) => {
+  const { o } = windowed(t);
+
+  age(o, 11);
+
+  const r = unreads(o);
+
+  assert.equal(r.length, 1, JSON.stringify(o.waits()));
+  assert.equal(r[0].issue, "6");
+  assert.equal(r[0].where.window, "lth-6");
+  assert.match(r[0].detail, /lth-6/);
+  assert.match(r[0].detail, /1 message/);
+  assert.deepEqual(unreads(o), [], "said once");
+});
+
+test("a window session is not reported before 10 minutes, while its task logs something new, or while it waits", (t) => {
+  const { o } = windowed(t);
+
+  assert.deepEqual(unreads(o), [], "too soon");
+
+  // Its task has been quiet a while, but the message came just now.
+  back(taskFiles(o.dir("6")).events, 11);
+  assert.deepEqual(unreads(o), [], "the message is new");
+
+  // The message is old, but the task logged a step since: its session is at work.
+  back(inboxFile(o.dir("6")), 11);
+  back(taskFiles(o.dir("6")).events, 11);
+  appendEvent(o.dir("6"), { event: "review", lens: "code", round: 1 });
+  assert.deepEqual(unreads(o), [], "its task is at work");
+
+  // Quiet again, but a wait runs in its session.
+  back(taskFiles(o.dir("6")).events, 11);
+  mkdirSync(waitingDir(o.dir("6")), { recursive: true });
+  writeFileSync(join(waitingDir(o.dir("6")), "1"), JSON.stringify({ pid: process.pid, until: Date.now() + 60_000 }));
+  assert.deepEqual(unreads(o), [], "its session waits");
+});
+
+test("an answer left for a task whose window is gone is reported at once, with lth work open", (t) => {
+  const { o, windows } = windowed(t);
+
+  writeFileSync(windows, "");
+
+  const r = unreads(o);
+
+  assert.equal(r.length, 1, JSON.stringify(o.waits()));
+  assert.match(r[0].detail, /lth work open 6/);
+});
+
+test("an answer read through lth resume is no longer reported", (t) => {
+  const { o } = windowed(t);
+
+  age(o, 11);
+  assert.match(call(() => resumeTask("6", o.wt("6"))).data.inbox[0].text, /Ship it/);
+  assert.deepEqual(unreads(o), []);
+});
