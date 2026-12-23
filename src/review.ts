@@ -43,7 +43,7 @@ import {
   sameCode,
   settled,
 } from "./review-filter.ts";
-import { addedLines, introduced, verify } from "./review-verify.ts";
+import { addedLines, deletedLines, introduced, verify } from "./review-verify.ts";
 
 export { MAX_ROUNDS } from "./review-rounds.ts";
 export { reviewPrompt } from "./review-brief.ts";
@@ -126,7 +126,7 @@ export interface Finding {
   severity: Severity;
   /** A technical blocker is fixed by the agent; any other technical finding and a question are notes; decisions (product, scope) go to the user. */
   kind: "technical" | "decision" | "question";
-  quote: { path: string; line: number; text: string };
+  quote: { path: string; line: number; text: string; deleted?: boolean };
   /** How to confirm it is real. */
   confirm: string;
   /** What goes wrong, concretely. */
@@ -551,7 +551,7 @@ export function reviewTask(
   const bySeverity = (i: Record<string, unknown>) => ({ blocker: 0, "should-fix": 1, nit: 2 })[severityOf(i.severity)];
 
   // The lines the change adds, and what the other lens holds open, for each finding below (#176).
-  const added = addedLines(checkout, from.commit);
+  const [added, deleted] = [addedLines(checkout, from.commit), deletedLines(checkout, from.commit)];
   // Only the other lens's review of this commit: one of another commit may be stale (S1-3).
   const otherOpen = LENSES.filter((l) => l !== lens).flatMap((l) => {
     const r = readReview(dir, l);
@@ -612,7 +612,7 @@ export function reviewTask(
       continue;
     }
 
-    const why = dropWhy(item, earlier, checkout) ?? otherLensRepeat(item, othersSettled, checkout);
+    const why = dropWhy(item, earlier, checkout, deleted) ?? otherLensRepeat(item, othersSettled, checkout);
 
     if (why) {
       dropped.push({ title, why, ...(item.quote !== undefined ? { quote: item.quote } : {}) });
