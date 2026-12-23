@@ -45,8 +45,8 @@ the way; lathe's state decides. Before acting on it, check it with `lth resume <
 
 ## 2. Wait on events
 
-A subagent's hand-back reaches this session by itself (section 1b). For milestones, and for tasks in a
-session of their own, `lth status --wait`, in the background (it waits up to 30 minutes, `--timeout <s>`). It returns once
+A subagent's hand-back reaches this session by itself (section 1b). For milestones, and for tasks in a session of their own,
+keep `lth status --wait` running in the background while any task is open, and start it again each time it returns (up to 30 minutes, `--timeout <s>`). It returns once
 a task has something new: a milestone, or something that waits for the user, and only the latter
 raises a system notification naming the task and its window or session. Never read another session's
 window or log to find out, and never send the user to it (but for the log of a `stalled` task): what
@@ -72,8 +72,8 @@ a task needs, the user answers here.
     if they turn it down, their reason in a temporary file and `lth work publish <id> <n> --reject --file <file>`. Either way the result goes back.
   - `preview` without one: the task's session raised a preview (a judge's unblock, a parked task's way on): show it to the user and approve it after their OK.
   - `blocked`: show the user what blocks it, from `lth resume <id>`; take what they decide back.
-  - `unread`: a background session ended before it read what you sent: open it again with
-    `lth work open <id> --launcher background`.
+  - `unread`: its session has not read what you sent. A background session that ended: `lth work open <id> --launcher background`.
+    A window gone: `lth work open <id>`. A window open, its task quiet 10 minutes: tell the user, naming the task and its window.
   - `stalled`: its background session ended with nothing handed over (no fresh report, block,
     decision or preview). Tell the user, with the log its `detail` names, and ask how to go on; take
     what they decide back with `lth work send <id>` (section 3), which opens the session again
