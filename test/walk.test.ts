@@ -128,6 +128,12 @@ test("the build and deliver skills, followed in order, take an aligned task to a
   merged.pulls["owner/repo"][0].merged = true;
   writeFileSync(stateFile, JSON.stringify(merged));
 
+  assert.equal(run("config", "--user", "set", "notify.command", "none").code, 0);
+
+  const noticed = run("status", "--wait", "--timeout", "0");
+
+  assert.equal(noticed.json.data?.waits?.[0]?.reason, "merged", JSON.stringify(noticed.json));
+
   const closing = run("work", "close", "6", "--summary-file", summary);
 
   assert.equal(closing.code, 3);
