@@ -117,6 +117,19 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     },
   );
 
+  test(
+    `${name}: ${writable ? "edits a pull request's title and description" : "refuses to edit a pull request"}`,
+    // GitHub's own test edits a pull request its stand-in holds, as with a retarget.
+    { skip: limits.forge === false || name === "github" },
+    (t) => {
+      const { tracker } = make(t);
+      const edit = () => tracker.editPullRequest("12", { title: "feat(x): y", body: "b" });
+
+      if (writable) assert.doesNotThrow(edit);
+      else assert.throws(edit, LthError);
+    },
+  );
+
   test(`${name}: ${writable ? "closes an issue" : "refuses to close an issue"}`, (t) => {
     const { tracker, issue } = make(t);
 

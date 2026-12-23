@@ -124,13 +124,21 @@ else if (request.op === "issue.fetch") {
   keepRelations(kept);
   answer({ ok: true, data: null });
 } else if (request.op === "pr.view") {
-  // STANDIN_PR=open|merged gives the branch a pull request; unset, it has none.
+  // STANDIN_PR=open|merged gives the branch a pull request; unset, it has none. STANDIN_PR_TEXT=1 adds its title and body.
   const state = process.env.STANDIN_PR;
 
   answer({
     ok: true,
     data: state
-      ? { number: "12", url: "https://forge.example.org/pr/12", state, head: request.args.head, base: "main", headSha: "a".repeat(40) }
+      ? {
+          number: "12",
+          url: "https://forge.example.org/pr/12",
+          state,
+          head: request.args.head,
+          base: "main",
+          headSha: "a".repeat(40),
+          ...(process.env.STANDIN_PR_TEXT === "1" ? { title: "feat(x): y", body: "b" } : {}),
+        }
       : null,
   });
 } else if (request.op === "pr.create") {
@@ -148,6 +156,8 @@ else if (request.op === "issue.fetch") {
 } else if (request.op === "pr.files") {
   answer({ ok: true, data: ["src/a.ts"] });
 } else if (request.op === "pr.retarget") {
+  answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
+} else if (request.op === "pr.edit" && process.env.STANDIN_NO_EDIT !== "1") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
 } else if (request.op === "pr.rerun") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: 0 });

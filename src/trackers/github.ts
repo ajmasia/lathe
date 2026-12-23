@@ -97,6 +97,18 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       .toLowerCase()
       .endsWith(`/repos/${repo.toLowerCase()}`);
 
+  /** The newest pull request from a branch of this repo, as GitHub gives it. */
+  const newestPull = (head: string): Record<string, unknown> | undefined => {
+    const owner = repo.split("/")[0]!;
+    const pages = gh([
+      "--paginate",
+      "--slurp",
+      `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${head}`)}&per_page=100`,
+    ]) as Record<string, unknown>[][];
+
+    return pages.flat().sort((a, b) => Number(b.number) - Number(a.number))[0];
+  };
+
   const notFound = (e: unknown) => e instanceof LthError && e.code === 3;
 
   /** The issues blocking one, from the dependencies API; undefined where the server has none. */
@@ -438,13 +450,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
     },
 
     pullRequest(head) {
-      const owner = repo.split("/")[0]!;
-      const pages = gh([
-        "--paginate",
-        "--slurp",
-        `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${head}`)}&per_page=100`,
-      ]) as Record<string, unknown>[][];
-      const newest = pages.flat().sort((a, b) => Number(b.number) - Number(a.number))[0];
+      const newest = newestPull(head);
 
       if (!newest) return undefined;
 
@@ -459,6 +465,17 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       };
 
       return pr;
+    },
+
+    /** GitHub gives `null` for an empty description. */
+    pullRequestText(head) {
+      const newest = newestPull(head);
+
+      return newest ? { title: String(newest.title), body: String(newest.body ?? "") } : undefined;
+    },
+
+    editPullRequest(number, { title, body }) {
+      gh(["-X", "PATCH", `repos/${repo}/pulls/${Number(number)}`, "--input", "-"], JSON.stringify({ title, body }));
     },
 
     createPullRequest({ title, body, head, base, draft, assignee }) {
