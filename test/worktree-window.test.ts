@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { taskDir } from "../src/task.ts";
-import { alive } from "../src/worktree-proc.ts";
+import { alive, psStart } from "../src/worktree-proc.ts";
 import { REPO_ID } from "./harness.ts";
 import { liveTmux, setup } from "./harness-tasks.ts";
 
@@ -148,4 +148,85 @@ test("a recorded window session whose pid another process now holds is not the t
     [[user, false]],
   );
   assert.equal(alive(user), true);
+});
+
+test("a pane whose folder tmux cannot say still counts: the task's window is not closed whole", { skip }, (t) => {
+  const { home, remove, pid, tmux } = closedTask(t, "0", 10_000);
+  const user = tmux.user(home, true, "");
+  const r = remove("6");
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.window, "left: other panes in it");
+  assert.equal(alive(pid), false, "the task's pane was closed");
+  assert.equal(alive(user), true, "the user's pane");
+});
+
+test("a task's session that left the worktree's folder is still named, keeps the worktree, and ends with --stop", { skip }, (t) => {
+  const { remove, wt, pid, tmux } = closedTask(t, `${STUBBORN}; process.chdir("/")`);
+
+  tmux.move("/");
+
+  const kept = remove("6");
+
+  assert.equal(kept.code, 3, JSON.stringify(kept));
+  assert.deepEqual(
+    (kept.data as Left).running.map((r) => [r.pid, r.task]),
+    [[pid, true]],
+  );
+  assert.deepEqual(tmux.rows(), [], "its window is found by its process");
+  assert.ok(alive(pid) && existsSync(wt));
+
+  const r = remove("6", undefined, true);
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(alive(pid), false);
+  assert.equal(existsSync(wt), false);
+});
+
+/** The task's log as lathe wrote it before it recorded the window's process. */
+function forgetProcess() {
+  const file = join(taskDir(REPO_ID, "6"), "events.jsonl");
+  const events = readFileSync(file, "utf8").trim().split("\n");
+
+  writeFileSync(file, events.map((l) => JSON.stringify({ ...JSON.parse(l), pid: undefined, started: undefined }) + "\n").join(""));
+}
+
+test("a window with no recorded process and more than one pane is left open and named, the worktree kept", { skip }, (t) => {
+  const { home, remove, wt, pid, tmux } = closedTask(t, "0");
+  const user = tmux.user(home, true);
+
+  forgetProcess();
+
+  for (const stop of [false, true]) {
+    const r = remove("6", undefined, stop);
+
+    assert.equal(r.code, 3, JSON.stringify(r));
+    assert.equal((r.data as { window?: string }).window, "lth-6");
+    assert.match(r.hint!, /close the tmux window lth-6/);
+    assert.ok(alive(pid) && alive(user) && existsSync(wt), "nothing stopped, nothing removed");
+  }
+});
+
+test("a window with no recorded process and a single pane is closed", { skip }, (t) => {
+  const { remove, tmux } = closedTask(t, "0");
+
+  forgetProcess();
+  remove("6");
+
+  assert.deepEqual(tmux.rows(), []);
+});
+
+test("when a process started, as ps says it, does not change with the time zone", (t) => {
+  const zone = process.env.TZ;
+
+  t.after(() => (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)));
+
+  const starts = ["Asia/Tokyo", "America/Lima"].map((tz) => {
+    process.env.TZ = tz;
+
+    return psStart(process.pid);
+  });
+
+  assert.ok(starts[0]);
+  assert.equal(starts[0], starts[1]);
 });

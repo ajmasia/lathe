@@ -58,6 +58,9 @@ export function windowSessions(dir: string, worktree: string, agent: AgentAdapte
   };
 }
 
+/** A window left whole: opened before lathe recorded its process, nothing says which of its panes is the task's. */
+export const UNKNOWN_PANES = "left: more than one pane, none known as the task's";
+
 /** How long a session is given to end once its window is closed: it saves its conversation and stops its servers. */
 const endMs = () => Number(process.env.LTH_END_MS) || 10_000;
 
@@ -77,12 +80,15 @@ export const taskWindows = (issue: string, worktree: string): string[] => window
 export function windowsOf(issue: string, worktree: string): string[] | undefined {
   const panes = panesOf(issue);
 
-  return panes && [...new Set(panes.filter((p) => inFolder(p.path, worktree)).map((p) => p.window))];
+  return panes && [...new Set(panes.filter((p) => paneIn(p, worktree)).map((p) => p.window))];
 }
 
 type Pane = { window: string; path: string; pane: string; pid: number };
 
-/** Every pane of the windows named `lth-<issue>`, wherever its folder is; undefined when tmux does not answer. */
+/** Whether a pane's folder is in the worktree; one tmux cannot say (another user's process) is not. */
+const paneIn = (p: Pane, worktree: string) => p.path !== "" && inFolder(p.path, worktree);
+
+/** Every pane of the windows named `lth-<issue>`, wherever its folder is, said or not; undefined when tmux does not answer. */
 function panesOf(issue: string): Pane[] | undefined {
   const list = spawnSync(
     "tmux",
@@ -100,23 +106,25 @@ function panesOf(issue: string): Pane[] | undefined {
   return list.stdout
     .split("\n")
     .map((l) => l.split("\t"))
-    .filter(([id, name, path]) => id && name === `lth-${issue}` && path)
-    .map(([id, , path, pane, pid]) => ({ window: id!, path: path!, pane: pane ?? "", pid: Number(pid) }));
+    .filter(([id, name]) => id && name === `lth-${issue}`)
+    .map(([id, , path, pane, pid]) => ({ window: id!, path: path ?? "", pane: pane ?? "", pid: Number(pid) }));
 }
 
 /**
  * Closes the tmux window `lth-<issue>` of the tmux server lth talks to, when its folder is still the
- * task's worktree. A window renamed, moved to another folder or on another server is left alone, and
- * so is the window lth itself runs in. With the task's sessions known, only their panes are closed: one the
- * user opened next to them is left. A task opened before lathe recorded them has its whole window closed.
+ * task's worktree or the task's session runs in it. A window renamed, moved to another folder or on another
+ * server is left alone, and so is the window lth itself runs in. With the task's sessions known, only their panes
+ * are closed: one the user opened next to them is left. A task opened before lathe recorded them has its window
+ * closed when it has a single pane: with more, nothing says which is the user's, and it is left for them to close.
  */
 export function closeWindow(
   issue: string,
   worktree: string,
   dir: string,
   sessions: WindowSessions,
-): "closed" | "none" | "left: lth runs in it" | "left: other panes in it" {
-  const mine = taskWindows(issue, worktree);
+): "closed" | "none" | "left: lth runs in it" | "left: other panes in it" | typeof UNKNOWN_PANES {
+  const panes = panesOf(issue) ?? [];
+  const mine = [...new Set(panes.filter((p) => paneIn(p, worktree) || sessions.panes.includes(p.pid)).map((p) => p.window))];
 
   if (mine.length === 0) return "none";
 
@@ -127,14 +135,13 @@ export function closeWindow(
   if (mine.includes(own ?? "")) return "left: lth runs in it";
 
   const recorded = openedInWindow(dir).length > 0;
-  const panes = panesOf(issue) ?? [];
   let others = false;
 
   for (const id of mine) {
     const inWindow = panes.filter((p) => p.window === id);
     const task = inWindow.filter((p) => sessions.panes.includes(p.pid));
 
-    if (!recorded || (task.length > 0 && task.length === inWindow.length)) {
+    if (recorded ? task.length > 0 && task.length === inWindow.length : inWindow.length === 1) {
       spawnSync("tmux", ["kill-window", "-t", id]);
       continue;
     }
@@ -144,5 +151,7 @@ export function closeWindow(
     for (const p of task) spawnSync("tmux", ["kill-pane", "-t", p.pane]);
   }
 
-  return others ? "left: other panes in it" : "closed";
+  if (others) return recorded ? "left: other panes in it" : UNKNOWN_PANES;
+
+  return "closed";
 }

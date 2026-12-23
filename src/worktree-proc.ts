@@ -60,10 +60,15 @@ export function startOf(pid: number): string | undefined {
 
     return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
   } catch {
-    const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
-
-    return (ps.status === 0 && ps.stdout.trim()) || undefined;
+    return psStart(pid);
   }
+}
+
+/** When a process started, from ps: in one zone and language, as the text is compared with one taken earlier. */
+export function psStart(pid: number): string | undefined {
+  const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+
+  return (ps.status === 0 && ps.stdout.trim()) || undefined;
 }
 
 /** The system's session of a process (its leader's pid), from /proc only. */

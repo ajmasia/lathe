@@ -20,6 +20,7 @@ looked at once.
   closed, and any other process is only listed. The session lth itself runs in is left.
 
 ## Consequences
-- A window opened before lathe recorded its process is closed whole, by its name and folder, as before; its
-  session is listed as not lathe's if it does not end.
+- A window opened before lathe recorded its process is found by its name and folder. With a single pane it is
+  closed, as before, and its session is listed as not lathe's if it does not end. With more than one, nothing
+  says which is the user's: the window is left open and named for the user to close, and the worktree is kept.
 - Outside Linux only the recorded process is checked, not what it started.

@@ -9,7 +9,7 @@ import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
 import { appendEvent, readState, taskDir, taskFiles, writeState, type TaskState } from "./task.ts";
 import { alive, inFolder, isLthOrAncestor, membersIn, procStat, runsInside, signal, startOf, waitEnded } from "./worktree-proc.ts";
-import { closeWindow, waitSessions, windowSessions, type WindowSessions } from "./worktree-window.ts";
+import { closeWindow, UNKNOWN_PANES, waitSessions, windowSessions, type WindowSessions } from "./worktree-window.ts";
 
 /** At most this many tasks with a worktree at once, unless the repo's config says otherwise (ADR 0007). */
 const DEFAULT_MAX = 3;
@@ -359,14 +359,22 @@ export function removeWorktree(
   });
 
   // Nothing is removed from under what still runs there: it is named, and only the user stops what is not this session's.
-  if (left.running.length > 0) {
+  const still = `${left.running.length} process(es) still run in the worktree of ${issue}: ${left.running.map((r) => `${r.pid} ${r.command}${r.task ? " (the task's window session)" : ""}`).join("; ")}`;
+
+  // A window left whole has a pane in the worktree, even where its processes cannot be checked.
+  if (window === UNKNOWN_PANES) {
+    const name = `lth-${issue}`;
+
     throw new LthError(
-      `${left.running.length} process(es) still run in the worktree of ${issue}: ${left.running.map((r) => `${r.pid} ${r.command}${r.task ? " (the task's window session)" : ""}`).join("; ")}`,
-      leftHint(issue, left.running, stop),
+      `the tmux window ${name} has more than one pane and was opened before lathe recorded its session, so it is left open${left.running.length > 0 ? `; ${still}` : ""}`,
+      `the user looks at its panes: close the tmux window ${name}, then lth work done ${issue} again`,
       3,
-      { running: left.running, processes: left.processes },
+      { window: name, running: left.running, processes: left.processes },
     );
   }
+
+  if (left.running.length > 0)
+    throw new LthError(still, leftHint(issue, left.running, stop), 3, { running: left.running, processes: left.processes });
 
   // From the repo's own checkout: run from inside the worktree, removing it would leave no folder to run in.
   const main = mainWorktree(cwd) ?? cwd;
@@ -524,11 +532,13 @@ export function leftHint(issue: string, running: { pid: number; ours: boolean; t
  */
 type Running = { pid: number; command: string; ours: boolean; task: boolean };
 
-/** What still runs inside the worktree, but lth and its ancestors; nothing is looked at outside Linux. */
+/** What still runs inside the worktree, and the task's window session wherever its folder is, but lth and its ancestors; Linux only. */
 function runningInside(worktree: string, agent: AgentAdapter, sessions: WindowSessions): Running[] {
   const session = agent.agentSession();
 
-  return membersIn(undefined, worktree)
+  const panes = sessions.panes.filter((pid) => alive(pid) && sessions.has(pid));
+
+  return [...new Set([...membersIn(undefined, worktree), ...panes])]
     .filter((pid) => !isLthOrAncestor(pid))
     .map((pid) => {
       let command = "";

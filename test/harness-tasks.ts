@@ -112,19 +112,26 @@ if (args[0] === "kill-window" || args[0] === "kill-pane") {
     return pid;
   };
 
-  /** A process of the user's in `cwd`, detached; as a pane of the first window when `pane`. */
-  const user = (cwd: string, pane = false) => {
+  /** A process of the user's in `cwd`, detached; as a pane of the first window when `pane`, its folder said as `path`. */
+  const user = (cwd: string, pane = false, path = cwd) => {
     const child = spawn("sleep", ["60"], { cwd, env: plain, detached: true, stdio: "ignore" });
 
     child.unref();
     started.add(child.pid!);
 
-    if (pane) appendFileSync(file, [...rows()[0]!.slice(0, 2), cwd, "%9", child.pid].join("\t") + "\n");
+    if (pane) appendFileSync(file, [...rows()[0]!.slice(0, 2), path, "%9", child.pid].join("\t") + "\n");
 
     return child.pid!;
   };
 
-  return { rows, session, user };
+  /** The first window's only pane, now in another folder. */
+  const move = (path: string) => {
+    const [window, name, , ...rest] = rows()[0]!;
+
+    writeFileSync(file, [window, name, path, ...rest].join("\t") + "\n");
+  };
+
+  return { rows, session, user, move };
 }
 
 /**
