@@ -223,7 +223,10 @@ export function dropWhy(
   // A quote of a line the change deletes is checked against the diff, every other against the file (#188).
   const quote = item.quote as { path?: unknown; line?: unknown; text?: unknown; deleted?: unknown } | undefined;
   const problem =
-    quote?.deleted === true ? deletedProblem(quote, deleted) : quoteProblem(item.quote, checkout, { answer: "", commands: [] });
+    quote?.deleted === true
+      ? // One spelling per file, as for any quote: ./guard.ts and an absolute path inside the repo are guard.ts (S1-2).
+        deletedProblem({ ...quote, path: typeof quote.path === "string" ? repoPath(checkout, quote.path) : undefined }, deleted)
+      : quoteProblem(item.quote, checkout, { answer: "", commands: [] });
 
   if (problem) return problem;
 

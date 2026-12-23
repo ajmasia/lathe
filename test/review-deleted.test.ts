@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cycle } from "./harness.ts";
 import { git } from "./helpers.ts";
+import { join } from "node:path";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -93,4 +94,21 @@ test("past the third round, a deleted line is checked against the fix's diff the
     ["open no longer checks the user"],
     JSON.stringify(sealed.dropped),
   );
+});
+
+test("a deleted quote's path is read as any quote's: ./ or absolute inside the repo (C1-2, S1-2)", (t) => {
+  const c = deletesGuard(t);
+
+  c.review("code", [
+    finding({ path: "./guard.ts", line: 2, text: "check(user);" }),
+    finding({ path: join(c.repo, "guard.ts"), line: 2, text: "check(user);" }),
+  ]);
+
+  const sealed = c.sealed("review-code.json");
+
+  assert.deepEqual(
+    sealed.dropped.filter((d: { why: string }) => /deletes no such text/.test(d.why)),
+    [],
+  );
+  assert.equal(sealed.findings[0].quote.path, "guard.ts");
 });
