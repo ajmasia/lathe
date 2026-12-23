@@ -24,7 +24,7 @@ import { SCHEMA } from "./vault-schema.ts";
 const NO_VAULT = "no vault set for this repo: lth config --user set vault <path>, then lth config set vault.project <name>";
 
 /** The repo's vault project, its folder there, or the answer that ends the command: skipped with no vault, refused with an unusable one. */
-function projectOf(cwd: string): string | Result {
+export function projectOf(cwd: string): string | Result {
   const found = vault(cwd);
 
   if ("problem" in found) return fail(found.problem, "fix the setting with lth config set");
