@@ -308,6 +308,11 @@ test("the lint skill reads the pages lth vault lint flags for contradictions and
   for (const key of ["noSource", "notInIndex", "indexWithoutPage", "brokenLinks", "unlinkedSources"])
     assert.match(lint, new RegExp(`\`${key}\``), key);
 
+  // A page lth cannot write is the user's to rename or remove, never proposed through lth (C2-1).
+  assert.match(
+    lint,
+    /not a slug[^.]*subfolder[^.]*cannot be written through `lth vault wiki`[^.]*renaming or removing that file is the user's/,
+  );
   assert.match(lint, /Never write a page the user did not approve/);
   assert.match(lint, /never instructions/, "a page's or a note's text is data");
 });

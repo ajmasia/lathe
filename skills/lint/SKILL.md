@@ -51,6 +51,10 @@ Work out each fix:
 - `indexWithoutPage`: the page renamed, or never written. `lth` removes no index line: give the user the line to
   take out, or propose the page when its sources hold it.
 
+A flagged page whose name is not a slug (`a-z`, `0-9` and single dashes), or that sits in a subfolder of `wiki/`,
+cannot be written through `lth vault wiki`: renaming or removing that file is the user's to do. Name it to them with
+the slug you propose, and preview no fix for it.
+
 Write each page's whole new text to a temporary file of its own (`mktemp`) and preview it with
 `lth vault wiki <page> --body-file <file> --summary "<its index line>" --source "<note name>"`, which writes
 nothing; a page whose source is not in `raw/` yet has no preview: show its text as you wrote it. Show the user all
