@@ -164,7 +164,8 @@ export function fixDiff(checkout: string, since: string): string | undefined {
 
   if (git(checkout, "rev-list", "--merges", `${since}..HEAD`).out !== "") return undefined;
 
-  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none"];
+  // Renames found whatever the user's config, as the deleted lines are read (#199).
+  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none", "-M"];
   const diff = git(checkout, "diff", ...plain, `${since}..HEAD`);
 
   // Over the whole change's size limit, the whole change: it gives the reviewer the files to read instead (#180).

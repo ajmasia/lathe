@@ -66,8 +66,11 @@ export function addedLines(checkout: string, from: string): Map<string, Set<numb
  */
 export function deletedLines(checkout: string, from: string, since?: string): Map<string, Map<number, string>> | undefined {
   const point = since !== undefined ? { ok: true, out: since } : git(checkout, "merge-base", "HEAD", from);
-  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none", "--no-prefix", "--no-renames"];
-  const diff = point.ok ? git(checkout, "-c", "core.quotePath=false", "diff", ...plain, "-U0", `${point.out}..HEAD`) : point;
+  // Renames found as the reviewer's diff finds them, and no context between hunks, whatever the user's config (#199).
+  const plain = ["--no-ext-diff", "--no-textconv", "--text", "--no-color", "--ignore-submodules=none", "--no-prefix", "-M"];
+  const diff = point.ok
+    ? git(checkout, "-c", "core.quotePath=false", "-c", "diff.interHunkContext=0", "diff", ...plain, "-U0", `${point.out}..HEAD`)
+    : point;
 
   if (!diff.ok) return undefined;
 
@@ -76,14 +79,32 @@ export function deletedLines(checkout: string, from: string, since?: string): Ma
   let header = false;
   let at = 0;
 
+  const name = (line: string) => {
+    const n = line.slice(4).replace(/\t$/, "");
+
+    return n === "/dev/null" ? undefined : n.startsWith('"') ? unquote(n) : n;
+  };
+
   for (const line of diff.out.split("\n")) {
     if (line.startsWith("diff --git ")) header = true;
     else if (line.startsWith("@@")) header = false;
 
     if (header && line.startsWith("--- ")) {
-      const name = line.slice(4).replace(/\t$/, "");
+      file = name(line);
 
-      file = name === "/dev/null" ? undefined : name.startsWith('"') ? unquote(name) : name;
+      continue;
+    }
+
+    // A renamed file's deleted lines are found under its new path too (#199).
+    if (header && line.startsWith("+++ ")) {
+      const now = name(line);
+
+      if (file !== undefined && now !== undefined && now !== file) {
+        const lines = out.get(file) ?? new Map<number, string>();
+
+        out.set(file, lines);
+        out.set(now, lines);
+      }
 
       continue;
     }
@@ -96,7 +117,12 @@ export function deletedLines(checkout: string, from: string, since?: string): Ma
       continue;
     }
 
-    if (header || file === undefined || !line.startsWith("-")) continue;
+    if (header || file === undefined) continue;
+
+    // A context line, should one come, takes its number in the old file as a deleted one does (#199).
+    if (line.startsWith(" ")) at++;
+
+    if (!line.startsWith("-")) continue;
 
     const lines = out.get(file) ?? new Map<number, string>();
 
