@@ -15,8 +15,11 @@ import { publications, type Publication } from "./publications.ts";
 import { LENSES, readReview } from "./review.ts";
 import { readReport } from "./sessions.ts";
 import { taskFiles, type TaskState } from "./task.ts";
-import { alive, listTasks } from "./worktree.ts";
-import { unread } from "./orchestrate-send.ts";
+import { alive, listTasks, windowsOf } from "./worktree.ts";
+import { unread, waiting } from "./orchestrate-send.ts";
+
+/** How long a window session may leave a message unread, its task quiet, before the user hears of it (#210). */
+export const UNREAD_AFTER_MS = 10 * 60_000;
 
 type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled";
 
@@ -150,6 +153,29 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       reason: "unread",
       detail: `its session ended with ${pending.length} message(s) unread: lth work open ${task.issue} --launcher background`,
       key: `unread:${pending.at(-1)!.n}:${String(opened.pid)}`,
+    });
+
+  const quiet = (at: string | undefined) => !at || Date.parse(at) <= Date.now() - UNREAD_AFTER_MS;
+  const windowed = opened?.launcher === "tmux" && pending.length > 0 && !waiting(dir);
+
+  // A window session that does not read: its window gone, or open (or tmux silent) with no wait and its task quiet a while (#210).
+  const windows = windowed && task.worktree ? windowsOf(task.issue, task.worktree) : [];
+
+  if (windowed && windows?.length === 0)
+    found.push({
+      reason: "unread",
+      detail: `its window lth-${task.issue} is gone with ${pending.length} message(s) unread: lth work open ${task.issue}`,
+      key: `unread:${pending.at(-1)!.n}:gone`,
+    });
+
+  const overdue = pending.filter((m) => quiet(m.at));
+
+  if (windowed && windows?.length !== 0 && overdue.length > 0 && quiet(events.at(-1)?.at))
+    found.push({
+      reason: "unread",
+      detail: `its window lth-${task.issue} ${windows ? "is open and" : "(tmux did not answer)"} has left ${overdue.length} message(s) unread for ${UNREAD_AFTER_MS / 60_000} minutes, with nothing new in its task`,
+      // Keyed by the newest message overdue: a later one is said once it is overdue too.
+      key: `unread:${overdue.at(-1)!.n}:window`,
     });
 
   const approved = new Set(events.filter((e) => e.event === "rounds-reset" || e.event === "way").map((e) => e.hash));

@@ -164,6 +164,21 @@ test("the orchestrate skill starts a task in its worktree and session, and the b
   assert.match(handover, /stops at built/);
 });
 
+test("the orchestrating session keeps waiting while a task is open, and a task session ends every turn waiting (#210)", () => {
+  const orchestrate = readFileSync(join(skills, "orchestrate", "SKILL.md"), "utf8");
+  const build = readFileSync(join(skills, "build", "SKILL.md"), "utf8");
+
+  assert.match(
+    orchestrate,
+    /keep `lth status --wait` running in the background while any task is open, and start it again each time it returns/,
+  );
+  assert.match(
+    orchestrate,
+    /`unread`[^\n]*\n[^\n]*A window open, its task quiet 10 minutes: tell the user, naming the task and its window/,
+  );
+  assert.match(build, /end every turn on `lth work wait <id>` in the background while the task is not done/);
+});
+
 test("the build and orchestrate skills, and the task session's prompt, say when a doubt is queued and when it blocks", () => {
   const build = readFileSync(join(skills, "build", "SKILL.md"), "utf8");
   const orchestrate = readFileSync(join(skills, "orchestrate", "SKILL.md"), "utf8");

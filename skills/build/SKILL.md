@@ -90,8 +90,8 @@ which delivers it; nothing is published from here (a comment or an issue is left
 3. Hand over:
    - With no one attached (the background launcher): end your turn. The session ends, and
      `lth work send` opens it again, continuing this conversation, when something comes back.
-   - In a window (tmux): `lth work wait <id>` in the background (it waits up to 30 minutes,
-     `--timeout <s>`; exit 3 is nothing yet: wait again). Say nothing: no one answers there.
+   - In a window (tmux): end every turn on `lth work wait <id>` in the background while the task is not done, and again
+     each time it returns (up to 30 minutes, `--timeout <s>`; exit 3 is nothing yet). Say nothing: no one answers there.
 
 What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from `lth work wait <id>`:
 

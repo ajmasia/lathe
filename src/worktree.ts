@@ -694,12 +694,18 @@ function leftInside(worktree: string, agent: AgentAdapter, stop: boolean): { pro
  * so is the window lth itself runs in.
  */
 /** The task's tmux windows: named `lth-<issue>`, with any of their panes in its worktree; none when tmux does not answer. */
-export function taskWindows(issue: string, worktree: string): string[] {
+export const taskWindows = (issue: string, worktree: string): string[] => windowsOf(issue, worktree) ?? [];
+
+/** As `taskWindows`, but undefined when tmux does not answer: no window found is not the same as no window (#210). */
+export function windowsOf(issue: string, worktree: string): string[] | undefined {
   const list = spawnSync("tmux", ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}"], {
     encoding: "utf8",
   });
 
-  if (list.status !== 0 || typeof list.stdout !== "string") return [];
+  // No server running: no window can be open. Any other failure says nothing about the window.
+  if (list.status !== 0 && /no server running|error connecting to .*\(No such file or directory\)/.test(list.stderr ?? "")) return [];
+
+  if (list.status !== 0 || typeof list.stdout !== "string") return undefined;
 
   const ids = list.stdout
     .split("\n")
