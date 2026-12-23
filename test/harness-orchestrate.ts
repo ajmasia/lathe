@@ -37,7 +37,7 @@ export function orchestrator(t: T) {
   mkdirSync(bin);
   writeFileSync(
     join(bin, "tmux"),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\nif [ -n "$FAKE_TMUX_FAIL" ]; then exit 1; fi\nif [ "$1" = list-panes ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${tmuxLog}'\nif [ -n "$FAKE_TMUX_FAIL" ]; then echo "$FAKE_TMUX_FAIL" >&2; exit 1; fi\nif [ "$1" = list-panes ] && [ -f "$FAKE_TMUX_WINDOWS" ]; then cat "$FAKE_TMUX_WINDOWS"; fi\n`,
     {
       mode: 0o755,
     },

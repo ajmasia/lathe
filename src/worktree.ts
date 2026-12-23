@@ -702,6 +702,9 @@ export function windowsOf(issue: string, worktree: string): string[] | undefined
     encoding: "utf8",
   });
 
+  // No server running: no window can be open. Any other failure says nothing about the window.
+  if (list.status !== 0 && /no server running|error connecting to .*\(No such file or directory\)/.test(list.stderr ?? "")) return [];
+
   if (list.status !== 0 || typeof list.stdout !== "string") return undefined;
 
   const ids = list.stdout

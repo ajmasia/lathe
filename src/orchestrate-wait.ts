@@ -167,12 +167,15 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       detail: `its window lth-${task.issue} is gone with ${pending.length} message(s) unread: lth work open ${task.issue}`,
       key: `unread:${pending.at(-1)!.n}:gone`,
     });
-  else if (windowed && quiet(pending[0]!.at) && quiet(events.at(-1)?.at))
+
+  const overdue = pending.filter((m) => quiet(m.at));
+
+  if (windowed && windows?.length !== 0 && overdue.length > 0 && quiet(events.at(-1)?.at))
     found.push({
       reason: "unread",
-      detail: `its window lth-${task.issue} ${windows ? "is open and" : "(tmux did not answer)"} has left ${pending.length} message(s) unread for ${UNREAD_AFTER_MS / 60_000} minutes, with nothing new in its task`,
+      detail: `its window lth-${task.issue} ${windows ? "is open and" : "(tmux did not answer)"} has left ${overdue.length} message(s) unread for ${UNREAD_AFTER_MS / 60_000} minutes, with nothing new in its task`,
       // Keyed by the newest message overdue: a later one is said once it is overdue too.
-      key: `unread:${pending.filter((m) => quiet(m.at)).at(-1)!.n}:window`,
+      key: `unread:${overdue.at(-1)!.n}:window`,
     });
 
   const approved = new Set(events.filter((e) => e.event === "rounds-reset" || e.event === "way").map((e) => e.hash));

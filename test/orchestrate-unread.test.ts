@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inboxFile, waitingDir } from "../src/orchestrate-send.ts";
+import { waitingOf } from "../src/orchestrate-wait.ts";
 import { appendEvent, taskFiles } from "../src/task.ts";
 import { resumeTask } from "../src/work.ts";
 import { call } from "./harness.ts";
@@ -56,7 +57,7 @@ test("an answer a window session leaves unread for 10 minutes, with its task qui
   assert.deepEqual(unreads(o), [], "said once");
 });
 
-test("a newer answer does not put off the report of an older one still unread", (t) => {
+test("a newer answer does not put off the report of an older one still unread, nor is counted with it", (t) => {
   const { o } = windowed(t);
 
   age(o, 11);
@@ -66,7 +67,7 @@ test("a newer answer does not put off the report of an older one still unread", 
   const r = unreads(o);
 
   assert.equal(r.length, 1, JSON.stringify(o.waits()));
-  assert.match(r[0].detail, /2 message/);
+  assert.match(r[0].detail, /left 1 message\(s\) unread/, "only the overdue one is counted");
 });
 
 test("a window session is not reported before 10 minutes, while its task logs something new, or while it waits", (t) => {
@@ -105,7 +106,7 @@ test("an answer left for a task whose window is gone is reported at once, with l
 test("a tmux that does not answer is not taken as a window gone: the answer waits its 10 quiet minutes", (t) => {
   const { o } = windowed(t);
 
-  process.env.FAKE_TMUX_FAIL = "1";
+  process.env.FAKE_TMUX_FAIL = "error connecting to /tmp/tmux-1000/default (Permission denied)";
   t.after(() => delete process.env.FAKE_TMUX_FAIL);
   assert.deepEqual(unreads(o), [], "not said at once");
 
@@ -116,6 +117,24 @@ test("a tmux that does not answer is not taken as a window gone: the answer wait
   assert.equal(r.length, 1, JSON.stringify(o.waits()));
   assert.doesNotMatch(r[0].detail, /gone/);
   assert.match(r[0].detail, /tmux did not answer/);
+});
+
+test("with no tmux server running, the window is gone: the answer is reported at once, with lth work open", (t) => {
+  const { o } = windowed(t);
+
+  t.after(() => delete process.env.FAKE_TMUX_FAIL);
+
+  for (const said of [
+    "no server running on /tmp/tmux-1000/default",
+    "error connecting to /tmp/tmux-1000/default (No such file or directory)",
+  ]) {
+    process.env.FAKE_TMUX_FAIL = said;
+
+    const r = waitingOf(o.dir("6"), o.state("6")).filter((w) => w.reason === "unread");
+
+    assert.equal(r.length, 1, said);
+    assert.match(r[0]!.detail, /gone[^]*lth work open 6/, said);
+  }
 });
 
 test("an answer read through lth resume or lth work wait is no longer reported", (t) => {
