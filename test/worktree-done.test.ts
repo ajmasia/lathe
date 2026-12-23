@@ -7,7 +7,8 @@ import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { done } from "../src/output.ts";
 import { taskDir } from "../src/task.ts";
-import { alive, leftHint, removeWorktree } from "../src/worktree.ts";
+import { leftHint, removeWorktree } from "../src/worktree.ts";
+import { alive } from "../src/worktree-proc.ts";
 import { call, REPO_ID } from "./harness.ts";
 import { setup } from "./harness-tasks.ts";
 

@@ -13,7 +13,9 @@ import { refuseInTaskSession } from "./sessions.ts";
 import type { Ask } from "./subagent.ts";
 import type { Tracker } from "./contract.ts";
 import { appendEvent, type TaskState } from "./task.ts";
-import { alive, openTask, taskWindows } from "./worktree.ts";
+import { openTask } from "./worktree.ts";
+import { alive } from "./worktree-proc.ts";
+import { taskWindows } from "./worktree-window.ts";
 import { type Message, inboxFile, messages, taskOf, waiting } from "./orchestrate-send.ts";
 import { eventsOf } from "./orchestrate-wait.ts";
 

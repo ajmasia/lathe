@@ -14,7 +14,7 @@ import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { moveTask, readState, taskDir, type TaskState } from "./task.ts";
-import { alive } from "./worktree.ts";
+import { alive } from "./worktree-proc.ts";
 import { post } from "./orchestrate-publish.ts";
 import { sleep } from "./orchestrate-wait.ts";
 
