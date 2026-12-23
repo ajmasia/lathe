@@ -207,3 +207,23 @@ test(
     assert.equal(readState(taskDir(REPO_ID, "6"))!.state, "new");
   },
 );
+
+test("a drop refused for a window left open names the window to close, not a --stop that cannot help", (t) => {
+  const { home, repo, start } = setup(t);
+
+  start("6", { worktree: true });
+
+  const { worktree } = readState(taskDir(REPO_ID, "6"))!;
+
+  process.env.FAKE_TMUX_WINDOWS = join(home, "windows.txt");
+  t.after(() => delete process.env.FAKE_TMUX_WINDOWS);
+  writeFileSync(process.env.FAKE_TMUX_WINDOWS, `@1\tlth-6\t${worktree}\n@1\tlth-6\t${home}\n`);
+
+  const preview = call(() => dropTask(repo, "6", "not needed"));
+  const refused = call(() => dropTask(repo, "6", "not needed", preview.data.hash));
+
+  assert.equal(refused.code, 3, JSON.stringify(refused));
+  assert.match(refused.hint!, /close the tmux window lth-6, then .*lth work drop '6'/);
+  assert.doesNotMatch(refused.hint!, /--stop/);
+  assert.equal(readState(taskDir(REPO_ID, "6"))!.state, "new");
+});

@@ -653,7 +653,17 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
       appendEvent(dir, { event: "moved", from: "done", to: task.state, why: "the drop's worktree could not be removed" });
 
       // The way on is the drop's own, never lth work done's: the task is not done.
-      if (e instanceof LthError && (e.data as { running?: unknown } | undefined)?.running)
+      const left = e instanceof LthError ? (e.data as { running?: unknown; window?: string } | undefined) : undefined;
+
+      if (e instanceof LthError && left?.window)
+        throw new LthError(
+          e.message,
+          `the user looks at its panes: close the tmux window ${left.window}, then drop it again: lth work drop ${quoted(issue)} --reason ${quoted(reason)} --approve ${hash}`,
+          3,
+          e.data,
+        );
+
+      if (e instanceof LthError && left?.running)
         throw new LthError(
           e.message,
           `stop them, or with the user's OK stop the task's window session and this session's: lth work drop ${quoted(issue)} --reason ${quoted(reason)} --approve ${hash} --stop`,
