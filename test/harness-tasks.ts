@@ -50,7 +50,7 @@ export function fakeBin(t: T) {
  * The arguments of the first agent started in the background, from FAKE_AGENT_LOG. The log exists before its
  * line is written, so this waits for the whole line; it fails after `limit` ms without one.
  */
-export function firstAgentCall(log: string, limit = 10000): string[] {
+export function firstAgentCall(log: string, limit = 5000): string[] {
   const end = Date.now() + limit;
 
   for (;;) {
@@ -59,7 +59,7 @@ export function firstAgentCall(log: string, limit = 10000): string[] {
 
     if (eol !== -1) return JSON.parse(text.slice(0, eol)) as string[];
 
-    if (Date.now() > end) throw new Error(`waited ${limit} ms for the first whole line of ${log}`);
+    if (Date.now() > end) throw new Error("the background session wrote no line to its log");
 
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }

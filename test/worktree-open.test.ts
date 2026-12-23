@@ -106,9 +106,9 @@ test("session.launcher in the user's settings chooses the launcher: by default a
   assert.match(open("8").error ?? "", /session.launcher/);
 });
 
-test("a background session's log is read only once its first line is whole, and a log with none fails by its name (#202)", (t) => {
+test("a background session's log is read only once its first line is whole, and a log with none fails saying so (#202)", (t) => {
   const log = join(tempDir(t), "agent.log");
-  const missing = { message: `waited 50 ms for the first whole line of ${log}` };
+  const missing = { message: "the background session wrote no line to its log" };
 
   assert.throws(() => firstAgentCall(log, 50), missing, "no log");
   writeFileSync(log, "");
