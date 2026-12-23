@@ -39,6 +39,7 @@ import { openTask, removeWorktree, type Launcher } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { dropTask, moveCommand, resumeTask, startTask } from "./work.ts";
 import { vaultSetProblem, wikiIndex } from "./vault.ts";
+import { lintVault } from "./vault-lint.ts";
 import { addSource, initVault, wikiPage } from "./vault-wiki.ts";
 import { approvalsSetProblem } from "./approvals.ts";
 import { install, uninstall } from "./runtime.ts";
@@ -578,9 +579,9 @@ const commands: Command[] = [
   {
     name: "vault",
     usage:
-      "lth vault init | lth vault wiki <page> --body-file <f> --summary <line> --source <note> [--approve <hash>] | lth vault source <name> --body-file <f> [--kind research|decision]",
+      "lth vault init | lth vault lint | lth vault wiki <page> --body-file <f> --summary <line> --source <note> [--approve <hash>] | lth vault source <name> --body-file <f> [--kind research|decision]",
     summary:
-      "the project wiki in the knowledge vault: its schema written once, a page written after its preview with its source, index line and log line, or a source that is not a task added to raw/, all through the scanner",
+      "the project wiki in the knowledge vault: its schema written once, its health check (pages with no source, index mismatches and broken links, exit 3 on any; sources no page links, apart), a page written after its preview with its source, index line and log line, or a source that is not a task added to raw/, all through the scanner",
     values: ["body-file", "summary", "source", "approve", "kind"],
     positional: 2,
     run: ([action, name], options) => {
@@ -589,6 +590,8 @@ const commands: Command[] = [
       const file = options.values["body-file"];
 
       if (action === "init" && name === undefined) return initVault(cwd);
+
+      if (action === "lint" && name === undefined) return lintVault(cwd);
 
       // The wiki and its sources steer every later agent: a task session never writes them (ADR 0018).
       if (action === "wiki" && options.values.approve !== undefined) refuseInTaskSession(cwd, "lth vault wiki --approve");
@@ -608,7 +611,7 @@ const commands: Command[] = [
 
       return fail(
         "wrong arguments for vault",
-        "lth vault init | lth vault wiki <page> --body-file <f> ... | lth vault source <name> --body-file <f>",
+        "lth vault init | lth vault lint | lth vault wiki <page> --body-file <f> ... | lth vault source <name> --body-file <f>",
       );
     },
   },

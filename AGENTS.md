@@ -53,6 +53,8 @@ level:
   parallel in sessions of their own with `lth work open` (a tmux window inside tmux, a background session
   outside) and builds nothing while they run, checks each hand-back with lth, brings the user every
   question and preview, and delivers each built task.
+- `lth-lint` checks the project wiki with `lth vault lint`, reads the pages it flags for contradictions and
+  stale claims, and proposes each fix, written only after the user's OK.
 - `lth resume <issue>` gives a task's state, criteria, evidence and next step; `lth status` lists
   every task.
 
