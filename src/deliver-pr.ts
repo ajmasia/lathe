@@ -2,7 +2,7 @@ import { specHash, verdictGate } from "./judge.ts";
 import { type Lens, LENSES, TIER_LENSES } from "./review.ts";
 import { reviewGate } from "./review-gate.ts";
 import { checkoutFor } from "./sessions.ts";
-import { changedFiles, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
+import { changedFilesAt, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -30,6 +30,20 @@ function titlePattern(cwd: string): string {
   return typeof set === "string" && set !== "" ? checkPattern("git.pr_title", set, ["summary", "ticket"], "summary") : PR_TITLE;
 }
 
+/** The title given as the repo's pattern makes it, and whether it must be Conventional Commits: only without a pattern. */
+export function titleFor(cwd: string, task: TaskState, given: string): { title: string; conventional: boolean } {
+  const pattern = titlePattern(cwd);
+
+  return {
+    title: pattern.replace(/\{(summary|ticket)\}/g, (_, f: string) => (f === "summary" ? given : (task.ticket ?? task.issue))),
+    conventional: pattern === PR_TITLE,
+  };
+}
+
+/** How the task's pull request names its issue: closing it on the forge's own tracker, else by its URL. */
+export const closesOf = (tracker: Tracker, forge: Forge, task: TaskState) =>
+  tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
+
 /** The sections the author writes; lth adds Risk itself. */
 const SECTIONS = ["Problem", "Solution", "Testing", "How to revert"];
 
@@ -38,6 +52,21 @@ const CO_AUTHOR = /co-authored-by:/i;
 
 /** What a pull request's title and description miss from the shape, or nothing. */
 export function shapeProblems(title: string, body: string, closes: string, attribution?: RegExp, conventional = true): string[] {
+  return [...titleProblems(title, conventional), ...bodyProblems(body, closes, attribution)];
+}
+
+/** A repo's own title pattern (`git.pr_title`) replaces Conventional Commits; the length still holds. */
+export function titleProblems(title: string, conventional: boolean): string[] {
+  if (conventional ? TITLE.test(title) && title.length <= TITLE_MAX : title.length <= TITLE_MAX) return [];
+
+  return [
+    conventional
+      ? "the title is not `type(scope): summary` (Conventional Commits, at most 100 characters)"
+      : "the title, once the repo's pattern is applied, is over 100 characters",
+  ];
+}
+
+export function bodyProblems(body: string, closes: string, attribution?: RegExp): string[] {
   const problems: string[] = [];
   const headings = body.split(/\r?\n/).flatMap((l) =>
     /^##\s+/.test(l)
@@ -50,14 +79,6 @@ export function shapeProblems(title: string, body: string, closes: string, attri
       : [],
   );
 
-  // A repo's own title pattern (`git.pr_title`) replaces Conventional Commits; the length still holds.
-  if (conventional ? !TITLE.test(title) || title.length > TITLE_MAX : title.length > TITLE_MAX)
-    problems.push(
-      conventional
-        ? "the title is not `type(scope): summary` (Conventional Commits, at most 100 characters)"
-        : "the title, once the repo's pattern is applied, is over 100 characters",
-    );
-
   for (const s of SECTIONS) if (!headings.includes(s.toLowerCase())) problems.push(`no \`## ${s}\` section`);
 
   // `Closes #12` must not pass for issue 1: the reference ends where the number does.
@@ -68,6 +89,18 @@ export function shapeProblems(title: string, body: string, closes: string, attri
   if (CO_AUTHOR.test(body) || attribution?.test(body)) problems.push("an AI attribution line: lathe's pull requests carry none");
 
   return problems;
+}
+
+const stackedLine = (number: string) => `Stacked on #${number}: merge it first.`;
+
+/** The description without the line lth starts a stacked one with, which a text read back from the forge has. */
+const unstacked = (body: string) => body.replace(/^Stacked on #\S+: merge it first\.(?:\r?\n)*/, "");
+
+/** The description with the stacked line its base asks for now: only while the parent's pull request is open. */
+export function restacked(forge: Forge, cwd: string, base: string, body: string): string {
+  const parent = taskOfBranch(repoIdentity(cwd).id, base) ? forge.pullRequest(base) : undefined;
+
+  return (parent?.state === "open" ? `${stackedLine(parent.number)}\n\n` : "") + unstacked(body);
 }
 
 /** The pull request a stacked task's description starts with, or an error when the parent has none yet. */
@@ -87,7 +120,7 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
     );
   }
 
-  if (pr.state !== "merged") return { line: `Stacked on #${pr.number}: merge it first.`, base };
+  if (pr.state !== "merged") return { line: stackedLine(pr.number), base };
 
   // The parent is merged: its branch is done with, so the pull request goes where the parent's went.
   // The forge's own base for it: its branch may have been retargeted when its own parent merged.
@@ -100,7 +133,7 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
  * and grafts can move; under the sensitive paths the task is held to. When the forge cannot say, the Risk
  * section estimates from this checkout, and the gate lowers no lens on it.
  */
-function prRisk(
+export function prRisk(
   forge: Forge,
   cwd: string,
   task: TaskState,
@@ -119,7 +152,7 @@ function prRisk(
   if (files?.length === 0) files = undefined;
 
   const held = heldTier2(task, cwd);
-  const risk = riskOf(files ?? changedFiles(cwd, base, task.base), held.globs);
+  const risk = riskOf(files ?? changedFilesAt(cwd, head, base, task.base), held.globs);
 
   return {
     risk,
@@ -149,6 +182,50 @@ function forgePoint(forge: Forge, cwd: string, base: string, head: string): { co
 
   return { commit: git(cwd, "merge-base", "HEAD", sha).out };
 }
+
+/** Said plainly in any preview: a risk.tier2 changed during the task, which the task is held to both of. */
+export const tier2Warning = ({ atStart, now }: { atStart: string[]; now: string[] }) =>
+  `WARNING: risk.tier2 changed during this task, from "${atStart.join(", ")}" to "${now.join(", ")}"; the gate held it to both.`;
+
+/**
+ * Whether the title and description given are the open pull request's own (#173): `lth pr create` never changes
+ * them, so a difference is named with the command that does. Only lth's lines (Risk, the stacked one) never make
+ * them differ. The forge's text is never repeated: others can write in it.
+ */
+function textDiffers(
+  forge: Forge,
+  cwd: string,
+  task: TaskState,
+  opts: { title: string; file: string },
+  risk: string,
+): { textDiffers?: { parts: string[]; edit: string }; textNotCompared?: string } {
+  try {
+    const now = forge.pullRequestText(task.branch);
+
+    if (!now) return { textNotCompared: `${forge.name} does not give the pull request's title and description` };
+
+    const own = (body: string) => withRisk(unstacked(body), risk);
+    const title = titleFor(cwd, task, opts.title).title !== now.title;
+    const body = own(readBody(opts.file)) !== own(now.body);
+
+    if (!title && !body) return {};
+
+    return {
+      textDiffers: {
+        parts: [...(title ? ["title"] : []), ...(body ? ["description"] : [])],
+        edit: `lth pr edit ${quoted(task.issue)}${title ? ` --title ${quoted(opts.title)}` : ""}${body ? ` --body-file ${quoted(opts.file)}` : ""}`,
+      },
+    };
+  } catch (e) {
+    // Adopting never needed the text: a file gone since the pull request opened does not stop it.
+    if (e instanceof LthError) return { textNotCompared: e.message };
+
+    throw e;
+  }
+}
+
+const DIFFERS_SHOW =
+  "; and the title or description given differs from the pull request's (textDiffers): say so, it stays as it is until lth pr edit changes it";
 
 type Asked = { unverifiable: { n: number; criterion: string; why?: string }[]; decisions: { id: string; title: string }[] };
 
@@ -226,6 +303,7 @@ function adoptPr(
   approve: string | undefined,
   cwd: string,
   gate: { tier2Changed?: { atStart: string[]; now: string[] }; warnings: string[] },
+  text: ReturnType<typeof textDiffers>,
 ): Result {
   const before = answeredBefore(dir, pr.number);
   const newUnverifiable = unverifiable.filter((c) => !before.unverifiable.has(c.criterion));
@@ -257,7 +335,8 @@ function adoptPr(
   if (asked && approve === undefined) {
     return act(
       `the pull request #${pr.number} is open: show the user what the judge and the review gave since it opened` +
-        " (criteria the judge could not verify, decisions, declined findings with the author's reason, the task's queued decisions with their proposals, and those already answered with how and when), and take it back to review only after their OK",
+        " (criteria the judge could not verify, decisions, declined findings with the author's reason, the task's queued decisions with their proposals, and those already answered with how and when), and take it back to review only after their OK" +
+        (text.textDiffers ? DIFFERS_SHOW : ""),
       `after the user's OK: the same lth pr create with --approve ${hash}`,
       {
         pr: pr.number,
@@ -269,6 +348,7 @@ function adoptPr(
         ...(newAnswered.length > 0 ? { answered: newAnswered } : {}),
         ...(gate.tier2Changed ? { tier2Changed: gate.tier2Changed } : {}),
         ...(newWarnings.length > 0 ? { warning: newWarnings.join(" ") } : {}),
+        ...text,
       },
     );
   }
@@ -291,7 +371,7 @@ function adoptPr(
     });
   }
 
-  return done({ task: readState(dir), pr, created: false });
+  return done({ task: readState(dir), pr, created: false, ...text });
 }
 
 /**
@@ -358,11 +438,7 @@ export function createPr(
   const required = files ? lenses : LENSES;
   // Said plainly in any preview: a risk.tier2 changed during the task, and files the forge did not give.
   const riskWarnings = [
-    ...(tier2Changed
-      ? [
-          `WARNING: risk.tier2 changed during this task, from "${tier2Changed.atStart.join(", ")}" to "${tier2Changed.now.join(", ")}"; the gate held it to both.`,
-        ]
-      : []),
+    ...(tier2Changed ? [tier2Warning(tier2Changed)] : []),
     ...(files
       ? []
       : [
@@ -411,19 +487,17 @@ export function createPr(
   }
 
   if (existing && adopting) {
-    return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, queued, answered, opts.approve, cwd, {
-      ...(tier2Changed ? { tier2Changed } : {}),
-      warnings: riskWarnings,
-    });
+    const gate = { ...(tier2Changed ? { tier2Changed } : {}), warnings: riskWarnings };
+    const text = textDiffers(forge, cwd, task, opts, riskText(risk));
+
+    return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, queued, answered, opts.approve, cwd, gate, text);
   }
 
-  const closes = tracker.name === forge.name ? `Closes #${task.issue}` : task.url;
   const base = stacked.base;
   // lth writes the Risk section from the change itself (#38), under the author's own when there is one.
   const body = withRisk((stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file), riskText(risk));
-  const pattern = titlePattern(cwd);
-  const title = pattern.replace(/\{(summary|ticket)\}/g, (_, f: string) => (f === "summary" ? opts.title : (task.ticket ?? task.issue)));
-  const problems = shapeProblems(title, body, closes, opts.attribution, pattern === PR_TITLE);
+  const { title, conventional } = titleFor(cwd, task, opts.title);
+  const problems = shapeProblems(title, body, closesOf(tracker, forge, task), opts.attribution, conventional);
 
   if (problems.length > 0) {
     return act(

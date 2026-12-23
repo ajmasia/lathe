@@ -7,6 +7,7 @@ import { setValue, updateRepoConfig } from "../src/config.ts";
 import type { CheckRun, Forge, Person, PullRequest, RawIssue, Tracker } from "../src/contract.ts";
 import { closeTask } from "../src/deliver-close.ts";
 import { createPr } from "../src/deliver-pr.ts";
+import { editPr } from "../src/deliver-edit.ts";
 import { prChecks } from "../src/deliver-ci.ts";
 import { pushTask } from "../src/deliver-push.ts";
 import { checkCriteria, judgeTask } from "../src/judge.ts";
@@ -195,6 +196,18 @@ export function memHub(
       const pr = pulls.filter((p) => p.head === head).at(-1);
 
       return pr ? { number: pr.number, url: pr.url, state: pr.state, head: pr.head, base: pr.base, headSha: pr.headSha } : undefined;
+    },
+    pullRequestText: (head) => {
+      const pr = pulls.filter((p) => p.head === head).at(-1);
+
+      return pr ? { title: pr.title, body: pr.body } : undefined;
+    },
+    editPullRequest(number, text) {
+      const pull = pulls.find((p) => p.number === number);
+
+      if (!pull) throw new LthError(`no pull request ${number}`, "edit one that exists");
+
+      Object.assign(pull, text);
     },
     createPullRequest(pr) {
       const number = String(100 + pulls.length);
@@ -488,6 +501,17 @@ export function cycle(t: T, issues?: RawIssue[]) {
     return r;
   };
 
+  /** `lth pr edit` on task 6: the preview, or with `approve` the change. */
+  const edit = (opts: { title?: string; body?: string; approve?: string; issue?: string } = {}) => {
+    const file = join(home, "edit.md");
+
+    if (opts.body !== undefined) writeFileSync(file, opts.body);
+
+    const given = { title: opts.title, file: opts.body === undefined ? undefined : file, approve: opts.approve, issue: opts.issue };
+
+    return call(() => editPr(mem.hub, mem.hub, { ...given, attribution: claude.attribution }, repo, home, ask));
+  };
+
   const checks = (opts: { issue?: string; wait?: boolean; timeout?: number; missingAfter?: number; rerun?: boolean } = {}) =>
     call(() =>
       prChecks(mem.hub, repo, {
@@ -545,6 +569,7 @@ export function cycle(t: T, issues?: RawIssue[]) {
     review,
     push,
     pr,
+    edit,
     checks,
     close,
     built,
