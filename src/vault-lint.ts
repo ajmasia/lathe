@@ -3,56 +3,11 @@
  * match, and links that lead nowhere; sources no page links are listed apart. What needs reading the pages
  * (contradictions, stale claims) is the lint skill's.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, done, fail, type Result } from "./output.ts";
+import { linkTarget, notesIn, notesOf, type Note, type Targets, targets } from "./vault-links.ts";
 import { linkAmong, projectOf } from "./vault-wiki.ts";
-
-interface Note {
-  /** Its path inside `wiki/` or `raw/`, without `.md`. */
-  name: string;
-  file: string;
-}
-
-/** What Obsidian compares a link by: any case, in NFC. */
-const key = (name: string) => name.normalize("NFC").toLowerCase();
-
-/** The notes under a folder, by name; none in a hidden folder (`.trash`), and none that a link takes outside it. */
-function notesIn(folder: string): Note[] {
-  if (!existsSync(folder)) return [];
-
-  const root = realpathSync(folder);
-
-  return readdirSync(folder, { recursive: true, encoding: "utf8" })
-    .filter((path) => path.endsWith(".md") && !path.split(sep).some((part) => part.startsWith(".")))
-    .filter((path) => {
-      // A link may lead nowhere: it is no note then.
-      if (!existsSync(join(folder, path)) || !statSync(join(folder, path)).isFile()) return false;
-
-      const rel = relative(root, realpathSync(join(folder, path)));
-
-      return !rel.startsWith("..") && !isAbsolute(rel);
-    })
-    .map((path) => ({ name: path.split(sep).join("/").slice(0, -".md".length), file: join(folder, path) }))
-    .sort((a, b) => (a.name < b.name ? -1 : 1));
-}
-
-/** The notes each link target leads to: a note's name, or its path from any folder up to the vault's. */
-function targets(project: string, layer: "wiki" | "raw", notes: Note[]): Map<string, Note[]> {
-  const byTarget = new Map<string, Note[]>();
-
-  for (const note of notes) {
-    const parts = [basename(project), layer, ...note.name.split("/")];
-
-    for (let i = 0; i < parts.length; i++) {
-      const target = key(parts.slice(i).join("/"));
-
-      byTarget.set(target, [...(byTarget.get(target) ?? []), note]);
-    }
-  }
-
-  return byTarget;
-}
 
 /** A page's lines outside its fenced code blocks. */
 function prose(text: string): string[] {
@@ -75,14 +30,12 @@ function prose(text: string): string[] {
 }
 
 /**
- * The notes a line links, as `[[target]]` names them: without its alias, heading or `.md`. A link in inline code is
- * none, and a link to a heading of the same page leads to no other. Whichever starts first wins, so a backtick in a
- * note's name opens no code.
+ * The notes a line links, as `[[target]]` names them. A link in inline code is none, and a link to a heading of the
+ * same page leads to no other. Whichever starts first wins, so a backtick in a note's name opens no code.
  */
 const linksOf = (line: string): string[] =>
   [...line.matchAll(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|\[\[([^[\]]+)\]\]/g)]
-    .map((m) => (m[2] ?? "").split(/\\?\||#/)[0]!.trim())
-    .map((target) => target.replace(/\.md$/i, ""))
+    .map((m) => linkTarget(m[2] ?? ""))
     .filter((target) => target !== "");
 
 const INDEX_LINE = /^\s*[-*] \[\[/;
@@ -107,17 +60,18 @@ export function lintVault(cwd: string): Result {
   const sources = notesIn(join(project, "raw"));
   const toWiki = targets(project, "wiki", files);
   const toRaw = targets(project, "raw", sources);
+  const leads = (to: Targets, target: string) => notesOf(to, target).length > 0;
   const indexLines = existsSync(index) ? prose(readFileSync(index, "utf8")) : [];
 
   const listed = indexLines.filter((l) => INDEX_LINE.test(l)).flatMap((l) => linksOf(l).slice(0, 1));
-  const listedPages = new Set(listed.flatMap((target) => toWiki.get(key(target)) ?? []));
+  const listedPages = new Set(listed.flatMap((target) => notesOf(toWiki, target)));
   const linked = new Set<Note>();
   const noSource: string[] = [];
   const brokenLinks: { page: string; link: string }[] = [];
 
   /** The links of a file that lead nowhere, each once. */
   const broken = (page: string, links: string[]) => {
-    for (const target of new Set(links)) if (!toWiki.has(key(target)) && !toRaw.has(key(target))) brokenLinks.push({ page, link: target });
+    for (const target of new Set(links)) if (!leads(toWiki, target) && !leads(toRaw, target)) brokenLinks.push({ page, link: target });
   };
 
   // An index line's own page is an index mismatch, not a broken link too.
@@ -134,11 +88,11 @@ export function lintVault(cwd: string): Result {
 
     broken(page.name, links);
 
-    for (const note of links.flatMap((target) => toRaw.get(key(target)) ?? [])) linked.add(note);
+    for (const note of links.flatMap((target) => notesOf(toRaw, target))) linked.add(note);
   }
 
   const notInIndex = pages.filter((p) => !listedPages.has(p)).map((p) => p.name);
-  const indexWithoutPage = [...new Set(listed.filter((target) => !toWiki.has(key(target))))];
+  const indexWithoutPage = [...new Set(listed.filter((target) => !leads(toWiki, target)))];
   const unlinkedSources = sources.filter((s) => !linked.has(s)).map((s) => s.name);
   const data = { wiki, pages: pages.length, noSource, notInIndex, indexWithoutPage, brokenLinks, unlinkedSources };
   const problems = noSource.length + notInIndex.length + indexWithoutPage.length + brokenLinks.length;

@@ -46,6 +46,8 @@ Work out each fix:
   `lth vault source <name> --body-file <file> [--kind research|decision]`, which writes at once: only after the user's OK.
 - `notInIndex`: the page as it is, with its one line for the index, its last source as the source.
 - `brokenLinks`: the link pointed at the page or note it means, or taken out. In `index`, the user's to edit.
+  On a source line, `lth vault wiki` drops an earlier source no longer in `raw/` (`droppedSources` in the preview: name
+  them to the user); a note renamed is kept by its new name on an `Earlier sources:` line of the new text.
 - `indexWithoutPage`: the page renamed, or never written. `lth` removes no index line: give the user the line to
   take out, or propose the page when its sources hold it.
 

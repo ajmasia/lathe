@@ -4,6 +4,7 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import { lintVault } from "../src/vault-lint.ts";
+import { wikiPage } from "../src/vault-wiki.ts";
 import { call, cycle } from "./harness.ts";
 import { lth, tempDir } from "./helpers.ts";
 
@@ -131,6 +132,50 @@ test("a link is followed as Obsidian writes it, and one in code is no link", (t)
   const r = c.lint();
 
   assert.equal(r.code, 0, JSON.stringify(r.data));
+});
+
+test("a note whose title ends in .md is found by its link, and is not taken for one without it", (t) => {
+  const c = sound(t);
+
+  c.put("raw/Features/12 - Rewrite AGENTS.md.md", "# 12\n");
+  c.put("wiki/tracker.md", "# Tracker\n\nSources: [[12 - Rewrite AGENTS.md]], [[6 - GitHub on the contract.md]]\n");
+  assert.deepEqual([c.lint().code, found(c.lint())], [0, CLEAN]);
+
+  // The link as written wins: the note named without it is still linked by none.
+  c.put("raw/Features/12 - Rewrite AGENTS.md", "# 12, another\n");
+  assert.deepEqual(found(c.lint()), { ...CLEAN, unlinkedSources: ["Features/12 - Rewrite AGENTS"] });
+});
+
+test("a broken link on a source line is fixed through lth vault wiki: a source gone from raw/ is dropped and named, the rest kept", (t) => {
+  const c = sound(t);
+  const file = join(tempDir(t), "body.md");
+  const page = (approve?: string) =>
+    call(() => wikiPage(c.repo, c.home, "forge", { file, summary: "Forge", source: "7 - Later", approve }));
+
+  c.put("raw/Research/6 - GitHub on the contract.md", "# 6, again\n");
+  c.put("wiki/tracker.md", "# Tracker\n\nSources: [[Research/6 - GitHub on the contract]]\n");
+  c.put(
+    "wiki/forge.md",
+    "# Forge\n\nSources: [[99 - Missing]]\nEarlier sources: [[6 - GitHub on the contract]], [[features/6 - github on the contract.md|six]], [[98 - Gone]]\n",
+  );
+  assert.deepEqual(
+    c.lint().data.brokenLinks.map((b: { link: string }) => b.link),
+    ["99 - Missing", "98 - Gone"],
+  );
+
+  writeFileSync(file, "# Forge\n");
+
+  const preview = page();
+
+  assert.equal(preview.code, 3);
+  assert.deepEqual(preview.data.droppedSources, ["99 - Missing", "98 - Gone"], "the user sees what goes");
+  assert.match(
+    preview.data.text,
+    /\nSources: \[\[7 - Later\]\]\nEarlier sources: \[\[6 - GitHub on the contract\]\], \[\[features\/6 - github on the contract\.md\|six\]\]\n$/,
+    "one two notes share, or written another way, is still in raw/",
+  );
+  assert.equal(page(preview.data.hash).code, 0);
+  assert.deepEqual([c.lint().code, found(c.lint())], [0, CLEAN]);
 });
 
 test("sources no page links are listed apart, and do not make the lint fail", (t) => {

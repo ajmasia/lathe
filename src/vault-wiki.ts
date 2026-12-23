@@ -19,6 +19,7 @@ import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { act, done, fail, type Result } from "./output.ts";
 import { quoted, readBody, scanParts } from "./publish.ts";
 import { cleanName, vault } from "./vault.ts";
+import { linkTarget, notesIn, notesOf, targets } from "./vault-links.ts";
 import { SCHEMA } from "./vault-schema.ts";
 
 const NO_VAULT = "no vault set for this repo: lth config --user set vault <path>, then lth config set vault.project <name>";
@@ -146,17 +147,22 @@ const sourceLinks = (text: string) =>
 
 /**
  * The page's text: the body without source lines of its own, then its new source and, behind it, every earlier
- * one the page or the body named, newest first.
+ * one the page or the body named that is still in `raw/`, newest first; with those dropped, no longer there, a
+ * broken link on a source line can be fixed.
  */
-export function pageText(body: string, source: string, before: string): string {
+export function pageText(project: string, body: string, source: string, before: string): { text: string; dropped: string[] } {
   const own = body
     .split("\n")
     .filter((l) => !/^(Earlier sources|Sources):/i.test(l))
     .join("\n")
     .trimEnd();
-  const earlier = [...new Set([...sourceLinks(before), ...sourceLinks(body)])].filter((s) => s !== source);
+  const raw = targets(project, "raw", notesIn(join(project, "raw")));
+  const inRaw = (s: string) => notesOf(raw, linkTarget(s)).length > 0;
+  const named = [...new Set([...sourceLinks(before), ...sourceLinks(body)])].filter((s) => s !== source);
+  const earlier = named.filter(inRaw);
+  const text = `${own}\n\nSources: [[${source}]]\n${earlier.length > 0 ? `Earlier sources: ${earlier.map((s) => `[[${s}]]`).join(", ")}\n` : ""}`;
 
-  return `${own}\n\nSources: [[${source}]]\n${earlier.length > 0 ? `Earlier sources: ${earlier.map((s) => `[[${s}]]`).join(", ")}\n` : ""}`;
+  return { text, dropped: named.filter((s) => !inRaw(s)) };
 }
 
 /** The index with the page's line set: replaced where the page has one, added at the end otherwise. */
@@ -217,7 +223,7 @@ export function wikiPage(
   if (link) return linked(link);
 
   const status = existsSync(file) ? "updated" : "new";
-  const text = pageText(body, source, read(file));
+  const { text, dropped } = pageText(project, body, source, read(file));
   const { findings, warning } = scanParts(
     [
       { where: "the page", text },
@@ -242,7 +248,8 @@ export function wikiPage(
 
   const logLine = `- ${new Date().toISOString().slice(0, 10)} · [[${page}]] · [[${source}]] (${status})`;
   const hash = createHash("sha256").update(JSON.stringify({ project, page, status, text, summary, source }), "utf8").digest("hex");
-  const preview = { page: file, status, text, indexLine, logLine, hash, ...(warning ? { warning } : {}) };
+  const droppedSources = dropped.length > 0 ? { droppedSources: dropped } : {};
+  const preview = { page: file, status, text, ...droppedSources, indexLine, logLine, hash, ...(warning ? { warning } : {}) };
   const again = `lth vault wiki ${page} --body-file ${quoted(opts.file)} --summary ${quoted(summary)} --source ${quoted(opts.source)}`;
 
   if (opts.approve !== hash)

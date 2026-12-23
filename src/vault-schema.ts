@@ -26,7 +26,7 @@ this file says how. lathe writes it once and never again: change it as you need.
 - \`## Traps\`: what went wrong or nearly did, and what is still open.
 - Cross-links to other pages as \`[[page]]\`, to sources as \`[[<source name>]]\`.
 - Last, set by lathe: \`Sources: [[<source>]]\`, the source of its last change, and
-  \`Earlier sources: [[<source>]], …\`, the ones before it, newest first.
+  \`Earlier sources: [[<source>]], …\`, the ones before it, newest first; one no longer in \`raw/\` is dropped.
 
 A page says what is true now: a change rewrites the part it changes, and its history stays in the sources.
 
