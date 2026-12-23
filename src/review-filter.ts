@@ -3,6 +3,7 @@ import { quoteProblem, repoPath, squash } from "./inspect.ts";
 import { EXCLUSIONS } from "./review-brief.ts";
 import type { Finding } from "./review.ts";
 import { blocks, rank } from "./review-rounds.ts";
+import { deletedProblem } from "./review-verify.ts";
 
 /**
  * What became of an earlier finding: "open" (technical, until a reviewer confirms a fix), "fixed: <why>",
@@ -96,6 +97,8 @@ export function sameCode(e: Pick<Finding, "quote">, item: Record<string, unknown
 
   return (
     e.quote.path === path &&
+    // A deleted line is compared only with deleted lines: their lines count in another version (#188).
+    (e.quote.deleted === true) === (quote.deleted === true) &&
     squash(e.quote.text) === squash(String(quote.text ?? "")) &&
     Math.abs(e.quote.line - Number(quote.line)) <= NEAR_LINES
   );
@@ -148,6 +151,7 @@ export function oneDefect(o: Finding, f: Finding): boolean {
   return (
     o.kind === f.kind &&
     o.quote.path === f.quote.path &&
+    (o.quote.deleted === true) === (f.quote.deleted === true) &&
     Math.abs(o.quote.line - f.quote.line) <= NEAR_LINES &&
     (o.class && f.class ? o.class === f.class : sameTitle(o.title, f.title)) &&
     sayTheSame(o, f)
@@ -210,8 +214,19 @@ const namedAcross = (e: Finding & { status: string }, item: Record<string, unkno
   e.id === item.repeats && !(!forUser(item as { kind: string }) && e.status.startsWith(ANSWERED));
 
 /** Why lth drops a finding: no real quote, nothing to confirm it by, or an earlier one raised again with no new scenario. */
-export function dropWhy(item: Record<string, unknown>, earlier: (Finding & { status: string })[], checkout: string): string | undefined {
-  const problem = quoteProblem(item.quote, checkout, { answer: "", commands: [] });
+export function dropWhy(
+  item: Record<string, unknown>,
+  earlier: (Finding & { status: string })[],
+  checkout: string,
+  deleted?: Map<string, Map<number, string>>,
+): string | undefined {
+  // A quote of a line the change deletes is checked against the diff, every other against the file (#188).
+  const quote = item.quote as { path?: unknown; line?: unknown; text?: unknown; deleted?: unknown } | undefined;
+  const problem =
+    quote?.deleted === true
+      ? // One spelling per file, as for any quote: ./guard.ts and an absolute path inside the repo are guard.ts (S1-2).
+        deletedProblem({ ...quote, path: typeof quote.path === "string" ? repoPath(checkout, quote.path) : undefined }, deleted)
+      : quoteProblem(item.quote, checkout, { answer: "", commands: [] });
 
   if (problem) return problem;
 
