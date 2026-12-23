@@ -182,6 +182,51 @@ test("lth vault wiki refuses a page name that is not a slug, a source that is no
   assert.ok(!existsSync(join(c.project, "wiki")), "nothing written");
 });
 
+test("a source is taken as its wiki link names it, a title that ends in .md too, as the lint follows it", (t) => {
+  const c = vaulted(t);
+
+  const put = (...parts: string[]) => {
+    mkdirSync(join(c.project, "raw", ...parts.slice(0, -1)), { recursive: true });
+    writeFileSync(join(c.project, "raw", ...parts), "# note\n");
+  };
+
+  const file = c.body("# Page\n");
+
+  /** The link the page cites for a source, or the refusal's code. */
+  const cited = (source: string) => {
+    const r = c.wiki("forge", file, "line", source);
+
+    return r.code === 3 ? /^Sources: \[\[(.*)\]\]$/m.exec(r.data.text)?.[1] : r.code;
+  };
+
+  put("Features", "12 - Rewrite AGENTS.md.md");
+
+  for (const source of [
+    "12 - Rewrite AGENTS.md",
+    "[[12 - Rewrite AGENTS.md]]",
+    "12 - Rewrite AGENTS.md.md",
+    "Features/12 - Rewrite AGENTS.md",
+    "12 - rewrite agents.md",
+  ])
+    assert.equal(cited(source), "12 - Rewrite AGENTS.md", source);
+
+  assert.equal(cited("7 - Later.md"), "7 - Later", "a name with its .md");
+  assert.equal(cited("12 - Rewrite AGENTS"), 1, "no note has that name");
+  assert.equal(cited("99 - Missing.md"), 1);
+
+  // With a note named each way, the link's name is the one whose title ends in .md; the other is named without it.
+  put("Features", "12 - Rewrite AGENTS.md");
+  assert.equal(cited("12 - Rewrite AGENTS.md"), "12 - Rewrite AGENTS.md");
+  assert.equal(cited("Features/12 - Rewrite AGENTS.md"), "12 - Rewrite AGENTS.md");
+  assert.equal(cited("12 - Rewrite AGENTS"), "12 - Rewrite AGENTS");
+
+  // A path inside raw/ names its own note, though it also ends another's, and the page's link leads to it alone.
+  put("Research", "7 - Later.md");
+  put("Old", "Research", "7 - Later.md");
+  assert.equal(cited("Research/7 - Later"), "raw/Research/7 - Later");
+  assert.equal(cited("Old/Research/7 - Later.md"), "Old/Research/7 - Later");
+});
+
 test("lth vault source adds a source to raw/Research or raw/Decisions, never overwriting", (t) => {
   const c = vaulted(t);
   const r = call(() => addSource(c.repo, c.home, "Karpathy's LLM wiki", { file: c.body("# The idea\n") }));

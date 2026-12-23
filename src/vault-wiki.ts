@@ -4,18 +4,8 @@
  * text goes through the scanner; nothing is written outside `<vault>/<project>/`.
  */
 import { createHash } from "node:crypto";
-import {
-  appendFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { act, done, fail, type Result } from "./output.ts";
 import { quoted, readBody, scanParts } from "./publish.ts";
 import { cleanName, vault } from "./vault.ts";
@@ -103,39 +93,38 @@ function notesUnder(folder: string): string[] {
 }
 
 /**
- * The source a page cites, as its wiki link's name: a note in `raw/`, named as a link names it (`[[name]]`,
- * with or without `.md`) or by its path inside `raw/`. Anything else, anything that resolves outside `raw/`, or a
- * name two notes share (a link that would not say which), is not a source.
+ * The source a page cites, as its wiki link's name: a note in `raw/`, named as a link names it (`[[name]]`, with
+ * or without `.md`, or by its path) and found by the rule the lint follows links by, so the name in a link is the
+ * same note here (#206). Anything else, anything that resolves outside `raw/`, or a name two notes share (a link
+ * that would not say which), is not a source.
  */
 export function resolveSource(project: string, source: string): { name: string } | { problem: string } {
   const raw = join(project, "raw");
   const name = source.replace(/^\[\[|\]\]$/g, "").trim();
   const missing = { problem: `the source ${JSON.stringify(source)} is not a note in raw/` };
 
-  if (name === "" || !isDir(raw) || isAbsolute(name)) return missing;
+  if (name === "" || !isDir(raw)) return missing;
 
-  const inside = (file: string) => {
-    const rel = relative(realpathSync(raw), realpathSync(file));
+  const notes = targets(project, "raw", notesIn(raw));
+  const led = notesOf(notes, name);
 
-    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-  };
-
-  const withMd = name.endsWith(".md") ? name : `${name}.md`;
-  const candidates = name.includes("/") || name.includes(sep) ? [join(raw, withMd)] : notesUnder(raw).filter((f) => basename(f) === withMd);
-  const found = candidates.filter((f) => isFile(f) && inside(f));
+  // A whole path inside `raw/` says which note, though it may also end the path of another.
+  const byPath = name.includes("/") ? led.filter((n) => n.name === name || `${n.name}.md` === name) : [];
+  const found = byPath.length > 0 ? byPath : led;
 
   if (found.length > 1)
     return {
-      problem: `the source ${JSON.stringify(source)} names ${found.length} notes in raw/: ${found.map((f) => relative(raw, f)).join(", ")}`,
+      problem: `the source ${JSON.stringify(source)} names ${found.length} notes in raw/: ${found.map((n) => `${n.name}.md`).join(", ")}`,
     };
 
-  if (!found[0]) return missing;
+  const note = found[0];
 
-  // A note named by its path whose name another note shares is linked by its path, so the link says which.
-  const bare = basename(found[0]);
-  const shared = notesUnder(raw).filter((f) => basename(f) === bare).length > 1;
+  if (!note) return missing;
 
-  return { name: shared ? relative(raw, found[0]).slice(0, -".md".length) : basename(found[0], ".md") };
+  // A note whose name another note shares is linked by its path, so the link says which.
+  const links = [basename(note.name), note.name, `raw/${note.name}`];
+
+  return { name: links.find((link) => notesOf(notes, link).length === 1) ?? note.name };
 }
 
 /** The wiki links on a page's `Sources:` and `Earlier sources:` lines. */
