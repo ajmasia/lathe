@@ -128,6 +128,23 @@ test("lth's part goes under the author's Risk section, or as a new section at th
   assert.equal(withRisk("## Problem\nx\n\n## Risk\n", part), `## Problem\nx\n\n## Risk\n\n${part}\n`);
 });
 
+test("a Risk part lth wrote before is replaced, the author's own text and samples in fences kept, CRLF or not", () => {
+  const old = riskText(riskOf(["src/a.ts", "b.ts"], ["b.ts"]));
+  const now = riskText(riskOf(["src/a.ts", "docs/c.md"], []));
+  const none = "## Problem\nx\n";
+  const own = "## Problem\nx\n\n## Risk\nLow: one function.\n\n- `a`: mine\n\n## Notes\nmore\n";
+  const fenced = `## Risk\n\n\`\`\`\n${old}\n\`\`\`\n`;
+
+  for (const body of [none, own, fenced]) {
+    assert.equal(withRisk(withRisk(body, old), now), withRisk(body, now));
+    assert.equal(withRisk(withRisk(body, old).replaceAll("\n", "\r\n"), now), withRisk(body, now));
+  }
+
+  assert.ok(withRisk(fenced, now).includes(old), "a sample is the author's");
+  assert.ok(withRisk(withRisk(own, old), now).includes("- `a`: mine"));
+  assert.equal(withRisk("", now), `## Risk\n\n${now}\n`);
+});
+
 test("headings inside fenced code are not sections, and a large change is summed up", () => {
   const part = "**Tier 1**: code changes.";
   const sample = "## Testing\n\n```md\n## Risk\nnot this\n```\n";
