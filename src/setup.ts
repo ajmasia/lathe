@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { git } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 
@@ -17,6 +18,35 @@ const SCRIPTS: [string, string[]][] = [
   ["commands.lint", ["lint"]],
   ["commands.format", ["format", "fmt"]],
 ];
+
+/** The install command of each package manager, by the lockfile it writes: one that never changes the lockfile. */
+const INSTALLS: [string, string][] = [
+  ["package-lock.json", "npm ci"],
+  ["npm-shrinkwrap.json", "npm ci"],
+  ["pnpm-lock.yaml", "pnpm install --frozen-lockfile"],
+  ["yarn.lock", "yarn install --frozen-lockfile"],
+  ["bun.lock", "bun install --frozen-lockfile"],
+  ["bun.lockb", "bun install --frozen-lockfile"],
+];
+
+/** `worktree.setup`: what installs the repo's dependencies in a new worktree, which holds tracked files only. */
+function worktreeSetup(root: string): Proposal {
+  const key = "worktree.setup";
+  const names = [...INSTALLS.map(([name]) => name), ".yarnrc.yml"];
+  const tracked = git(root, "ls-files", "--", ...names).out.split("\n");
+  const found = INSTALLS.filter(([name]) => tracked.includes(name));
+  const commands = [...new Set(found.map(([, command]) => command))];
+  const from = found.map(([name]) => name).join(", ");
+
+  if (commands.length === 0) return { key, value: null, from: "no tracked lockfile of a known package manager" };
+
+  if (commands.length > 1) return { key, value: null, from: `lockfiles of several package managers: ${from}` };
+
+  // Yarn 2 and later, which .yarnrc.yml configures, renamed the option.
+  const modern = from === "yarn.lock" && tracked.includes(".yarnrc.yml");
+
+  return { key, value: modern ? "yarn install --immutable" : commands[0]!, from };
+}
 
 /** The package's scripts, or why there are none to read. */
 function scripts(root: string): { found: Record<string, unknown> } | { missing: string } {
@@ -74,6 +104,8 @@ export function detect(cwd: string): { repo: string; proposals: Proposal[] } {
         : { key, value: null, from: "found" in read ? "no package.json script for it" : read.missing },
     );
   }
+
+  proposals.push(worktreeSetup(identity.root));
 
   return { repo: identity.id, proposals };
 }

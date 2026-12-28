@@ -1,6 +1,6 @@
 ---
 name: lth-setup
-description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch and commands from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
+description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands and worktree setup from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
 ---
 
 # Setup
@@ -16,6 +16,9 @@ Run `lth setup detect` from the repo. It answers JSON with a proposal per key an
 - `git.base`: the base branch.
 - `commands.test`, `commands.typecheck`, `commands.lint`, `commands.format`: from the repo's
   package scripts, when it has them.
+- `worktree.setup`: the command that installs the dependencies in a task's new worktree, from the repo's lockfile.
+  `lth work start --worktree` runs it there, its install scripts included; `worktree.setup_timeout` is its limit in
+  seconds, 600 when unset. A repo that needs more (a build, another package manager): the user says the command.
 
 A key it could not propose comes as `null` with the reason.
 
