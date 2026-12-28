@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-28
+
+### Added
+
+- lathe is documented as ai-rig is: a README with the logo, badges and install steps, and pages under `docs/` for getting started, installing, configuration, security and development, with an index of them, the decision records, prior art and testing. A test keeps the docs honest: every relative link resolves, every `lth` command they name is in `lth help`, and every config key listed is one lathe reads (#250).
+
 ## [0.1.0] - 2026-12-28
 
 ### Added
