@@ -130,25 +130,6 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     },
   );
 
-  test(
-    `${name}: ${writable ? "asks reviewers and makes a draft ready" : "refuses to ask reviewers or make a draft ready"}`,
-    // GitHub's own test does both on a pull request its stand-in holds, as with a retarget.
-    { skip: limits.forge === false || name === "github" },
-    (t) => {
-      const { tracker } = make(t);
-
-      assert.deepEqual(tracker.recentReviews(), [{ number: "3", files: ["src/a.ts"], reviewers: ["second"] }]);
-
-      if (writable) {
-        assert.deepEqual(tracker.requestReviewers("12", ["second"]), ["second"]);
-        assert.doesNotThrow(() => tracker.markReady("12"));
-      } else {
-        assert.throws(() => tracker.requestReviewers("12", ["second"]), LthError);
-        assert.throws(() => tracker.markReady("12"), LthError);
-      }
-    },
-  );
-
   test(`${name}: ${writable ? "closes an issue" : "refuses to close an issue"}`, (t) => {
     const { tracker, issue } = make(t);
 

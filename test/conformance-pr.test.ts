@@ -111,3 +111,18 @@ test("github: a request that fails part way still says who was asked; one that f
   assert.deepEqual(JSON.parse(readFileSync(s.stateFile, "utf8")).pulls["owner/repo"][0].reviewers, got);
   assert.throws(() => forge.requestReviewers("100", ["bob"]), /502/);
 });
+
+test("tool: a writable adapter asks reviewers and makes a draft ready, a read-only one refuses both, and each says who reviewed", (t) => {
+  const tool = (extra: NodeJS.ProcessEnv = {}) =>
+    toolTracker("standin", { ...withStandIns(isolatedEnv(tempDir(t)), standIns(t, ghState(1))), ...extra });
+  const writable = tool();
+  const readOnly = tool({ STANDIN_READONLY: "1" });
+
+  for (const forge of [writable, readOnly])
+    assert.deepEqual(forge.recentReviews(), [{ number: "3", files: ["src/a.ts"], reviewers: ["second"] }]);
+
+  assert.deepEqual(writable.requestReviewers("12", ["second"]), ["second"]);
+  assert.doesNotThrow(() => writable.markReady("12"));
+  assert.throws(() => readOnly.requestReviewers("12", ["second"]), LthError);
+  assert.throws(() => readOnly.markReady("12"), LthError);
+});
