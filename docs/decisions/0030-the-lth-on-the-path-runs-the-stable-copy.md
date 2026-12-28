@@ -1,4 +1,4 @@
-# 0029. The `lth` on the PATH runs the stable copy
+# 0030. The `lth` on the PATH runs the stable copy
 
 - Status: accepted · 2026-12-28 · amends ADR 0009
 
@@ -17,7 +17,7 @@ itself. The code it runs could be the checkout's, always the latest, or the copy
 - **The copy installs nothing.** It has no commits to copy, so `lth install` from it is refused and names the
   checkout it came from: an update is `node bin/lth.js install` there. The copy holds the skills too, so
   `lth uninstall` works from it.
-- **lathe's launcher is known by its exact text.** Anything else at that path (another program, a link, a launcher
+- **lathe's launcher is known by its exact text and by running a copy in lathe's own folder.** Anything else at that path (another program, a link, a launcher
   the user edited) is never overwritten or removed; `lth install`, `lth uninstall` and `lth doctor` say so.
 - **lathe edits no shell profile.** When `~/.local/bin` is not on the `PATH`, `lth install` and `lth doctor` give
   the line to add. A launcher that is missing or shadowed is a note in doctor: it does not stop lathe.
