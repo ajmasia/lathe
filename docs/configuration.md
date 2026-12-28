@@ -1,0 +1,58 @@
+# Configuration
+
+lathe keeps its settings outside the repo ([ADR 0002](decisions/0002-nothing-in-the-repo.md)), in two YAML files
+under your config directory (`$XDG_CONFIG_HOME`, else `~/.config`):
+
+- **The repo's**: `lth/repos/<host>/<owner>/<repo>.yaml`, keyed by the repo's remote, so every clone and worktree of
+  it finds the same settings. `lth repo` says which id and file a repo has.
+- **Yours**: `lth/config.yaml`, this machine's settings apart from any repo.
+
+Read and write them with `lth config get <key>` and `lth config set <key> <value>`; for your own file, put `--user`
+right after `config`: `lth config --user set <key> <value>`.
+A key with a dot is nested (`commands.test`). A task's own session may not set config: set it from the main
+checkout. Where a key is read from both files, the repo's wins.
+
+## The repo
+
+| Key | What it sets |
+|---|---|
+| `tracker`, `forge` | Where the issues and the pull requests live: `github`; `clickup` as tracker with `github` as forge; or `tool:<name>`, an external adapter run as `lth-tool-<name>` from your `PATH` |
+| `git.base` | The base branch; otherwise the default branch git recorded for origin, then the one origin reports, then `main` or `master` |
+| `git.branch` | The branch name pattern, from `{type}`, `{ticket}` and `{slug}` |
+| `git.pr_title` | The pull request title pattern, from `{summary}` and `{ticket}`; Conventional Commits when unset |
+| `git.subject_max`, `git.body_max_lines` | A commit message's limits: 72 characters and 10 lines by default |
+| `commands.test` | The repo's test command, which `lth test` runs |
+| `commands.test_changed` | A command for the tests a change touches, which the judge may run as well |
+| `test.timeout` | How long `lth test` lets the suite run, in seconds |
+| `<what>.model`, `<what>.timeout` | The model and the limit in seconds (600 by default) of the judge, the review lenses and the verifier of a blocker: `judge`, `review` and `verify` in place of `<what>` |
+| `worktree.setup`, `worktree.setup_timeout` | The command that prepares a task's new worktree (`npm ci`, say), and its limit in seconds, 600 by default |
+| `worktree.port_base` | Where the ports for tasks' worktrees start: each new worktree gets the next free port after it, for a dev server |
+| `tasks.max` | How many tasks may have a worktree at once, three by default |
+| `risk.tier2` | The sensitive paths, as globs: a change to one gets the security lens too |
+| `forge.required_checks` | The checks the base requires, when the forge does not say |
+| `approvals` | `all` (the default): you approve every publication; `policy`: lathe posts a merged pull request's closing summary and installs after a merge itself, then reports them ([ADR 0023](decisions/0023-an-approval-policy.md)) |
+| `pr.draft` | Whether the deliver skill proposes a draft pull request; false by default |
+| `pr.reviewers` | Reviewers to propose in a pull request's preview, beside CODEOWNERS and recent reviewers |
+| `compact.mid_task`, `compact.hold_max` | What happens to an automatic compaction while a task builds: `ask`, `defer` or `auto`, up to a ceiling in tokens |
+| `clickup.workspace`, `clickup.list`, `clickup.statuses.<step>` | For ClickUp: the workspace, the list and the list's status for each step (`in-progress`, `done`) |
+| `vault.project` | The repo's folder in your knowledge vault |
+
+## Yours
+
+| Key | What it sets |
+|---|---|
+| `vault` | The knowledge vault's folder, an absolute path |
+| `session.launcher` | How `lth work open` starts a task's session: `tmux`, `background`, `print` or `subagent` |
+| `session.permissions` | The permission mode a task's session runs with, in a tmux window or in the background |
+| `notify.command` | The command that notifies you when a task waits for you; `none` for no notification, the system's own when unset |
+| `compact.window` | The context size, in tokens, at which the agent compacts; at least 100000. `lth install` writes it to the agent's settings |
+
+`compact.mid_task` and `compact.hold_max` may be set here too, for every repo. A hold needs both `compact.window` and
+a `compact.hold_max` above it, kept below your model's context limit
+([ADR 0032](decisions/0032-lathe-sets-the-compaction.md)); `lth doctor` says when nothing can be held.
+
+## The scanner's lists
+
+The outbound scanner ([Security](security.md)) also reads two lists of your own, one entry per line, in
+`lth/scanner/` under the same config directory: `words`, strings that must never leave, and `allow`, strings it may
+let through. Keep them to yourself: they are never part of a repo.

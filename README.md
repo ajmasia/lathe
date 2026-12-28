@@ -1,39 +1,46 @@
-# lathe
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="lathe" width="120" height="120">
+  </picture>
+</p>
 
-A personal harness for coding agents, run as `lth`. Claude Code first; built to be portable to other agents.
+<h1 align="center">lathe</h1>
 
-Status: in daily use. lathe takes an issue from GitHub or ClickUp through grill, build and deliver with Claude
-Code; v0.1.0 is its first release ([#1](https://github.com/ajmasia/lathe/issues/1)).
-`lth metrics [<issue>]` gives a task's numbers from its event log (time in each state, judge and review
-rounds and their time, CI waits, fix loops, what became of each review finding) or their totals over the closed
-tasks, with the share of findings that were false; tokens and cost are not measured yet.
+<p align="center">
+  <a href="https://github.com/ajmasia/lathe/actions/workflows/ci.yml"><img src="https://github.com/ajmasia/lathe/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ajmasia/lathe/tags"><img src="https://img.shields.io/github/v/tag/ajmasia/lathe?label=version&amp;sort=semver&amp;color=E8590C" alt="Version"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/node-%E2%89%A524-339933?logo=node.js&amp;logoColor=white" alt="Node 24 or later"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange" alt="Changelog"></a>
+</p>
 
-To install it, with git and Node 24 or later, clone a release and run its installer (ADR 0031):
+> **Still changing.** lathe changes between versions as it is used in real work. Read the
+> [CHANGELOG](CHANGELOG.md) before you run `lth update`.
+
+A personal harness for coding agents, run as `lth`. You agree with the agent on what to build; it builds it tests
+first, reviews it and opens the pull request, every publication through your preview; you merge. lathe leaves
+nothing in the repos it works on, checks everything it sends out, and publishes no text you have not seen first.
+Claude Code first; built to be portable to other agents.
+
+## Install
+
+Requires git, Node 24 or later and Claude Code.
 
 ```sh
-git clone --branch <release> git@github.com:ajmasia/lathe.git ~/.local/share/lth/source
+git clone --branch v0.1.1 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 ```
 
-With `XDG_DATA_HOME` set, clone it into `$XDG_DATA_HOME/lth/source` instead. It installs the dependencies, adds the read hook, a session-start hook that tells a session in a task's checkout what the task is, and the skills to Claude Code and puts `lth` in `~/.local/bin`.
-`lth version` says which version runs, and `lth update` moves to the latest release (or `--to` one) after showing
-what changed. `lth doctor` says what is missing, and `lth uninstall` takes it all away. To work on lathe itself,
-use a checkout: `npm ci`, then `node bin/lth.js install`, again after each `git pull`.
+It installs lathe's hooks and skills into Claude Code and puts `lth` in `~/.local/bin`. `lth doctor` says what is
+missing, `lth update` moves to the latest release, and [Install](docs/install.md) has the rest.
 
-What it aims for:
+## Documentation
 
-- **Nothing in the repo by default.** Config, state and work files live under your own directories,
-  keyed by the repo; a repo carries lathe's files only when you choose so.
-- **Nothing leaves without passing a gate.** Commits, pushes, comments, pull requests and notes are
-  checked for secrets and private details, and shown to you before they are published.
-- **Small.** Code only where an agent's instructions are not enough: guarantees, tested mechanics
-  (git, tracker, forge) and state across sessions. Everything else is a skill.
-- **Parallel work in worktrees**: each task in its own worktree and session, followed from one orchestrating
-  session that tells you when a task waits for you.
-
-See [docs/prior-art.md](docs/prior-art.md) for where the ideas come from.
-The decisions taken so far are in [docs/decisions](docs/decisions/README.md).
+- [Getting started](docs/guide.md): set a repo up, take an issue to a merged pull request, and run tasks in parallel.
+- [All the docs](docs/README.md): install, configuration, security, development and how lathe is organised.
+- [Decisions](docs/decisions/README.md): why it works the way it does.
 
 ## License
 
-MIT.
+[MIT](LICENSE)

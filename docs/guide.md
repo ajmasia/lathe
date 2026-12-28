@@ -1,0 +1,56 @@
+# Getting started
+
+lathe takes an issue to a merged pull request with a coding agent, through its skills. You talk to the agent; it
+runs `lth` for everything that must not depend on its judgement. This page follows one issue, then several at once.
+It assumes lathe is installed ([Install](install.md)).
+
+## Set a repo up, once
+
+In the repo, ask the agent to set it up: the `lth-setup` skill runs `lth setup detect`, proposes the tracker, the
+forge, the base branch, the test, lint and type-check commands and the worktree's setup command, and saves what you
+confirm with `lth config set`, outside the repo ([Configuration](configuration.md)). It then proposes the labels
+lathe uses that the tracker lacks, `type/feature`, `type/bug` and `type/docs`, and creates them with
+`lth setup labels --create` on your OK. Create an `area/*` label per component in the tracker yourself: they let
+lathe warn about tasks that overlap.
+
+Then run `lth doctor`: it says whether lathe can run here and what is still missing, such as `risk.tier2`, the paths
+whose changes get the security review.
+
+## From an issue to a merged pull request
+
+1. **Grill.** Bring the agent an issue. The `lth-grill` skill reads it with `lth issue <n>`, where text written by
+   other people arrives as a summary with anything that reads like an instruction flagged ([Security](security.md)),
+   and asks you one round of questions, each with a proposal. What you agree is published on the issue as its
+   agreement, after a preview of the exact text. A feature too large for one pull request is split instead: the
+   `lth-split` skill writes its spec and child issues, and `lth run <parent>` takes them one by one.
+2. **Build.** `lth work start <n>` gives the task its branch and its work file, outside the repo. The `lth-build`
+   skill builds it tests first, criterion by criterion, with evidence, and runs the suite with `lth test <n>`.
+3. **Review and judge.** `lth review <n>` gives the change's risk tier and the review lenses it needs: none for
+   documentation only, code for the rest, code and security for paths in `risk.tier2`. Each lens runs in a clean
+   context; its technical findings are fixed, and its decisions wait for you. Then `lth judge <n>` gives a verdict
+   per criterion, met, not met or unverifiable, backed by a quote from the code or a test it ran again.
+4. **Deliver.** The `lth-deliver` skill pushes through the scanner (`lth work push`), opens the pull request with
+   `lth pr create` after you approve its exact title and description, and follows its CI with `lth pr checks`.
+5. **Merge and close.** You merge; lathe never does. Tell the agent, and it closes the task with
+   `lth work close <n>`, its closing summary through a preview.
+
+Every comment, issue, pull request and closing note goes the same way: the agent shows you the exact text, and only
+your OK publishes it. A push is scanned, and you see it in the pull request. A task's
+state, criteria, evidence and next step are in `lth resume <n>`, in any session, also after a compaction.
+
+## Several tasks at once
+
+The `lth-orchestrate` skill runs one orchestrating session in the repo's main checkout: the only session you talk
+to. It grills each task with you, then starts it in its own worktree and agent session with
+`lth work start <n> --worktree` and `lth work open <n>` (a tmux window inside tmux, a background session outside).
+While they build, it waits on `lth status --wait`, brings you every question and preview, takes your answers back
+with `lth work send`, and delivers each task once it is built. `lth status` shows every task at a glance: its
+state, worktree, pull request, CI and whether it waits for you. At most `tasks.max` tasks run at once, three by
+default; two open tasks that share an `area/*` label are flagged, so you can stack or keep them apart.
+
+## Day to day
+
+- `lth resume [<n>]`: where a task stands and what comes next.
+- `lth decisions`: the decisions queued by every open task, to answer together.
+- `lth metrics [<n>]`: time in each state, review and judge rounds, CI waits and what became of each finding.
+- `lth doctor`: lathe's health on this machine, and whether this repo is ready.
