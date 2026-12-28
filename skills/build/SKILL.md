@@ -33,7 +33,7 @@ For each criterion, in order:
    security rule, yes; a message's wording or a case another test covers, no; a review finding, only when it could
    come back. At which level: the function in-process first; the whole program as a process only for one cycle per
    tracker and what only a process can show. The repo's own rule wins when it has one (lathe's: `docs/testing.md`).
-2. Write the least code that makes it pass, then tidy it with the test green.
+2. Write the least code that passes, then tidy it, running `lth resume`'s `testChanged` as you go; without one, the whole suite.
 3. Commit: one logical change per commit, a short subject, a brief body only when needed.
 4. Write the evidence in the task's work file (`files.work` in `lth resume`, its `## Evidence`): the
    command you ran and what it showed. Anything you could not run is written as `not run` with the reason.

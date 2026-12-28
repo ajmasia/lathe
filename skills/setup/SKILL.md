@@ -16,6 +16,8 @@ Run `lth setup detect` from the repo. It answers JSON with a proposal per key an
 - `git.base`: the base branch.
 - `commands.test`, `commands.typecheck`, `commands.lint`, `commands.format`: from the repo's
   package scripts, when it has them.
+- `commands.test_changed`: the tests a change touches, when the test script runs jest or vitest. `{base}` in it stays as
+  written: lathe fills in each task's base. Another runner with such an option: the user says the command.
 - `worktree.setup`: the command that installs the dependencies in a task's new worktree, from the repo's lockfile.
   `lth work start --worktree` runs it there, its install scripts included; `worktree.setup_timeout` is its limit in
   seconds, 600 when unset. A repo that needs more (a build, another package manager): the user says the command.

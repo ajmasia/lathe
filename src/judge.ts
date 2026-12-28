@@ -3,10 +3,10 @@ import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
-import { checkoutOf, config, diffOf, hashOf, quoteProblem, specOf, specProblem, startsWithCommand, taskOf, watchedRun } from "./inspect.ts";
+import { checkoutOf, diffOf, hashOf, quoteProblem, specOf, specProblem, startsWithCommand, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { answerObject, reason, type Ask } from "./subagent.ts";
-import { greenRunOn, testCommandOf, type TestRun } from "./testrun.ts";
+import { greenRunOn, testChangedOf, testCommandOf, type TestRun } from "./testrun.ts";
 import { sameChange } from "./judge-carry.ts";
 import { appendEvent, moveTask, readState, section, taskFiles, writeState, type TaskState } from "./task.ts";
 
@@ -203,11 +203,9 @@ that line>"} from the code as it is now, or {"command":"<a command you ran>","ou
 printed>"}, the command as you ran it (or one command of a ; or && chain you ran). A verdict without a real quote counts as unverifiable.
 Answer with JSON only: {"criteria":[{"criterion":<n>,"verdict":"met"|"not met"|"unverifiable","quote":{...},"why":"<one sentence>"}]}`;
 
-/** The repo's test commands from its config: `commands.test`, and `commands.test_changed` when set. */
-function testsOf(cwd: string): string[] {
-  return ["commands.test", "commands.test_changed"]
-    .map((k) => config(cwd, k))
-    .filter((v): v is string => typeof v === "string" && v.trim() !== "");
+/** The repo's test commands from its config: `commands.test`, and `commands.test_changed` when set, with the base filled in. */
+function testsOf(cwd: string, base: string): string[] {
+  return [testCommandOf(cwd), testChangedOf(cwd, base).command].filter((v) => v !== undefined);
 }
 
 /** `lth judge <issue>`: one round of the judge, its verdict sealed with HEAD in the task's folder. */
@@ -274,7 +272,7 @@ export function judgeTask(
   if (holds) return done({ ...earlier, carried: earlier.head });
 
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
-  const tests = testsOf(checkout);
+  const tests = testsOf(checkout, task.base);
 
   // ADR 0012: the judge runs the tests again; with none to run, nothing could be met.
   if (tests.length === 0)

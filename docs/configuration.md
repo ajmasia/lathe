@@ -22,7 +22,7 @@ checkout. Where a key is read from both files, the repo's wins.
 | `git.pr_title` | The pull request title pattern, from `{summary}` and `{ticket}`; Conventional Commits when unset |
 | `git.subject_max`, `git.body_max_lines` | A commit message's limits: 72 characters and 10 lines by default |
 | `commands.test` | The repo's test command, which `lth test` runs |
-| `commands.test_changed` | A command for the tests a change touches, which the judge may run as well |
+| `commands.test_changed` | A command for the tests a change touches, with `{base}` where the task's base goes (`npx jest --changedSince {base}`); the build skill runs it while working, and the judge may run it as well |
 | `test.timeout` | How long `lth test` lets the suite run, in seconds |
 | `<what>.model`, `<what>.timeout` | The model and the limit in seconds (600 by default) of the judge, the review lenses and the verifier of a blocker: `judge`, `review` and `verify` in place of `<what>` |
 | `worktree.setup`, `worktree.setup_timeout` | The command that prepares a task's new worktree (`npm ci`, say), and its limit in seconds, 600 by default |

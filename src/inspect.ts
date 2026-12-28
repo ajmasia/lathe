@@ -184,12 +184,17 @@ function flatHolds(lines: string[], at: number, text: string): boolean {
   return found >= 0 && found < start.length;
 }
 
+/** The ref a task's base is read from: the remote's branch, or the local one when there is none; undefined when neither is here. */
+export function baseRef(cwd: string, base: string): string | undefined {
+  return [`origin/${base}`, base].find((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
+}
+
 /**
  * The diff of the task's branch against where it started, or its file list when it is too large; from `commit`
  * when given (the forge's base commit, by its full id), else from the local `base`.
  */
 export function diffOf(cwd: string, base: string, commit?: string): string {
-  const from = commit ?? [`origin/${base}`, base].find((b) => git(cwd, "rev-parse", "--verify", "--quiet", b).ok);
+  const from = commit ?? baseRef(cwd, base);
 
   if (!from) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
 
