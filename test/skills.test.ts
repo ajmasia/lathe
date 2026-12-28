@@ -637,3 +637,43 @@ test("a merged wait starts the after-the-merge steps in the orchestrate and deli
   assert.match(orchestrate, /- `closed`: [^-]*without a merge[^-]*never close the task/);
   assert.match(orchestrate, /`warnings`[^.]*forge did not answer/);
 });
+
+test("a built task's delivery is prepared without the user's word, and opened only on their OK (#211)", () => {
+  const read = (name: string) => readFileSync(join(skills, name, "SKILL.md"), "utf8").replace(/\s+/g, " ");
+  const orchestrate = read("orchestrate");
+  const deliver = read("deliver");
+  const built = orchestrate.slice(orchestrate.indexOf("- `built`:"), orchestrate.indexOf("- `decision`:"));
+
+  assert.match(built, /fresh report[^.]*without waiting for the user's word/);
+  assert.match(built, /pull request's preview[^.]*open it only on their OK/);
+  assert.match(built, /in the order they came, a preview each, each opened on its own OK/);
+  assert.match(
+    deliver,
+    /`built` wait with a fresh report leads to the push and the pull request's preview without waiting for the user's word; the pull request opens only after their OK/,
+  );
+
+  for (const text of [built, deliver]) {
+    assert.match(text, /behind its base[^.]*merged with the base[^.]*throwaway checkout outside the repo/i);
+    assert.match(text, /conflict or a red suite goes to the user instead of a preview/);
+    assert.match(text, /`--force`[^.]*stops? the preparation[^.]*asks? the user|`--force`[^.]*user's yes[^.]*stops? the preparation/);
+  }
+});
+
+test("a prepared delivery brings a scanner finding or a refused gate to the user, and no skill puts a title in double quotes (#211)", () => {
+  const all = ["build", "deliver", "orchestrate", "split", "grill", "lint", "setup"].map((n) =>
+    readFileSync(join(skills, n, "SKILL.md"), "utf8"),
+  );
+  const orchestrate = all[2]!.replace(/\s+/g, " ");
+  const built = orchestrate.slice(orchestrate.indexOf("- `built`:"), orchestrate.indexOf("- `decision`:"));
+
+  assert.match(built, /scanner finding at push, or a gate that refuses the preview, goes to the user too/);
+
+  const deliver = all[1]!.replace(/\s+/g, " ");
+
+  assert.match(deliver, /A finding stops it \(in a delivery prepared without the user's word, bring it to them first\)/);
+  assert.match(deliver, /refuse it: [^.]*back in the build skill \(a prepared delivery brings it to the user first\)/);
+
+  for (const text of all) assert.doesNotMatch(text, /--title "/);
+
+  assert.match(all[1]!, /--title '<title>'[^\n]*single quotes, a `'` in it as `'\\''`/);
+});

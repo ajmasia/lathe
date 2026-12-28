@@ -36,7 +36,7 @@ built. For each, write its body to a file of its own:
 - It starts with `Part of #<parent> (see its spec).`
 - Then `## Problem`, `## Proposal` and `## Criteria`, each criterion one checkable line (`- [ ] …`).
 
-Preview every child before showing any: `lth issue create --title <t> --body-file <file>
+Preview every child before showing any: `lth issue create --title '<t>' --body-file <file>
 --label <l>... --parent <parent>`, adding `--blocked-by <n>` for a blocker that already exists. Each
 answers exit 3 with its own hash. Without a `hash`, the scanner or the tracker stopped it (a finding,
 an unknown label, a blocker it cannot link): fix that child and preview it again.
