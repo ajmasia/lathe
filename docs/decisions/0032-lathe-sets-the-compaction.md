@@ -17,6 +17,10 @@ its own hooks. ai-rig set the window and held a compaction mid-task (its ADR 000
 - **Holding an automatic compaction while a task is building** (#242) uses hooks behind the adapter, reads its
   settings (`compact.mid_task`, `compact.hold_max`) at each compaction with a repo override, never asks in a task
   session nobody is attached to, and fails open: anything it cannot tell lets the compaction go ahead.
+- **The ceiling is the user's, above the window.** Claude Code compacts when the context reaches the window, so a
+  hold needs `compact.hold_max` above `compact.window`; and a compaction held at the model's real context limit fails
+  the request, which lathe cannot see. lathe holds only when both are set, the ceiling above the window, and the user
+  keeps it below their model's limit; `lth doctor` says so. There is no default ceiling.
 - Only the adapter names the agent's setting and hook events (ADR 0009).
 
 ## Consequences

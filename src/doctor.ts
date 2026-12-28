@@ -1,4 +1,5 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { compactWindow, holdPolicy } from "./compact.ts";
 import { adapterFor } from "./agent/index.ts";
 import { approvals, describeApprovals } from "./approvals.ts";
 import { readRepoConfig } from "./config.ts";
@@ -65,6 +66,7 @@ export function notes(cwd: string): Check[] {
     launcherNote(),
     sessionNote(),
     { name: "session start", ...adapterFor().sessionStartStatus(cwd) },
+    compactionNote(cwd),
   ];
 }
 
@@ -145,4 +147,38 @@ function approvalsCheck(cwd: string): Check {
 
     throw e;
   }
+}
+
+/** Whether an automatic compaction can be held mid-task (#242): the hooks running, and a window set. */
+function compactionNote(cwd: string): Check {
+  const name = "compaction hold";
+  let window: number | undefined;
+  let policy;
+
+  try {
+    window = compactWindow();
+    policy = holdPolicy(cwd);
+  } catch (e) {
+    return { name, ok: false, detail: e instanceof Error ? e.message : String(e) };
+  }
+
+  const hooks = adapterFor().compactStatus(cwd, window);
+
+  if (!hooks.ok) return { name, ...hooks };
+
+  if (window === undefined || policy.holdMax === 0)
+    return {
+      name,
+      ok: false,
+      detail:
+        "nothing is held mid-task without both compact.window and compact.hold_max above it (lth config --user set compact.window <tokens>, then lth install)",
+    };
+
+  if (policy.mode === "auto") return { name, ok: true, detail: "compact.mid_task is auto: an automatic compaction mid-task goes ahead" };
+
+  return {
+    name,
+    ok: true,
+    detail: `an automatic compaction mid-task is held (${policy.mode}) up to ${policy.holdMax} tokens: keep that below the model's context limit, where a held compaction fails the request`,
+  };
 }

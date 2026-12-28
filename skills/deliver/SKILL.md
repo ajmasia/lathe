@@ -88,7 +88,7 @@ Its `stacked` lists the tasks stacked on the merged branch, their pull requests 
 tell the user. A `rebase` there is said to that task's session (`lth work send <id> --file <file>`, or
 here in a split's run); its command runs, and the push with `--force`, only on the user's yes.
 A `closed` wait is no merge: ask the user how to go on. A task they give up has none either: `lth work drop <id> --reason <why>` previews it, then
-`--approve <hash>` after their OK; the issue stays open for them.
+`--approve <hash>` after their OK; the issue stays open for them. A `compaction` in `lth resume` was held while it built: tell the user `/compact` is free now.
 When the merged change is to lathe itself (the checkout `lth` runs from), bring the base up to date in the main
 checkout (`git pull --ff-only`), then `lth install` from it, as `node bin/lth.js install` (the installed `lth` is a copy and refuses): with `policy` run it and tell the user, but only when
 the checkout is on the base, clean, at `origin/<base>`, and `git log --first-parent <hook copy>..HEAD` (the commit
