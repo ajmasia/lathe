@@ -58,7 +58,14 @@ function hookChecks(cwd: string, configured: boolean): Check[] {
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
-  return [{ name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail }, riskNote(cwd), runtimeNote(), launcherNote(), sessionNote()];
+  return [
+    { name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail },
+    riskNote(cwd),
+    runtimeNote(),
+    launcherNote(),
+    sessionNote(),
+    { name: "session start", ...adapterFor().sessionStartStatus() },
+  ];
 }
 
 /** Whether the repo names its sensitive paths, `risk.tier2`: without them no change is tier 2, and none gets the security lens. */

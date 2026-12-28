@@ -66,6 +66,12 @@ export interface AgentAdapter {
   hookStatus(cwd?: string): Status;
   /** Whether the installed hook refuses what the git guard does (ADR 0029), asked to the hook itself, in a repo with a config: an older copy has none. */
   gitGuardStatus(cwd: string): Status;
+  /** Whether the installed session-start hook (#221) answers, asked to the hook itself outside any task. */
+  sessionStartStatus(): Status;
+  /** The folder a session starts in, from the agent's session-start input; undefined when it gives none. */
+  sessionStartCwd(input: unknown): string | undefined;
+  /** The session-start hook's answer that adds `context` to the session's context. */
+  sessionStartAnswer(context: string): string;
   /** The hook's input for a harmless call that reads `file` in `cwd`: what checks a copy of lathe loads (#111). */
   hookProbe(cwd: string, file: string): string;
   /** Whether a network sandbox contains the agent (in the repo of `cwd`, when given). */

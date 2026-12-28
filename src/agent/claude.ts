@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { homedir, userInfo } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { LthError } from "../output.ts";
 import { stateHome } from "../paths.ts";
@@ -16,6 +16,8 @@ interface HookEntry {
 }
 
 const MARK = "hook pre-tool";
+/** The session-start hook's own words in its command (#221). */
+const START = "hook session-start";
 const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash|Monitor|PowerShell";
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
 const skillsSource = join(import.meta.dirname, "..", "..", "skills");
@@ -221,20 +223,26 @@ function uninstallSkills(): { files: string[]; changed: boolean } {
 }
 
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
+const isOurStart = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(START)) ?? false;
 
-function preToolEntries(json: Json): HookEntry[] {
-  const hooks = json.hooks as Json | undefined;
-  const list = hooks?.PreToolUse;
+function entriesOf(json: Json, event: "PreToolUse" | "SessionStart"): HookEntry[] {
+  const list = (json.hooks as Json | undefined)?.[event];
 
   return Array.isArray(list) ? (list as HookEntry[]) : [];
 }
 
+const preToolEntries = (json: Json) => entriesOf(json, "PreToolUse");
+
 function withoutOurs(json: Json): Json {
   const hooks = { ...((json.hooks as Json | undefined) ?? {}) };
   const kept = preToolEntries(json).filter((e) => !isOurs(e));
+  const starts = entriesOf(json, "SessionStart").filter((e) => !isOurStart(e));
 
   if (kept.length > 0) hooks.PreToolUse = kept;
   else delete hooks.PreToolUse;
+
+  if (starts.length > 0) hooks.SessionStart = starts;
+  else delete hooks.SessionStart;
 
   const out = { ...json, hooks };
 
@@ -327,7 +335,7 @@ const shellCommand = (value: unknown): ReadRequest => {
 const WRITERS: Record<string, string> = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 
 /** The command that runs lathe's read hook, as the agent's settings name it. */
-const hookCommand = (entry: string = bin) => `${quote(process.execPath)} ${quote(entry)} ${MARK}`;
+const hookCommand = (entry: string = bin, kind: string = MARK) => `${quote(process.execPath)} ${quote(entry)} ${kind}`;
 
 /** Claude Code's own words when it did not run a command: a permission it lacked, or a hook that denied it. */
 const REFUSAL =
@@ -369,9 +377,15 @@ export const claude: AgentAdapter = {
     const saved = skills.backups.length > 0 ? { skillBackups: skills.backups } : {};
     const command = hookCommand(options?.hookBin);
     const entry: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command, timeout: 10, onFailure: "block" }] };
+    // Every start (new, resumed, cleared, compacted): no matcher. It fails open, so no onFailure block.
+    const start: HookEntry = { hooks: [{ type: "command", command: hookCommand(options?.hookBin, START), timeout: 10 }] };
     const next = withoutOurs(json);
 
-    next.hooks = { ...((next.hooks as Json | undefined) ?? {}), PreToolUse: [...preToolEntries(next), entry] };
+    next.hooks = {
+      ...((next.hooks as Json | undefined) ?? {}),
+      PreToolUse: [...preToolEntries(next), entry],
+      SessionStart: [...entriesOf(next, "SessionStart"), start],
+    };
 
     if (JSON.stringify(next) === JSON.stringify(json))
       return { settings: settingsFile(), changed: skills.changed, skills: skills.files, ...saved };
@@ -391,7 +405,8 @@ export const claude: AgentAdapter = {
     // Copies the user changed stay; they are named so the user can remove them.
     const kept = skills.files.length > 0 ? { skills: skills.files } : {};
 
-    if (!preToolEntries(json).some(isOurs)) return { settings: settingsFile(), changed: skills.changed, ...kept };
+    if (!preToolEntries(json).some(isOurs) && !entriesOf(json, "SessionStart").some(isOurStart))
+      return { settings: settingsFile(), changed: skills.changed, ...kept };
 
     const saved = backup(text);
     const next = withoutOurs(json);
@@ -404,6 +419,41 @@ export const claude: AgentAdapter = {
     if (ours) setCreated(created().filter((f) => f !== settingsFile()));
 
     return { settings: settingsFile(), backup: saved, changed: true, ...kept };
+  },
+
+  sessionStartStatus(): Status {
+    let json: Json;
+
+    try {
+      json = readSettings().json;
+    } catch (e) {
+      return { ok: false, detail: e instanceof Error ? e.message : String(e) };
+    }
+
+    const hook = entriesOf(json, "SessionStart")
+      .find(isOurStart)
+      ?.hooks?.find((h) => h.command?.includes(START));
+
+    if (!hook?.command) return { ok: false, detail: "the session-start hook is not installed: run lth install" };
+
+    // Asked outside any task: in one it would read, and mark read, the task's inbox.
+    const cwd = tmpdir();
+    const input = JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd });
+    const r = spawnSync(hook.command, { shell: true, cwd, input, timeout: 10_000, encoding: "utf8" });
+
+    if (r.status !== 0) return { ok: false, detail: "the session-start hook does not answer: run lth install again" };
+
+    return { ok: true, detail: "a session starting in a task's checkout is told its state, criteria and next step" };
+  },
+
+  sessionStartCwd(input: unknown): string | undefined {
+    const cwd = (input as Json | null)?.cwd;
+
+    return typeof cwd === "string" && cwd !== "" ? cwd : undefined;
+  },
+
+  sessionStartAnswer(context: string): string {
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } });
   },
 
   hookProbe(cwd: string, file: string): string {
