@@ -52,6 +52,35 @@ test("command words keep quoted text whole and mark the separators", () => {
   ]);
 });
 
+test("redirections are no words of a command, their & separates nothing, and a backslash joins two lines", () => {
+  const words = commandWords("git push 2>&1 &>\"a log\" >> b \\\n  origin 'x > y' <in & ls>out");
+
+  assert.deepEqual(words, ["git", "push", "origin", "x > y", "&", "ls"]);
+});
+
+test("an add or a push whose output is redirected is read as without it", () => {
+  for (const to of ["&>/dev/null", " &>/dev/null", " &> log", " >log 2>&1", ">&2"]) {
+    const [commit, push] = gitActions(`git add -A${to} && git commit -m x && git push${to}`);
+
+    assert.deepEqual(commit?.added, { paths: [], untracked: true }, to);
+    assert.deepEqual([push?.action, push?.words], ["push", []], to);
+  }
+});
+
+test("a path from the home folder is followed there, also after another cd", (t) => {
+  const home = process.env.HOME;
+
+  t.after(() => {
+    if (home === undefined) delete process.env.HOME;
+    else process.env.HOME = home;
+  });
+  process.env.HOME = "/h";
+
+  for (const command of ["cd ~/r && git push", "cd /tmp && cd ~/r && git push", "cd /tmp && git -C ~/r push"]) {
+    assert.equal(gitActions(command)[0]?.dir, "/h/r", command);
+  }
+});
+
 test("git behind a wrapper word, in a group or a condition, is recognised", () => {
   for (const command of [
     "timeout 60 git push",

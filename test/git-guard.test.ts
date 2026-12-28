@@ -84,6 +84,112 @@ test("a commit after the command itself leaves the base branch goes through", (t
   r.refuses(/the base branch/, ["git checkout a.txt && git commit -m 'fix: a'", "git checkout feat/x -- a.txt && git commit -m 'fix: a'"]);
 });
 
+test("a switch not joined by && may have failed: a commit or push after it is refused when either branch is the base", (t) => {
+  const r = setup(t);
+
+  r.refuses(/commit on main, the base branch[^]*&&/, [
+    "git switch feat/x; git commit -m 'fix: a'",
+    "git switch feat/x\ngit commit -m 'fix: a'",
+    "git switch feat/x 2>&1 | tail -3 && git commit -m 'fix: a'",
+    "git switch -c feat/y && npm test; git commit -m 'fix: a'",
+    "git switch feat/x; A=1 && git commit -m 'fix: a'",
+    "(git switch feat/x)\ngit commit -m 'fix: a'",
+    "git switch feat/x || echo no && git commit -m 'fix: a'",
+    "npm test && git switch feat/x | tail && git commit -m 'fix: a'",
+    "(git switch feat/x; npm test) && git commit -m 'fix: a'",
+    "npm test && (git switch feat/x; true) && git commit -m 'fix: a'",
+    "if test -f a; then git switch feat/x; fi && git commit -m 'fix: a'",
+    "for f in a b; do git switch feat/x; done && git commit -m 'fix: a'",
+  ]);
+  r.refuses(/commit on main, the base branch/, ["git switch feat/x || git commit -m 'fix: a'"]);
+  r.refuses(/push to main, the base branch/, [
+    "git switch feat/x; git push",
+    "git switch feat/x || git push",
+    "git switch feat/x\ngit push",
+  ]);
+  r.passes([
+    "git switch feat/x; git push origin feat/x",
+    "git switch feat/y || git switch -c feat/y && git commit -m 'fix: a'",
+    "git switch feat/x &&\n  git commit -m 'fix: a'",
+    "git switch feat/x \\\n  && git commit -m 'fix: a'",
+    "git switch feat/x &> log && git commit -m 'fix: a'",
+    "(git switch feat/x) && git commit -m 'fix: a'",
+    "git switch feat/x && TOP=$(git rev-parse HEAD) && git commit -m 'fix: a'",
+    "git switch feat/x && npm test 2>&1 | tail -5 && git commit -m 'fix: a'",
+    "git switch feat/x && (npm test || true) && git commit -m 'fix: a'",
+    "git switch feat/x && (git add -A; git commit -m 'fix: a')",
+    "git switch feat/x && { git add -A; git commit -m 'fix: a'; }",
+    "git switch feat/x && N=$(ls | wc -l) && git commit -m 'fix: a'",
+    "git switch feat/x && for f in a b; do echo $f; done && git commit -m 'fix: a'",
+    "git switch feat/x && if true; then npm test; fi && git commit -m 'fix: a'",
+  ]);
+
+  r.on("feat/x");
+  r.passes(["git switch main || git commit -m 'fix: a'"]);
+  r.refuses(/the base branch/, [
+    "git switch main; git commit -m 'fix: a'",
+    "git switch main || git switch feat/x && git commit -m 'fix: a'",
+  ]);
+});
+
+test("a cd to the home folder is followed there, also after another cd", (t) => {
+  const r = setup(t);
+
+  r.refuses(/the base branch/, ["cd /tmp && cd ~/repo && git commit -m 'fix: a'", "cd /tmp && git -C ~/repo commit -m 'fix: a'"], r.home);
+  r.refuses(/the base branch/, ["cd src && cd ~ && cd repo && git commit -m 'fix: a'"]);
+  r.passes(["cd ~ && git commit -m 'fix: a'"]);
+});
+
+test("every form that creates a branch is read as a switch to it, and a branch the command created can be switched to", (t) => {
+  const r = setup(t);
+  const forms = ["checkout -qb feat/y", "checkout -bfeat/y", "switch -qc feat/y", "switch --create=feat/y", "switch --force-create=feat/y"];
+
+  r.passes([
+    ...forms.map((form) => `git ${form} && git commit -m 'fix: a'`),
+    "git branch feat/y && git switch feat/y && git commit -m 'fix: a'",
+    "git branch -q feat/y main && git checkout feat/y && git commit -m 'fix: a'",
+    "git switch -c feat/y && git switch main && git switch feat/y && git commit -m 'fix: a'",
+  ]);
+  r.refuses(/the base branch/, [
+    "git branch feat/y && git commit -m 'fix: a'",
+    "git branch -d feat/y && git checkout feat/y && git commit -m 'fix: a'",
+  ]);
+
+  r.on("feat/x");
+  r.refuses(/the base branch/, [
+    "git checkout -qB main && git commit -m 'fix: a'",
+    "git switch --force-create=main && git commit -m 'fix: a'",
+    "git switch -c feat/y && git switch main && git commit -m 'fix: a'",
+  ]);
+});
+
+test("a dry run and a request for help go through; the same words as a value or a comment do not count", (t) => {
+  const r = setup(t);
+
+  r.passes([
+    "git push -n origin main",
+    "git push -fn origin main",
+    "git add -f --dry-run dist",
+    "git add -fn dist",
+    "git commit --dry-run",
+    "git commit --help",
+    "git commit -a --help",
+    "git push --help",
+    "git push -h",
+    "git add --force --help",
+    "git --help commit",
+  ]);
+  r.refuses(/the base branch/, [
+    "git commit -n -m 'fix: a'",
+    "git commit -m --help",
+    "git commit -am --dry-run",
+    "git commit -m 'fix: a' # not a --dry-run",
+    "git push -o -n origin main",
+    "git switch --help feat/x && git commit -m 'fix: a'",
+  ]);
+  r.refuses(/ignored file/, ["git add -f -- --dry-run"]);
+});
+
 test("a push of the base branch is refused however it is named, with lth work push; another branch's goes through", (t) => {
   const r = setup(t);
   const why = /push to main, the base branch[^]*lth work push/;

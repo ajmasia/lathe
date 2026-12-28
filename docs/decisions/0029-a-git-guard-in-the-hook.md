@@ -32,6 +32,8 @@ never converged.
 ## Consequences
 - An agent set on getting round it can: a script, an alias, a variable or `gh api` is not seen. That is the threat
   model of ADR 0003, accidents, not a gap to close with more parsing.
+- Only `&&` carries a switch of branch to what follows. After `||`, `;`, `|` or a new line the switch may have failed,
+  so a commit or push there is refused when any branch the checkout may be on is the base.
 - A repo with no config is not guarded; `lth doctor` says so there.
 - A repo's first commit goes through: there is no other branch to make it on yet.
 - The rest of ADR 0003 stands.

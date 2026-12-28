@@ -5,85 +5,112 @@
  * and so does everything in a repo lathe is not set up in.
  */
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { git } from "./git.ts";
 import { localBase } from "./gitfacts.ts";
+import { Checkout, type Branch } from "./gitguard-branches.ts";
 import { repoIdentity } from "./identity.ts";
-import { gitSubcommand, programCalls, type Subcommand } from "./outbound.ts";
+import { commandSteps, gitSubcommand, type Joined, type Subcommand } from "./outbound.ts";
 import { repoConfigFile } from "./paths.ts";
 
-/** The branches the command itself switches to, by the checkout's top; null when it leaves for one the guard cannot name. */
-type Switched = Map<string, string | null>;
+/** The checkouts a command's `git` has run in so far, by their top. */
+type Checkouts = Map<string, Checkout>;
 
 const hasRef = (dir: string, ref: string) => git(dir, "rev-parse", "--verify", "--quiet", ref).ok;
 
-/** The branch a command's `git` runs on: the one an earlier part switches to, or the one checked out; undefined when none is known. */
-function branchOf(dir: string, switched: Switched): string | undefined {
+/** The checkout of `dir`, on the branch checked out now when the command had not touched it; `open` are the groups it is in. */
+function checkoutOf(dir: string, checkouts: Checkouts, open: Joined[]): Checkout {
   const top = git(dir, "rev-parse", "--show-toplevel").out;
+  const known = checkouts.get(top);
 
-  if (switched.has(top)) return switched.get(top) ?? undefined;
+  if (known) return known;
 
   const head = git(dir, "symbolic-ref", "--quiet", "HEAD");
+  const checkout = new Checkout(head.ok ? head.out.replace(/^refs\/heads\//, "") : null, open);
 
-  return head.ok ? head.out.replace(/^refs\/heads\//, "") : undefined;
+  checkouts.set(top, checkout);
+
+  return checkout;
 }
 
-/** A command's words with its comment, its redirections (`2>&1`, `> log`) and its heredocs dropped: what git itself gets. */
+/** A command's words with its comment and its heredocs dropped: what git itself gets. */
 function argumentsOf(words: string[]): string[] {
-  const out: string[] = [];
+  const comment = words.findIndex((w) => w.startsWith("#"));
+
+  return (comment < 0 ? words : words.slice(0, comment)).filter((w) => w !== "<<" && !w.startsWith("\0"));
+}
+
+/** Options that take the next word as their value, by subcommand: that word is never an option itself. */
+const VALUES: Record<string, RegExp> = {
+  commit:
+    /^(-[^-mFCctuS]*[mFCct]|--(message|file|author|date|template|fixup|squash|reuse-message|reedit-message|trailer|cleanup|pathspec-from-file))$/,
+  push: /^(-[^-o]*o|--(push-option|repo|receive-pack|exec))$/,
+};
+
+/** The options among a subcommand's words: no value of one, nothing after `--` or in a comment. */
+function optionsOf(name: string, words: string[]): string[] {
+  const options: string[] = [];
 
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
 
-    if (w.startsWith("#")) break;
+    if (w === "--" || w.startsWith("#")) break;
 
-    if (w.startsWith("\0")) continue;
+    if (w.startsWith("-")) options.push(w);
 
-    const redirect = /^(.*?)\d*[<>]+(.*)$/.exec(w);
-
-    if (!redirect) out.push(w);
-    else {
-      if (redirect[1]) out.push(redirect[1]);
-
-      // Where it goes is the next word.
-      if (!redirect[2]) i++;
-    }
+    if (VALUES[name]?.test(w)) i++;
   }
 
-  return out;
+  return options;
 }
 
-/** Options of `git checkout` and `git switch` that name the branch they create, in the next word. */
-const CREATES = new Set(["-b", "-B", "-c", "-C", "--create", "--force-create", "--orphan"]);
+/** Whether these options make git change nothing: a request for help, or a dry run (`-n` is one only for `add` and `push`). */
+const harmless = (name: string, options: string[]) =>
+  options.some((o) => o === "--help" || o === "-h" || o === "--dry-run" || ((name === "add" || name === "push") && /^-[^-o]*n/.test(o)));
 
-/** Notes the branch a `git checkout` or `git switch` leaves the checkout on; one that only restores files changes nothing. */
-function noteSwitch(words: string[], dir: string, switched: Switched): void {
-  const top = git(dir, "rev-parse", "--show-toplevel").out;
-  const created = words.findIndex((w) => CREATES.has(w));
+/** An option of `git checkout` or `git switch` that creates a branch, alone or after others (`-qb`), with its name when it carries it. */
+const CREATES = /^(?:-[qfmdl]*[bBcC]|--(?:create|force-create|orphan)(?:=|$))(.*)$/;
 
-  if (created >= 0) {
-    switched.set(top, words[created + 1] ?? null);
+/** The branch a `git checkout` or `git switch` leaves the checkout on; undefined when it only restores files. */
+function switchTarget(name: string, words: string[], dir: string, { created }: Checkout): Branch | undefined {
+  for (const [i, w] of words.entries()) {
+    if (w === "--") break;
 
-    return;
+    const create = CREATES.exec(w);
+
+    if (!create) continue;
+
+    const branch = create[1] || words[i + 1];
+
+    if (branch === undefined) return null;
+
+    created.add(branch);
+
+    return branch;
   }
 
-  if (words.includes("--detach") || words.includes("-")) {
-    switched.set(top, null);
-
-    return;
-  }
+  if (words.includes("--detach") || words.includes("-")) return null;
 
   const [target, ...files] = words.filter((w) => !w.startsWith("-"));
 
-  if (target === undefined || files.length > 0 || words.includes("--")) return;
+  if (target === undefined || files.length > 0 || words.includes("--")) return undefined;
 
-  if (hasRef(dir, `refs/heads/${target}`) || hasRef(dir, `refs/remotes/origin/${target}`)) switched.set(top, target);
-  else if (hasRef(dir, `${target}^{commit}`)) switched.set(top, null);
+  // A `git switch` that works is on the branch it names; `git checkout` may name a file.
+  if (name === "switch" || created.has(target) || hasRef(dir, `refs/heads/${target}`) || hasRef(dir, `refs/remotes/origin/${target}`))
+    return target;
+
+  return hasRef(dir, `${target}^{commit}`) ? null : undefined;
 }
 
-/** Options of `git push` that take the next word as their value. */
-const PUSH_VALUES = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
+/** Options `git branch` creates a branch with; any other makes it list, rename, delete or configure one. */
+const BRANCH_CREATES = /^(-[qft]+|--(quiet|force|create-reflog|no-track|track(=.*)?))$/;
+
+/** Notes the branch a `git branch <name>` creates, which a later part of the command can switch to. */
+function noteCreated(words: string[], { created }: Checkout): void {
+  const name = words.find((w) => !w.startsWith("-"));
+
+  if (name !== undefined && words.every((w) => !w.startsWith("-") || BRANCH_CREATES.test(w))) created.add(name);
+}
 
 interface Push {
   options: string[];
@@ -93,19 +120,17 @@ interface Push {
 
 /** A push's arguments told apart: its options from its refspecs. */
 function readPush(words: string[]): Push {
-  const options: string[] = [];
   const names: string[] = [];
 
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
 
-    if (w.startsWith("-")) options.push(w);
-    else names.push(w);
+    if (!w.startsWith("-")) names.push(w);
 
-    if (PUSH_VALUES.has(w)) i++;
+    if (VALUES.push!.test(w)) i++;
   }
 
-  return { options, refspecs: names.slice(1) };
+  return { options: optionsOf("push", words), refspecs: names.slice(1) };
 }
 
 const forces = ({ options, refspecs }: Push) =>
@@ -118,15 +143,13 @@ function defaultTarget(dir: string, branch: string): string | undefined {
   return target.ok ? target.out.replace(/^refs\/remotes\/[^/]+\//, "") : undefined;
 }
 
-/** Whether a push updates the base branch: named by a refspec, among all the branches, or the one a bare push sends. */
-function pushesBase({ options, refspecs }: Push, base: string, dir: string, switched: Switched): boolean {
+/** Whether a push from `current` updates the base branch: named by a refspec, among all the branches, or the one a bare push sends. */
+function pushesBase({ options, refspecs }: Push, base: string, dir: string, current: Branch): boolean {
   if (options.some((o) => o === "--all" || o === "--branches")) return true;
-
-  const current = branchOf(dir, switched);
 
   if (refspecs.length === 0) {
     // With --tags and no refspec, git pushes the tags alone.
-    if (current === undefined || options.includes("--tags")) return false;
+    if (current === null || options.includes("--tags")) return false;
 
     return current === base || defaultTarget(dir, current) === base;
   }
@@ -153,28 +176,15 @@ const commitOnBase = (base: string) =>
 const pushToBase = (base: string) =>
   `This would push to ${base}, the base branch, which changes only through a pull request. Recover: push the task's branch with lth work push <issue>, then open its pull request with lth pr create <issue>.`;
 
+/** Added when the branch depends on whether a switch earlier in the command works. */
+const UNSURE =
+  " The command switches branch before it, and goes on even if that fails: join the two with &&, or run the switch on its own first.";
+
 /** The git subcommands the guard reads: any other goes through with nothing asked of the repo. */
-const GUARDED = new Set(["add", "checkout", "commit", "push", "switch"]);
+const GUARDED = new Set(["add", "branch", "checkout", "commit", "push", "switch"]);
 
-/** Why one git subcommand is refused, noting the branch it switches to. */
-function subcommandProblem({ name, words: all }: Subcommand, dir: string, switched: Switched): string | undefined {
-  // A commit's words hold its message, where `#` and `>` are text; only its --dry-run is read below.
-  const words = name === "commit" ? all : argumentsOf(all);
-
-  if (name === "add") {
-    const options = words.includes("--") ? words.slice(0, words.indexOf("--")) : words;
-
-    return options.some((w) => w === "--force" || /^-[a-zA-Z]*f/.test(w)) ? FORCE_ADD : undefined;
-  }
-
-  if (name === "checkout" || name === "switch") noteSwitch(words, dir, switched);
-
-  if ((name !== "commit" && name !== "push") || words.includes("--dry-run")) return undefined;
-
-  const push = name === "push" ? readPush(words) : undefined;
-
-  if (push && forces(push)) return FORCE_PUSH;
-
+/** Why a commit or a push is refused when the checkout may be on any of `branches`. */
+function baseProblem(push: Push | undefined, dir: string, branches: ReadonlySet<Branch>): string | undefined {
   // A repo with no commit yet has no branch to work on but its first.
   if (!hasRef(dir, "HEAD")) return undefined;
 
@@ -182,9 +192,39 @@ function subcommandProblem({ name, words: all }: Subcommand, dir: string, switch
 
   if (base === undefined) return undefined;
 
-  if (push) return pushesBase(push, base, dir, switched) ? pushToBase(base) : undefined;
+  const onBase = [...branches].filter((branch) => (push ? pushesBase(push, base, dir, branch) : branch === base));
 
-  return branchOf(dir, switched) === base ? commitOnBase(base) : undefined;
+  if (onBase.length === 0) return undefined;
+
+  return (push ? pushToBase(base) : commitOnBase(base)) + (onBase.length < branches.size ? UNSURE : "");
+}
+
+/** What the guard makes of one git subcommand: why it is refused, or the branch it switches to. */
+interface Reading {
+  problem?: string;
+  to?: Branch;
+}
+
+function readSubcommand({ name, words: all }: Subcommand, dir: string, checkout: Checkout, joined: Joined): Reading {
+  // A commit's words hold its message, where `#` is text; only its options are read.
+  const words = name === "commit" ? all : argumentsOf(all);
+  const options = optionsOf(name, words);
+
+  if (harmless(name, options)) return {};
+
+  if (name === "add") return options.some((o) => o === "--force" || /^-[a-zA-Z]*f/.test(o)) ? { problem: FORCE_ADD } : {};
+
+  if (name === "branch") noteCreated(words, checkout);
+
+  if (name === "checkout" || name === "switch") return { to: switchTarget(name, words, dir, checkout) };
+
+  if (name !== "commit" && name !== "push") return {};
+
+  const push = name === "push" ? readPush(words) : undefined;
+
+  if (push && forces(push)) return { problem: FORCE_PUSH };
+
+  return { problem: baseProblem(push, dir, checkout.at(joined)) };
 }
 
 /** Whether the words after `gh` merge a pull request. */
@@ -205,28 +245,36 @@ function configured(dir: string): boolean {
 
 /** Why the first git command the guard refuses in a shell command is refused, and what to run instead; undefined when all go through. */
 export function gitGuardProblem(command: string, cwd: string): string | undefined {
-  const switched: Switched = new Map();
+  const checkouts: Checkouts = new Map();
+  const open: Joined[] = [];
 
-  /** The folder a `cd` or `-C` names, with the home it may start with. */
-  const folder = (dir = ".") =>
-    resolve(
-      cwd,
-      dir.replace(/^~(?=\/|$)/, () => process.env.HOME || homedir()),
-    );
+  for (const step of commandSteps(command)) {
+    if (step.kind === "open") {
+      open.push(step.joined);
 
-  for (const program of programCalls(command)) {
+      for (const each of checkouts.values()) each.open(step.joined);
+    } else if (step.kind === "close") {
+      open.pop();
+
+      for (const each of checkouts.values()) each.close(step.optional);
+    }
+
+    if (step.kind !== "run") continue;
+
+    const { program, joined } = step;
     const [name = "", ...words] = program.words;
 
-    if ((name === "gh" || name.endsWith("/gh")) && mergesPull(words) && configured(folder(program.cd))) return MERGE;
+    if ((name === "gh" || name.endsWith("/gh")) && mergesPull(words) && configured(resolve(cwd, program.cd ?? "."))) return MERGE;
 
     const sub = gitSubcommand(program);
-
-    if (!sub || sub.elsewhere || !GUARDED.has(sub.name)) continue;
-
-    const dir = folder(sub.dir);
-    const problem = configured(dir) ? subcommandProblem(sub, dir, switched) : undefined;
+    const dir = resolve(cwd, sub?.dir ?? ".");
+    const read = sub && !sub.elsewhere && GUARDED.has(sub.name) && configured(dir);
+    const checkout = read ? checkoutOf(dir, checkouts, open) : undefined;
+    const { problem, to } = read && checkout ? readSubcommand(sub, dir, checkout, joined) : {};
 
     if (problem) return problem;
+
+    for (const each of checkouts.values()) each.run(joined, each === checkout ? to : undefined);
   }
 
   return undefined;
