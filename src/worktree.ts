@@ -5,6 +5,7 @@ import type { AgentAdapter } from "./agent/adapter.ts";
 import { adapterFor } from "./agent/index.ts";
 import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
 import { git, mainWorktree } from "./git.ts";
+import { downBeforeRemoval } from "./env-settings.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
 import { appendEvent, readState, taskDir, taskFiles, writeState, type TaskState } from "./task.ts";
@@ -318,6 +319,9 @@ export function removeWorktree(
     );
   }
 
+  // Before anything else is stopped: a failed env.down leaves the task as it was.
+  const environment = downBeforeRemoval(dir, task.worktree, task);
+
   // What `lth work open` started there goes first: nothing is left running in a folder that is gone.
   const { session, stopped } = stopSession(dir, task.worktree);
   const sessions = windowSessions(dir, task.worktree, agent);
@@ -336,6 +340,7 @@ export function removeWorktree(
     window,
     processes: left.processes,
     ...(stopped.length > 0 ? { stopped } : {}),
+    ...(environment ? { environment: "stopped" } : {}),
     ...(left.stopped.length > 0 ? { left: left.stopped } : {}),
   });
 

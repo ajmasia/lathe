@@ -27,6 +27,10 @@ checkout. Where a key is read from both files, the repo's wins.
 | `<what>.model`, `<what>.timeout` | The model and the limit in seconds (600 by default) of the judge, the review lenses and the verifier of a blocker: `judge`, `review` and `verify` in place of `<what>` |
 | `worktree.setup`, `worktree.setup_timeout` | The command that prepares a task's new worktree (`npm ci`, say), and its limit in seconds, 600 by default |
 | `worktree.port_base` | Where the ports for tasks' worktrees start: each new worktree gets the next free port after it, for a dev server |
+| `env.url` | Where the repo's app answers on this machine: `localhost`, `127.0.0.1`, `[::1]` or a `*.localhost` host |
+| `env.up`, `env.status`, `env.down`, `env.reset` | The commands `lth env` runs in the task's checkout: start the app (in the foreground; lathe puts it in the background), succeed once it answers, stop it, and put its test data back |
+| `env.timeout` | How long `lth env up` waits for `env.status`, and any other of these commands may take, in seconds, 120 by default; one run of `env.status` has 10 at most, and is then asked again |
+| `env.test_data` | What test data there is and where, as free text; only `lth env status` shows it |
 | `tasks.max` | How many tasks may have a worktree at once, three by default |
 | `risk.tier2` | The sensitive paths, as globs: a change to one gets the security lens too |
 | `forge.required_checks` | The checks the base requires, when the forge does not say |
@@ -37,6 +41,9 @@ checkout. Where a key is read from both files, the repo's wins.
 | `compact.mid_task`, `compact.hold_max` | What happens to an automatic compaction while a task builds: `ask`, `defer` or `auto`, up to a ceiling in tokens |
 | `clickup.workspace`, `clickup.list`, `clickup.statuses.<step>` | For ClickUp: the workspace, the list and the list's status for each step (`in-progress`, `done`) |
 | `vault.project` | The repo's folder in your knowledge vault |
+
+`env.url` and the `env.*` commands may use `{port}`, the port of the task's worktree (`worktree.port_base`), which the
+commands also get as `PORT`. lathe refuses one aimed at a host that is not local ([Security](security.md)).
 
 ## Yours
 

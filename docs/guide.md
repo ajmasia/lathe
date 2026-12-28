@@ -7,7 +7,7 @@ It assumes lathe is installed ([Install](install.md)).
 ## Set a repo up, once
 
 In the repo, ask the agent to set it up: the `lth-setup` skill runs `lth setup detect`, proposes the tracker, the
-forge, the base branch, the test, lint and type-check commands and the worktree's setup command, and saves what you
+forge, the base branch, the test, lint and type-check commands, the worktree's setup command and the local environment, and saves what you
 confirm with `lth config set`, outside the repo ([Configuration](configuration.md)). It then proposes the labels
 lathe uses that the tracker lacks, `type/feature`, `type/bug` and `type/docs`, and creates them with
 `lth setup labels --create` on your OK. Create an `area/*` label per component in the tracker yourself: they let
@@ -51,6 +51,8 @@ default; two open tasks that share an `area/*` label are flagged, so you can sta
 ## Day to day
 
 - `lth resume [<n>]`: where a task stands and what comes next.
+- `lth env up`, `lth env status`, `lth env down` and `lth env reset`: the repo's app on this machine, in the task's
+  checkout, from its `env.*` settings ([Configuration](configuration.md)).
 - `lth decisions`: the decisions queued by every open task, to answer together.
 - `lth metrics [<n>]`: time in each state, review and judge rounds, CI waits and what became of each finding.
 - `lth doctor`: lathe's health on this machine, and whether this repo is ready.

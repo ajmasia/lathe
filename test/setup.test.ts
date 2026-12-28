@@ -95,3 +95,41 @@ test("the setup skill proposes worktree.setup, and orchestrate reads its result 
   assert.match(text("orchestrate"), /`setup\.log`/, "it says where a failed setup is read");
   assert.doesNotMatch(text("orchestrate"), /install its dependencies|npm ci/i);
 });
+
+test("lth setup detect proposes the local environment from the package's scripts or a compose file, and never a remote one", (t) => {
+  const env = isolatedEnv(tempDir(t));
+
+  const propose = (files: Record<string, string>) => {
+    const repo = makeRepo(tempDir(t), env);
+
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
+
+    git(repo, env, "add", ".");
+
+    return Object.fromEntries(
+      detect(repo)
+        .proposals.filter(({ key }) => key.startsWith("env."))
+        .map(({ key, value }) => [key, value]),
+    );
+  };
+
+  const pkg = (scripts: Record<string, string>) => ({ "package.json": JSON.stringify({ scripts }) });
+  const app = propose(pkg({ start: "node dist", dev: "vite", "db:reset": "node seed.js" }));
+
+  assert.equal(app["env.up"], "npm run dev");
+  assert.equal(app["env.reset"], "npm run db:reset");
+  assert.equal(app["env.url"], null, "the user says it");
+
+  const composed = propose({ "compose.yaml": "services: {}\n" });
+
+  assert.equal(composed["env.up"], "docker compose up");
+  assert.equal(composed["env.down"], "docker compose down");
+
+  assert.equal(propose(pkg({ dev: "ssh build npm start" }))["env.up"], null);
+});
+
+test("the setup skill asks for the local environment's settings", () => {
+  const text = readFileSync(join(skills, "setup", "SKILL.md"), "utf8");
+
+  for (const key of ["url", "up", "status", "down", "reset", "test_data", "timeout"]) assert.ok(text.includes(`\`env.${key}\``), key);
+});

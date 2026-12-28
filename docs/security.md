@@ -23,6 +23,13 @@ The same hook refuses, in a repo lathe is set up in ([ADR 0029](decisions/0029-a
 It reads commands as plain text, follows a `cd`, `git -C` and a switch of branch joined by `&&` earlier in the same
 command, and fails open: a command it cannot read goes through. A repo with no lathe config is not guarded.
 
+## The local environment stays local
+
+`lth env` runs a repo's app on this machine only. When an `env.*` setting is saved, and again before it runs, lathe
+refuses a URL whose host is not `localhost`, `127.0.0.1`, `[::1]` or a `*.localhost` host, and a command that holds
+such a URL (or a database URL that names such a host in its query), runs `ssh`, `kubectl` or `helm`, or copies to or from another host with `scp` or `rsync`. It reads the
+command as plain text: a script that reaches another host by itself is not seen.
+
 ## What leaves is scanned
 
 Every commit and push lathe makes (their content, messages and branch names) and every comment, pull request,
