@@ -90,7 +90,7 @@ here in a split's run); its command runs, and the push with `--force`, only on t
 A `closed` wait is no merge: ask the user how to go on. A task they give up has none either: `lth work drop <id> --reason <why>` previews it, then
 `--approve <hash>` after their OK; the issue stays open for them.
 When the merged change is to lathe itself (the checkout `lth` runs from), bring the base up to date in the main
-checkout (`git pull --ff-only`), then `lth install` from it: with `policy` run it and tell the user, but only when
+checkout (`git pull --ff-only`), then `lth install` from it, as `node bin/lth.js install` (the installed `lth` is a copy and refuses): with `policy` run it and tell the user, but only when
 the checkout is on the base, clean, at `origin/<base>`, and `git log --first-parent <hook copy>..HEAD` (the commit
 `lth doctor` says the hook runs) holds only pull requests the user merged; anything else, and with `all`, ask first.
 When the close names a note (`note.note` is a path, new or not), ingest it, section 5, before `lth work done`.

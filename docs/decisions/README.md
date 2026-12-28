@@ -16,7 +16,7 @@ consequences.
 | [0006](0006-task-state.md) | Task state: a work file, a state file and an event log |
 | [0007](0007-parallel-work-in-worktrees.md) | Parallel work in worktrees with a swappable launcher |
 | [0008](0008-typescript-on-node.md) | TypeScript on Node, without a build step |
-| [0009](0009-agent-adapter.md) | A thin agent adapter from day one |
+| [0009](0009-agent-adapter.md) | A thin agent adapter from day one (which `lth` runs amended by 0029) |
 | [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory (first milestone superseded by 0016) |
 | [0011](0011-repository-conventions.md) | Repository conventions: git and language (changelog amended by 0022) |
 | [0012](0012-judge.md) | A judge decides whether each criterion is met (amended by 0021 and 0025) |
@@ -37,3 +37,4 @@ consequences.
 | [0027](0027-the-merge-never-takes-a-blocker-away.md) | The lenses' merge never takes a blocker away: look-alike blockers are linked (amends 0025) |
 | [0028](0028-work-done-ends-the-tasks-own-window-session.md) | `lth work done` ends the task's own window session (amends 0019) |
 | [0029](0029-a-git-guard-in-the-hook.md) | A git guard in the hook, matched as plain text (amends 0003) |
+| [0029](0029-the-lth-on-the-path-runs-the-stable-copy.md) | The `lth` on the PATH runs the stable copy (amends 0009) |
