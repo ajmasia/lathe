@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { board } from "../src/status.ts";
 import { readState, taskDir, taskFiles, writeState } from "../src/task.ts";
@@ -27,25 +27,79 @@ test("a task starts in its own worktree outside the repo, prepared and given its
   assert.equal(start("8", { worktree: true }).data.task.port, 4002);
 });
 
-test("a failing setup leaves the worktree and says so, on a first start and on a start again into a worktree", (t) => {
+test("a worktree's setup is reported with its log, kept with the task: a success, and a failure that leaves the worktree", (t) => {
   const { env, repo, worktrees, config, start } = setup(t);
+  const logOf = (n: string) => join(taskDir(REPO_ID, n), "setup.log");
+  const installs = "echo installed; echo a notice >&2";
+  const fails = "echo no such package >&2; exit 4";
 
-  config("worktree.setup", "exit 4");
+  config("worktree.setup", installs);
 
-  const first = start("6", { worktree: true });
+  const fine = start("6", { worktree: true });
 
-  assert.equal(first.code, 0);
-  assert.match(first.data.warning, /setup failed/);
-  assert.ok(existsSync(join(worktrees, "feat", "6-task-6")));
+  assert.equal(fine.code, 0, JSON.stringify(fine));
+  assert.deepEqual(fine.data.setup, { command: installs, ok: true, exit: 0, timedOut: false, log: logOf("6") });
+  assert.equal(fine.data.warning, undefined);
+  assert.equal(readFileSync(logOf("6"), "utf8"), "installed\na notice\n");
+  assert.equal(statSync(logOf("6")).mode & 0o777, 0o600);
+  assert.match(readFileSync(taskFiles(taskDir(REPO_ID, "6")).events, "utf8"), /"event":"setup"/);
+  assert.equal(start("6", { worktree: true }).data.setup, undefined, "a worktree already there is not prepared again");
 
+  config("worktree.setup", fails);
+
+  // The same on a start again into a worktree.
   start("8");
   git(repo, env, "switch", "-q", "main");
 
-  const again = start("8", { worktree: true });
+  const failed = start("8", { worktree: true });
 
-  assert.equal(again.code, 0, JSON.stringify(again));
-  assert.equal(again.data.branch, "worktree");
-  assert.match(again.data.warning, /setup failed/);
+  assert.equal(failed.code, 0, JSON.stringify(failed));
+  assert.equal(failed.data.branch, "worktree");
+  assert.deepEqual(failed.data.setup, { command: fails, ok: false, exit: 4, timedOut: false, log: logOf("8") });
+  assert.match(failed.data.warning, /setup failed/);
+  assert.equal(readFileSync(logOf("8"), "utf8"), "no such package\n");
+  assert.ok(existsSync(join(worktrees, "feat", "8-task-8")));
+});
+
+test("a setup past worktree.setup_timeout is stopped with what it started, and said; the worktree stays", async (t) => {
+  const { worktrees, config, start } = setup(t);
+  const beat = join(worktrees, "feat", "6-task-6", "beat.txt");
+
+  // What it starts in the background writes for some 10 s, far past the limit.
+  config("worktree.setup", "echo begun; (for i in $(seq 100); do echo $i >> beat.txt; sleep 0.1; done) & wait");
+  config("worktree.setup_timeout", "1");
+
+  const r = start("6", { worktree: true });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.setup.ok, false);
+  assert.equal(r.data.setup.timedOut, true);
+  assert.match(r.data.warning, /worktree\.setup_timeout/, "names the setting to raise");
+  assert.equal(readFileSync(r.data.setup.log, "utf8"), "begun\n", "what it printed before is kept");
+
+  const written = readFileSync(beat, "utf8");
+
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(readFileSync(beat, "utf8"), written, "the worktree stays, and nothing the setup started goes on in it");
+});
+
+test("without worktree.setup nothing runs in a new worktree, and nothing is reported", (t) => {
+  const { env, worktrees, config, start } = setup(t);
+
+  const check = (n: string) => {
+    const r = start(n, { worktree: true });
+
+    assert.equal(r.code, 0, JSON.stringify(r));
+    assert.ok(!("setup" in r.data));
+    assert.equal(r.data.warning, undefined);
+    assert.ok(!existsSync(join(taskDir(REPO_ID, n), "setup.log")));
+    assert.doesNotMatch(readFileSync(taskFiles(taskDir(REPO_ID, n)).events, "utf8"), /"event":"setup"/);
+    assert.equal(git(join(worktrees, "feat", `${n}-task-${n}`), env, "status", "--porcelain", "--ignored"), "");
+  };
+
+  check("6");
+  config("worktree.setup", "  ");
+  check("8");
 });
 
 test("past the limit of tasks with a worktree, another is refused, naming them, also for a task started without one", (t) => {

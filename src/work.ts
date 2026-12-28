@@ -32,7 +32,8 @@ import {
   workTemplate,
   writeState,
 } from "./task.ts";
-import { addWorktree, checkLimit, overlaps, pickPort, prepare, removeWorktree } from "./worktree.ts";
+import { addWorktree, checkLimit, overlaps, pickPort, removeWorktree } from "./worktree.ts";
+import { prepare } from "./worktree-setup.ts";
 import { vaultProblem, wikiIndex } from "./vault.ts";
 import { markRead, unread } from "./orchestrate-send.ts";
 import { taskSessionOf } from "./sessions.ts";
@@ -157,7 +158,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
 
     if (needsNew) checkLimit(id);
 
-    const setup = wantsWorktree ? worktreeFor(cwd, id, dir, existing) : undefined;
+    const prepared = wantsWorktree ? worktreeFor(cwd, id, dir, existing) : undefined;
     const branch = wantsWorktree ? "worktree" : switchTo(cwd, existing.branch, existing.base);
 
     appendEvent(dir, { event: "resumed-start", branch });
@@ -169,9 +170,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     // A move to in progress that failed the first time is tried again, only while the task has not
     // gone further: a later status (in review, closed) must not be moved back.
     const retry = existing.issueStatus !== IN_PROGRESS && EARLY.includes(existing.state);
-    const warnings = [retry ? moveIssue(tracker, dir, readState(dir)!) : undefined, setup === "worktree" ? undefined : setup].filter(
-      Boolean,
-    );
+    const warnings = [retry ? moveIssue(tracker, dir, readState(dir)!) : undefined, prepared?.warning].filter(Boolean);
     const task = readState(dir)!;
 
     return done({
@@ -180,6 +179,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
       branch,
       created: false,
       next: nextStep(task),
+      ...(prepared ? { setup: prepared.setup } : {}),
       ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
     });
   }
@@ -257,13 +257,9 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
 
   appendEvent(dir, { event: "started", branch: state.branch, base });
 
-  const setup = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
+  const prepared = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
 
-  const warnings = [
-    blocking.warning,
-    moveIssue(tracker, dir, readState(dir)!),
-    setup === "worktree" || setup === undefined ? undefined : setup,
-  ].filter(Boolean);
+  const warnings = [blocking.warning, moveIssue(tracker, dir, readState(dir)!), prepared?.warning].filter(Boolean);
   const task = readState(dir)!;
 
   return done({
@@ -272,6 +268,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     branch,
     created: true,
     next: nextStep(task),
+    ...(prepared ? { setup: prepared.setup } : {}),
     ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
   });
 }
@@ -288,9 +285,9 @@ function branchName(cwd: string, repoId: string, ticket: string, title: string, 
   return name;
 }
 
-/** The task's worktree, created and prepared the first time; answers "worktree" or the setup's warning. */
-function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState): string {
-  if (task.worktree && existsSync(task.worktree)) return "worktree";
+/** The task's worktree, created and prepared the first time; answers what its setup came to, when one ran. */
+function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState): ReturnType<typeof prepare> {
+  if (task.worktree && existsSync(task.worktree)) return undefined;
 
   const port = pickPort(repoId);
   const path = addWorktree(cwd, repoId, task.branch, fromRef(cwd, task.base));
@@ -298,7 +295,7 @@ function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState):
   writeState(dir, { ...readState(dir)!, worktree: path, ...(port ? { port } : {}) });
   appendEvent(dir, { event: "worktree", path, ...(port ? { port } : {}) });
 
-  return prepare(repoId, dir, path, port) ?? "worktree";
+  return prepare(repoId, dir, path, port);
 }
 
 /** A stacked task's base: the branch of the task it goes on, which must exist. */
