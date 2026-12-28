@@ -19,6 +19,8 @@ import { commentFrom, issueCreateFrom } from "./publications.ts";
 import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { setupLabels } from "./labels.ts";
 import { detect } from "./setup.ts";
+import { envCommand } from "./env.ts";
+import { envSetProblem, shownValue } from "./env-local.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { closeTask } from "./deliver-close.ts";
@@ -123,7 +125,7 @@ const commands: Command[] = [
 
         if (found === undefined) return act(`${key} is not set`, `set it with lth config${flag} set ${key} <value>`);
 
-        return done({ key, value: found });
+        return done({ key, value: shownValue(key, found) });
       }
 
       if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
@@ -141,7 +143,8 @@ const commands: Command[] = [
           approvalsSetProblem(user, key, value) ??
           compactSetProblem(user, key, value) ??
           prSetProblem(user, key, value) ??
-          languageSetProblem(user, key, value);
+          languageSetProblem(user, key, value) ??
+          envSetProblem(user, key, value);
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 
@@ -152,7 +155,7 @@ const commands: Command[] = [
 
         recordEvent(id, { command: "config set", key });
 
-        return done({ key, value, file });
+        return done({ key, value: shownValue(key, value), file });
       }
 
       return fail("wrong arguments for config", "lth config [--user] get <key> | lth config [--user] set <key> <value>");
@@ -298,7 +301,7 @@ const commands: Command[] = [
     name: "setup",
     usage: "lth setup detect | lth setup labels [--create]",
     summary:
-      "propose the repo's config (tracker, forge, base branch, commands, worktree setup) from the repo itself, reading only; list the labels lathe uses that the tracker lacks, and with --create create them",
+      "propose the repo's config (tracker, forge, base branch, commands, worktree setup, local environment) from the repo itself, reading only; list the labels lathe uses that the tracker lacks, and with --create create them",
     flags: ["create"],
     positional: 1,
     run: ([action], options) => {
@@ -492,6 +495,14 @@ const commands: Command[] = [
       "runs the repo's whole test command (commands.test) in the task's checkout and records its HEAD, exit code and summary outside the repo; the judge takes a green run on the HEAD it judges as the suite passing (ADR 0021)",
     positional: 1,
     run: ([issue]) => (issue === undefined ? fail("lth test needs an issue", "lth test <issue>") : testTask(issue, process.cwd())),
+  },
+  {
+    name: "env",
+    usage: "lth env up [<issue>] | lth env status [<issue>] | lth env down [<issue>] | lth env reset [<issue>]",
+    summary:
+      "the repo's app on this machine, from its env.* settings, in the task's checkout: up starts env.up in the background and waits for env.status up to env.timeout, status says whether it is up and what test data there is, down stops it and reset puts its test data back; nothing aimed at a host that is not local runs",
+    positional: 2,
+    run: ([action, issue]) => envCommand(action, issue, process.cwd()),
   },
   {
     name: "review",
