@@ -1,5 +1,5 @@
 /**
- * The stable copy of lathe the read hook runs (#111): `lth install` copies the checkout's committed HEAD outside any
+ * The stable copy of lathe the read hook and the installed `lth` run (#111, ADR 0029): `lth install` copies the checkout's committed HEAD outside any
  * repo, so a change in the checkout reaches the hook only when it is installed again. A checkout whose code does not
  * load then no longer blocks every agent session; the hook still fails closed on its own copy (ADR 0003).
  */
@@ -8,14 +8,16 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { join } from "node:path";
 import type { AgentAdapter, InstallReport } from "./agent/adapter.ts";
 import { git } from "./git.ts";
+import { installLauncher, uninstallLauncher, type LauncherReport } from "./launcher.ts";
 import { LthError } from "./output.ts";
 import { dataHome } from "./paths.ts";
+import { quoted } from "./publish.ts";
 
 /** The lathe checkout this code runs from. */
 export const latheRoot = join(import.meta.dirname, "..");
 
-/** What the copy holds: what `bin/lth.js` needs to run. */
-const PARTS = ["bin", "src", "package.json"];
+/** What the copy holds: what `bin/lth.js` needs to run, `lth uninstall` included (it reads the skills). */
+const PARTS = ["bin", "src", "skills", "package.json"];
 
 export interface Runtime {
   /** The copy's folder, named by its commit. */
@@ -23,6 +25,8 @@ export interface Runtime {
   /** The entry point the hook runs. */
   bin: string;
   commit: string;
+  /** The checkout it was copied from. */
+  from: string;
   /** The checkout had changes not committed: they are not in the copy. */
   dirty: boolean;
   /** The copy installed before this one, kept to go back to. */
@@ -32,12 +36,30 @@ export interface Runtime {
 const runtimesDir = () => join(dataHome(), "lth", "runtime");
 const recordFile = () => join(runtimesDir(), "installed.json");
 
-function readRecord(): { current?: string; previous?: string } {
+interface RuntimeRecord {
+  current?: string;
+  previous?: string;
+  from?: string;
+}
+
+function readRecord(): RuntimeRecord {
   try {
-    return JSON.parse(readFileSync(recordFile(), "utf8")) as { current?: string; previous?: string };
+    return JSON.parse(readFileSync(recordFile(), "utf8")) as RuntimeRecord;
   } catch {
     return {};
   }
+}
+
+/** Whether `root` is a checkout itself: a copy may sit inside another repo, such as a home kept in git. */
+const isCheckout = (root: string) => existsSync(join(root, ".git"));
+
+/** How to install again when this lathe is the copy: from the checkout it came from, by its own entry point. */
+function installHint(): string {
+  const { from } = readRecord();
+
+  return from && isCheckout(from)
+    ? `run node ${quoted(join(from, "bin", "lth.js"))} install`
+    : "run node bin/lth.js install in a lathe checkout";
 }
 
 /** A package's declared dependencies, from its package.json. */
@@ -96,6 +118,8 @@ function loads(adapter: AgentAdapter, dir: string): void {
 
 /** Copies the committed HEAD of the checkout at `root`, with its runtime dependencies; a copy already there is kept. */
 export function installRuntime(adapter: AgentAdapter, root: string = latheRoot): Runtime {
+  if (!isCheckout(root)) throw new LthError(`${root} is lathe's installed copy, not a checkout to install from`, installHint());
+
   const head = git(root, "rev-parse", "HEAD");
 
   if (!head.ok) throw new LthError(`${root} is not a git checkout: ${head.out}`, "run lth install from a lathe checkout");
@@ -136,13 +160,17 @@ export function installRuntime(adapter: AgentAdapter, root: string = latheRoot):
     }
   }
 
-  return { dir, bin: join(dir, "bin", "lth.js"), commit, dirty, ...(previous && previous !== commit ? { previous } : {}) };
+  return { dir, bin: join(dir, "bin", "lth.js"), commit, from: root, dirty, ...(previous && previous !== commit ? { previous } : {}) };
 }
 
 /** Records `runtime` as the copy the hook runs, once the hook points at it, and removes copies older than the one before. */
 export function recordRuntime(runtime: Runtime): void {
   const keep = new Set([runtime.commit, ...(runtime.previous ? [runtime.previous] : [])]);
-  const record = { current: runtime.commit, ...(runtime.previous ? { previous: runtime.previous } : {}) };
+  const record: RuntimeRecord = {
+    current: runtime.commit,
+    from: runtime.from,
+    ...(runtime.previous ? { previous: runtime.previous } : {}),
+  };
 
   writeFileSync(recordFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
 
@@ -165,22 +193,26 @@ export function removeRuntimes(): void {
   if (readdirSync(runtimesDir()).length === 0) rmSync(runtimesDir(), { recursive: true, force: true });
 }
 
-/** For lth doctor: the commit the hook runs, and whether the checkout at `root` has moved on from it. */
+/**
+ * For lth doctor: the commit the hook runs, and whether the checkout at `root` has moved on from it. Run from the copy
+ * itself, the checkout is the one it was installed from.
+ */
 export function runtimeNote(root: string = latheRoot): { name: string; ok: boolean; detail: string } {
   const name = "hook copy";
-  const { current } = readRecord();
+  const { current, from } = readRecord();
 
   if (!current || !existsSync(join(runtimesDir(), current))) {
     return { name, ok: false, detail: "the read hook runs no stable copy of lathe: run lth install" };
   }
 
-  const head = git(root, "rev-parse", "HEAD");
+  const checkout = isCheckout(root) ? root : from;
+  const head = checkout && isCheckout(checkout) ? git(checkout, "rev-parse", "HEAD") : undefined;
 
-  if (head.ok && head.out !== current) {
+  if (checkout && head?.ok && head.out !== current) {
     return {
       name,
       ok: false,
-      detail: `the read hook runs lathe at ${current.slice(0, 7)}, this checkout is at ${head.out.slice(0, 7)}: run lth install to update it`,
+      detail: `the read hook runs lathe at ${current.slice(0, 7)}, the checkout ${checkout} is at ${head.out.slice(0, 7)}: ${isCheckout(root) ? "run lth install from it" : installHint()} to update it`,
     };
   }
 
@@ -284,27 +316,39 @@ function alone<R>(fn: () => R): R {
   }
 }
 
-/** `lth install`: the stable copy, the agent's integration pointing its hook at it, then the copy recorded. */
-export function install(adapter: AgentAdapter): InstallReport & { hook: { commit: string; runs: string; warning?: string } } {
+/** `lth install`: the stable copy, the agent's integration pointing its hook at it, the launcher, then the copy recorded. */
+export function install(
+  adapter: AgentAdapter,
+): InstallReport & { hook: { commit: string; runs: string; warning?: string }; launcher: LauncherReport } {
   return alone(() => {
     const runtime = installRuntime(adapter);
     const report = adapter.install({ hookBin: runtime.bin });
 
+    const launcher = installLauncher(runtime.bin);
+
     recordRuntime(runtime);
 
-    const dirty = runtime.dirty ? { warning: "this checkout has changes not committed: the hook runs its last commit without them" } : {};
+    const dirty = runtime.dirty
+      ? { warning: "this checkout has changes not committed: the hook and the installed lth run its last commit without them" }
+      : {};
 
-    return { ...report, hook: { commit: runtime.commit, runs: runtime.bin, ...dirty } };
+    return {
+      ...report,
+      changed: report.changed || launcher.changed,
+      hook: { commit: runtime.commit, runs: runtime.bin, ...dirty },
+      launcher,
+    };
   });
 }
 
-/** `lth uninstall`: the agent's integration, then every copy. */
-export function uninstall(adapter: AgentAdapter): InstallReport {
+/** `lth uninstall`: the agent's integration, the launcher, then every copy. */
+export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: LauncherReport } {
   return alone(() => {
     const report = adapter.uninstall();
+    const launcher = uninstallLauncher();
 
     removeRuntimes();
 
-    return report;
+    return { ...report, changed: report.changed || launcher.changed, launcher };
   });
 }

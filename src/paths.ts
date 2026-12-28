@@ -34,6 +34,11 @@ export function dataHome(env: NodeJS.ProcessEnv = process.env): string {
   return xdg(env.XDG_DATA_HOME) ?? join(home(env), ".local", "share");
 }
 
+/** Where the user's own commands go, on PATH in most distributions; the XDG spec gives it no variable. */
+export function binHome(env: NodeJS.ProcessEnv = process.env): string {
+  return join(home(env), ".local", "bin");
+}
+
 /** Where a task's worktree lives: outside the repo, keyed by the repo and the branch (ADR 0007). */
 export function worktreeDir(id: string, branch: string, env?: NodeJS.ProcessEnv): string {
   return join(dataHome(env), "lth", "worktrees", ...id.split("/"), ...branch.split("/"));
