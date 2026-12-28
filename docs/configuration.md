@@ -29,7 +29,7 @@ checkout. Where a key is read from both files, the repo's wins.
 | `worktree.port_base` | Where the ports for tasks' worktrees start: each new worktree gets the next free port after it, for a dev server |
 | `env.url` | Where the repo's app answers on this machine: `localhost`, `127.0.0.1`, `[::1]` or a `*.localhost` host |
 | `env.up`, `env.status`, `env.down`, `env.reset` | The commands `lth env` runs in the task's checkout: start the app (in the foreground; lathe puts it in the background), succeed once it answers, stop it, and put its test data back |
-| `env.timeout` | How long `lth env up` waits for `env.status`, and any other of these commands may take, in seconds, 120 by default |
+| `env.timeout` | How long `lth env up` waits for `env.status`, and any other of these commands may take, in seconds, 120 by default; one run of `env.status` has 10 at most, and is then asked again |
 | `env.test_data` | What test data there is and where, as free text; only `lth env status` shows it |
 | `tasks.max` | How many tasks may have a worktree at once, three by default |
 | `risk.tier2` | The sensitive paths, as globs: a change to one gets the security lens too |

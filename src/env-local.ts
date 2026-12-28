@@ -10,16 +10,43 @@ const SETTINGS = ["env.url", ...Object.values(ENV_COMMANDS), "env.test_data", "e
 
 const isLocal = (host: string) => /^(localhost|127\.0\.0\.1|\[::1\]|([a-z0-9_-]+\.)+localhost)$/i.test(host);
 
-/** A URL's host, or undefined when it cannot be read; `{port}` and a port in a variable count as any port. */
-function hostOf(url: string): string | undefined {
-  const plain = url.replaceAll("{port}", "1").replace(/:\$(\w+|\{[^}]*\})(?=[/?#]|$)/, ":1");
+/** The text with `{port}`, and a port in a variable (`:$PORT`, `:${PORT:-3000}`), as any port. */
+const withPorts = (text: string) => text.replaceAll("{port}", "1").replace(/:\$(\w+|\{[^{}]*\})(?=[\s/?#,;|&<>()`}]|$)/g, ":1");
 
-  return URL.canParse(plain) ? new URL(plain).hostname : undefined;
+/** Whether a host, with a port or not, is this machine. */
+const isLocalHost = (host: string) => URL.canParse(`http://${host}`) && isLocal(new URL(`http://${host}`).hostname);
+
+/** The query parameters that name the host a database client connects to, over the URL's own. */
+const HOST_PARAMS = /^(host|hostaddr|hostname|server|servername)$/i;
+
+/** Whether the URL `text` starts with stays on this machine: every host it lists, and any its query names. */
+function staysLocal(text: string): boolean {
+  // A list of URLs is told from a URL with a list of hosts (`mongodb://a,b/db`) by the scheme after the comma.
+  const own = text.split(/,(?=[a-z][a-z0-9+.-]*:\/\/)/i)[0]!;
+  const [, scheme, authority, rest] = /^([a-z][a-z0-9+.-]*):\/\/((?:\$\{[^{}]*\}|[^\s;|&<>()`}/?#])*)([^]*)$/i.exec(own)!;
+  const web = /^https?$/i.test(scheme!);
+  const hosts = authority!.slice(authority!.lastIndexOf("@") + 1);
+
+  // With no host at all and a path (`sqlite:///tmp/x.db`), it is a file or a socket here.
+  if (authority === "" ? web || !rest!.startsWith("/") : !hosts.split(",").every(isLocalHost)) return false;
+
+  if (web) return true;
+
+  // Looked for in the whole word, whatever variables are in it; the `}` that ends a shell default is not the value's.
+  return (
+    [.../^\S*/.exec(rest!)![0].matchAll(/[?&]([^=?&#]+)=([^?&#;|<>()`]*)/g)]
+      .flatMap(([, name, value]) => [...new URLSearchParams(`${name}=${value!.includes("{") ? value : value!.replace(/\}$/, "")}`)])
+      .filter(([name]) => HOST_PARAMS.test(name))
+      // An empty value is the default, and a path a socket: both are here.
+      .every(([, value]) => value.split(",").every((host) => host === "" || host.startsWith("/") || isLocalHost(host)))
+  );
 }
 
 /** Why `env.url` cannot be this, or undefined. */
 export function urlProblem(url: string): string | undefined {
-  if (/^https?:\/\//i.test(url) && isLocal(hostOf(url) ?? "")) return undefined;
+  const plain = withPorts(url);
+
+  if (/^https?:\/\//i.test(url) && URL.canParse(plain) && isLocal(new URL(plain).hostname)) return undefined;
 
   return "env.url is an http or https URL on this machine (localhost, 127.0.0.1, [::1] or a *.localhost host), nothing else";
 }
@@ -30,14 +57,11 @@ const isRemotePath = (word: string) => /^[^-/:][^/:]*:/.test(word);
 /** Why a command is not one for this machine, or undefined: a URL with another host, or a program that works on one. */
 export function commandProblem(command: string): string | undefined {
   // Quotes and line continuations gone, so `"ssh"` and `sh -c "ssh host"` read as what they run.
-  const text = command.replace(/\\\r?\n/g, " ").replace(/["'\\]/g, "");
+  const text = withPorts(command.replace(/\\\r?\n/g, " ").replace(/["'\\]/g, ""));
 
-  for (const [url] of text.matchAll(/[a-z][a-z0-9+.-]*:\/\/[^\s;|&<>()`]*/gi)) {
-    // A path with no host at all (`sqlite:///tmp/x.db`) is a file here.
-    if (/^(?!https?:)[^:]+:\/\/\//i.test(url)) continue;
-
-    if (!isLocal(hostOf(url) ?? "")) return `it holds a ${url.split(":")[0]} URL whose host is not local`;
-  }
+  // Each URL is read from its own scheme on, so one inside another's list, default or query is seen too.
+  for (const url of text.matchAll(/[a-z][a-z0-9+.-]*:\/\//gi))
+    if (!staysLocal(text.slice(url.index))) return `it holds a ${url[0].slice(0, -3)} URL whose host is not local`;
 
   for (const part of text.split(/[;|&<>()`\r\n]/)) {
     const words = part.split(/\s+/).filter(Boolean);

@@ -27,7 +27,7 @@ command, and fails open: a command it cannot read goes through. A repo with no l
 
 `lth env` runs a repo's app on this machine only. When an `env.*` setting is saved, and again before it runs, lathe
 refuses a URL whose host is not `localhost`, `127.0.0.1`, `[::1]` or a `*.localhost` host, and a command that holds
-such a URL, runs `ssh`, `kubectl` or `helm`, or copies to or from another host with `scp` or `rsync`. It reads the
+such a URL (or a database URL that names such a host in its query), runs `ssh`, `kubectl` or `helm`, or copies to or from another host with `scp` or `rsync`. It reads the
 command as plain text: a script that reaches another host by itself is not seen.
 
 ## What leaves is scanned

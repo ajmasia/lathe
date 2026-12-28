@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { envCommand } from "../src/env.ts";
 import { commandProblem, envSetProblem, urlProblem } from "../src/env-local.ts";
@@ -97,6 +97,52 @@ test("lth env up gives up when env.timeout runs out or env.up fails, with the en
   assert.equal(broken.code, 3);
   assert.equal(broken.data.exit, 7, "it does not wait for one that failed");
   assert.match(broken.data.output, /port taken/);
+});
+
+test("lth env up that fails or runs out of time runs env.down, for what env.up left to another program", (t) => {
+  const e = env(t, { up: "touch container", status: "false", down: "rm container; echo removed >> downs", timeout: "1" });
+
+  assert.equal(e.run("up").code, 3);
+  assert.equal(existsSync(join(e.repo, "container")), false);
+
+  e.config("env.up", "touch container; exit 5");
+
+  assert.equal(e.run("up").data.exit, 5);
+  assert.equal(existsSync(join(e.repo, "container")), false);
+  assert.equal(readFileSync(join(e.repo, "downs"), "utf8"), "removed\nremoved\n");
+
+  e.config("env.down", "echo stuck; exit 6");
+
+  const stuck = e.run("up");
+
+  assert.equal(stuck.data.down.exit, 6, "a failed env.down is said: what it left may still run");
+  assert.equal(stuck.data.down.output, "stuck");
+});
+
+test("an env.status that blocks does not hold env.up back, nor hide that it failed", (t) => {
+  const e = env(t, { up: "echo port taken; exit 7", status: "sleep 60", timeout: "30" });
+
+  process.env.LTH_ENV_STATUS_TIMEOUT_MS = "300";
+
+  const from = Date.now();
+  const broken = e.run("up");
+
+  assert.equal(broken.data.exit, 7);
+  assert.match(broken.data.output, /port taken/);
+  assert.ok(Date.now() - from < 15_000, "long before env.timeout");
+
+  // One that waits by itself passes once the app answers, asked again each time its limit runs out.
+  e.config("env.up", "sleep 1; touch ready; sleep 60");
+  e.config("env.status", "until test -f ready; do sleep 0.05; done");
+
+  assert.equal(e.run("up").code, 0);
+
+  e.config("env.status", "echo waiting; sleep 60");
+
+  const blocked = e.run("status");
+
+  assert.equal(blocked.code, 3);
+  assert.equal(blocked.data.exit, null);
 });
 
 test("an env.up that returns, leaving its services to another program, is waited for all the same", (t) => {
@@ -199,6 +245,15 @@ test("a url or command aimed at a host that is not local is told from a local on
     "psql postgres://dev:dev@localhost:5432/dev < seed.sql",
     "DATABASE_URL=sqlite:///tmp/x.db npm run reset",
     "rsync -a fixtures/ data/",
+    "CORS=http://localhost:3000,http://localhost:4000 npm run dev",
+    "API=${API:-http://localhost:3000} npm run dev",
+    "API=${API:-http://localhost:${PORT:-3000}} npm run dev",
+    "psql mongodb://localhost:1,localhost:2/dev",
+    "psql postgres://${DB_USER}:${DB_PASSWORD}@localhost/dev",
+    "DB=${DB:-postgres:///dev?host=localhost} npm run reset",
+    "psql 'postgres:///dev?user=dev&host=localhost'",
+    "psql 'postgres:///dev?host=/var/run/postgresql'",
+    "psql 'postgres://localhost/dev?hostaddr=127.0.0.1&host=[::1]:5432'",
     "cat ~/.ssh-notes; docker build --ssh default .",
   ])
     assert.equal(commandProblem(command), undefined, command);
@@ -209,6 +264,15 @@ test("a url or command aimed at a host that is not local is told from a local on
     "psql postgres://dev:dev@db.example.com/dev",
     "psql mongodb://localhost,db.example.com/dev",
     "curl http://$HOST/",
+    "psql 'postgres:///dev?host=db.example.com'",
+    'psql "postgres:///${DB}?user=${DB_USER}&host=db.example.com"',
+    'psql "postgres:///dev?host=${DB_HOST}"',
+    "psql 'postgres://localhost/dev?user=dev&hostaddr=192.0.2.7'",
+    "psql 'postgresql:///dev?host=localhost,db.example.com'",
+    "psql 'postgres:///dev?h%6Fst=db.example.com'",
+    "mysqlsh 'mysqlx:///dev?HOST=db.example.com'",
+    "CORS=http://localhost:3000,https://example.com npm run dev",
+    "API=${API:-https://example.com} npm run dev",
     'curl http://"example.com"/',
     "DOCKER_HOST=tcp://build.example.com:2375 docker compose up",
     "ssh build restart",
@@ -312,8 +376,17 @@ test("lth work done stops the environment the task left up", (t) => {
   t.after(() => kill(pid));
   s.toDone("6");
 
+  // What env.up left to another program goes with env.down; one that fails keeps the worktree, to be looked at.
+  s.config("env.down", `test -f ${join(s.home, "fixed")} && rm ${join(s.home, "ready")}`);
+
+  assert.equal(s.remove("6").code, 3);
+  assert.ok(existsSync(join(s.worktrees, "feat", "6-task-6")));
+
+  writeFileSync(join(s.home, "fixed"), "");
+
   const r = s.remove("6");
 
   assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(existsSync(join(s.home, "ready")), false, "env.down ran");
   assert.equal(alive(pid), false);
 });

@@ -73,10 +73,16 @@ function running(dir: string, checkout: string): { leader: number; pids: number[
   return { leader: pid, pids: [...new Set([pid, ...membersIn(pid, "/")])] };
 }
 
+/** Whether an `lth env up` was not taken down yet, whether or not its processes still run. */
+export const isRecorded = (dir: string): boolean => existsSync(files(dir).record);
+
+/** Drops the record of an environment that was taken down. */
+export const forget = (dir: string): void => rmSync(files(dir).record, { force: true });
+
 /** Whether what `lth env up` started still runs. */
 export const isRunning = (dir: string, checkout: string): boolean => (running(dir, checkout)?.pids.length ?? 0) > 0;
 
-/** Stops what `lth env up` started and still runs, SIGTERM then SIGKILL, and forgets it; whether there was anything to stop. */
+/** Stops what `lth env up` started and still runs, SIGTERM then SIGKILL; whether there was anything to stop. */
 export function stopGroup(dir: string, checkout: string): boolean {
   const group = running(dir, checkout);
 
@@ -102,8 +108,6 @@ export function stopGroup(dir: string, checkout: string): boolean {
 
     waitEnded(pids);
   }
-
-  rmSync(files(dir).record, { force: true });
 
   return pids.length > 0;
 }
