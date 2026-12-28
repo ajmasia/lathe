@@ -654,3 +654,17 @@ test("a built task's delivery is prepared without the user's word, and opened on
     assert.match(text, /`--force`[^.]*stops? the preparation[^.]*asks? the user|`--force`[^.]*user's yes[^.]*stops? the preparation/);
   }
 });
+
+test("a prepared delivery brings a scanner finding or a refused gate to the user, and no skill puts a title in double quotes (#211)", () => {
+  const all = ["build", "deliver", "orchestrate", "split", "grill", "lint", "setup"].map((n) =>
+    readFileSync(join(skills, n, "SKILL.md"), "utf8"),
+  );
+  const orchestrate = all[2]!.replace(/\s+/g, " ");
+  const built = orchestrate.slice(orchestrate.indexOf("- `built`:"), orchestrate.indexOf("- `decision`:"));
+
+  assert.match(built, /scanner finding at push, or a gate that refuses the preview, goes to the user too/);
+
+  for (const text of all) assert.doesNotMatch(text, /--title "/);
+
+  assert.match(all[1]!, /--title '<title>'[^\n]*single quotes, a `'` in it as `'\\''`/);
+});

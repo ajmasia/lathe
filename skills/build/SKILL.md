@@ -103,7 +103,7 @@ What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from
 - `publication`: what became of something you asked to publish: its URL, or the user's reason against.
 
 Anything you want published (an issue for a bug you found, a comment) goes through `lth comment <n> --body-file <f>`
-or `lth issue create --title <t> --body-file <f>`, with the text in a temporary file of your own (`mktemp`). Here they
+or `lth issue create --title '<t>' --body-file <f>` (the title in single quotes, a `'` as `'\''`), with the text in a temporary file of your own (`mktemp`). Here they
 publish nothing: the scanner runs, and the text is left pending for the orchestrating session, which shows it to the
 user. A finding stops it: fix the text and run it again. Never pass `--approve` here. Then go on, or hand over as in
 step 3 if you need the result.
