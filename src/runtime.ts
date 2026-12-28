@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -65,6 +66,26 @@ export function samePath(a: string, b: string): boolean {
   };
 
   return real(a) === real(b);
+}
+
+/** Whether `path` is the installer's clone: that very folder, not a link to another one (a checkout of the user's). */
+export function ownClone(path: string | undefined): boolean {
+  const clone = sourceDir();
+
+  try {
+    const stat = lstatSync(clone);
+
+    return path !== undefined && stat.isDirectory() && !stat.isSymbolicLink() && samePath(path, clone);
+  } catch {
+    return false;
+  }
+}
+
+/** Commits in `clone`'s HEAD that no remote branch or tag holds: a move would lose them. */
+export function localCommits(clone: string): string[] {
+  const r = git(clone, "rev-list", "HEAD", "--not", "--remotes", "--tags");
+
+  return r.ok ? r.out.split("\n").filter(Boolean) : [];
 }
 
 /** What `lth install` recorded last: the copy that runs, the one before and the checkout it came from. */
@@ -197,8 +218,7 @@ export function recordRuntime(runtime: Runtime): void {
   const before = readRecord();
   // The installer's clone, installed by the installer or update, or again from it after them.
   const installer =
-    samePath(runtime.from, sourceDir()) &&
-    (process.env.LTH_INSTALLER === "1" || (before.installer === true && before.from === runtime.from));
+    ownClone(runtime.from) && (process.env.LTH_INSTALLER === "1" || (before.installer === true && before.from === runtime.from));
   const record: RuntimeRecord = {
     current: runtime.commit,
     from: runtime.from,
@@ -376,7 +396,7 @@ export function install(
 }
 
 /** `lth uninstall`: the agent's integration, the launcher, then every copy. */
-export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: LauncherReport; source?: string } {
+export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: LauncherReport; source?: string; warning?: string } {
   return alone(() => {
     const record = readRecord();
     const report = adapter.uninstall();
@@ -384,11 +404,18 @@ export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: La
 
     removeRuntimes();
 
-    // Only the clone the installer made, never a checkout of the user's.
-    const clone = record.installer === true && record.from !== undefined && samePath(record.from, sourceDir()) ? record.from : undefined;
+    // Only the clone the installer made, never a checkout of the user's, nor one with work of its own in it.
+    const clone = record.installer === true && ownClone(record.from) ? sourceDir() : undefined;
+    const work = clone && (git(clone, "status", "--porcelain").out !== "" || localCommits(clone).length > 0);
 
-    if (clone) rmSync(clone, { recursive: true, force: true });
+    if (clone && !work) rmSync(clone, { recursive: true, force: true });
 
-    return { ...report, changed: report.changed || launcher.changed || clone !== undefined, launcher, ...(clone ? { source: clone } : {}) };
+    return {
+      ...report,
+      changed: report.changed || launcher.changed || (clone !== undefined && !work),
+      launcher,
+      ...(clone && !work ? { source: clone } : {}),
+      ...(clone && work ? { warning: `the clone ${clone} has changes or commits origin does not have: it is kept` } : {}),
+    };
   });
 }

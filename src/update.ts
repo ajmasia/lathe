@@ -10,7 +10,7 @@ import { git } from "./git.ts";
 import { LthError } from "./output.ts";
 import { sourceDir } from "./paths.ts";
 import { quoted } from "./publish.ts";
-import { installedRecord, latheRoot, samePath } from "./runtime.ts";
+import { installedRecord, latheRoot, localCommits, ownClone } from "./runtime.ts";
 
 const RELEASE = /^v(\d+)\.(\d+)\.(\d+)$/;
 
@@ -35,20 +35,15 @@ export function releases(tags: string[]): string[] {
 const compare = (a: string, b: string) => (a === b ? 0 : releases([a, b])[0] === a ? 1 : -1);
 
 /**
- * The sections of `changelog` a move from `from` to `to` crosses: going up, the versions above `from` up to `to`
- * (Unreleased too when `to` is main); going down, the versions above `to` up to `from`, which the move takes away.
- * `from` and `to` are release tags, or undefined for main.
+ * The release sections of `changelog` between `low` (left out) and `high` (kept): what a move between the two adds
+ * going up, or takes away going down. Either undefined is open: no lower bound, or every release above `low`.
+ * Unreleased is never one: its entries live in `changes/` fragments until a release (ADR 0022).
  */
-export function changesBetween(changelog: string, from: string | undefined, to: string | undefined): string {
+export function changesBetween(changelog: string, low: string | undefined, high: string | undefined): string {
   const sections = changelog.split(/^(?=## \[)/m).filter((s) => s.startsWith("## ["));
-  const [low, high] = from === undefined || (to !== undefined && compare(to, from) < 0) ? [to, from] : [from, to];
 
   const kept = sections.filter((section) => {
-    const name = /^## \[([^\]]+)\]/.exec(section)?.[1] ?? "";
-
-    if (name === "Unreleased") return high === undefined && /\n\s*[-*] /.test(section);
-
-    const tag = `v${name}`;
+    const tag = `v${/^## \[([^\]]+)\]/.exec(section)?.[1] ?? ""}`;
 
     if (!RELEASE.test(tag)) return false;
 
@@ -56,6 +51,27 @@ export function changesBetween(changelog: string, from: string | undefined, to: 
   });
 
   return kept.map((s) => s.trimEnd()).join("\n\n");
+}
+
+/** The changelog fragments (`changes/*.md`) `high` has and `low` lacks: what is on main and not yet released. */
+function fragmentsBetween(clone: string, low: string, high: string): string {
+  const added = git(clone, "diff", "--name-only", "--diff-filter=A", low, high, "--", "changes/");
+
+  if (!added.ok) return "";
+
+  return added.out
+    .split("\n")
+    .filter((f) => /^changes\/[^/]+\.md$/.test(f))
+    .map((f) => git(clone, "show", `${high}:${f}`).out.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** The highest release tag reachable from `ref` in `clone`, if any. */
+function releaseBelow(clone: string, ref: string): string | undefined {
+  const reachable = git(clone, "tag", "--merged", ref, "--list", "v*");
+
+  return reachable.ok ? releases(reachable.out.split("\n").filter(Boolean))[0] : undefined;
 }
 
 /** The release tag `ref` sits on in `clone`, if any. */
@@ -72,7 +88,8 @@ export function version(root: string = latheRoot): Record<string, unknown> {
   const checkout = existsSync(join(root, ".git"));
   const commit = checkout ? git(root, "rev-parse", "HEAD").out : record.current;
   const from = checkout ? root : record.from;
-  const release = from && existsSync(join(from, ".git")) ? tagAt(from, "HEAD") : undefined;
+  // The release of the commit that runs, not of wherever the clone is now.
+  const release = from && commit && existsSync(join(from, ".git")) ? tagAt(from, commit) : undefined;
 
   return {
     version: pkg.version ?? "unknown",
@@ -123,7 +140,7 @@ export function update(options: UpdateOptions = {}): Record<string, unknown> {
   if (!record.from || !record.current)
     throw new LthError("lathe is not installed", "install it with scripts/install.sh in a clone, as README.md says");
 
-  if (!samePath(record.from, clone) || !existsSync(join(clone, ".git")))
+  if (!ownClone(record.from) || !existsSync(join(clone, ".git")))
     throw new LthError(
       `lathe was installed from the development checkout ${record.from}, not the installer's clone`,
       `pull there, then run node ${quoted(join(record.from, "bin", "lth.js"))} install`,
@@ -142,12 +159,26 @@ export function update(options: UpdateOptions = {}): Record<string, unknown> {
       `check out a release in ${clone} (git checkout v<version>), then run lth update again`,
     );
 
+  if (head !== record.current)
+    throw new LthError(
+      `the clone ${clone} is at ${head.slice(0, 7)}, but lathe runs ${record.current.slice(0, 7)}: an earlier install did not finish`,
+      `run ${join(clone, "scripts", "install.sh")}, then lth update again`,
+    );
+
   const fetched = git(clone, "fetch", "--tags", "--force", "origin", "+refs/heads/main:refs/remotes/origin/main");
 
   if (!fetched.ok)
     throw new LthError(
       `could not fetch from the clone's origin: ${fetched.err}`,
       "check the network and your git access, then run lth update again",
+    );
+
+  const unpushed = localCommits(clone);
+
+  if (unpushed.length > 0)
+    throw new LthError(
+      `the clone ${clone} has ${unpushed.length} commit(s) that origin does not have, which a move would lose`,
+      `push or move them out of ${clone}, then run lth update again`,
     );
 
   const tags = releases(git(clone, "tag", "--list", "v*").out.split("\n").filter(Boolean));
@@ -170,17 +201,23 @@ export function update(options: UpdateOptions = {}): Record<string, unknown> {
   if (!target && git(clone, "merge-base", "--is-ancestor", targetCommit, head).ok)
     return { updated: false, version: fromName, detail: `already at ${fromName}, which has origin's main` };
 
-  const direction = current && target && compare(target, current) < 0 ? "down" : "up";
-  // The higher of the two names every version in between.
-  const changelog = git(clone, "show", `${direction === "down" ? "HEAD" : targetRef}:CHANGELOG.md`);
-  const changes = changelog.ok ? changesBetween(changelog.out, current, target) : "";
+  // Down when the target is behind what runs, by history: main past the last release, moving to it, goes down.
+  const direction = git(clone, "merge-base", "--is-ancestor", targetCommit, head).ok ? "down" : "up";
+  const [lowCommit, highCommit] = direction === "down" ? [targetCommit, head] : [head, targetCommit];
+  const lowRelease = releaseBelow(clone, lowCommit);
+  const highRelease = tagAt(clone, highCommit) ?? releaseBelow(clone, highCommit);
+  const changelog = git(clone, "show", `${highCommit}:CHANGELOG.md`);
+  const released = changelog.ok ? changesBetween(changelog.out, lowRelease, highRelease) : "";
+  // The higher end on main carries what is merged but not released yet.
+  const unreleased = tagAt(clone, highCommit) ? "" : fragmentsBetween(clone, lowCommit, highCommit);
+  const changes = [released, unreleased && `Not released yet:\n\n${unreleased}`].filter(Boolean).join("\n\n");
   const hash = bound(clone, head, targetCommit);
   const preview = {
     from: fromName,
     to: toName,
     direction,
     ...(target ? {} : { noRelease: "there is no release yet: this moves to main" }),
-    changes: changes || "no entries in CHANGELOG.md between the two",
+    changes: changes || "no entries in CHANGELOG.md or changes/ between the two",
     hash,
   };
 

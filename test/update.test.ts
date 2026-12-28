@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { LthError } from "../src/output.ts";
@@ -70,7 +70,15 @@ function installed(t: T, tags: string[], at?: string) {
   );
 
   const calls: string[] = [];
-  const installs = (dir: string) => (calls.push(git(dir, env, "rev-parse", "HEAD")), { ok: true, detail: "installed" });
+
+  const installs = (dir: string) => {
+    const now = git(dir, env, "rev-parse", "HEAD");
+
+    calls.push(now);
+    writeFileSync(join(runtimesDir(), "installed.json"), JSON.stringify({ current: now, from: dir, installer: true }));
+
+    return { ok: true, detail: "installed" };
+  };
 
   return { home, env, origin, work, clone, calls, installs, head: () => git(clone, env, "rev-parse", "HEAD") };
 }
@@ -97,13 +105,13 @@ test("releases sorts release tags by number, highest first, and leaves the rest 
   ]);
 });
 
-test("changesBetween gives the sections a move crosses, up, down and to main", () => {
+test("changesBetween gives the releases between a lower bound, left out, and a higher one, never Unreleased", () => {
   const log = CHANGELOG(["0.3.0", "0.2.0", "0.1.0"]);
 
   assert.deepEqual(changesBetween(log, "v0.1.0", "v0.3.0").match(/in [\d.]+/g), ["in 0.3.0", "in 0.2.0"]);
-  assert.deepEqual(changesBetween(log, "v0.3.0", "v0.1.0").match(/in [\d.]+/g), ["in 0.3.0", "in 0.2.0"]);
-  assert.match(changesBetween(log, "v0.3.0", undefined), /^## \[Unreleased\][\s\S]*next thing/);
-  assert.equal(changesBetween(log, "v0.3.0", undefined).includes("in 0.3.0"), false);
+  assert.deepEqual(changesBetween(log, undefined, "v0.1.0").match(/in [\d.]+/g), ["in 0.1.0"]);
+  assert.deepEqual(changesBetween(log, "v0.2.0", undefined).match(/in [\d.]+/g), ["in 0.3.0"]);
+  assert.equal(changesBetween(log, undefined, undefined).includes("next thing"), false);
 });
 
 test("update previews the move to the latest release with the changelog in between, and applies only the approved hash", (t) => {
@@ -152,7 +160,8 @@ test("update --to goes to a given release, down included, and refuses one that i
 test("with no release yet, update moves main to origin's and says so", (t) => {
   const { clone, installs, head, env, work } = installed(t, []);
 
-  writeFileSync(join(work, "later"), "y");
+  mkdirSync(join(work, "changes"), { recursive: true });
+  writeFileSync(join(work, "changes", "7.md"), "Added\n\n- a later thing (#7)\n");
   git(work, env, "add", "-A");
   git(work, env, "commit", "-q", "-m", "later");
   git(work, env, "push", "-q", "origin", "main");
@@ -160,15 +169,17 @@ test("with no release yet, update moves main to origin's and says so", (t) => {
   const data = refusal(() => update({ installs })).data as { noRelease: string; hash: string; changes: string };
 
   assert.match(data.noRelease, /no release yet/);
-  assert.match(data.changes, /next thing/);
+  assert.match(data.changes, /Not released yet:[\s\S]*a later thing \(#7\)/);
+  assert.equal(data.changes.includes("next thing"), false, "never the old Unreleased entries");
 
   update({ installs, approve: data.hash });
   assert.equal(head(), git(work, env, "rev-parse", "HEAD"));
   assert.equal(git(clone, env, "symbolic-ref", "--short", "HEAD"), "main");
 
-  // A clone already past origin's main does not go back.
+  // Commits of its own on main are never dropped.
   git(clone, env, "commit", "-q", "--allow-empty", "-m", "ahead");
-  assert.equal(update({ installs }).updated, false);
+  writeFileSync(join(runtimesDir(), "installed.json"), JSON.stringify({ current: head(), from: clone, installer: true }));
+  assert.match(refusal(() => update({ installs })).message, /origin does not have/);
 });
 
 test("update refuses a clone with local changes, one on neither a release nor main, and a development checkout", (t) => {
@@ -196,6 +207,7 @@ test("install records the installer's clone only when the installer runs it, and
   const runtime = (from: string) => ({ dir: "", bin: "", commit: "b".repeat(40), dirty: false, from });
 
   mkdirSync(runtimesDir(), { recursive: true });
+  mkdirSync(sourceDir(), { recursive: true });
 
   recordRuntime(runtime(sourceDir()));
   assert.equal(installedRecord().installer, undefined, "a plain install from that folder is not the installer's");
@@ -271,6 +283,7 @@ test("the installer checks its tools, installs the dependencies, then runs the c
 
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), [`npm ci ${clone}`, "lth install 1"]);
+  assert.match(r.stdout, /will not move it/, "a clone elsewhere is told update will not move it");
 
   const empty = tempDir(t);
 
@@ -281,4 +294,90 @@ test("the installer checks its tools, installs the dependencies, then runs the c
 
   assert.notEqual(noGit.status, 0);
   assert.match(noGit.stderr, /git is required/);
+});
+
+test("a clone on main past the last release goes down to it, with what it takes away from main", (t) => {
+  const { clone, installs, work, env, head } = installed(t, ["v0.1.0"]);
+
+  mkdirSync(join(work, "changes"), { recursive: true });
+  writeFileSync(join(work, "changes", "9.md"), "Added\n\n- on main only (#9)\n");
+  git(work, env, "add", "-A");
+  git(work, env, "commit", "-q", "-m", "fragment");
+  git(work, env, "push", "-q", "origin", "main");
+  git(clone, env, "pull", "-q", "--ff-only");
+  writeFileSync(join(runtimesDir(), "installed.json"), JSON.stringify({ current: head(), from: clone, installer: true }));
+
+  const data = refusal(() => update({ installs })).data as { to: string; direction: string; changes: string };
+
+  assert.equal(data.to, "v0.1.0");
+  assert.equal(data.direction, "down");
+  assert.match(data.changes, /Not released yet:[\s\S]*on main only \(#9\)/);
+  assert.equal(data.changes.includes("in 0.1.0"), false, "v0.1.0 itself stays");
+});
+
+test("update refuses to drop commits origin does not have, and an install that did not finish", (t) => {
+  const { clone, installs, env, head } = installed(t, ["v0.1.0", "v0.2.0"]);
+  const record = () =>
+    writeFileSync(join(runtimesDir(), "installed.json"), JSON.stringify({ current: head(), from: clone, installer: true }));
+
+  git(clone, env, "commit", "-q", "--allow-empty", "-m", "mine");
+  record();
+  assert.match(refusal(() => update({ installs })).message, /origin does not have/);
+  git(clone, env, "reset", "-q", "--hard", "origin/main");
+  record();
+
+  const failed = (dir: string) => (void dir, { ok: false, detail: "npm ci failed" });
+  const preview = refusal(() => update({ installs: failed })).data as { hash: string };
+
+  assert.match(refusal(() => update({ installs: failed, approve: preview.hash })).message, /installing it failed/);
+
+  const after = refusal(() => update({ installs }));
+
+  assert.equal(after.code, 1);
+  assert.match(after.message, /did not finish/);
+  assert.ok(after.hint.includes(join(clone, "scripts", "install.sh")), after.hint);
+});
+
+test("the installer's place is a folder of its own: a link there is a checkout of the user's, never removed", (t) => {
+  const { home } = useHome(t);
+  const mine = join(home, "mine");
+
+  mkdirSync(join(mine, ".git"), { recursive: true });
+  mkdirSync(join(sourceDir(), ".."), { recursive: true });
+  symlinkSync(mine, sourceDir());
+  mkdirSync(runtimesDir(), { recursive: true });
+
+  process.env.LTH_INSTALLER = "1";
+  recordRuntime({ dir: "", bin: "", commit: "c".repeat(40), dirty: false, from: mine });
+  delete process.env.LTH_INSTALLER;
+  assert.equal(installedRecord().installer, undefined);
+
+  writeFileSync(join(runtimesDir(), "installed.json"), JSON.stringify({ current: "c".repeat(40), from: mine, installer: true }));
+  assert.equal(uninstall(claude).source, undefined);
+  assert.ok(existsSync(join(mine, ".git")));
+});
+
+test("uninstall keeps the installer's clone when it holds changes or commits origin does not have", (t) => {
+  const { clone, env } = installed(t, ["v0.1.0"], "v0.1.0");
+
+  git(clone, env, "commit", "-q", "--allow-empty", "-m", "mine");
+
+  const removed = uninstall(claude);
+
+  assert.equal(removed.source, undefined);
+  assert.match(removed.warning ?? "", /kept/);
+  assert.ok(existsSync(clone));
+});
+
+test("version gives the release of the commit that runs, not of where the clone is now", (t) => {
+  const { clone, env } = installed(t, ["v0.1.0", "v0.2.0"], "v0.2.0");
+  const copy = tempDir(t);
+
+  writeFileSync(join(copy, "package.json"), JSON.stringify({ version: "0.1.0" }));
+  writeFileSync(
+    join(runtimesDir(), "installed.json"),
+    JSON.stringify({ current: git(clone, env, "rev-parse", "v0.1.0^{commit}"), from: clone, installer: true }),
+  );
+
+  assert.equal((version(copy) as { release: string }).release, "v0.1.0");
 });
