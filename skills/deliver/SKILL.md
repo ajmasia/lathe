@@ -20,8 +20,8 @@ They refuse inside the task's worktree, and need the task session's fresh report
   commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD
   changed: run the tier's lenses (`lth review <id>` names them), then the judge, first; in a task's
   worktree its session does, ending with its report again. Never add to the scanner's allow list yourself.
-- Behind its base: tell the user; rebase only with their yes.
-- A rewritten branch needs `--force`, and only with the user's yes.
+- Behind its base: test it merged with the base first, in a throwaway checkout outside the repo (dependencies installed, the suite run): a conflict or a red suite goes to the user instead of a preview; a rebase only with their yes.
+- A rewritten branch needs `--force`, and only with the user's yes: it stops the preparation of a delivery and asks the user.
 
 ## 2. The pull request
 

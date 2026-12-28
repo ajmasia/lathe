@@ -637,3 +637,20 @@ test("a merged wait starts the after-the-merge steps in the orchestrate and deli
   assert.match(orchestrate, /- `closed`: [^-]*without a merge[^-]*never close the task/);
   assert.match(orchestrate, /`warnings`[^.]*forge did not answer/);
 });
+
+test("a built task's delivery is prepared without the user's word, and opened only on their OK (#211)", () => {
+  const read = (name: string) => readFileSync(join(skills, name, "SKILL.md"), "utf8").replace(/\s+/g, " ");
+  const orchestrate = read("orchestrate");
+  const deliver = read("deliver");
+  const built = orchestrate.slice(orchestrate.indexOf("- `built`:"), orchestrate.indexOf("- `decision`:"));
+
+  assert.match(built, /fresh report[^.]*without waiting for the user's word/);
+  assert.match(built, /pull request's preview[^.]*open it only on their OK/);
+  assert.match(built, /in the order they came, a preview each, each opened on its own OK/);
+
+  for (const text of [built, deliver]) {
+    assert.match(text, /behind its base[^.]*merged with the base[^.]*throwaway checkout outside the repo/i);
+    assert.match(text, /conflict or a red suite goes to the user instead of a preview/);
+    assert.match(text, /`--force`[^.]*stops? the preparation[^.]*asks? the user|`--force`[^.]*user's yes[^.]*stops? the preparation/);
+  }
+});

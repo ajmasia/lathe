@@ -60,9 +60,9 @@ a task needs, the user answers here.
   record an acceptance with `lth decisions --accept <id> <decision>` (nothing reaches the task), and send a different answer with
   `lth work send <id> --file <f> --queued <id>` (section 3): back to building.
   `waits` lists each task that waits for the user, why and where. Act on each:
-  - `built`: its session reported on the branch's HEAD, and `report` holds what it handed over: what
-    was done (`summary`), the pull request's draft (`pullRequest`, its title on the first line) and
-    the open decisions. Tell the user what was done, then deliver it from that draft (section 4).
+  - `built`: `report` holds what its session handed over on the branch's HEAD: `summary`, the pull request's draft (`pullRequest`) and the open decisions.
+    With a fresh report, prepare its delivery without waiting for the user's word (section 4): push it; behind its base, test it merged with the base in a throwaway checkout outside the repo first (a conflict or a red suite goes to the user instead of a preview; one that needs `--force` stops the preparation and asks the user).
+    Then bring what was done with the pull request's preview, and open it only on their OK. Several built: in the order they came, a preview each, each opened on its own OK.
   - `decision`: show the user the decision, from `lth resume <id>` and the task's work file; take the answer back (section 3).
   - `preview` with a `publication`: a comment or an issue the task's session wants published, already
     through the scanner. `lth work publish <id> <n>` previews it from here (the scanner and the
