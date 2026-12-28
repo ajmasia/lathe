@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { branchType } from "./labels.ts";
 import { LthError } from "./output.ts";
 import { repoStateDir, stateHome } from "./paths.ts";
 
@@ -378,8 +379,7 @@ export function checkPattern(key: string, pattern: string, fields: string[], nee
 export function branchFor(ticket: string, title: string, labels: string[], pattern = BRANCH_PATTERN): string {
   checkPattern("git.branch", pattern, ["type", "ticket", "slug"], "ticket");
 
-  const kind = labels.find((l) => l.startsWith("type/"))?.slice(5);
-  const type = kind === "bug" ? "fix" : kind === "docs" ? "docs" : kind === "feature" ? "feat" : "chore";
+  const type = branchType(labels);
   const words = title
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")

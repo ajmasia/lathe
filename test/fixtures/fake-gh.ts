@@ -556,6 +556,24 @@ if (labelsMatch) {
   out(pages);
 }
 
+const newLabel =
+  rest.length === 5 && rest[0] === "-X" && rest[1] === "POST" && rest[3] === "--input"
+    ? /^repos\/([^/]+\/[^/]+)\/labels$/.exec(rest[2]!)
+    : null;
+
+if (newLabel) {
+  const repo = newLabel[1]!;
+  const { name } = JSON.parse(readFileSync(0, "utf8")) as { name?: string };
+  const all = repoLabels(repo);
+
+  // GitHub names labels without case: `type/bug` already exists where `Type/Bug` does.
+  if (!name || all.some((l) => l.toLowerCase() === name.toLowerCase())) die(1, "gh: Validation Failed (HTTP 422)");
+
+  state.repoLabels = { ...state.repoLabels, [repo]: [...all, name] };
+  save();
+  out({ name });
+}
+
 if (
   rest.length === 5 &&
   rest[0] === "-X" &&

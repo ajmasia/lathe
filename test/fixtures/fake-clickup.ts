@@ -121,6 +121,20 @@ const server = createServer((req, res) => {
         : send(404, { err: "Space not found" });
     }
 
+    if (kind === "space" && sub === "tag" && req.method === "POST") {
+      const space = state.spaces?.[id!];
+      const tag = body?.tag as { name?: unknown; tag_fg?: unknown; tag_bg?: unknown } | undefined;
+
+      if (!space) return send(404, { err: "Space not found" });
+
+      if (![tag?.name, tag?.tag_fg, tag?.tag_bg].every((v) => typeof v === "string" && v !== ""))
+        return send(400, { err: "Tag needs name, tag_fg and tag_bg" });
+
+      space.tags.push(String(tag!.name).toLowerCase());
+
+      return send(200, {});
+    }
+
     if (kind === "list" && sub === "task" && req.method === "POST") {
       const list = state.lists[id!];
 

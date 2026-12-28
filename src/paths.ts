@@ -7,6 +7,11 @@ function xdg(value: string | undefined): string | undefined {
   return value && isAbsolute(value) ? value : undefined;
 }
 
+/** An environment for another program without its relative XDG directories: it would write there inside the repo. */
+export function withoutRelativeXdg(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([k, v]) => !/^XDG_\w+_HOME$/.test(k) || (v !== undefined && isAbsolute(v))));
+}
+
 /** The user's home, refused when empty or relative: it would resolve inside the repo. */
 function home(env: NodeJS.ProcessEnv): string {
   const value = env.HOME ?? homedir();

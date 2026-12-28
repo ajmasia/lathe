@@ -155,6 +155,13 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     assert.ok(labels.every((l) => typeof l === "string" && l !== ""));
   });
 
+  test(`${name}: ${writable ? "creates a label" : "refuses to create a label"}`, (t) => {
+    const { tracker } = make(t);
+
+    if (writable) assert.doesNotThrow(() => tracker.createLabel("type/docs"));
+    else assert.throws(() => tracker.createLabel("type/docs"), LthError);
+  });
+
   test(`${name}: ${writable ? "creates an issue exactly as given" : "refuses to create an issue"}`, (t) => {
     const { tracker, created } = make(t);
     const issue = { title: "A follow-up", body: "exact body\n\nwith `code` ", labels: [tracker.labels()[0]!] };

@@ -120,6 +120,9 @@ export function memHub(
       return "closed";
     },
     labels: () => [...(repo.labels ?? [])],
+    createLabel(name) {
+      repo.labels = [...(repo.labels ?? []), name];
+    },
     createIssue({ title, body, labels, assignees: who = [] }) {
       const id = String(Math.max(0, ...[...store.keys()].map(Number).filter(Number.isInteger)) + 1);
       const url = `https://github.com/owner/repo/issues/${id}`;

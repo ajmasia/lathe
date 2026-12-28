@@ -1,6 +1,6 @@
 ---
 name: lth-setup
-description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands and worktree setup from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
+description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands and worktree setup from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo; then it creates the labels lathe uses that the tracker lacks, on the user's OK. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
 ---
 
 # Setup
@@ -49,6 +49,15 @@ quotes. A key the user left unset is not written.
 
 Then `lth doctor`. Report its readiness checks; when the read hook is missing, tell the user that
 `lth install` adds it at user level, and let them run it.
+
+## 4. Labels
+
+Once the config names the tracker, `lth setup labels` lists the labels lathe uses that the tracker lacks (`missing`):
+an issue's `type/*` label gives its branch its type. When some are missing, name them to the user and propose creating
+them (on ClickUp they are tags of the list's space, which every list there shares). Only on the user's OK, run
+`lth setup labels --create`, which creates exactly those; with no OK, create nothing. When `areas` is false, tell the
+user that tasks overlap unseen without `area/*` labels, which are theirs to name and create. When the tracker cannot
+create labels, or cannot be read, tell the user what its error and hint say.
 
 ## Rules
 

@@ -180,6 +180,11 @@ export function toolTracker(
       return answer;
     },
 
+    /** An adapter that does not know the operation answers its own error. */
+    createLabel(name) {
+      call("repo.label.create", { name });
+    },
+
     /** Sent even when the adapter says it is read-only, as comment is: the adapter itself must refuse. */
     createIssue({ title, body, labels, assignees = [] }) {
       let answer: unknown;
