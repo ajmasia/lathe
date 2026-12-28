@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import type { CheckRun, Forge, IssueLine, Person, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
 import { LthError } from "../output.ts";
+import { withoutRelativeXdg } from "../paths.ts";
 import { linesToRead } from "../relations.ts";
 
 interface Options {
@@ -38,7 +39,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
   const gh = (args: string[], input?: string, timeout = 30_000): unknown => {
     const r = spawnSync("gh", ["api", "--hostname", host, ...args], {
-      env,
+      env: withoutRelativeXdg(env),
       input,
       encoding: "utf8",
       timeout,

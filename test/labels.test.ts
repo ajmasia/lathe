@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Tracker } from "../src/contract.ts";
 import { labelsNote, setupLabels } from "../src/labels.ts";
 import { LthError } from "../src/output.ts";
+import { withoutRelativeXdg } from "../src/paths.ts";
 import { branchFor } from "../src/task.ts";
 import { clickupTracker } from "../src/trackers/clickup.ts";
 import { githubTracker } from "../src/trackers/github.ts";
@@ -156,4 +157,10 @@ test("the setup skill proposes the missing labels and creates them only on the u
 
   assert.match(text, /`lth setup labels`/);
   assert.match(text, /only (after|on) the user's OK[^.]*`lth setup labels --create`/i);
+});
+
+test("gh gets no relative XDG directory: doctor runs it in the repo, where it would write its own files", () => {
+  const given = { HOME: "/h", XDG_STATE_HOME: "rels", XDG_CONFIG_HOME: "/h/.config" };
+
+  assert.deepEqual(withoutRelativeXdg(given), { HOME: "/h", XDG_CONFIG_HOME: "/h/.config" });
 });
