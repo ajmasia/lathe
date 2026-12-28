@@ -36,8 +36,10 @@ lathe changes between versions.
 
 ## Uninstall
 
-`lth uninstall` removes the hooks, leaving Claude Code's settings as they were, and the `lth` in `~/.local/bin`.
-Your config and the tasks' state stay where they are, under your own directories.
+`lth uninstall` removes the hooks, leaving Claude Code's settings as they were, the skills you did not change, the
+`lth` in `~/.local/bin` and the stable copies. It removes the installer's clone too, when the installer made it and it
+holds no work of your own. Your
+config and the tasks' state stay where they are, under your own directories.
 
 ## Work from a checkout
 

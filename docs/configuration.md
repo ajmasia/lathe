@@ -16,8 +16,8 @@ checkout. Where a key is read from both files, the repo's wins.
 
 | Key | What it sets |
 |---|---|
-| `tracker`, `forge` | Where the issues and the pull requests live: `github`, or `clickup` as tracker with `github` as forge |
-| `git.base` | The base branch; otherwise the default branch git recorded for origin, then `main` or `master` |
+| `tracker`, `forge` | Where the issues and the pull requests live: `github`; `clickup` as tracker with `github` as forge; or `tool:<name>`, an external adapter run as `lth-tool-<name>` from your `PATH` |
+| `git.base` | The base branch; otherwise the default branch git recorded for origin, then the one origin reports, then `main` or `master` |
 | `git.branch` | The branch name pattern, from `{type}`, `{ticket}` and `{slug}` |
 | `git.pr_title` | The pull request title pattern, from `{summary}` and `{ticket}`; Conventional Commits when unset |
 | `git.subject_max`, `git.body_max_lines` | A commit message's limits: 72 characters and 10 lines by default |

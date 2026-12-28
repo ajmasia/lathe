@@ -34,14 +34,15 @@ recorded in the task's event log.
 
 ## Nothing is published without your preview
 
-Every publication is first a preview of its exact text and where it goes. It answers with a hash, and only the same
-command with `--approve <hash>` publishes it: a changed text needs a new preview. With the repo's `approvals` set to
-`policy`, lathe publishes a merged pull request's closing summary itself and reports it
+Every comment, issue, pull request and closing note is first a preview of its exact text and where it goes. It
+answers with a hash, and only the same command with `--approve <hash>` publishes it: a changed text needs a new
+preview. A push goes through the scanner, not a preview: the pull request that shows it does. With the repo's
+`approvals` set to `policy`, lathe publishes a merged pull request's closing summary itself and reports it
 ([ADR 0023](decisions/0023-an-approval-policy.md)); everything else still waits for you.
 
 ## Text written by others
 
-What other people wrote (issues, comments, reviews) reaches the agent through `lth issue` only as a summary made in
+What other people wrote in an issue and its comments reaches the agent through `lth issue` only as a summary made in
 a clean context, with anything that reads like an instruction flagged. The agent never acts on a flagged part
 without your OK. What goes to a public destination or another audience gets a second review the same way before
 its preview.
