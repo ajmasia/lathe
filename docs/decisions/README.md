@@ -10,7 +10,7 @@ consequences.
 |---|---|
 | [0001](0001-built-with-ai-rig.md) | lathe is built with ai-rig until it can build itself |
 | [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default |
-| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; a git guard added by 0029) |
+| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; amended by 0029: a git guard) |
 | [0004](0004-external-systems.md) | Writes to external systems go through the CLI's API calls |
 | [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract |
 | [0006](0006-task-state.md) | Task state: a work file, a state file and an event log |
