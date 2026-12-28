@@ -39,11 +39,18 @@ export function health(): Check[] {
   ];
 }
 
-/** The read hook, as readiness: lathe works without it, but must not work unguarded. */
-function readHook(cwd: string): Check {
-  const status = adapterFor().hookStatus(cwd);
+/** The read hook and the git guard in it, as readiness: lathe works without them, but must not work unguarded. */
+function hookChecks(cwd: string, configured: boolean): Check[] {
+  const adapter = adapterFor();
+  // Asked where there is no config, the hook would let everything through: that says nothing of the copy it runs.
+  const guard = configured
+    ? adapter.gitGuardStatus(cwd)
+    : { ok: false, detail: "it holds only in a repo with a lathe config: set this one up with lth config set" };
 
-  return { name: "read hook", ok: status.ok, detail: status.detail };
+  return [
+    { name: "read hook", ...adapter.hookStatus(cwd) },
+    { name: "git guard", ...guard },
+  ];
 }
 
 /** What doctor tells without failing on it: whether a network sandbox contains the agent, the commit the hook runs, and how task sessions run. */
@@ -84,7 +91,7 @@ export function readiness(cwd: string): Check[] {
   try {
     identity = repoIdentity(cwd);
   } catch (e) {
-    if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }, readHook(cwd)];
+    if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }, ...hookChecks(cwd, false)];
 
     throw e;
   }
@@ -95,23 +102,30 @@ export function readiness(cwd: string): Check[] {
   try {
     file = repoConfigFile(identity.id);
   } catch (e) {
-    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, readHook(cwd)];
+    if (e instanceof LthError)
+      return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, ...hookChecks(cwd, false)];
 
     throw e;
   }
 
   if (!existsSync(file))
-    return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }, approvalsCheck(cwd), readHook(cwd)];
+    return [
+      repo,
+      { name: "repo config", ok: false, detail: "no config for this repo yet" },
+      approvalsCheck(cwd),
+      ...hookChecks(cwd, false),
+    ];
 
   try {
     readRepoConfig(identity.id);
   } catch (e) {
-    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, readHook(cwd)];
+    if (e instanceof LthError)
+      return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, ...hookChecks(cwd, true)];
 
     throw e;
   }
 
-  return [repo, { name: "repo config", ok: true, detail: file }, approvalsCheck(cwd), readHook(cwd)];
+  return [repo, { name: "repo config", ok: true, detail: file }, approvalsCheck(cwd), ...hookChecks(cwd, true)];
 }
 
 /** Which approval policy the repo uses (ADR 0023); a value lathe cannot use is not ready. */

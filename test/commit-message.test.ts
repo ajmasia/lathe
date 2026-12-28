@@ -27,6 +27,9 @@ function setup(t: T) {
 
   const repo = makeRepo(join(home, "repo"), env, "git@github.com:owner/repo.git");
 
+  // The git guard refuses a commit or a push on the base branch.
+  git(repo, env, "switch", "-q", "-c", "feat/x");
+
   writeFileSync(join(repo, "a.txt"), "a\n");
   git(repo, env, "add", "a.txt");
 

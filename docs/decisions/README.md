@@ -10,7 +10,7 @@ consequences.
 |---|---|
 | [0001](0001-built-with-ai-rig.md) | lathe is built with ai-rig until it can build itself |
 | [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default |
-| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023) |
+| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; amended by 0029: a git guard) |
 | [0004](0004-external-systems.md) | Writes to external systems go through the CLI's API calls |
 | [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract |
 | [0006](0006-task-state.md) | Task state: a work file, a state file and an event log |
@@ -36,3 +36,4 @@ consequences.
 | [0026](0026-one-verdict-per-change.md) | One verdict per change: the judge's holds while the task's change is the same (amends 0012 and 0021) |
 | [0027](0027-the-merge-never-takes-a-blocker-away.md) | The lenses' merge never takes a blocker away: look-alike blockers are linked (amends 0025) |
 | [0028](0028-work-done-ends-the-tasks-own-window-session.md) | `lth work done` ends the task's own window session (amends 0019) |
+| [0029](0029-a-git-guard-in-the-hook.md) | A git guard in the hook, matched as plain text (amends 0003) |

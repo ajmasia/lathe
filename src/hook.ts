@@ -4,6 +4,7 @@ import type { AgentAdapter, HookAnswer } from "./agent/adapter.ts";
 import { adapterFor } from "./agent/index.ts";
 import { commitMessageProblem } from "./commitmsg.ts";
 import { recordEvent } from "./events.ts";
+import { gitGuardProblem } from "./gitguard.ts";
 import { judge, RECOVER } from "./guard.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
 import { isLthOwned } from "./task.ts";
@@ -67,6 +68,15 @@ function outbound(adapter: AgentAdapter, command: string, cwd: string, home: str
   }
 }
 
+/** The git guard (ADR 0029): against accidents only, so what it cannot read goes through. */
+function gitGuard(command: string, cwd: string): string | undefined {
+  try {
+    return gitGuardProblem(command, cwd);
+  } catch {
+    return undefined;
+  }
+}
+
 /** A commit message's shape (#33): a check of style, so a failure of its own lets the command through. */
 function messageStyle(command: string, cwd: string): string | undefined {
   try {
@@ -83,8 +93,8 @@ function answer(result: HookAnswer): never {
 }
 
 /**
- * The hook's answer to one tool call the agent is about to make: the read guard, lth's own files, a
- * commit message's shape and the outbound scanner. An error is thrown: the caller denies the call.
+ * The hook's answer to one tool call the agent is about to make: the read guard, lth's own files, the
+ * git guard, a commit message's shape and the outbound scanner. An error is thrown: the caller denies the call.
  */
 export function preTool(adapter: AgentAdapter, input: unknown): HookAnswer {
   const event = adapter.hookEvent(input);
@@ -103,9 +113,9 @@ export function preTool(adapter: AgentAdapter, input: unknown): HookAnswer {
 
   if (event.request.kind !== "command") return adapter.allow();
 
-  const style = messageStyle(event.request.command, event.cwd);
+  const problem = gitGuard(event.request.command, event.cwd) ?? messageStyle(event.request.command, event.cwd);
 
-  if (style) return adapter.deny(style);
+  if (problem) return adapter.deny(problem);
 
   return outbound(adapter, event.request.command, event.cwd, process.env.HOME || homedir());
 }

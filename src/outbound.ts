@@ -170,15 +170,19 @@ export interface GitCall {
   message?: string;
 }
 
+/** A program a shell command starts: its words, the program's first, and the folder an earlier `cd` in the same command named. */
+export interface ProgramCall {
+  words: string[];
+  cd?: string;
+}
+
 /**
- * The `git commit` and `git push` a shell command runs, read from its words: a `git` word at the start
- * of a command (after variable assignments and wrapper words), its global options skipped, `-C` kept.
- * A command built at run time is not seen (ADR 0003).
+ * The programs a shell command starts, read from its words: the first word of each part, after variable
+ * assignments and wrapper words. One built at run time is not seen (ADR 0003).
  */
-export function gitActions(command: string): GitCall[] {
-  const out: GitCall[] = [];
+export function programCalls(command: string): ProgramCall[] {
+  const out: ProgramCall[] = [];
   const words = commandWords(command);
-  let added: GitCall["added"];
   let cd: string | undefined;
   const outer: (string | undefined)[] = [];
   let start = 0;
@@ -193,21 +197,6 @@ export function gitActions(command: string): GitCall[] {
 
     start = stop + 1;
 
-    const after = () => {
-      if (separator === "(") outer.push(cd);
-      else if (separator === ")") cd = outer.pop();
-    };
-
-    try {
-      call(part);
-    } finally {
-      after();
-    }
-  }
-
-  return out;
-
-  function call(part: string[]): void {
     let i = 0;
 
     for (;;) {
@@ -222,29 +211,65 @@ export function gitActions(command: string): GitCall[] {
 
     if (part[i] === "cd" && part[i + 1]) cd = within(cd, part[i + 1]!);
 
-    if (part[i] !== "git" && !part[i]?.endsWith("/git")) return;
+    if (part[i] !== undefined) out.push({ words: part.slice(i), ...(cd === undefined ? {} : { cd }) });
 
-    i++;
+    if (separator === "(") outer.push(cd);
+    else if (separator === ")") cd = outer.pop();
+  }
 
-    let dir: string | undefined;
+  return out;
+}
 
-    while (i < part.length && part[i]!.startsWith("-")) {
-      const w = part[i]!;
+/** A git subcommand a program call runs, with the folder it runs in, resolved later against the cwd. */
+export interface Subcommand {
+  name: string;
+  /** The words after it. */
+  words: string[];
+  dir?: string;
+  /** Its global options name the repo another way (`--git-dir`, `--work-tree`): `dir` does not say which. */
+  elsewhere: boolean;
+}
 
-      if (w === "-C") dir = within(dir, part[i + 1] ?? ".");
+/** The git subcommand of a program call, its global options skipped, `-C` kept; undefined when it is not git. */
+export function gitSubcommand({ words, cd }: ProgramCall): Subcommand | undefined {
+  if (words[0] !== "git" && !words[0]?.endsWith("/git")) return undefined;
 
-      i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(w) ? 2 : 1;
-    }
+  let i = 1;
+  let dir: string | undefined;
+  let elsewhere = false;
 
-    const action = part[i];
+  while (i < words.length && words[i]!.startsWith("-")) {
+    const w = words[i]!;
 
-    if (action === "add") added = addedBy(part.slice(i + 1), added);
+    if (w === "-C") dir = within(dir, words[i + 1] ?? ".");
 
-    const where = dir === undefined ? cd : cd === undefined ? dir : within(cd, dir);
+    if (/^--(git-dir|work-tree)(=|$)/.test(w)) elsewhere = true;
 
-    if (action !== "commit" && action !== "push") return;
+    i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(w) ? 2 : 1;
+  }
 
-    const rest = part.slice(i + 1);
+  const name = words[i];
+
+  if (name === undefined) return undefined;
+
+  return { name, words: words.slice(i + 1), dir: dir === undefined ? cd : within(cd, dir), elsewhere };
+}
+
+/** The `git commit` and `git push` a shell command runs, with what a `git add` before them stages. */
+export function gitActions(command: string): GitCall[] {
+  const out: GitCall[] = [];
+  let added: GitCall["added"];
+
+  for (const program of programCalls(command)) {
+    const git = gitSubcommand(program);
+
+    if (!git) continue;
+
+    if (git.name === "add") added = addedBy(git.words, added);
+
+    if (git.name !== "commit" && git.name !== "push") continue;
+
+    const rest = git.words;
     // `-F -`, also at the end of a cluster of short options (`-aF -`, `-aF-`).
     const stdin = rest.some(
       (w, k) => ((w === "--file" || /^-[^-umSCct]*F$/.test(w)) && rest[k + 1] === "-") || w === "--file=-" || /^-[^-umSCct]*F-$/.test(w),
@@ -252,13 +277,15 @@ export function gitActions(command: string): GitCall[] {
     const body = rest.find((w) => w.startsWith("\0"));
 
     out.push({
-      action,
+      action: git.name,
       words: rest.filter((w) => !w.startsWith("\0")),
-      dir: where,
+      dir: git.dir,
       added,
       ...(stdin && body ? { message: body.slice(1) } : {}),
     });
   }
+
+  return out;
 }
 
 /** `dir` taken from `base`: an absolute `dir` as it is, a relative one joined to `base`. */

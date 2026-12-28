@@ -25,6 +25,9 @@ function setup(t: T) {
 
   const repo = makeRepo(join(home, "repo"), env, "git@github.com:owner/repo.git");
 
+  // The git guard refuses a commit or a push on the base branch.
+  git(repo, env, "switch", "-q", "-c", "feat/x");
+
   return { home, env, repo };
 }
 
@@ -286,8 +289,8 @@ test("git add with named files checks those files, not every untracked one", (t)
 test("a remote URL given to push is not a branch name", (t) => {
   const { env, repo } = setup(t);
 
-  assert.equal(bash(env, repo, "git push git@github.com:jane-roe/fork.git main").decision, undefined);
-  assert.equal(bash(env, repo, "git push https://github.com/jane-roe/fork main").decision, undefined);
+  assert.equal(bash(env, repo, "git push git@github.com:jane-roe/fork.git feat/x").decision, undefined);
+  assert.equal(bash(env, repo, "git push https://github.com/jane-roe/fork feat/x").decision, undefined);
 });
 
 test("tags pushed are checked: their names, messages and the commits only they reach", (t) => {
