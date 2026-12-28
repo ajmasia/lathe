@@ -410,6 +410,7 @@ test("lth setup detect proposes tracker, forge, base and commands from the repo,
     "commands.typecheck": "npm run typecheck",
     "commands.lint": "npm run lint",
     "commands.format": null,
+    "worktree.setup": null,
   });
   assert.equal(git(repo, env, "status", "--porcelain", "--ignored"), "", "nothing in the repo");
 });

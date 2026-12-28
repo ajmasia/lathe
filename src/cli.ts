@@ -283,7 +283,7 @@ const commands: Command[] = [
   {
     name: "setup",
     usage: "lth setup detect",
-    summary: "propose the repo's config (tracker, forge, base branch, commands) from the repo itself, reading only",
+    summary: "propose the repo's config (tracker, forge, base branch, commands, worktree setup) from the repo itself, reading only",
     positional: 1,
     run: ([action]) => (action === "detect" ? done(detect(process.cwd())) : fail("wrong arguments for setup", "lth setup detect")),
   },
@@ -292,7 +292,7 @@ const commands: Command[] = [
     usage:
       "lth work start <issue> [--after <issue> | --apart] [--worktree] | lth work open <issue> [--launcher subagent|tmux|print|background] | lth work move <issue> <state> [--way deliver|fix] [--approve <hash>] | lth work push [<issue>] [--force] | lth work report [<issue>] | lth work send <issue> [--file <f> [--queued <id>]...] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--retro-file <f>] [--approve <hash>] | lth work done <issue> [--stop] | lth work drop <issue> --reason <text> [--approve <hash> [--stop]]",
     summary:
-      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree), open its agent session, move it (a task the review parked, by the way the user chose), end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge (a split parent once every child is merged, with no pull request), remove its worktree, or drop a task given up, with its reason, through the user's OK",
+      "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree, prepared with the repo's worktree.setup), open its agent session, move it (a task the review parked, by the way the user chose), end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner (from the orchestrating session, naming a task in its worktree), close it after the merge (a split parent once every child is merged, with no pull request), remove its worktree, or drop a task given up, with its reason, through the user's OK",
     values: ["after", "summary-file", "retro-file", "approve", "launcher", "file", "timeout", "reason", "way"],
     flags: ["force", "worktree", "apart", "ci", "reject", "stop"],
     lists: ["queued"],

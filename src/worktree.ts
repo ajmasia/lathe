@@ -100,25 +100,6 @@ export function addWorktree(cwd: string, repoId: string, branch: string, from: s
   return path;
 }
 
-/** Runs the repo's `worktree.setup` in a new worktree; a failure is a warning, and the worktree stays. */
-export function prepare(repoId: string, dir: string, path: string, port: number | undefined): string | undefined {
-  const setup = config(repoId, "worktree.setup");
-
-  if (typeof setup !== "string" || setup.trim() === "") return undefined;
-
-  const r = spawnSync("sh", ["-c", setup], {
-    cwd: path,
-    env: { ...process.env, ...(port ? { PORT: String(port) } : {}) },
-    encoding: "utf8",
-    timeout: 600_000,
-  });
-  const ok = r.status === 0;
-
-  appendEvent(dir, { event: "setup", ok, ...(ok ? {} : { error: (r.stderr || r.error?.message || "").trim().split("\n").at(-1) }) });
-
-  return ok ? undefined : `the worktree was created, but its setup failed (${setup}): run it there by hand`;
-}
-
 const shellWord = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
 export type Launcher = "subagent" | "tmux" | "print" | "background";
