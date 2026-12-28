@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter, InstallReport } from "./agent/adapter.ts";
+import { compactWindow } from "./compact.ts";
 import { git } from "./git.ts";
 import { installLauncher, uninstallLauncher, type LauncherReport } from "./launcher.ts";
 import { LthError } from "./output.ts";
@@ -397,7 +398,7 @@ export function install(
 ): InstallReport & { hook: { commit: string; runs: string; warning?: string }; launcher: LauncherReport } {
   return alone(() => {
     const runtime = installRuntime(adapter);
-    const report = adapter.install({ hookBin: runtime.bin });
+    const report = adapter.install({ hookBin: runtime.bin, compactWindow: compactWindow() });
 
     const launcher = installLauncher(runtime.bin);
 

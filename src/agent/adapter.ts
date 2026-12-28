@@ -59,8 +59,11 @@ export interface AgentAdapter {
   runScratch: string[];
   /** Globs of the agent's own instruction files: never documentation, so a change to them gets a review lens (#137). */
   instructionFiles: string[];
-  /** `hookBin`: the lth entry point the read hook runs, a stable copy (#111); this checkout's own when not given. */
-  install(options?: { hookBin?: string }): InstallReport;
+  /**
+   * `hookBin`: the lth entry point the read hook runs, a stable copy (#111); this checkout's own when not given.
+   * `compactWindow`: the tokens the agent compacts at (#241); unset, lathe's own value goes and the user's comes back.
+   */
+  install(options?: { hookBin?: string; compactWindow?: number }): InstallReport;
   uninstall(): InstallReport;
   /** Whether the read hook is installed and will run (an organisation, or the repo of `cwd`, may turn hooks off). */
   hookStatus(cwd?: string): Status;
