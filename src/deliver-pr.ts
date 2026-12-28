@@ -14,6 +14,7 @@ import { hashOf, quoted, readBody, RECOVER, scan, secondReview } from "./publish
 import type { Ask } from "./subagent.ts";
 import { appendEvent, checkPattern, readState, taskFiles, taskOfBranch, writeState, type TaskState } from "./task.ts";
 import { advance, currentTask, toBuilt } from "./deliver-push.ts";
+import { askedReviewers, draftSetting, proposeReviewers, requestApproved, reviewerFlags, reviewersLeft } from "./deliver-reviewers.ts";
 import { templateAt, templateProblems, withoutComments } from "./deliver-template.ts";
 
 /** lathe's pull request shape: a Conventional Commits title and these sections, in its description. */
@@ -321,7 +322,7 @@ function adoptPr(
   approve: string | undefined,
   cwd: string,
   gate: { tier2Changed?: { atStart: string[]; now: string[] }; warnings: string[] },
-  text: ReturnType<typeof textDiffers>,
+  text: ReturnType<typeof textDiffers> & ReturnType<typeof reviewersLeft>,
 ): Result {
   const before = answeredBefore(dir, pr.number);
   const newUnverifiable = unverifiable.filter((c) => !before.unverifiable.has(c.criterion));
@@ -393,16 +394,16 @@ function adoptPr(
 }
 
 /**
- * `lth pr create --title <t> --body-file <f> [--draft] [--approve <hash>]`: the task's pull request in
+ * `lth pr create --title <t> --body-file <f> [--draft] [--reviewer <login>]... [--approve <hash>]`: the task's pull request in
  * lathe's pull request shape, against the task's base (a stacked task's parent branch). Without `approve`: the shape,
  * the scanner and the second review, then the exact title, description and branch and their hash, exit
- * 3, nothing opened. With the approved hash: opened as previewed, assigned to the user, and the task
- * moves to in review.
+ * 3, nothing opened. With the approved hash: opened as previewed, assigned to the user, its reviewers
+ * asked, and the task moves to in review. A draft asks none: `lth pr ready` does.
  */
 export function createPr(
   forge: Forge,
   tracker: Tracker,
-  opts: { title: string; file: string; draft: boolean; approve?: string; attribution?: RegExp; issue?: string },
+  opts: { title: string; file: string; draft: boolean; reviewers?: string[]; approve?: string; attribution?: RegExp; issue?: string },
   cwd: string,
   home: string,
   ask: Ask,
@@ -410,6 +411,11 @@ export function createPr(
   const { dir, task } = currentTask(cwd, opts.issue);
 
   cwd = checkoutFor(cwd, dir, task);
+
+  const reviewers = askedReviewers(forge, opts.reviewers);
+
+  if (opts.draft && reviewers.length > 0)
+    return act("a draft asks nobody to review it", `open it without --reviewer; they are asked by lth pr ready ${quoted(task.issue)}`);
 
   const existing = forge.pullRequest(task.branch);
 
@@ -506,7 +512,10 @@ export function createPr(
 
   if (existing && adopting) {
     const gate = { ...(tier2Changed ? { tier2Changed } : {}), warnings: riskWarnings };
-    const text = textDiffers(forge, cwd, task, opts, riskText(risk));
+    const text = {
+      ...textDiffers(forge, cwd, task, opts, riskText(risk)),
+      ...reviewersLeft(dir, existing.number, reviewers, task.issue),
+    };
 
     return adoptPr(forge, dir, task, existing, head, unverifiable, decisions, queued, answered, opts.approve, cwd, gate, text);
   }
@@ -548,17 +557,28 @@ export function createPr(
     (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "") +
     // So is it to a risk.tier2 changed during the task, which the preview names.
     (tier2Changed ? `\n\ntier2: ${tier2Changed.atStart.join(",")} -> ${tier2Changed.now.join(",")}` : "");
-  const hash = hashOf(forge.name, repo, `${base}<-${task.branch}${opts.draft ? " draft" : ""}`, text + asked);
-  const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}`;
+  const hash = hashOf(
+    forge.name,
+    repo,
+    `${base}<-${task.branch}${opts.draft ? " draft" : ""}${reviewers.length > 0 ? ` reviewers ${reviewers.join(",")}` : ""}`,
+    text + asked,
+  );
+  const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}${reviewerFlags(reviewers)}`;
 
   if (opts.approve === undefined) {
     const review = secondReview(forge, text, cwd, ask);
+    const files = risk.areas.flatMap((a) => a.files);
+    // A draft asks nobody, so it proposes nobody.
+    const people = opts.draft ? {} : { reviewers, ...proposeReviewers(forge, cwd, point.tip!, files) };
+    const draftProposed = draftSetting(cwd);
     const preview = {
       forge: forge.name,
       repo,
       head: task.branch,
       base,
       draft: opts.draft,
+      draftProposed,
+      ...people,
       title,
       body,
       hash,
@@ -589,7 +609,13 @@ export function createPr(
           : "") +
         (queued.length > 0 ? QUEUED_ASK : "") +
         (answered.length > 0 ? ANSWERED_SHOW : "") +
-        (own.templatesNotUsed ? "; and say that the repo has several pull request templates (templatesNotUsed), so none was followed" : ""),
+        (own.templatesNotUsed
+          ? "; and say that the repo has several pull request templates (templatesNotUsed), so none was followed"
+          : "") +
+        (opts.draft
+          ? ""
+          : "; and who would be asked to review it (reviewers), and who else could be, each with where they come from (proposedReviewers): nobody is asked without a --reviewer in the approved command") +
+        (draftProposed && !opts.draft ? "; and that the repo proposes a draft (pr.draft), which --draft opens" : ""),
       `after the user's OK: ${again} --approve ${hash}`,
       preview,
     );
@@ -612,18 +638,28 @@ export function createPr(
 
   writeState(dir, { ...moved, base, pr: opened.number });
   acceptQueued(dir, queued);
+
+  const asking = requestApproved(forge, opened.number, reviewers, task.issue);
+
   appendEvent(dir, {
     event: "pr-opened",
     hash,
     number: opened.number,
     url: opened.url,
+    ...(asking.reviewers ? { reviewers: asking.reviewers } : {}),
     answered: { ...answeredNow(unverifiable, decisions, queued, answered), warnings: riskWarnings },
   });
+
+  const warnings = [
+    ...(opened.assigned ? [] : [`the pull request opened but could not be assigned to ${forge.viewer()}`]),
+    ...(asking.warning ? [asking.warning] : []),
+  ];
 
   return done({
     task: readState(dir),
     pr: opened,
     created: true,
-    ...(opened.assigned ? {} : { warning: `the pull request opened but could not be assigned to ${forge.viewer()}` }),
+    ...(asking.reviewers ? { reviewers: asking.reviewers } : {}),
+    ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
   });
 }

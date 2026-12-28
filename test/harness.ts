@@ -4,10 +4,11 @@ import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig } from "../src/config.ts";
-import type { CheckRun, Forge, Person, PullRequest, RawIssue, Tracker } from "../src/contract.ts";
+import type { CheckRun, Forge, Person, PullRequest, RawIssue, ReviewedPull, Tracker } from "../src/contract.ts";
 import { closeTask } from "../src/deliver-close.ts";
 import { createPr } from "../src/deliver-pr.ts";
 import { editPr } from "../src/deliver-edit.ts";
+import { readyPr } from "../src/deliver-ready.ts";
 import { prChecks } from "../src/deliver-ci.ts";
 import { pushTask } from "../src/deliver-push.ts";
 import { checkCriteria, judgeTask } from "../src/judge.ts";
@@ -81,6 +82,8 @@ export function memHub(
   /** Where a base stands when `bases` does not say: `cycle` reads it from its bare repo; unset, the forge cannot say. */
   const forgeBase: { of?: (base: string) => { baseSha: string; behindBy: number } | undefined } = {};
   const reruns: string[] = [];
+  /** The recent merged pull requests; `pulls` unset, the forge cannot say. `asked` is who was asked to review, `refused` who cannot be. */
+  const reviews: { pulls?: ReviewedPull[]; asked: Record<string, string[]>; refused: string[] } = { pulls: [], asked: {}, refused: [] };
   /** The issues blocking each, and each one's parent, by id. */
   const blockedBy: Record<string, string[]> = {};
   const parentOf: Record<string, string> = {};
@@ -198,7 +201,9 @@ export function memHub(
     pullRequest: (head) => {
       const pr = pulls.filter((p) => p.head === head).at(-1);
 
-      return pr ? { number: pr.number, url: pr.url, state: pr.state, head: pr.head, base: pr.base, headSha: pr.headSha } : undefined;
+      return pr
+        ? { number: pr.number, url: pr.url, state: pr.state, head: pr.head, base: pr.base, headSha: pr.headSha, draft: pr.draft }
+        : undefined;
     },
     pullRequestText: (head) => {
       const pr = pulls.filter((p) => p.head === head).at(-1);
@@ -231,6 +236,17 @@ export function memHub(
 
       pull.base = base;
     },
+    recentReviews: () => structuredClone(reviews.pulls),
+    requestReviewers(number, who) {
+      const got = who.filter((w) => !reviews.refused.includes(w));
+
+      reviews.asked[number] = [...(reviews.asked[number] ?? []), ...got];
+
+      return got;
+    },
+    markReady(number) {
+      pulls.find((p) => p.number === number)!.draft = false;
+    },
     rerunFailed(sha) {
       reruns.push(sha);
 
@@ -251,6 +267,7 @@ export function memHub(
     forgeFiles,
     forgeBase,
     reruns,
+    reviews,
     milestoneOf,
     assignees,
     people,
@@ -478,7 +495,7 @@ export function cycle(t: T, issues?: RawIssue[]) {
   };
 
   /** `lth pr create`: the preview, or with `approve` the pull request; the description from `body`. */
-  const pr = (opts: { title?: string; body?: string; approve?: string; file?: string } = {}) => {
+  const pr = (opts: { title?: string; body?: string; approve?: string; file?: string; draft?: boolean; reviewers?: string[] } = {}) => {
     const file = opts.file ?? join(home, "pr.md");
 
     if (opts.body !== undefined || opts.file === undefined) writeFileSync(file, opts.body ?? prBody());
@@ -487,7 +504,14 @@ export function cycle(t: T, issues?: RawIssue[]) {
       createPr(
         mem.hub,
         mem.hub,
-        { title: opts.title ?? "feat(forge): ship", file, draft: false, approve: opts.approve, attribution: claude.attribution },
+        {
+          title: opts.title ?? "feat(forge): ship",
+          file,
+          draft: opts.draft ?? false,
+          reviewers: opts.reviewers,
+          approve: opts.approve,
+          attribution: claude.attribution,
+        },
         repo,
         home,
         ask,
@@ -514,6 +538,9 @@ export function cycle(t: T, issues?: RawIssue[]) {
 
     return call(() => editPr(mem.hub, mem.hub, { ...given, attribution: claude.attribution }, repo, home, ask));
   };
+
+  /** `lth pr ready` on task 6: the preview, or with `approve` the change. */
+  const markReady = (opts: { reviewers?: string[]; approve?: string } = {}) => call(() => readyPr(mem.hub, opts, repo));
 
   const checks = (opts: { issue?: string; wait?: boolean; timeout?: number; missingAfter?: number; rerun?: boolean } = {}) =>
     call(() =>
@@ -573,6 +600,7 @@ export function cycle(t: T, issues?: RawIssue[]) {
     push,
     pr,
     edit,
+    markReady,
     checks,
     close,
     built,

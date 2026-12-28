@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkPullRequestText } from "../src/contract.ts";
+import { checkPullRequest, checkPullRequestText, checkReviews } from "../src/contract.ts";
 import { LthError } from "../src/output.ts";
 import { githubTracker } from "../src/trackers/github.ts";
 import { toolTracker } from "../src/trackers/tool.ts";
@@ -43,4 +43,56 @@ test("tool: a pull request's text comes from pr.view when it gives both parts; o
     () => tool({ STANDIN_NO_EDIT: "1" }).editPullRequest("12", { title: "x", body: "b" }),
     (e: unknown) => e instanceof LthError && /pr\.edit/.test(e.hint),
   );
+});
+
+test("github: a draft reads as one and turns ready; each reviewer is asked apart, so one GitHub refuses stops no other", (t) => {
+  const s = standIns(t, ghState(1));
+  const forge = githubTracker({ host: "github.com", repo: "owner/repo", env: withStandIns(isolatedEnv(tempDir(t)), s) });
+  const pull = () => JSON.parse(readFileSync(s.stateFile, "utf8")).pulls["owner/repo"][0];
+
+  forge.createPullRequest({ title: "x", body: "b", head: "feat/1-x", base: "main", draft: true, assignee: "jroe" });
+  assert.equal(forge.pullRequest("feat/1-x")!.draft, true);
+
+  forge.markReady("100");
+  assert.equal(forge.pullRequest("feat/1-x")!.draft, false);
+
+  assert.deepEqual(forge.requestReviewers("100", ["no-access", "someone-else", "owner/web"]), ["someone-else", "owner/web"]);
+  assert.deepEqual(pull().reviewers, ["someone-else", "team:web"]);
+  // A name that is no login or team of the owner is refused before anyone is asked.
+  assert.throws(() => forge.requestReviewers("100", ["someone-else", "other/web"]), LthError);
+  assert.throws(() => forge.requestReviewers("100", ["../x"]), LthError);
+  assert.equal(pull().reviewers.length, 2);
+  assert.throws(() => forge.markReady("999"), LthError);
+});
+
+test("github: recent reviews are people's on merged pull requests, never the author's own or an app's", (t) => {
+  const pull = { title: "x", body: "", head: "h", base: "main", draft: false, sha: "f".repeat(40), state: "closed", assignees: [] };
+  const reviews = ["ana", "ana", "bob", "ci[bot]"].map((login) => ({ login, type: login === "ci[bot]" ? "Bot" : "User" }));
+  const forge = (state: object) =>
+    githubTracker({
+      host: "github.com",
+      repo: "owner/repo",
+      env: withStandIns(isolatedEnv(tempDir(t)), standIns(t, { ...ghState(1), ...state })),
+    });
+  const pulls = [
+    { ...pull, number: 5, merged: true, author: "bob", files: ["src/a.ts"], reviews },
+    { ...pull, number: 4, merged: false, author: "bob", files: ["src/a.ts"], reviews },
+  ];
+
+  assert.deepEqual(forge({ pulls: { "owner/repo": pulls } }).recentReviews(), [{ number: "5", files: ["src/a.ts"], reviewers: ["ana"] }]);
+  assert.equal(forge({}).recentReviews(), undefined, "GitHub refusing the query says nothing");
+});
+
+test("contract: a draft and the recent reviews are checked, and an adapter without pr.reviews says nothing", (t) => {
+  const pr = { number: "1", url: "u", state: "open", head: "h", base: "main", headSha: "a" };
+
+  assert.equal("draft" in checkPullRequest(pr), false);
+  assert.equal(checkPullRequest({ ...pr, draft: true }).draft, true);
+  assert.throws(() => checkPullRequest({ ...pr, draft: "yes" }), /draft/);
+  assert.throws(() => checkReviews([{ number: "1", files: ["a"], reviewers: [7] }]), /reviewers/);
+  assert.throws(() => checkReviews([null]), /number/);
+
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t, ghState(1)), { STANDIN_NO_REVIEWS: "1" });
+
+  assert.equal(toolTracker("standin", env).recentReviews(), undefined);
 });

@@ -24,6 +24,8 @@ import { parseOptions, type Parsed } from "./text.ts";
 import { closeTask } from "./deliver-close.ts";
 import { createPr } from "./deliver-pr.ts";
 import { editPr } from "./deliver-edit.ts";
+import { readyPr } from "./deliver-ready.ts";
+import { prSetProblem } from "./deliver-reviewers.ts";
 import { prChecks } from "./deliver-ci.ts";
 import { pushTask } from "./deliver-push.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
@@ -133,7 +135,11 @@ const commands: Command[] = [
             `ask the orchestrating session: it runs lth config${flag} set ${key} from the main checkout`,
           );
 
-        const unusable = vaultSetProblem(user, key, value) ?? approvalsSetProblem(user, key, value) ?? compactSetProblem(user, key, value);
+        const unusable =
+          vaultSetProblem(user, key, value) ??
+          approvalsSetProblem(user, key, value) ??
+          compactSetProblem(user, key, value) ??
+          prSetProblem(user, key, value);
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 
@@ -525,14 +531,25 @@ const commands: Command[] = [
   {
     name: "pr",
     usage:
-      "lth pr create [<issue>] --title <t> --body-file <f> [--draft] [--approve <hash>] | lth pr edit [<issue>] [--title <t>] [--body-file <f>] [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]",
+      "lth pr create [<issue>] --title <t> --body-file <f> [--draft] [--reviewer <login>]... [--approve <hash>] | lth pr edit [<issue>] [--title <t>] [--body-file <f>] [--approve <hash>] | lth pr ready [<issue>] [--reviewer <login>]... [--approve <hash>] | lth pr checks [<issue>] [--wait] [--timeout <s>] [--missing-after <s>] [--rerun]",
     summary:
-      "open the task's pull request in lathe's pull request shape, first as a preview of the exact text, then with the approved hash; edit changes the open one's title or description the same way; or its CI, typed (green, failing, pending, missing, none), a failure with where its base stands and its likely cause; --rerun starts a failure's failed jobs again, once per commit",
+      "open the task's pull request in the repo's template, or else lathe's pull request shape, first as a preview of the exact text and the reviewers it could have, then with the approved hash; edit changes the open one's title or description the same way, and ready turns a draft ready for review and asks its reviewers; or its CI, typed (green, failing, pending, missing, none), a failure with where its base stands and its likely cause; --rerun starts a failure's failed jobs again, once per commit",
     values: ["title", "body-file", "approve", "timeout", "missing-after"],
+    lists: ["reviewer"],
     flags: ["draft", "wait", "rerun"],
     positional: 2,
     run: ([action, issue], options) => {
       const cwd = process.cwd();
+      const reviewers = options.lists.reviewer;
+
+      if (reviewers && action !== "create" && action !== "ready")
+        return fail(`lth pr ${action ?? ""} takes no --reviewer`, "lth pr ready [<issue>] --reviewer <login>");
+
+      if (action === "ready") {
+        refuseInTaskSession(cwd, "lth pr ready");
+
+        return readyPr(forgeFor(cwd), { issue, reviewers, approve: options.values.approve }, cwd);
+      }
 
       if (action === "create") {
         refuseInTaskSession(cwd, "lth pr create");
@@ -547,6 +564,7 @@ const commands: Command[] = [
           title,
           file,
           draft: options.flags.draft === true,
+          reviewers,
           approve: options.values.approve,
           attribution: adapterFor().attribution,
           issue,
@@ -590,7 +608,7 @@ const commands: Command[] = [
 
       return fail(
         "wrong arguments for pr",
-        "lth pr create --title <t> --body-file <f> | lth pr edit [<issue>] [--title <t>] [--body-file <f>] | lth pr checks [<issue>] [--wait]",
+        "lth pr create --title <t> --body-file <f> | lth pr edit [<issue>] [--title <t>] [--body-file <f>] | lth pr ready [<issue>] | lth pr checks [<issue>] [--wait]",
       );
     },
   },
