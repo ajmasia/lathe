@@ -17,6 +17,8 @@ never converged.
   - `git add --force`.
 
   Each refusal says why and what to run instead.
+- **It holds only in a repo lathe is set up in**, one with a config of its own. The hook is installed at user level and
+  runs in every repo the agent works in; elsewhere, as in a notes repo with only `main`, every git command goes through.
 - **It matches plain text and parses no shell.** It reads the words the outbound scanner already tells apart, and
   knows a few plain forms of these commands. It follows a `cd`, `git -C` and a switch of branch earlier in the same
   command, so `git switch -c feat/x && git commit` goes through.
@@ -30,7 +32,6 @@ never converged.
 ## Consequences
 - An agent set on getting round it can: a script, an alias, a variable or `gh api` is not seen. That is the threat
   model of ADR 0003, accidents, not a gap to close with more parsing.
-- It holds in every repo the agent works in, also one lathe is not set up in: there a commit on `main` is the user's
-  to run, or `git.base` names another branch.
+- A repo with no config is not guarded; `lth doctor` says so there.
 - A repo's first commit goes through: there is no other branch to make it on yet.
 - The rest of ADR 0003 stands.

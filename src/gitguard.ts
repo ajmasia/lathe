@@ -1,13 +1,17 @@
 /**
  * The git guard (ADR 0029): refuses the few git commands an agent runs by accident that go round lathe, a commit or a
  * push on the base branch, a force push without lease, merging a pull request and `git add --force`. It matches their
- * plain forms in a command's words, as the outbound scanner does, and parses no shell. What it cannot read goes through.
+ * plain forms in a command's words, as the outbound scanner does, and parses no shell. What it cannot read goes through,
+ * and so does everything in a repo lathe is not set up in.
  */
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { git } from "./git.ts";
 import { localBase } from "./gitfacts.ts";
+import { repoIdentity } from "./identity.ts";
 import { gitSubcommand, programCalls, type Subcommand } from "./outbound.ts";
+import { repoConfigFile } from "./paths.ts";
 
 /** The branches the command itself switches to, by the checkout's top; null when it leaves for one the guard cannot name. */
 type Switched = Map<string, string | null>;
@@ -128,8 +132,11 @@ const commitOnBase = (base: string) =>
 const pushToBase = (base: string) =>
   `This would push to ${base}, the base branch, which changes only through a pull request. Recover: push the task's branch with lth work push <issue>, then open its pull request with lth pr create <issue>.`;
 
+/** The git subcommands the guard reads: any other goes through with nothing asked of the repo. */
+const GUARDED = new Set(["add", "checkout", "commit", "push", "switch"]);
+
 /** Why one git subcommand is refused, noting the branch it switches to. */
-function subcommandProblem({ name, words: all, elsewhere }: Subcommand, dir: string, switched: Switched): string | undefined {
+function subcommandProblem({ name, words: all }: Subcommand, dir: string, switched: Switched): string | undefined {
   const words = all.filter((w) => !w.startsWith("\0"));
 
   if (name === "add") {
@@ -138,7 +145,7 @@ function subcommandProblem({ name, words: all, elsewhere }: Subcommand, dir: str
     return options.some((w) => w === "--force" || /^-[a-zA-Z]*f/.test(w)) ? FORCE_ADD : undefined;
   }
 
-  if ((name === "checkout" || name === "switch") && !elsewhere) noteSwitch(words, dir, switched);
+  if (name === "checkout" || name === "switch") noteSwitch(words, dir, switched);
 
   if ((name !== "commit" && name !== "push") || words.includes("--dry-run")) return undefined;
 
@@ -147,7 +154,7 @@ function subcommandProblem({ name, words: all, elsewhere }: Subcommand, dir: str
   if (push && forces(push)) return FORCE_PUSH;
 
   // A repo with no commit yet has no branch to work on but its first.
-  if (elsewhere || !hasRef(dir, "HEAD")) return undefined;
+  if (!hasRef(dir, "HEAD")) return undefined;
 
   const base = localBase(dir);
 
@@ -165,24 +172,37 @@ function mergesPull(words: string[]): boolean {
   return names[0] === "pr" && names[1] === "merge" && !words.includes("--help");
 }
 
+/** Whether lathe is set up in the repo of `dir`: the guard holds only there. */
+function configured(dir: string): boolean {
+  try {
+    return existsSync(repoConfigFile(repoIdentity(dir).id));
+  } catch {
+    return false;
+  }
+}
+
 /** Why the first git command the guard refuses in a shell command is refused, and what to run instead; undefined when all go through. */
 export function gitGuardProblem(command: string, cwd: string): string | undefined {
   const switched: Switched = new Map();
 
+  /** The folder a `cd` or `-C` names, with the home it may start with. */
+  const folder = (dir = ".") =>
+    resolve(
+      cwd,
+      dir.replace(/^~(?=\/|$)/, () => process.env.HOME || homedir()),
+    );
+
   for (const program of programCalls(command)) {
     const [name = "", ...words] = program.words;
 
-    if ((name === "gh" || name.endsWith("/gh")) && mergesPull(words)) return MERGE;
+    if ((name === "gh" || name.endsWith("/gh")) && mergesPull(words) && configured(folder(program.cd))) return MERGE;
 
     const sub = gitSubcommand(program);
 
-    if (!sub) continue;
+    if (!sub || sub.elsewhere || !GUARDED.has(sub.name)) continue;
 
-    const dir = resolve(
-      cwd,
-      (sub.dir ?? ".").replace(/^~(?=\/|$)/, () => process.env.HOME || homedir()),
-    );
-    const problem = subcommandProblem(sub, dir, switched);
+    const dir = folder(sub.dir);
+    const problem = configured(dir) ? subcommandProblem(sub, dir, switched) : undefined;
 
     if (problem) return problem;
   }

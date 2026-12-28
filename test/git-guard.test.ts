@@ -12,7 +12,11 @@ import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
 
 type T = Parameters<typeof tempDir>[0];
 
-/** A repo on `main`, its base, with a task branch `feat/x`, and what the hook answers to shell commands in it. */
+/** Sets a repo up for lathe: the guard holds only where there is a config. */
+const configure = (repo: string, env: NodeJS.ProcessEnv, key = "tracker.kind", value = "github") =>
+  withEnv(env, () => updateRepoConfig(repoIdentity(repo).id, (doc) => setValue(doc, key, value)));
+
+/** A repo set up for lathe, on `main`, its base, with a task branch `feat/x`, and what the hook answers to shell commands in it. */
 function setup(t: T) {
   const home = tempDir(t);
   const env = isolatedEnv(home);
@@ -22,6 +26,7 @@ function setup(t: T) {
   const repo = makeRepo(join(home, "repo"), env, "git@github.com:owner/repo.git");
 
   git(repo, env, "branch", "feat/x");
+  configure(repo, env);
 
   /** The reason the hook refuses `command` with; undefined when it goes through. */
   const refused = (command: string, cwd: string): string | undefined => {
@@ -141,7 +146,7 @@ test("git add --force is refused; an add without it goes through, a file named l
 test("the base is the repo's git.base when it is set", (t) => {
   const r = setup(t);
 
-  withEnv(r.env, () => updateRepoConfig(repoIdentity(r.repo).id, (doc) => setValue(doc, "git.base", "develop")));
+  configure(r.repo, r.env, "git.base", "develop");
   r.passes(["git commit -m 'fix: a'", "git push origin main"]);
 
   git(r.repo, r.env, "switch", "-q", "-c", "develop");
@@ -172,7 +177,7 @@ test("a repo's first commit goes through: there is no branch to leave yet", (t) 
   mkdirSync(fresh);
   git(fresh, r.env, "init", "-q", "-b", "main");
   git(fresh, r.env, "remote", "add", "origin", "git@github.com:owner/fresh.git");
-  withEnv(r.env, () => updateRepoConfig(repoIdentity(fresh).id, (doc) => setValue(doc, "git.base", "main")));
+  configure(fresh, r.env, "git.base", "main");
   r.passes(["git commit -m 'feat: a'"], fresh);
 });
 
@@ -181,11 +186,27 @@ test("a base the guard cannot resolve lets the command through: it fails open", 
 
   r.refuses(/the base branch/, ["git commit -m 'fix: a'"]);
 
-  withEnv(r.env, () => {
-    const { id } = repoIdentity(r.repo);
-
-    updateRepoConfig(id, (doc) => setValue(doc, "git.base", "main"));
-    writeFileSync(repoConfigFile(id), "git: [broken\n");
-  });
+  withEnv(r.env, () => writeFileSync(repoConfigFile(repoIdentity(r.repo).id), "git: [broken\n"));
   r.passes(["git commit -m 'fix: a'"]);
+});
+
+test("in a repo with no lathe config every command goes through; from there, one on a configured repo is still refused", (t) => {
+  const r = setup(t);
+  const notes = join(r.home, "notes");
+
+  mkdirSync(notes);
+  makeRepo(notes, r.env, "git@github.com:owner/notes.git");
+  r.passes(
+    [
+      "git commit -m 'notes: a'",
+      "git push",
+      "git push --force origin main",
+      "git add -f build.log",
+      "gh pr merge 1",
+      "cd ../notes && gh pr merge 1",
+    ],
+    notes,
+  );
+  r.refuses(/the user merges/, ["cd ../repo && gh pr merge 1"], notes);
+  r.refuses(/without a lease/, [`git -C ${r.repo} push --force`], notes);
 });

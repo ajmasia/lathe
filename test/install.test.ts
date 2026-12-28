@@ -116,9 +116,15 @@ test("doctor asks the installed hook whether it guards git, and says when its co
   const { home, env, repo } = setup(t);
   const guard = () => lth(repo, env, "doctor").json.data.readiness.find((c: { name: string }) => c.name === "git guard");
 
+  installer(env, "install");
+  assert.equal(guard().ok, false, "the guard holds only in a repo with a config");
+  assert.match(guard().detail, /lth config set/);
+
+  lth(repo, env, "config", "set", "tracker.kind", "github");
+  assert.equal(guard().ok, true);
+  installer(env, "uninstall");
   assert.equal(guard().ok, false, "nothing installed");
   installer(env, "install");
-  assert.equal(guard().ok, true);
 
   const runs = (code: string) => {
     const bin = join(home, "lth.js");

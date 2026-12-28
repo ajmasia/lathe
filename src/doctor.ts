@@ -40,12 +40,16 @@ export function health(): Check[] {
 }
 
 /** The read hook and the git guard in it, as readiness: lathe works without them, but must not work unguarded. */
-function hookChecks(cwd: string): Check[] {
+function hookChecks(cwd: string, configured: boolean): Check[] {
   const adapter = adapterFor();
+  // Asked where there is no config, the hook would let everything through: that says nothing of the copy it runs.
+  const guard = configured
+    ? adapter.gitGuardStatus(cwd)
+    : { ok: false, detail: "it holds only in a repo with a lathe config: set this one up with lth config set" };
 
   return [
     { name: "read hook", ...adapter.hookStatus(cwd) },
-    { name: "git guard", ...adapter.gitGuardStatus(cwd) },
+    { name: "git guard", ...guard },
   ];
 }
 
@@ -87,7 +91,7 @@ export function readiness(cwd: string): Check[] {
   try {
     identity = repoIdentity(cwd);
   } catch (e) {
-    if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }, ...hookChecks(cwd)];
+    if (e instanceof LthError) return [{ name: "repository", ok: false, detail: e.message }, ...hookChecks(cwd, false)];
 
     throw e;
   }
@@ -98,23 +102,30 @@ export function readiness(cwd: string): Check[] {
   try {
     file = repoConfigFile(identity.id);
   } catch (e) {
-    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, ...hookChecks(cwd)];
+    if (e instanceof LthError)
+      return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, ...hookChecks(cwd, false)];
 
     throw e;
   }
 
   if (!existsSync(file))
-    return [repo, { name: "repo config", ok: false, detail: "no config for this repo yet" }, approvalsCheck(cwd), ...hookChecks(cwd)];
+    return [
+      repo,
+      { name: "repo config", ok: false, detail: "no config for this repo yet" },
+      approvalsCheck(cwd),
+      ...hookChecks(cwd, false),
+    ];
 
   try {
     readRepoConfig(identity.id);
   } catch (e) {
-    if (e instanceof LthError) return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, ...hookChecks(cwd)];
+    if (e instanceof LthError)
+      return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, ...hookChecks(cwd, true)];
 
     throw e;
   }
 
-  return [repo, { name: "repo config", ok: true, detail: file }, approvalsCheck(cwd), ...hookChecks(cwd)];
+  return [repo, { name: "repo config", ok: true, detail: file }, approvalsCheck(cwd), ...hookChecks(cwd, true)];
 }
 
 /** Which approval policy the repo uses (ADR 0023); a value lathe cannot use is not ready. */
