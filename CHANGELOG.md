@@ -6,130 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-### Fixed
-
-- A review lens returned its findings one or two at a time, so each fix made both lenses run again and the next round
-  found the next one, and a decision already waiting for the user was raised again in every round under a new id
-  (#132). The reviewer is now asked for every finding of its lens in one round, ordered by severity, and a round's
-  findings are numbered P1 first. It is given the decisions already open for the task, from either lens, as
-  `raised`; one the reviewer names in `repeats` keeps its id and is carried, while another decision on the same code
-  is one of its own. A round whose only findings are carried decisions passes clean, using no round and never
-  blocking, and every answer of `lth review` names the decisions that wait for the user, also in a round with
-  defects to fix (in `waiting`, when the round is clean).
-- `lth work done` stopped a task's background session only while its leader ran: once the agent had ended, what it
-  had started in its group (a dev server, a watcher) kept running in a worktree about to be removed (#108). On Linux
-  it now stops the members of the session's group that still run inside the worktree, SIGTERM then SIGKILL, and
-  leaves any running elsewhere; `session` says how many it stopped, and the `session-closed` event records their
-  pids. Elsewhere the members are not checked, and `session` says so.
-- A task's background session could end without building its task or handing anything over, and nothing told the
-  user (#121): its first message was only `lth resume <id>`. A session opened by `lth work open` (background or tmux)
-  now starts with a message the agent's adapter builds: resume the task, build it with the build skill, and no one is
-  attached, so it asks nothing and hands over as the skill says. A background session that ends with its task neither
-  built with a fresh report nor blocked, and with no open decision, preview or unread message, is returned once by
-  `lth status --wait` as `stalled`, naming its log, with the notification; the orchestrate skill says to tell the user
-  and take what they decide back with `lth work send`. Once the task is delivering or in review, only a session opened
-  again after that move counts.
-- A criterion wrapped over several lines reached the work file, the judge and the light pass cut at its first line,
-  and criteria the user reworded in their agreement were not used: the user's own issues took them from the issue's
-  body only (#113). A line that continues a criterion is now part of it (an empty line, a list item or a heading ends
-  it), for GitHub and ClickUp; the user's latest agreement comment with a `## Criteria` section wins over the issue's
-  body, as it already did for issues written by others; and `lth work move <id> aligned` writes those criteria into
-  the work file.
-- The read hook ran the `bin/lth.js` of the checkout `lth install` ran from, so a change there that did not load
-  (a syntax error in any module) blocked every agent session on the machine, in every repo, until it was fixed by
-  hand (#111). `lth install` now copies the checkout's committed HEAD (`bin/`, `src/`, `package.json` and the runtime
-  dependency) to `~/.local/share/lth/runtime/<commit>/` and points the hook there; uncommitted edits never reach it,
-  and a dirty checkout is said. Its answer names the commit (`hook`); `lth doctor` notes when it differs from the
-  checkout's HEAD and to run `lth install` again. The current and the previous copy are kept, `lth uninstall` removes
-  them. A copy whose hook does not load, or whose pinned dependency differs from what is installed, is refused and the
-  copy in use stays; one install or uninstall runs at a time. The hook still fails closed on its own copy (ADR 0003).
-- A vault setting lathe cannot use read as no vault, and the close answered a bare `note: none` (#107). Now
-  `lth config --user set vault` refuses an empty folder or one that is not absolute after `~` is expanded, and
-  `lth config set vault.project` refuses an empty name, `.`, `..`, or one with `/` or `\`, each saying why; one rule
-  decides what is set and what is read. Such a value already in a settings file is named with its reason in
-  `lth work close`'s note (`not written`) and as `vault` in `lth resume`; a setting that is missing is still no vault,
-  silently.
-- A `.claude/` folder a judge or review run created was removed whole and only named, whatever it held: a planted
-  `.claude/settings.json` next to the sandbox's scratch went unnoticed. Now only the sandbox's own scratch
-  (`.cc-writes/`, named by the agent's adapter) is its; anything else in a folder the run created counts as a write
-  (the verdict or review is thrown away and the event names the files), and the folder is still removed.
-
-- `lth pr create` adopted an open pull request (opened by hand, or open before a CI fix) without the judge's and the
-  review's gates and without a preview. It now adopts it only when the verdict and both lenses are fresh on HEAD, and
-  what they gave since the pull request opened (criteria not verified, decisions, declined findings) goes through a
-  preview and its approved hash first; with nothing new, it is adopted as it is.
-- The agent's own folder that its sandbox writes in the checkout (`.claude/.cc-writes/` for Claude Code) stayed there
-  after `lth judge` or `lth review`. One the run created is now removed, recorded in the task's events and named in the
-  verdict or review (`removed`); one that was there before is never touched.
-- Unblocking a task after the judge or the review gave up no longer gives them three rounds again by itself. The move
-  keeps the round counts and shows what they found with a hash; only `lth work move <issue> <state> --approve <hash>`,
-  after the user's OK, starts the counts again. Without it, the next round that does not converge blocks the task at
-  once and says why. A passing verdict still starts the judge's count again.
-- A process the judge or the reviewer left running in the background, or one still running when it ran out of time,
-  could write in the checkout after lth compared it. The agent now runs in a process group of its own, stopped whole
-  when it exits or times out, before the checkout is compared, and within the same time limit.
-- The Risk section of a pull request repeated a file's path as its area (`` `src/cli.ts`: `src/cli.ts` ``). Files at
-  the top of the repo now share one `(root)` line, and a file directly in a folder goes under that folder; deeper
-  files keep their area.
-- GitHub's adapter put a label or branch name in a request's path as is: a name `.` or `..` would be resolved by the
-  URL, so removing a label named `..` would become a request on the issue itself (as fixed for ClickUp). Such names
-  are refused before any request, and so is a repo whose owner or name is one.
-- The test of a push with more commits than the scanner reads failed on a slow runner: its 200 commits took more than
-  the scan's 6 s, so it logged a failed scan instead of a partial one. Tests in-process may now give the scan more
-  time (never less, and nothing in the environment can); real pushes keep the 6 s.
-- CI took 10 to 15 minutes per pull request: the runner of a private repo has 2 CPUs, where `node --test` runs one
-  file at a time, and most tests ran `lth` as a process. With the suite in-process (below), CI is one job, `test`,
-  the check branch protection requires: install, type check, lint and the suite (`npm run test:ci`, four files at
-  once), on every pull request, documentation-only ones included. The local `npm test` keeps node's own level.
-
-### Changed
-
-- Work runs in one of three ways (ADR 0020, superseding ADR 0019's tasks in parallel): one task in one session, a
-  split feature run in order with stacked pull requests, and tasks in parallel each in a session of its own. With
-  `session.launcher` unset, `lth work open` now opens a tmux window inside tmux and a background session outside
-  it; a subagent stays available with `--launcher subagent` (#136).
-- The build skill ran the judge before the review, so every commit a review finding asked for made its verdict stale
-  and the judge ran again (#133). It now runs both lenses until they pass on the same commit, then the judge once,
-  on the commit that goes to the pull request; a criterion not met is fixed, then both lenses and the judge run
-  again. The hint `lth review` gives after findings, the judge's hints for a criterion not met, the CI fix loops of
-  the build and deliver skills, the orchestrate skill and the task session's brief say the same order, and
-  `lth pr create` and `lth work report` check the lenses before the judge, so they ask for them in that order.
-- Tasks in parallel are built by subagents of the orchestrating session, and one task alone in that session
-  without a worktree (#128, ADR 0019, which amends ADR 0018). `lth work open <id> --launcher subagent`, now the
-  default launcher, starts nothing: it gives the brief the agent's adapter writes (the task's worktree, running
-  every command and git there, the build skill, asking nothing, handing back a status, leaving no process running)
-  and records the opening; the orchestrating session starts the subagent with it. `lth status` shows each open
-  task's launcher. `lth work done` lists, on Linux, what still runs inside the task's worktree (pid, command, and
-  whether the agent's session running it started it) and keeps the worktree while anything does; `--stop` stops what
-  that session started (a subagent's leftovers, orphaned or not), and anything else is the user's to stop. The orchestrate skill checks each hand-back with lth before acting on it, and
-  continues a subagent with a message for an answer, a rebase or a stale report.
-- The user talks only to the orchestrating session (#117, ADR 0018, which amends ADR 0017). The grill runs there,
-  before a task's session is opened, and a task's session asks the user nothing: questions, blocks and what it wants
-  published go to its work file's `## Decisions`. `lth work open` uses the background launcher by default (tmux stays
-  an option for watching a task), run, in the background or in tmux, with the permission mode of the new user setting
-  `session.permissions` (`auto` when unset), which `lth doctor` notes. `lth work send` reopens a background session that has ended continuing its
-  conversation, and says `delivered: true` only when a session waits for the message or was opened again to read it;
-  otherwise `delivered: false` with why it was left in the inbox (`lth work wait` marks its session as waiting). At
-  built, the report carries the work file's `## Summary` and `## Pull request` draft (it is refused without them),
-  `lth status --wait` returns them with the `built` wait, and `lth work report <id>` reads them from the main checkout.
-- The README's status says lathe is in daily use (an issue from GitHub or ClickUp through grill, build and deliver
-  with Claude Code; v0.1 still open) instead of "design"; AGENTS.md points at it instead of keeping its own copy.
-- The tests of `judge`, `review` and `deliver` call the commands' functions in-process, on a task state prepared
-  with an in-memory tracker and forge (`test/harness.ts`), instead of running `lth` for every step; each file keeps
-  one whole cycle through `lth`. Duplicated tests and assertions on a message's wording alone are gone, and the
-  three files take about 50 s instead of about 255 s. `docs/testing.md` says what deserves a test and at which
-  level, and the build skill points to it.
-- The other tests that ran `lth` for logic (worktrees, git facts, tasks, publishing, issue actions, repo ids and
-  config, the read and outbound hooks, commit messages, install) call it in-process the same way; `lth` stays for
-  one cycle per tracker and for what only a process shows (parsing, exit codes, the hook's protocol and failing
-  closed, the environment). The hook's answer to one call (`preTool`) and the screening of `lth issue`
-  (`screenedIssue`) became functions of their own for it, with no change of behaviour. `npm test` takes about 33 s
-  instead of about 54 s, and no test asks github.com over ssh any more.
-- CI's actions run on Node 24 (`actions/checkout` and `actions/setup-node` v7), so the jobs no longer warn that
-  Node 20 is deprecated, and a new push to a pull request cancels the CI run it replaces; runs on `main` always
-  finish.
-- v0.1's goal is now lathe as the harness for daily work (ADR 0016): complete GitHub and ClickUp trackers, a
-  knowledge vault and a minimal orchestrator move into v0.1, and it is done at a second handover.
+## [0.1.0] - 2026-12-28
 
 ### Added
 
@@ -381,11 +258,395 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Decision record 0014: `yaml` is the one runtime dependency.
 - Decision records 0012 (the judge) and 0013 (the judge and a minimal review enter v0.1).
 - README, prior art, the MIT license and the first decision records (0001 to 0011).
+- `lth install` puts `lth` in `~/.local/bin`, running the stable copy the read hook runs, or says what to add to the `PATH`; `lth uninstall` removes it. An `lth` there that is not lathe's is left and reported (#115).
+- `lth doctor` says whether `lth` is on the `PATH` and which copy it runs (#115).
+- `lth install` run from the installed copy is refused and names the checkout to install from (#115).
+- Every task asked the user five or six times, though some of what they approved followed from what they had
+  already approved (#141). A repo can now set `approvals` to `policy` (`all`, the default, asks for everything as
+  before; any other value is refused and `lth doctor` shows which one the repo uses). With `policy`, `lth work close`
+  posts the closing summary of a pull request the forge says is merged without a preview, once the scanner and the
+  second review leave nothing for the user to weigh, records it and reports it with its URL; and the deliver and
+  orchestrate skills run `lth install` from the base after a merge and report it instead of asking. Everything else
+  keeps its preview (ADR 0023, which amends ADR 0003).
+- A doubt a task could not settle stopped it until the user answered, even when the work could go on (#142). A
+  decision in a task's work file is now `[blocking]` (the task stops and waits, as before) or
+  `- [queue] <the doubt> — Proposal: <what the task does>`: the task goes on with its proposal, `lth status --wait`
+  says it as a milestone and waits for no one, and a `[queue]` line without a proposal still blocks. `lth decisions`
+  lists the open queued decisions of every task not done, each with its id, task and proposal. Only lathe answers a
+  queued decision, in the task's event log: the pull request's preview names them, its hash covers them and the
+  user's OK answers them; `lth decisions --accept <issue> <id>...` records an acceptance and sends nothing to the
+  task's session; `lth work send <id> --file <f> --queued <id>` takes a different answer to the task's session,
+  records it and sends the task back to building, from delivering too; once the pull request is merged it refuses,
+  proposing a follow-up issue with the answer and an acceptance so the task can close. Neither runs from the task's own worktree,
+  and the preview also lists every queued decision already answered, with how and when, so an answer recorded
+  outside it still reaches the user before the merge. A `[queue]` line the session itself marks answered, or removes, after lathe saw it stays open.
+  `lth work close` and `lth work move <id> done` refuse while one is open, naming it. The build, orchestrate and
+  deliver skills, and a subagent's brief, say when a doubt is queued and when it blocks.
+- lathe knew nothing of how issues depend on each other, so the order of the work lived only in the conversation
+  (#147). The tracker adapters now read and write an issue's blockers, parent and children: GitHub through its issue
+  dependencies API and sub-issues, with a `Blocked by #N` line in the body where the server has no dependencies API;
+  ClickUp through its dependencies, the task's parent and its subtasks (a subtask cannot be made a task again);
+  external adapters through `issue.relations`, `issue.block` and `issue.parent`. Issues in another repo are left out.
+  `lth issue <n>` shows its blockers, each open or closed, its parent and its children; `lth issue create` takes
+  `--blocked-by` and `--parent` into what the preview shows and the user approves; `lth issue block <n> --by <m>`
+  (`--remove <m>`) and `lth issue parent <n> --to <m>` (`--remove <m>`) record them directly, and a `Blocked by` line
+  goes through the preview. `lth work start` stops before making anything when an open issue blocks the task,
+  proposing to stack it on a blocker under way (`--after`), to finish the blocker first or to start it apart
+  (`--apart`); blockers that cannot be read are a warning. `lth status` shows each active task's open blockers
+  (`--local` reads none). The grill asks what blocks an issue and records it after the agreement.
+- The project wiki is kept as Karpathy's LLM wiki (#152). `lth vault init` writes the project's schema, `AGENTS.md`,
+  in the vault once and never overwrites it. `lth vault wiki <page> --body-file <f> --summary <line> --source <note>`
+  writes a page after its preview: its name a slug, its source a note in `raw/` set as `Sources` with the earlier ones
+  moved to `Earlier sources`, its line in `index.md` set and a dated line appended to `log.md`.
+  `lth vault source <name> --body-file <f> [--kind research|decision]` adds a source to `raw/Research` or
+  `raw/Decisions`, never overwriting. All of it goes through the scanner; with no vault set, each is skipped and said.
+- `lth work close --retro-file <f>` adds the task's retro to its note as `## Retro`, shown in the closing preview and
+  approved with it (with no summary, as on a read-only tracker, the retro is previewed alone); without it the task
+  closes with none, and says so. With `approvals` set to `policy`, the retro goes
+  with the closing summary without a preview and the answer names it and its note (ADR 0024).
+- `lth vault wiki --approve` and `lth vault source` refuse in a task session; nothing in the vault is written through
+  a link.
+- The deliver skill writes the retro at close and ingests the note into every wiki page it touches, in one preview
+  for all of them, writing only the pages the user approves.
+- `lth vault lint` checks the project wiki, reading only: pages with no source, pages `index.md` does not list and
+  index lines whose page does not exist, and links that lead to no page and no note in `raw/`, with exit 3 when it
+  finds any (#153). Notes in `raw/` no page links are listed apart and do not count. `log.md` is history: its links are
+  not checked. With no vault set it is skipped and said; a wiki that is a link is refused.
+- `lth vault wiki` drops a page's earlier sources that are no longer in `raw/`, naming them in the preview as
+  `droppedSources`, so a broken link on a source line can be fixed.
+- The `lth-lint` skill reads the pages `lth vault lint` flags for contradictions and stale claims and proposes every fix
+  in one message, each page written through `lth vault wiki` only after the user's OK.
+- The grill and build skills answer what the repo does not settle from the wiki's pages first, say which pages they
+  used, and propose writing back an answer worth keeping, only with the user's OK. A task session leaves it in its
+  decisions, from where the deliver skill proposes it when the task closes.
+- The skills put a note's name and a page's index line in single quotes in every `lth vault` command, so an issue title
+  with backticks or `$( )` is never run by the shell.
+- A feature too large for one pull request had no way to be written down and sliced in lathe (#159, part of #139).
+  The grill now raises splitting as an open point and, on the user's yes, hands over to a new skill, `lth-split`:
+  it writes the spec as a `## Spec` comment on the parent issue, shows every child in one message (title, labels,
+  parent, blockers and body) for one OK, creates each with `lth issue create --parent` and records the blockers
+  between them with `lth issue block`. The parent is not built; its children are.
+- `lth run <parent>` plans a split feature's children (#160, part of #139), reading only: the open children in
+  dependency order, each stacked on the child that blocks it (or the base) with its task's state, refusing a parent with
+  no children, a cycle or an open child without criteria. A blocked child stops every child that depends on it, and the
+  others go on. `--next` names the child to start and its `lth work start --after` command, or why the run stops.
+- `lth-split` gains the run: each child in turn, with the spec as its agreement, built, reviewed, judged and delivered
+  onto its stacked branch; the orchestrate skill points to it.
+- `lth work start` no longer stops on a blocker whose pull request `lth work close` saw merged, though its issue is
+  still open, nor, started `--after` a task, on the tasks in that task's stack.
+- `lth work close` retargets the pull requests stacked on a merged task onto its base (#161, part of #139), through the
+  forge's new `retarget` operation (GitHub, and `pr.retarget` for a tool adapter), and moves their tasks' base with
+  them; one the forge already retargeted is left as it is. A stacked branch behind its new base is said to need a
+  rebase, with its command; nothing is rebased or pushed.
+- `lth work close <parent>` closes a split parent's task with no pull request once every child is merged (#165): its
+  summary through the preview, the issue closed, the task done; with a child still open it refuses, naming it.
+  `lth run <parent> --next` answers `done` then.
+- `lth work drop <issue> --reason <text>` gives up a task through the user's OK: it goes to done with its reason, never
+  as merged; its worktree is removed, its branch deleted only when it has no commits of its own, and the issue is left
+  open.
+- A split parent's task no longer stops a start for sharing an area.
+- `lth pr edit [<issue>] [--title <t>] [--body-file <f>]` changes an open pull request's title and description: through
+  the scanner and a preview of the exact text, then with its approved hash. What is not given stays as the forge has it,
+  and lathe's Risk section is made again from what the pull request carries. A merged or closed one is refused. A tool
+  adapter needs `pr.edit`, and gives the text it has now as `title` and `body` in `pr.view`.
+- `lth pr create` on an open pull request says when its title or description differs from the one given (`textDiffers`),
+  with the `lth pr edit` that changes it.
+- Closing a task records what became of each review finding in its event log: fixed, false (refuted by the verifier
+  or declined), intentional (a decision the user answered), irrelevant (a note delivered as it was) or parked (a
+  blocker delivered at the user's word). Each review and judge round records how long it took.
+- `lth metrics <issue>` gives each lens's and the judge's time and the count per outcome; `lth metrics` totals them
+  over the closed tasks, with the false-positive rate.
+- A reviewer may quote a line the change deletes, with `"deleted": true` and its line where the change starts: the
+  quote is checked against the lines the diff deletes, is the change's own, and a blocker on it, confirmed by the
+  verifier, blocks. So a change that only deletes a check can be blocked.
+- `lth status --wait` reports an answer a task session in a tmux window leaves unread: at once when its window is gone, and after 10 minutes with its task quiet when it is open and not waiting (#210).
+- The orchestrate skill keeps `lth status --wait` running while any task is open, and a task session in a window ends every turn on `lth work wait` (#210).
+- `lth status --wait` reports a delivered task's pull request once it is merged (`merged`), or closed without a merge (`closed`), asking the forge at most once a minute; a forge that does not answer is a warning (#212).
+- The orchestrate and deliver skills close a task from its `merged` wait, without waiting for the user to say so (#212).
+- `scripts/install.sh` installs lathe from a clone of a release: it checks for git, Node 24 or later and npm, installs the dependencies and runs the clone's `lth install`, writing nothing outside `$HOME` (#219).
+- `lth version` names the version that runs, its commit and folder, and the checkout or clone it was installed from (#219).
+- `lth update` moves the installer's clone to the latest release, or `--to` one (down included), after a preview with the changelog in between; it refuses a clone with local changes, one on neither a release nor `main`, and a lathe installed from a development checkout (#219).
+- `lth uninstall` also removes the installer's clone, never a checkout of the user's (#219).
+- A git guard in the hook `lth install` sets up: it refuses the agent's own commit or push on the base branch, a force push without a lease, `gh pr merge` and `git add --force`, each with the reason and what to run instead; it holds only in repos with a lathe config, and what it cannot read goes through (ADR 0029, #220).
+- `lth doctor` asks the installed hook whether it guards git; run `lth install` again to get the guard (#220).
+- A session that starts, resumes, is cleared or compacts in an open task's checkout is told the task's state, criteria, next step, open decisions and inbox, through a session-start hook `lth install` adds and `lth uninstall` removes; the inbox it shows is marked read. It fails open, reads no tracker, and `lth doctor` says whether it answers (#221).
+- `lth work start --worktree` reports what the repo's `worktree.setup` came to in the new worktree (`setup`: its command, exit code, whether it ran out of time, and its log), and keeps its output in the task's `setup.log`. The limit is `worktree.setup_timeout` in seconds, 600 by default; at the limit the setup is stopped with everything it started, and the worktree stays (#222).
+- `lth setup detect` proposes `worktree.setup` from the repo's tracked lockfile (npm, pnpm, Yarn or Bun), and the setup skill brings it to the user; the orchestrate skill no longer installs a worktree's dependencies by hand (#222).
+- `lth doctor` notes the `type/*` labels lathe uses that the tracker lacks, and a repo with no `area/*` label; `lth setup labels` lists those missing and `--create` creates exactly them, on GitHub as labels and on ClickUp as tags of the list's space. The setup skill proposes it and runs it only on the user's OK. An external adapter creates them with the `repo.label.create` operation; one without it says so. `type/*` and `area/*` labels now count in any letter case (#224).
+- `lth pr create` follows the repo's pull request template (`.github/pull_request_template.md`, or `PULL_REQUEST_TEMPLATE.md` at the root or in `docs/`): it gives it in the preview and checks its headings instead of lathe's sections, with `Closes #N` and Risk kept, and `lth pr edit` holds a new description to it too. A folder of several templates uses none, and the preview says so (#226).
+- `lth pr create` proposes reviewers in its preview, each with where they come from (CODEOWNERS, the repo's `pr.reviewers`, who reviewed recent pull requests on the same files), never the user. lathe asks only those given with `--reviewer <login>` in the approved command, and nobody for a draft; the preview says that GitHub itself asks the CODEOWNERS once a pull request is ready (#226).
+- `pr.draft` says whether the deliver skill proposes a draft, and `lth pr ready [<issue>] [--reviewer <login>]...` makes a draft ready for review and asks its reviewers, after its preview. It refuses a draft whose commit is not the one the review and the judge passed on. A tool adapter needs `pr.ready` and `pr.reviewers` for it, and may give `draft` in `pr.view` and `pr.reviews` (#226).
+- `compact.window`, a user setting of at least 100000 tokens, sets when the agent compacts: `lth install` writes it into the agent's settings only when it is set, and takes back only its own value, putting the user's back, once it is unset or at `lth uninstall` (#241, ADR 0032).
+- While a task is building, an automatic compaction is held up to `compact.hold_max` as `compact.mid_task` says: `ask` (the default) holds it and has the agent ask the user once per task, `defer` holds it without asking, `auto` lets it go. It holds only with both `compact.window` and `compact.hold_max` set, the ceiling above the window and below the model's context limit. A task session never asks. The hold shows in `lth resume`, in a session's start and in `lth status --wait`, and goes once the session compacts; every step fails open, and `lth doctor` says when nothing can be held (#242, ADR 0032).
 
 ### Changed
 
+- Work runs in one of three ways (ADR 0020, superseding ADR 0019's tasks in parallel): one task in one session, a
+  split feature run in order with stacked pull requests, and tasks in parallel each in a session of its own. With
+  `session.launcher` unset, `lth work open` now opens a tmux window inside tmux and a background session outside
+  it; a subagent stays available with `--launcher subagent` (#136).
+- The build skill ran the judge before the review, so every commit a review finding asked for made its verdict stale
+  and the judge ran again (#133). It now runs both lenses until they pass on the same commit, then the judge once,
+  on the commit that goes to the pull request; a criterion not met is fixed, then both lenses and the judge run
+  again. The hint `lth review` gives after findings, the judge's hints for a criterion not met, the CI fix loops of
+  the build and deliver skills, the orchestrate skill and the task session's brief say the same order, and
+  `lth pr create` and `lth work report` check the lenses before the judge, so they ask for them in that order.
+- Tasks in parallel are built by subagents of the orchestrating session, and one task alone in that session
+  without a worktree (#128, ADR 0019, which amends ADR 0018). `lth work open <id> --launcher subagent`, now the
+  default launcher, starts nothing: it gives the brief the agent's adapter writes (the task's worktree, running
+  every command and git there, the build skill, asking nothing, handing back a status, leaving no process running)
+  and records the opening; the orchestrating session starts the subagent with it. `lth status` shows each open
+  task's launcher. `lth work done` lists, on Linux, what still runs inside the task's worktree (pid, command, and
+  whether the agent's session running it started it) and keeps the worktree while anything does; `--stop` stops what
+  that session started (a subagent's leftovers, orphaned or not), and anything else is the user's to stop. The orchestrate skill checks each hand-back with lth before acting on it, and
+  continues a subagent with a message for an answer, a rebase or a stale report.
+- The user talks only to the orchestrating session (#117, ADR 0018, which amends ADR 0017). The grill runs there,
+  before a task's session is opened, and a task's session asks the user nothing: questions, blocks and what it wants
+  published go to its work file's `## Decisions`. `lth work open` uses the background launcher by default (tmux stays
+  an option for watching a task), run, in the background or in tmux, with the permission mode of the new user setting
+  `session.permissions` (`auto` when unset), which `lth doctor` notes. `lth work send` reopens a background session that has ended continuing its
+  conversation, and says `delivered: true` only when a session waits for the message or was opened again to read it;
+  otherwise `delivered: false` with why it was left in the inbox (`lth work wait` marks its session as waiting). At
+  built, the report carries the work file's `## Summary` and `## Pull request` draft (it is refused without them),
+  `lth status --wait` returns them with the `built` wait, and `lth work report <id>` reads them from the main checkout.
+- The README's status says lathe is in daily use (an issue from GitHub or ClickUp through grill, build and deliver
+  with Claude Code; v0.1 still open) instead of "design"; AGENTS.md points at it instead of keeping its own copy.
+- The tests of `judge`, `review` and `deliver` call the commands' functions in-process, on a task state prepared
+  with an in-memory tracker and forge (`test/harness.ts`), instead of running `lth` for every step; each file keeps
+  one whole cycle through `lth`. Duplicated tests and assertions on a message's wording alone are gone, and the
+  three files take about 50 s instead of about 255 s. `docs/testing.md` says what deserves a test and at which
+  level, and the build skill points to it.
+- The other tests that ran `lth` for logic (worktrees, git facts, tasks, publishing, issue actions, repo ids and
+  config, the read and outbound hooks, commit messages, install) call it in-process the same way; `lth` stays for
+  one cycle per tracker and for what only a process shows (parsing, exit codes, the hook's protocol and failing
+  closed, the environment). The hook's answer to one call (`preTool`) and the screening of `lth issue`
+  (`screenedIssue`) became functions of their own for it, with no change of behaviour. `npm test` takes about 33 s
+  instead of about 54 s, and no test asks github.com over ssh any more.
+- CI's actions run on Node 24 (`actions/checkout` and `actions/setup-node` v7), so the jobs no longer warn that
+  Node 20 is deprecated, and a new push to a pull request cancels the CI run it replaces; runs on `main` always
+  finish.
+- v0.1's goal is now lathe as the harness for daily work (ADR 0016): complete GitHub and ClickUp trackers, a
+  knowledge vault and a minimal orchestrator move into v0.1, and it is done at a second handover.
 - The pull request format is named lathe's pull request shape, in `lth help` and in the code, instead of ai-rig's.
 - The grill skill moves the task to `aligned` once the agreement is published, and only from `new`: it
   reads the task first. A task not started yet gets the user told to start it first; a blocked task is
   left to the user to unblock; a task already aligned or further on is left where it is.
 - TypeScript is pinned to 6.0 for the type check, until `typescript-eslint` supports TypeScript 7.
+- The review lenses a change needs come from its risk tier, computed from the same files as the pull request's Risk
+  section (#137): none for documentation only, code for tier 1, code and security for tier 2. `lth review <id>`
+  without `--lens` gives the tier, why and the lenses it asks for, each with where it stands on HEAD, and runs none;
+  `lth pr create` and `lth work report` require exactly those lenses on the same HEAD, and the judge runs on every
+  tier. A lens the tier does not ask for may still run: no gate needs it, and its decisions still reach the preview.
+  The build and deliver skills run the lenses the tier names.
+- `lth doctor` warns when a repo sets no `risk.tier2`: without it no change is tier 2, and none gets the security
+  lens.
+- A lens the tier does not ask for never blocks a pull request, but its open findings are shown in the preview,
+  beside its declines and decisions, and the user's OK covers them.
+- A `risk.tier2` glob now reaches hidden files and folders: `**` takes `.github/workflows` to tier 2.
+- `lth pr create` takes the tier from the files the forge says the pull request changes, through the forge's new
+  `changedFiles` operation (GitHub's compare, and `pr.files` for a tool adapter), never from local history; when the
+  forge cannot say, every lens is needed and the preview says so. `lth review` and `lth work report` give their tier
+  as an estimate from the checkout, to guide the build.
+- A task keeps the repo's `risk.tier2` from when it started, and is held to the union of that and the current one;
+  a change during the task is named in the pull request's preview.
+- A task session can no longer set lathe's config (`lth config set`, with or without `--user`): the config steers
+  every gate, `risk.tier2` included; it runs from the main checkout.
+- Agent instructions and CI configuration are never documentation: `AGENTS.md`, `.github/**` and the agent's own
+  instruction files, which its adapter names (Claude Code: `CLAUDE.md`, `CLAUDE.local.md`, `.claude/**`), are at
+  least tier 1.
+- lathe's git calls ignore replace refs (`git replace`) and grafts, which could show it another history than the one it names.
+- The review lenses read the diff from the base's last commit as the forge has it, the base the pull request's
+  gate counts from; with no forge answer they read this checkout's base, and the review says it is an estimate.
+- The gate refuses a lens whose diff started elsewhere than the pull request, by the forge's base; a forge that
+  lists no file cannot say; adopting an open pull request shows a `risk.tier2` changed during the task, and files
+  the forge could not list; `lth review` says when a lens passed on an estimated base.
+- The gate needs the forge's base commit: without it nothing opens (fail closed), and the refusal says to retry or
+  to add `pr.compare` (and `pr.files`) to a tool adapter; a base commit not fetched asks only for a fetch. A review
+  read from an estimated base never satisfies the gate. The tier lowers the lenses only when the forge also gives
+  the files: without them both lenses are needed and the preview says so. A risk warning approved for an open pull
+  request asks nothing again on its next commit.
+- The lenses' diff shows every line as committed: no `.gitattributes`, text conversion or external diff driver
+  hides any.
+- `lth review` and `lth work report` name both lenses when the forge does not say its base, as the pull request's
+  gate will.
+- The lenses' diff shows a submodule bump whatever `diff.ignoreSubmodules` says, and the lenses take the pull
+  request's base as the gate does, following a merged parent only when the base is a task's branch.
+- A lens whose forge base commit is not fetched says to fetch it, and reads no estimate; `lth review` says so too.
+- Agent instruction files are matched whatever their case, `AGENTS.override.md` included, and the files of a change
+  list a submodule bump whatever `diff.ignoreSubmodules` says.
+- Only Markdown files and `docs/` count as documentation: an `.mdx` file, which compiles to code that runs, is at
+  least tier 1, and so is reStructuredText.
+- Two pull requests built in parallel always conflicted in `CHANGELOG.md`, where every change added its entry under
+  `Unreleased`, so the second needed a rebase and its review and judge ran again (#144). A change now writes its entry
+  as `changes/<issue>.md`, its first line the section (`Added`, `Changed`, `Fixed`, `Removed` or `Security`), the rest
+  its entries; `npm run changelog -- <version>` gathers the fragments under that version, by section, after what
+  `Unreleased` held, and removes them, refusing a fragment with an unknown section or no entry and changing nothing
+  when there are none. CI fails a pull request that changes `CHANGELOG.md` unless its branch is `release/*`, and
+  AGENTS.md asks for a fragment (ADR 0022, which amends ADR 0011).
+- The largest files are split by topic into files sharing a name prefix (#166): `src/deliver.ts` into
+  `deliver-push.ts`, `deliver-pr.ts`, `deliver-ci.ts` and `deliver-close.ts`; `src/orchestrate.ts` into
+  `orchestrate-wait.ts`, `orchestrate-send.ts` and `orchestrate-publish.ts`; `src/publish.ts` into `publish.ts`,
+  `publish-comment.ts`, `publish-issue.ts` and `publish-edit.ts`; and the deliver, orchestrate, worktree and judge tests
+  the same way. Code is only moved. The lint now fails on a file over 800 lines, and AGENTS.md says how files are
+  grouped.
+- The review ends in at most three rounds per task, every lens's together, and nothing starts the count again; a lens is not run again on a commit it already reviewed with nothing new (ADR 0025).
+- Only a blocker stops a task: a should-fix, a nit or a question goes to the pull request's preview as a note.
+- A blocker left after the third round parks the task: `lth work move <issue> <state> --way deliver|fix` previews the user's way on (deliver with the blocker as a note, or one focused fix reviewed on its own diff), or the task is dropped.
+- The skills and lathe's hints never ask the agent to show the user a hash.
+- The reviewer is told the four severities, an 80% bar and the false positives to skip, and is given the decisions the user answered and the findings the author declined; a finding that repeats one without new evidence is dropped.
+- The security lens sets aside a finding that matches one of its numbered exclusions, naming it in the review.
+- Each finding carries its bug class, and one with the same file, class and title as an earlier finding is marked as a repeat.
+- `lth review <issue> --all` runs the lenses the tier asks for at once, on the same commit, in one round.
+- The same defect raised by both lenses is one finding, and a blocker with no place in the code or no failure scenario is a question.
+- A finding on lines the change does not add is a note, never a blocker.
+- Each blocker is verified apart by a reviewer told to prove it false: only a confirmed one blocks, a refuted one is listed with its reason, an unproven one is a question.
+- The judge gives one verdict per change: after a clean rebase, or a commit that touches only tests, the earlier
+  verdict holds once `lth test` records a green run on the new commit. `lth pr create` and a task session's report
+  take it, and `lth judge` answers with it at once, with no new round (ADR 0026).
+- The lenses' merge never takes a blocker away (ADR 0027): two blockers of the code and security lenses that look like
+  one defect are linked, each naming the other, and both stay open; `lth review <id> --all` shows them together. Notes
+  and decisions are still merged.
+- A passing lens's `waiting` names no decision the merge took away, and `lth metrics` counts a finding settled as
+  merged with the outcome of the finding it went into.
+- A quote that differs from the file only in spaces or line breaks, over any number of lines, passes the quote check.
+- `lth work done` waits for the session of the task's tmux window to end before it looks for what still runs, names it as the task's if it does not, and ends it with `--stop`; a pane or a process of the user's is never stopped (#207).
+- A task's window opened before this version is closed only when it has a single pane; with more, `lth work done` names it for the user to close and keeps the worktree (#207).
+- On a `built` wait with a fresh report, the orchestrating session prepares the delivery without waiting for the user's word: it pushes, tests a branch behind its base on a merge with it, and brings the pull request's preview, opened only on the user's OK; a conflict, a red suite or a branch that needs `--force` goes to the user instead (#211).
+
+### Fixed
+
+- A review lens returned its findings one or two at a time, so each fix made both lenses run again and the next round
+  found the next one, and a decision already waiting for the user was raised again in every round under a new id
+  (#132). The reviewer is now asked for every finding of its lens in one round, ordered by severity, and a round's
+  findings are numbered P1 first. It is given the decisions already open for the task, from either lens, as
+  `raised`; one the reviewer names in `repeats` keeps its id and is carried, while another decision on the same code
+  is one of its own. A round whose only findings are carried decisions passes clean, using no round and never
+  blocking, and every answer of `lth review` names the decisions that wait for the user, also in a round with
+  defects to fix (in `waiting`, when the round is clean).
+- `lth work done` stopped a task's background session only while its leader ran: once the agent had ended, what it
+  had started in its group (a dev server, a watcher) kept running in a worktree about to be removed (#108). On Linux
+  it now stops the members of the session's group that still run inside the worktree, SIGTERM then SIGKILL, and
+  leaves any running elsewhere; `session` says how many it stopped, and the `session-closed` event records their
+  pids. Elsewhere the members are not checked, and `session` says so.
+- A task's background session could end without building its task or handing anything over, and nothing told the
+  user (#121): its first message was only `lth resume <id>`. A session opened by `lth work open` (background or tmux)
+  now starts with a message the agent's adapter builds: resume the task, build it with the build skill, and no one is
+  attached, so it asks nothing and hands over as the skill says. A background session that ends with its task neither
+  built with a fresh report nor blocked, and with no open decision, preview or unread message, is returned once by
+  `lth status --wait` as `stalled`, naming its log, with the notification; the orchestrate skill says to tell the user
+  and take what they decide back with `lth work send`. Once the task is delivering or in review, only a session opened
+  again after that move counts.
+- A criterion wrapped over several lines reached the work file, the judge and the light pass cut at its first line,
+  and criteria the user reworded in their agreement were not used: the user's own issues took them from the issue's
+  body only (#113). A line that continues a criterion is now part of it (an empty line, a list item or a heading ends
+  it), for GitHub and ClickUp; the user's latest agreement comment with a `## Criteria` section wins over the issue's
+  body, as it already did for issues written by others; and `lth work move <id> aligned` writes those criteria into
+  the work file.
+- The read hook ran the `bin/lth.js` of the checkout `lth install` ran from, so a change there that did not load
+  (a syntax error in any module) blocked every agent session on the machine, in every repo, until it was fixed by
+  hand (#111). `lth install` now copies the checkout's committed HEAD (`bin/`, `src/`, `package.json` and the runtime
+  dependency) to `~/.local/share/lth/runtime/<commit>/` and points the hook there; uncommitted edits never reach it,
+  and a dirty checkout is said. Its answer names the commit (`hook`); `lth doctor` notes when it differs from the
+  checkout's HEAD and to run `lth install` again. The current and the previous copy are kept, `lth uninstall` removes
+  them. A copy whose hook does not load, or whose pinned dependency differs from what is installed, is refused and the
+  copy in use stays; one install or uninstall runs at a time. The hook still fails closed on its own copy (ADR 0003).
+- A vault setting lathe cannot use read as no vault, and the close answered a bare `note: none` (#107). Now
+  `lth config --user set vault` refuses an empty folder or one that is not absolute after `~` is expanded, and
+  `lth config set vault.project` refuses an empty name, `.`, `..`, or one with `/` or `\`, each saying why; one rule
+  decides what is set and what is read. Such a value already in a settings file is named with its reason in
+  `lth work close`'s note (`not written`) and as `vault` in `lth resume`; a setting that is missing is still no vault,
+  silently.
+- A `.claude/` folder a judge or review run created was removed whole and only named, whatever it held: a planted
+  `.claude/settings.json` next to the sandbox's scratch went unnoticed. Now only the sandbox's own scratch
+  (`.cc-writes/`, named by the agent's adapter) is its; anything else in a folder the run created counts as a write
+  (the verdict or review is thrown away and the event names the files), and the folder is still removed.
+
+- `lth pr create` adopted an open pull request (opened by hand, or open before a CI fix) without the judge's and the
+  review's gates and without a preview. It now adopts it only when the verdict and both lenses are fresh on HEAD, and
+  what they gave since the pull request opened (criteria not verified, decisions, declined findings) goes through a
+  preview and its approved hash first; with nothing new, it is adopted as it is.
+- The agent's own folder that its sandbox writes in the checkout (`.claude/.cc-writes/` for Claude Code) stayed there
+  after `lth judge` or `lth review`. One the run created is now removed, recorded in the task's events and named in the
+  verdict or review (`removed`); one that was there before is never touched.
+- Unblocking a task after the judge or the review gave up no longer gives them three rounds again by itself. The move
+  keeps the round counts and shows what they found with a hash; only `lth work move <issue> <state> --approve <hash>`,
+  after the user's OK, starts the counts again. Without it, the next round that does not converge blocks the task at
+  once and says why. A passing verdict still starts the judge's count again.
+- A process the judge or the reviewer left running in the background, or one still running when it ran out of time,
+  could write in the checkout after lth compared it. The agent now runs in a process group of its own, stopped whole
+  when it exits or times out, before the checkout is compared, and within the same time limit.
+- The Risk section of a pull request repeated a file's path as its area (`` `src/cli.ts`: `src/cli.ts` ``). Files at
+  the top of the repo now share one `(root)` line, and a file directly in a folder goes under that folder; deeper
+  files keep their area.
+- GitHub's adapter put a label or branch name in a request's path as is: a name `.` or `..` would be resolved by the
+  URL, so removing a label named `..` would become a request on the issue itself (as fixed for ClickUp). Such names
+  are refused before any request, and so is a repo whose owner or name is one.
+- The test of a push with more commits than the scanner reads failed on a slow runner: its 200 commits took more than
+  the scan's 6 s, so it logged a failed scan instead of a partial one. Tests in-process may now give the scan more
+  time (never less, and nothing in the environment can); real pushes keep the 6 s.
+- CI took 10 to 15 minutes per pull request: the runner of a private repo has 2 CPUs, where `node --test` runs one
+  file at a time, and most tests ran `lth` as a process. With the suite in-process (below), CI is one job, `test`,
+  the check branch protection requires: install, type check, lint and the suite (`npm run test:ci`, four files at
+  once), on every pull request, documentation-only ones included. The local `npm test` keeps node's own level.
+- The group runner behind `lth test` and the inspect step installed its signal handlers only after it had started the
+  command's group, so a signal that came as soon as the group started (Ctrl-C on a loaded machine) stopped the runner
+  alone and left the command running. The handlers now come first. Its tests signal the runner while it still waits
+  on its input, and once the command has written a ready file instead of after a fixed pause, which failed now and
+  then under load; the late write is checked once the command no longer runs (#127).
+- A blocker the user chose to deliver, or its repeat, is a note in every later round and never parks the task again.
+- A diff git cannot give, or an empty one, is refused before the reviewer runs; a diff over 1 MB reaches it as the
+  files to read, and so does the diff since a lens last looked past the third round.
+- Two lenses ending in either order leave the task's round at the higher one.
+- The preview lists a question of a lens the tier does not ask for as a note.
+- Only the user's answer lets a lens run again on an unchanged commit; a publication's result or a CI message does not.
+- Two lenses run at once no longer take each other's sandbox scratch for a change to the checkout.
+- `lth review <id> --all` refuses a decline of no lens of the tier and `--lens` with it, and its answer names only the
+  blockers the merge left open.
+- The judge's change hash keeps the line where each hunk starts in the base, so a commit that moves one of the task's
+  lines to another place with the same context needs the judge again; a rebase onto a base that added or removed
+  lines above the task's changes in a file needs it too.
+- The function text git prints after a hunk's header no longer counts, so a clean rebase onto a base that changed it
+  keeps the verdict.
+- A bare carriage return inside a line the task adds no longer hides the rest of that line from the hash.
+- A finding is the repeat of another, open or settled, of either lens, only on the same code (the same file and text,
+  within five lines), whatever id the reviewer names in `repeats`: a different defect named so reaches the user.
+- A decision on the same code as one the user answered reaches them when it asks something else; one naming an answered
+  queued decision does when it brings a scenario.
+- A named repeat of the other lens's settled finding is dropped whatever else was settled on that code, and a finding on
+  the same code and class as the other lens's is marked as its repeat.
+- lth marks a blocker as the repeat of one the user delivered only on the same code.
+- The reviewer is given the user's whole answer to a queued decision, every line of it.
+- A blocker the verifier refuted is kept, with its reason, from round to round: the pull request's preview lists it,
+  the next reviewer is told of it among what is decided, and one raised again as it was is set aside.
+- The preview lists the refuted findings of a lens the tier does not ask for, as it does its unproven ones.
+- A question with no place in the code, raised again by either lens, is a repeat of the earlier one, not a new
+  finding.
+- Dropping a task records each finding's outcome, as closing it does.
+- The two lenses' findings are merged by the defect: the same file and class within five lines, with titles or
+  scenarios that say the same, so two defects of one class close together are both kept.
+- The merge weighs every finding of the same defect, the most severe first, so a note listed first never hides the
+  blocker after it. The less severe goes whether it was raised this round or carried; a carried one that goes is
+  settled as merged in its history, and holds back no other finding of its lens. A blocker never goes into a note or
+  into one the user delivered.
+- A quote that differs from the file only in spaces or line breaks counts as on the lines the change adds.
+- No answer of `lth review <id> --all`, in `ran` or outside it, names a blocker the merge took away; a lens that parked
+  the task on a blocker the merge took away says so.
+- `lth review <id> --all` refuses a decline with no reason, or of a decision or a question, before any lens runs and uses a round.
+- Two lenses removing the same agent folder at once: the one that finds it already gone takes it as the other's
+  clean-up, not as a change of its own.
+- A run that overlapped another only when it started no longer takes the sandbox's scratch for its change.
+- A review and the judge run under a uid with no entry in the user database.
+- A quote of a line the change deletes is checked against a diff read as the reviewer's is: renames found whatever
+  the user's `diff.renames`, so a line that only moved in a renamed file is not taken as deleted, and a line deleted
+  from a renamed file is found under its old path or its new one; and no `diff.interHunkContext` the user set shifts
+  a deleted line's number.
+- The tests that open a background session read its log as soon as the file existed, before its first line was
+  written, and failed now and then under load. They now wait for the whole line, and say so when none comes in
+  time (#202).
+- `lth vault wiki --source` refused a note whose title ends in `.md` when named as its wiki link and `lth vault lint`
+  name it (#206): `12 - Rewrite AGENTS.md` for `12 - Rewrite AGENTS.md.md`. It now finds the note by the lint's own
+  rule: the name as written first, then without its `.md`, in any case. With a note named each way, the source is the
+  one the link leads to. A note in a hidden folder of `raw/`, which no link leads to, is no longer a source.
+- The git guard counts a switch of branch as done only when `&&` joins it to what follows: after `;`, `|`, `||` or a new line the switch may have failed, so a commit or push that could land on the base branch is refused (#234).
+- The git guard reads `-qb`, `-qc`, `--create=<branch>` and a branch created earlier in the same command as switches, and lets `git push -n`, `git add -f --dry-run` and `--help` forms through (#234).
+- The git guard and the outbound scanner follow a `cd` or `git -C` to `~` or a `~/` path, read a command split over lines with `\`, and leave redirections (`2>&1`, `&> log`) out of its words (#234).
