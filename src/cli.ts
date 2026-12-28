@@ -46,6 +46,7 @@ import { install, uninstall } from "./runtime.ts";
 import { update, version } from "./update.ts";
 import { runSessionStart } from "./session-start.ts";
 import { compactSetProblem } from "./compact.ts";
+import { runPreCompact, runStop } from "./compact-hold.ts";
 
 interface Command {
   name: string;
@@ -678,6 +679,10 @@ const commands: Command[] = [
 function main(argv: string[]): Result {
   // The hook answers in the agent's own format and fails closed: it never returns here.
   if (argv[0] === "hook" && argv[1] === "session-start") runSessionStart(process.env.LTH_AGENT);
+
+  if (argv[0] === "hook" && argv[1] === "pre-compact") runPreCompact(process.env.LTH_AGENT);
+
+  if (argv[0] === "hook" && argv[1] === "stop") runStop(process.env.LTH_AGENT);
 
   if (argv[0] === "hook") runHook(argv[1], process.env.LTH_AGENT);
 

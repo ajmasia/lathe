@@ -315,6 +315,16 @@ export function milestonesOf(dir: string): { at: string; milestone: string; deta
       ];
     }
 
+    if (e.event === "compaction-held")
+      return [
+        {
+          at: e.at,
+          milestone: "compaction",
+          detail: `an automatic compaction is held while it builds (${String(e.mode)}, context ${String(e.tokens)} of ${String(e.holdMax)} tokens)`,
+          key,
+        },
+      ];
+
     if (e.event === "reviewed")
       return [
         {

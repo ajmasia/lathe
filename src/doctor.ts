@@ -1,4 +1,5 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { compactWindow } from "./compact.ts";
 import { adapterFor } from "./agent/index.ts";
 import { approvals, describeApprovals } from "./approvals.ts";
 import { readRepoConfig } from "./config.ts";
@@ -65,6 +66,7 @@ export function notes(cwd: string): Check[] {
     launcherNote(),
     sessionNote(),
     { name: "session start", ...adapterFor().sessionStartStatus(cwd) },
+    compactionNote(cwd),
   ];
 }
 
@@ -145,4 +147,29 @@ function approvalsCheck(cwd: string): Check {
 
     throw e;
   }
+}
+
+/** Whether an automatic compaction can be held mid-task (#242): the hooks running, and a window set. */
+function compactionNote(cwd: string): Check {
+  const name = "compaction hold";
+  const hooks = adapterFor().compactStatus(cwd);
+
+  if (!hooks.ok) return { name, ...hooks };
+
+  let window: number | undefined;
+
+  try {
+    window = compactWindow();
+  } catch (e) {
+    return { name, ok: false, detail: e instanceof Error ? e.message : String(e) };
+  }
+
+  if (window === undefined)
+    return {
+      name,
+      ok: false,
+      detail: "no compact.window set, so nothing is held mid-task: lth config --user set compact.window <tokens>, then lth install",
+    };
+
+  return { name, ok: true, detail: `an automatic compaction mid-task follows compact.mid_task, up to 90% of ${window} tokens` };
 }

@@ -3,7 +3,7 @@
  * only when the user sets `compact.window`. lathe records what it wrote and what was there before, so it takes back
  * only its own value, and puts the user's back.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stateHome } from "../paths.ts";
 
@@ -67,4 +67,63 @@ function writeMark(file: string, mark: Mark | undefined): void {
 
   mkdirSync(dirname(markFile()), { recursive: true, mode: 0o700 });
   writeFileSync(markFile(), JSON.stringify(marks) + "\n", { mode: 0o600 });
+}
+
+/** The context's size, from the last usage the transcript recorded; undefined when it cannot be read. */
+export function contextTokens(transcript: string): number | undefined {
+  let text: string;
+
+  try {
+    // The end of the file is enough: the last turns hold the last usage.
+    const fd = openSync(transcript, "r");
+
+    try {
+      const size = fstatSync(fd).size;
+      const length = Math.min(size, 1024 * 1024);
+      const buffer = Buffer.alloc(length);
+
+      readSync(fd, buffer, 0, length, size - length);
+      text = buffer.toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return undefined;
+  }
+
+  for (const line of text.split("\n").reverse()) {
+    let entry: Json;
+
+    try {
+      entry = JSON.parse(line) as Json;
+    } catch {
+      continue;
+    }
+
+    const usage = (entry.message as Json | undefined)?.usage as Record<string, unknown> | undefined;
+
+    if (!usage) continue;
+
+    const n = (k: string) => (typeof usage[k] === "number" ? (usage[k] as number) : 0);
+
+    return n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens") + n("output_tokens");
+  }
+
+  return undefined;
+}
+
+/** Claude Code's PreCompact input, in lathe's words; throws on input it cannot read. */
+export function compactEventOf(input: unknown): { cwd: string; auto: boolean; tokens?: number; session?: string } {
+  const json = input as Json;
+
+  if (typeof json?.cwd !== "string") throw new Error("no cwd in the compaction's input");
+
+  const tokens = typeof json.transcript_path === "string" ? contextTokens(json.transcript_path) : undefined;
+
+  return {
+    cwd: json.cwd,
+    auto: json.trigger === "auto",
+    ...(tokens !== undefined ? { tokens } : {}),
+    ...(typeof json.session_id === "string" ? { session: json.session_id } : {}),
+  };
 }

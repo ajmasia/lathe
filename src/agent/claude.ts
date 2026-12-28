@@ -7,7 +7,7 @@ import { stateHome } from "../paths.ts";
 import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, JudgeRun, Status } from "./adapter.ts";
 import type { ReadRequest } from "../guard.ts";
 import { installSkills, uninstallSkills } from "./claude-skills.ts";
-import { withWindow } from "./claude-compact.ts";
+import { compactEventOf, withWindow } from "./claude-compact.ts";
 
 type Json = Record<string, unknown>;
 
@@ -19,6 +19,9 @@ interface HookEntry {
 const MARK = "hook pre-tool";
 /** The session-start hook's own words in its command (#221). */
 const START = "hook session-start";
+/** The compaction hooks' words (#242). */
+const COMPACT = "hook pre-compact";
+const STOP = "hook stop";
 const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash|Monitor|PowerShell";
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
@@ -107,7 +110,14 @@ function setCreated(files: string[]): void {
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
 const isOurStart = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(START)) ?? false;
 
-function entriesOf(json: Json, event: "PreToolUse" | "SessionStart"): HookEntry[] {
+type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop";
+
+/** Each hook event lathe installs, by the words its command carries. */
+const OURS: Record<Event, string> = { PreToolUse: MARK, SessionStart: START, PreCompact: COMPACT, Stop: STOP };
+
+const ourEntry = (event: Event) => (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(OURS[event])) ?? false;
+
+function entriesOf(json: Json, event: Event): HookEntry[] {
   const list = (json.hooks as Json | undefined)?.[event];
 
   return Array.isArray(list) ? (list as HookEntry[]) : [];
@@ -117,14 +127,13 @@ const preToolEntries = (json: Json) => entriesOf(json, "PreToolUse");
 
 function withoutOurs(json: Json): Json {
   const hooks = { ...((json.hooks as Json | undefined) ?? {}) };
-  const kept = preToolEntries(json).filter((e) => !isOurs(e));
-  const starts = entriesOf(json, "SessionStart").filter((e) => !isOurStart(e));
 
-  if (kept.length > 0) hooks.PreToolUse = kept;
-  else delete hooks.PreToolUse;
+  for (const event of Object.keys(OURS) as Event[]) {
+    const kept = entriesOf(json, event).filter((e) => !ourEntry(event)(e));
 
-  if (starts.length > 0) hooks.SessionStart = starts;
-  else delete hooks.SessionStart;
+    if (kept.length > 0) hooks[event] = kept;
+    else delete hooks[event];
+  }
 
   const out = { ...json, hooks };
 
@@ -282,10 +291,15 @@ export const claude: AgentAdapter = {
     const window = withWindow(settingsFile(), withoutOurs(json), options?.compactWindow);
     const next = window.settings;
 
+    // Only automatic compactions are held; both hooks fail open.
+    const hook = (kind: string) => [{ type: "command", command: hookCommand(options?.hookBin, kind), timeout: 10 }];
+
     next.hooks = {
       ...((next.hooks as Json | undefined) ?? {}),
       PreToolUse: [...preToolEntries(next), entry],
       SessionStart: [...entriesOf(next, "SessionStart"), start],
+      PreCompact: [...entriesOf(next, "PreCompact"), { matcher: "auto", hooks: hook(COMPACT) }],
+      Stop: [...entriesOf(next, "Stop"), { hooks: hook(STOP) }],
     };
 
     if (JSON.stringify(next) === JSON.stringify(json)) {
@@ -362,10 +376,49 @@ export const claude: AgentAdapter = {
     return { ok: true, detail: "a session starting in a task's checkout is told its state, criteria and next step" };
   },
 
-  sessionStartCwd(input: unknown): string | undefined {
-    const cwd = (input as Json | null)?.cwd;
+  sessionStartEvent(input: unknown): { cwd?: string; compacted: boolean } {
+    const json = (input ?? {}) as Json;
+    const cwd = typeof json.cwd === "string" && json.cwd !== "" ? json.cwd : undefined;
 
-    return typeof cwd === "string" && cwd !== "" ? cwd : undefined;
+    return { ...(cwd ? { cwd } : {}), compacted: json.source === "compact" };
+  },
+
+  compactEvent(input: unknown) {
+    return compactEventOf(input);
+  },
+
+  holdAnswer(message: string) {
+    // Exit 2 blocks the compaction; its stderr reaches the user on a manual one.
+    return { code: 2, stderr: message };
+  },
+
+  stopEvent(input: unknown): { cwd?: string; session?: string; active: boolean } {
+    const json = (input ?? {}) as Json;
+
+    return {
+      ...(typeof json.cwd === "string" && json.cwd !== "" ? { cwd: json.cwd } : {}),
+      ...(typeof json.session_id === "string" ? { session: json.session_id } : {}),
+      active: json.stop_hook_active === true,
+    };
+  },
+
+  stopAnswer(reason: string): string {
+    return JSON.stringify({ decision: "block", reason });
+  },
+
+  compactStatus(cwd?: string): Status {
+    let json: Json;
+
+    try {
+      json = readSettings().json;
+    } catch (e) {
+      return { ok: false, detail: e instanceof Error ? e.message : String(e) };
+    }
+
+    if (!entriesOf(json, "PreCompact").some(ourEntry("PreCompact")) || !entriesOf(json, "Stop").some(ourEntry("Stop")))
+      return { ok: false, detail: "the compaction hooks are not installed: run lth install" };
+
+    return hooksOff(json, cwd) ?? { ok: true, detail: "installed" };
   },
 
   sessionStartAnswer(context: string): string {

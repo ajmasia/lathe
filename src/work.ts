@@ -1,3 +1,4 @@
+import { heldOf } from "./compact-hold.ts";
 import { openQueued, queuedRefusal } from "./decisions.ts";
 import { recordOutcomes } from "./metrics-outcomes.ts";
 import { createHash } from "node:crypto";
@@ -565,6 +566,7 @@ export function resumeTask(issue: string | undefined, cwd: string, options: { ma
   // Read in the task's own session (one opened again to read it), it is read: lth work wait does not give it again.
   if (inbox.length > 0 && options.markRead !== false && taskSessionOf(cwd) === id) markRead(dir, inbox.at(-1)!.n);
 
+  const held = heldOf(dir);
   const work = existsSync(files.work) ? readFileSync(files.work, "utf8") : "";
   const criteria = section(work, "Criteria")
     .split("\n")
@@ -585,6 +587,8 @@ export function resumeTask(issue: string | undefined, cwd: string, options: { ma
     ...(inbox.length > 0 ? { inbox } : {}),
     // What the task's session left pending to publish, by number and kind, never its hash (#119, ADR 0019).
     ...(pending.length > 0 ? { pending } : {}),
+    // An automatic compaction held while the task builds (#242): /compact once the task allows.
+    ...(held ? { compaction: { held: true, since: held.since, tokens: held.tokens, holdMax: held.holdMax, mode: held.mode } } : {}),
   });
 }
 
