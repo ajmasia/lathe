@@ -72,7 +72,7 @@ export interface AgentAdapter {
   /** Whether the installed session-start hook (#221) runs (hooks on, for the repo of `cwd`) and answers outside any task. */
   sessionStartStatus(cwd?: string): Status;
   /** The folder a session starts in, and whether it starts after a compaction, from the agent's session-start input. */
-  sessionStartEvent(input: unknown): { cwd?: string; compacted: boolean };
+  sessionStartEvent(input: unknown): { cwd?: string; compacted: boolean; session?: string };
   /** A compaction about to start (#242): where, whether automatic, the context's size and the session; throws on input it cannot read. */
   compactEvent(input: unknown): { cwd: string; auto: boolean; tokens?: number; session?: string };
   /** How the compaction hook holds a compaction, saying `message`. */

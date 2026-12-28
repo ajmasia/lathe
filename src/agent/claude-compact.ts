@@ -105,8 +105,10 @@ export function contextTokens(transcript: string): number | undefined {
     if (!usage) continue;
 
     const n = (k: string) => (typeof usage[k] === "number" ? (usage[k] as number) : 0);
+    const total = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens") + n("output_tokens");
 
-    return n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens") + n("output_tokens");
+    // An API error is recorded with every count at 0: it says nothing of the context.
+    if (total > 0) return total;
   }
 
   return undefined;

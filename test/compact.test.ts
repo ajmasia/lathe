@@ -109,3 +109,17 @@ test("install takes back lathe's window once the setting is unset, and leaves th
   run("uninstall");
   assert.equal(read().autoCompactWindow, 250000, "uninstall puts the user's value back too");
 });
+
+test("compact.mid_task and compact.hold_max are refused with the reason when out of range", (t) => {
+  const { run } = setup(t);
+
+  assert.equal(run("config", "set", "compact.mid_task", "later").code, 1);
+  assert.equal(run("config", "set", "compact.mid_task", "defer").code, 0);
+  run("config", "--user", "set", "compact.window", "400000");
+
+  const low = run("config", "set", "compact.hold_max", "400000");
+
+  assert.equal(low.code, 1);
+  assert.match(low.json.error ?? "", /above compact.window \(400000\)/);
+  assert.equal(run("config", "set", "compact.hold_max", "700000").code, 0);
+});

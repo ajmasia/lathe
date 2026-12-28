@@ -10,13 +10,12 @@ import { holdPolicy, holds, type Mode } from "./compact.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { taskSessionOf } from "./sessions.ts";
+import { listTasks } from "./worktree.ts";
 import { appendEvent, readState, taskDir, taskOfBranch } from "./task.ts";
 
 /** A held compaction, as the task's state keeps it. */
 export interface Held {
   mode: Mode;
-  /** The user was asked: never again for this task. */
-  asked: boolean;
   since: string;
   tokens: number;
   holdMax: number;
@@ -32,6 +31,8 @@ export interface CompactEvent {
 }
 
 const heldFile = (dir: string) => join(dir, "compact-held.json");
+/** The user was asked once for this task: kept when the hold goes, so a later hold never asks again. */
+const askedFile = (dir: string) => join(dir, "compact-asked");
 
 /** The task of the branch checked out in `cwd`, and its folder. */
 function taskHere(cwd: string): { id: string; dir: string; state: string } | undefined {
@@ -78,7 +79,6 @@ export function holdCompaction(event: CompactEvent): string | undefined {
 
   writeHeld(task.dir, {
     mode,
-    asked: before?.asked === true,
     since: before?.since ?? new Date().toISOString(),
     tokens,
     holdMax: policy.holdMax,
@@ -98,20 +98,27 @@ export function askOnce(cwd: string, session?: string): string | undefined {
   const task = taskHere(cwd);
   const held = task && heldOf(task.dir);
 
-  if (!task || !held || held.mode !== "ask" || held.asked) return undefined;
+  if (!task || !held || task.state !== "building" || held.mode !== "ask" || existsSync(askedFile(task.dir))) return undefined;
 
   if (held.session && session && held.session !== session) return undefined;
 
-  writeHeld(task.dir, { ...held, asked: true });
+  writeFileSync(askedFile(task.dir), new Date().toISOString() + "\n", { mode: 0o600 });
 
   return `lathe held an automatic compaction while task #${task.id} is building (context ${held.tokens} of ${held.holdMax} tokens). Ask the user once, in a short question, whether to compact now (they run /compact) or after the task; it compacts anyway past ${held.holdMax} tokens. Then go on with the task.`;
 }
 
-/** Forgets the hold of the task in `cwd` once its session compacted. */
-export function clearHold(cwd: string): void {
+/**
+ * Forgets the hold once the session compacted: the hold of the task checked out in `cwd`, and any open task's hold
+ * made in this `session`, wherever it compacts (the deliver skill suggests /compact off the task's branch).
+ */
+export function clearHold(cwd: string, session?: string): void {
   const task = taskHere(cwd);
 
-  if (task && existsSync(heldFile(task.dir))) rmSync(heldFile(task.dir), { force: true });
+  if (task) rmSync(heldFile(task.dir), { force: true });
+
+  if (!session) return;
+
+  for (const { dir } of listTasks(repoIdentity(cwd).id)) if (heldOf(dir)?.session === session) rmSync(heldFile(dir), { force: true });
 }
 
 /** `lth hook pre-compact`: holds an automatic compaction mid-task, or lets it go; any failure lets it go. */

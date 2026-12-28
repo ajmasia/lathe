@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { askOnce, heldOf, holdCompaction } from "../src/compact-hold.ts";
+import { askOnce, clearHold, heldOf, holdCompaction } from "../src/compact-hold.ts";
 import { holdPolicy } from "../src/compact.ts";
 import { setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
 import { milestonesOf } from "../src/orchestrate-wait.ts";
@@ -29,41 +29,49 @@ function building(t: Parameters<typeof orchestrator>[0], issue = "6") {
   moveTask(dir, "aligned");
   moveTask(dir, "building");
   user("compact.window", "400000");
+  user("compact.hold_max", "700000");
 
   return { o, dir, cwd: o.wt(issue) };
 }
 
 const auto = (cwd: string, tokens?: number) => ({ cwd, auto: true, ...(tokens !== undefined ? { tokens } : {}), session: "s1" });
 
-test("the ceiling is 90% of the window, a lower hold_max wins, and without a window nothing is held", (t) => {
+test("the ceiling must be above the window; without both, or below it, nothing is held", (t) => {
   const { cwd } = building(t);
 
-  assert.deepEqual(holdPolicy(cwd), { mode: "ask", holdMax: 360000 });
-  repo("compact.hold_max", "200000");
-  assert.equal(holdPolicy(cwd).holdMax, 200000);
-  repo("compact.hold_max", "500000");
-  assert.equal(holdPolicy(cwd).holdMax, 360000, "never above 90% of the window");
+  assert.deepEqual(holdPolicy(cwd), { mode: "ask", holdMax: 700000 });
   repo("compact.mid_task", "defer");
   assert.equal(holdPolicy(cwd).mode, "defer", "the repo's value over the user's");
+  repo("compact.hold_max", "300000");
+  assert.equal(holdPolicy(cwd).holdMax, 0, "not above the window: nothing is held");
 
-  user("compact.window", "");
-  updateUserConfig((doc) => doc.delete("compact"));
-  assert.equal(holdPolicy(cwd).holdMax, 0);
-  assert.equal(holdCompaction(auto(cwd, 1000)), undefined, "no window: it compacts");
+  updateRepoConfig(REPO_ID, (doc) => doc.delete("compact"));
+  updateUserConfig((doc) => doc.deleteIn(["compact", "hold_max"]));
+  assert.equal(holdPolicy(cwd).holdMax, 0, "no ceiling set");
+  assert.equal(holdCompaction(auto(cwd, 450000)), undefined, "it compacts");
+
+  // A repo config lathe cannot read holds nothing.
+  user("compact.hold_max", "700000");
+  writeFileSync(
+    join(process.env.XDG_CONFIG_HOME ?? join(process.env.HOME!, ".config"), "lth", "repos", "github.com", "owner", "repo.yaml"),
+    "a: [",
+  );
+  assert.throws(() => holdPolicy(cwd));
 });
 
 test("while a task builds, an automatic compaction under the ceiling is held; anything else goes ahead", (t) => {
   const { cwd, dir } = building(t);
 
-  assert.equal(holdCompaction({ ...auto(cwd, 300000), auto: false }), undefined, "a manual compaction goes ahead");
-  assert.equal(holdCompaction(auto(cwd, 370000)), undefined, "above the ceiling");
+  assert.equal(holdCompaction({ ...auto(cwd, 420000), auto: false }), undefined, "a manual compaction goes ahead");
+  assert.equal(holdCompaction(auto(cwd, 710000)), undefined, "above the ceiling");
   assert.equal(holdCompaction(auto(cwd)), undefined, "a size it cannot read");
   assert.equal(heldOf(dir), undefined);
 
-  const message = holdCompaction(auto(cwd, 300000));
+  // At the window, where Claude Code compacts: held.
+  const message = holdCompaction(auto(cwd, 405000));
 
   assert.match(message ?? "", /lathe held the automatic compaction: task #6 is building/);
-  assert.equal(heldOf(dir)?.tokens, 300000);
+  assert.equal(heldOf(dir)?.tokens, 405000);
   assert.ok(
     milestonesOf(dir).some((m) => m.milestone === "compaction"),
     "lth status --wait says so",
@@ -71,17 +79,17 @@ test("while a task builds, an automatic compaction under the ceiling is held; an
   assert.equal(call(() => resumeTask("6", cwd)).data.compaction.held, true);
 
   repo("compact.mid_task", "auto");
-  assert.equal(holdCompaction(auto(cwd, 300000)), undefined, "auto lets it go");
+  assert.equal(holdCompaction(auto(cwd, 405000)), undefined, "auto lets it go");
 
   moveTask(dir, "built");
   repo("compact.mid_task", "defer");
-  assert.equal(holdCompaction(auto(cwd, 300000)), undefined, "only while building");
+  assert.equal(holdCompaction(auto(cwd, 405000)), undefined, "only while building");
 });
 
 test("a task session never asks; where the user is attached, ask asks once", (t) => {
   const { cwd } = building(t);
 
-  holdCompaction(auto(cwd, 300000));
+  holdCompaction(auto(cwd, 405000));
   assert.equal(heldOf(taskDir(REPO_ID, "6"))?.mode, "defer", "in its own worktree, ask is defer");
   assert.equal(askOnce(cwd, "s1"), undefined);
 
@@ -95,14 +103,32 @@ test("a task session never asks; where the user is attached, ask asks once", (t)
   moveTask(dir, "aligned");
   moveTask(dir, "building");
   user("compact.window", "400000");
-  holdCompaction(auto(o.repo, 300000));
+  user("compact.hold_max", "700000");
+  holdCompaction(auto(o.repo, 405000));
   assert.equal(heldOf(dir)?.mode, "ask");
   assert.equal(askOnce(o.repo, "other session"), undefined, "only the session that was held");
   assert.match(askOnce(o.repo, "s1") ?? "", /Ask the user once/);
   assert.equal(askOnce(o.repo, "s1"), undefined, "asked once per task");
 
-  holdCompaction(auto(o.repo, 310000));
-  assert.equal(askOnce(o.repo, "s1"), undefined, "still asked, after a later hold");
+  // Compacted, then held again in the same task: never asked again.
+  clearHold(o.repo, "s1");
+  holdCompaction(auto(o.repo, 410000));
+  assert.equal(askOnce(o.repo, "s1"), undefined, "still asked, after a compaction and a later hold");
+
+  // A task no longer building is never asked about.
+  const o8 = orchestrator(t);
+
+  call(() => startTask(o8.mem.hub, "7", o8.repo, undefined, false));
+
+  const dir8 = taskDir(REPO_ID, "7");
+
+  moveTask(dir8, "aligned");
+  moveTask(dir8, "building");
+  user("compact.window", "400000");
+  user("compact.hold_max", "700000");
+  holdCompaction(auto(o8.repo, 405000));
+  moveTask(dir8, "built");
+  assert.equal(askOnce(o8.repo, "s1"), undefined);
 });
 
 test("the hooks answer in the agent's format, fail open, and a compaction clears the hold", (t) => {
@@ -115,8 +141,9 @@ test("the hooks answer in the agent's format, fail open, and a compaction clears
       JSON.stringify({ type: "user", message: { content: "hi" } }),
       JSON.stringify({
         type: "assistant",
-        message: { usage: { input_tokens: 1000, cache_read_input_tokens: 290000, output_tokens: 500 } },
+        message: { usage: { input_tokens: 1000, cache_read_input_tokens: 404000, output_tokens: 500 } },
       }),
+      JSON.stringify({ type: "assistant", message: { model: "<synthetic>", usage: { input_tokens: 0, output_tokens: 0 } } }),
       "not json",
     ].join("\n"),
   );
@@ -131,7 +158,7 @@ test("the hooks answer in the agent's format, fail open, and a compaction clears
 
   assert.equal(held.status, 2);
   assert.match(held.stderr, /held the automatic compaction/);
-  assert.equal(heldOf(dir)?.tokens, 291500);
+  assert.equal(heldOf(dir)?.tokens, 405500, "an API error's zero usage is skipped");
 
   for (const input of [
     "not json",
@@ -147,7 +174,8 @@ test("the hooks answer in the agent's format, fail open, and a compaction clears
   assert.equal(hook("stop", "not json").status, 0);
   assert.equal(hook("stop", { cwd, session_id: "s1", stop_hook_active: true }).stdout, "");
 
-  hook("session-start", { hook_event_name: "SessionStart", source: "compact", cwd });
+  // Compacted off the task's branch, in the same session: the hold is over too.
+  hook("session-start", { hook_event_name: "SessionStart", source: "compact", cwd: o.repo, session_id: "s1" });
   assert.equal(existsSync(join(dir, "compact-held.json")), false, "compacted: the hold is over");
   git(cwd, process.env, "status");
 });
@@ -158,17 +186,25 @@ test("install adds the compaction hooks and uninstall removes them; doctor says 
   const run = (...args: string[]) => JSON.parse(spawnSync(process.execPath, [cli, ...args], { cwd: o.repo, encoding: "utf8" }).stdout);
   const note = () => run("doctor").data.notes.find((c: { name: string }) => c.name === "compaction hold");
 
+  const theirs = { hooks: [{ type: "command", command: "~/bin/notify-hook stop" }] };
+
+  mkdirSync(join(o.home, ".claude"), { recursive: true });
+  writeFileSync(settings, JSON.stringify({ hooks: { Stop: [theirs] } }));
   run("install");
 
   const hooks = JSON.parse(readFileSync(settings, "utf8")).hooks;
 
+  assert.deepEqual(hooks.Stop[0], theirs, "another tool's stop hook is not lathe's");
+
   assert.equal(hooks.PreCompact.at(-1).matcher, "auto");
   assert.match(hooks.PreCompact.at(-1).hooks[0].command, /hook pre-compact/);
   assert.match(hooks.Stop.at(-1).hooks[0].command, /hook stop/);
-  assert.match(note().detail, /no compact.window set/);
+  assert.match(note().detail, /without both compact.window and compact.hold_max/);
 
   user("compact.window", "400000");
+  user("compact.hold_max", "700000");
   assert.equal(note().ok, true, note().detail);
+  assert.match(note().detail, /below the model's context limit/);
 
   run("uninstall");
 
@@ -176,5 +212,5 @@ test("install adds the compaction hooks and uninstall removes them; doctor says 
   const after = existsSync(settings) ? (JSON.parse(readFileSync(settings, "utf8")).hooks ?? {}) : {};
 
   assert.equal(after.PreCompact, undefined);
-  assert.equal(after.Stop, undefined);
+  assert.deepEqual(after.Stop, [theirs]);
 });

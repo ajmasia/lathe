@@ -115,7 +115,9 @@ type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop";
 /** Each hook event lathe installs, by the words its command carries. */
 const OURS: Record<Event, string> = { PreToolUse: MARK, SessionStart: START, PreCompact: COMPACT, Stop: STOP };
 
-const ourEntry = (event: Event) => (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(OURS[event])) ?? false;
+/** lathe's own entry for `event`: a command that runs lathe's entry point with that hook, never another tool's. */
+const ourEntry = (event: Event) => (entry: HookEntry) =>
+  entry.hooks?.some((h) => h.command !== undefined && /lth\.js'? /.test(h.command) && h.command.endsWith(` ${OURS[event]}`)) ?? false;
 
 function entriesOf(json: Json, event: Event): HookEntry[] {
   const list = (json.hooks as Json | undefined)?.[event];
@@ -376,11 +378,15 @@ export const claude: AgentAdapter = {
     return { ok: true, detail: "a session starting in a task's checkout is told its state, criteria and next step" };
   },
 
-  sessionStartEvent(input: unknown): { cwd?: string; compacted: boolean } {
+  sessionStartEvent(input: unknown): { cwd?: string; compacted: boolean; session?: string } {
     const json = (input ?? {}) as Json;
     const cwd = typeof json.cwd === "string" && json.cwd !== "" ? json.cwd : undefined;
 
-    return { ...(cwd ? { cwd } : {}), compacted: json.source === "compact" };
+    return {
+      ...(cwd ? { cwd } : {}),
+      compacted: json.source === "compact",
+      ...(typeof json.session_id === "string" ? { session: json.session_id } : {}),
+    };
   },
 
   compactEvent(input: unknown) {
@@ -415,8 +421,17 @@ export const claude: AgentAdapter = {
       return { ok: false, detail: e instanceof Error ? e.message : String(e) };
     }
 
-    if (!entriesOf(json, "PreCompact").some(ourEntry("PreCompact")) || !entriesOf(json, "Stop").some(ourEntry("Stop")))
-      return { ok: false, detail: "the compaction hooks are not installed: run lth install" };
+    const commands = (["PreCompact", "Stop"] as const).map(
+      (event) =>
+        entriesOf(json, event)
+          .find(ourEntry(event))
+          ?.hooks?.find((h) => h.command?.endsWith(` ${OURS[event]}`))?.command,
+    );
+
+    if (commands.some((c) => c === undefined)) return { ok: false, detail: "the compaction hooks are not installed: run lth install" };
+
+    if (!commands.every((c) => commandCanStart(c!)))
+      return { ok: false, detail: "the compaction hooks name a Node or an lth that is gone: run lth install again" };
 
     return hooksOff(json, cwd) ?? { ok: true, detail: "installed" };
   },

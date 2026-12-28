@@ -21,6 +21,9 @@ export function compactSetProblem(user: boolean, key: string, value: string): st
   if (key === "compact.mid_task" && !MODES.includes(value as Mode))
     return `compact.mid_task is ask, defer or auto, not ${JSON.stringify(value)}`;
 
+  if (key === "compact.hold_max" && !(tokens(value) > windowOrMin()))
+    return `compact.hold_max is a whole number of tokens above compact.window (${windowOrMin()}), and below the model's context limit, not ${JSON.stringify(value)}`;
+
   if (key === "compact.hold_max" && !(tokens(value) >= MIN_WINDOW))
     return `compact.hold_max is a whole number of tokens, at least ${MIN_WINDOW}, not ${JSON.stringify(value)}`;
 
@@ -33,6 +36,15 @@ export function compactSetProblem(user: boolean, key: string, value: string): st
     return `compact.window is a whole number of tokens, at least ${MIN_WINDOW}, not ${JSON.stringify(value)}`;
 
   return undefined;
+}
+
+/** The window set, or the smallest one: a ceiling must be above it. */
+function windowOrMin(): number {
+  try {
+    return compactWindow() ?? MIN_WINDOW;
+  } catch {
+    return MIN_WINDOW;
+  }
 }
 
 /** The window the user set, or undefined; a value lathe cannot use is refused, never written. */
@@ -57,24 +69,25 @@ export type Mode = "ask" | "defer" | "auto";
 
 const MODES: Mode[] = ["ask", "defer", "auto"];
 
-/** A compaction setting: the repo's, else the user's. */
+/** A compaction setting: the repo's, else the user's. A repo config lathe cannot read throws: nothing is held. */
 function setting(cwd: string, key: string): unknown {
-  let repo: unknown;
+  let id: string | undefined;
 
   try {
-    repo = getValue(readRepoConfig(repoIdentity(cwd).id), key);
+    id = repoIdentity(cwd).id;
   } catch {
-    repo = undefined;
+    id = undefined;
   }
 
-  return repo ?? getValue(readUserConfig(), key);
+  return (id === undefined ? undefined : getValue(readRepoConfig(id), key)) ?? getValue(readUserConfig(), key);
 }
 
 /**
- * The hold's settings for a session in `cwd`: `compact.mid_task` (ask by default) and the ceiling, `compact.hold_max`
- * at most 90% of `compact.window` (the 90% by default). Without a window there is no ceiling lathe can trust, so
- * nothing is held (`holdMax` 0): a compaction blocked at the context limit would fail the request. A value lathe
- * cannot use throws: the hook then lets the compaction go.
+ * The hold's settings for a session in `cwd`: `compact.mid_task` (ask by default) and the ceiling, `compact.hold_max`.
+ * Claude Code compacts when the context reaches the window, so the ceiling must be above `compact.window`, and below the
+ * model's real limit, which only the user knows: a compaction held at that limit fails the request. Without both set,
+ * or with the ceiling not above the window, nothing is held (`holdMax` 0). A value lathe cannot use throws: the hook
+ * then lets the compaction go.
  */
 export function holdPolicy(cwd: string): { mode: Mode; holdMax: number } {
   const mode = setting(cwd, "compact.mid_task") ?? "ask";
@@ -83,20 +96,16 @@ export function holdPolicy(cwd: string): { mode: Mode; holdMax: number } {
     throw new LthError(`compact.mid_task is ${JSON.stringify(mode)}`, "lth config set compact.mid_task ask, defer or auto");
 
   const window = compactWindow();
-
-  if (window === undefined) return { mode: mode as Mode, holdMax: 0 };
-
-  const ceiling = Math.floor(window * 0.9);
   const raw = setting(cwd, "compact.hold_max");
 
-  if (raw === undefined || raw === null) return { mode: mode as Mode, holdMax: ceiling };
+  if (window === undefined || raw === undefined || raw === null) return { mode: mode as Mode, holdMax: 0 };
 
   const set = typeof raw === "number" ? raw : tokens(String(raw));
 
   if (!Number.isInteger(set) || set < MIN_WINDOW)
     throw new LthError(`compact.hold_max is ${JSON.stringify(raw)}`, "lth config set compact.hold_max <tokens>");
 
-  return { mode: mode as Mode, holdMax: Math.min(set, ceiling) };
+  return { mode: mode as Mode, holdMax: set > window ? set : 0 };
 }
 
 /**

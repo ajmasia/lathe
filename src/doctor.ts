@@ -1,5 +1,5 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
-import { compactWindow } from "./compact.ts";
+import { compactWindow, holdPolicy } from "./compact.ts";
 import { adapterFor } from "./agent/index.ts";
 import { approvals, describeApprovals } from "./approvals.ts";
 import { readRepoConfig } from "./config.ts";
@@ -164,12 +164,25 @@ function compactionNote(cwd: string): Check {
     return { name, ok: false, detail: e instanceof Error ? e.message : String(e) };
   }
 
-  if (window === undefined)
+  let policy;
+
+  try {
+    policy = holdPolicy(cwd);
+  } catch (e) {
+    return { name, ok: false, detail: e instanceof Error ? e.message : String(e) };
+  }
+
+  if (window === undefined || policy.holdMax === 0)
     return {
       name,
       ok: false,
-      detail: "no compact.window set, so nothing is held mid-task: lth config --user set compact.window <tokens>, then lth install",
+      detail:
+        "nothing is held mid-task without both compact.window and compact.hold_max above it (lth config --user set compact.window <tokens>, then lth install)",
     };
 
-  return { name, ok: true, detail: `an automatic compaction mid-task follows compact.mid_task, up to 90% of ${window} tokens` };
+  return {
+    name,
+    ok: true,
+    detail: `an automatic compaction mid-task is held (${policy.mode}) up to ${policy.holdMax} tokens: keep that below the model's context limit, where a held compaction fails the request`,
+  };
 }
