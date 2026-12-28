@@ -95,6 +95,11 @@ test("a switch not joined by && may have failed: a commit or push after it is re
     "git switch feat/x; A=1 && git commit -m 'fix: a'",
     "(git switch feat/x)\ngit commit -m 'fix: a'",
     "git switch feat/x || echo no && git commit -m 'fix: a'",
+    "npm test && git switch feat/x | tail && git commit -m 'fix: a'",
+    "(git switch feat/x; npm test) && git commit -m 'fix: a'",
+    "npm test && (git switch feat/x; true) && git commit -m 'fix: a'",
+    "if test -f a; then git switch feat/x; fi && git commit -m 'fix: a'",
+    "for f in a b; do git switch feat/x; done && git commit -m 'fix: a'",
   ]);
   r.refuses(/commit on main, the base branch/, ["git switch feat/x || git commit -m 'fix: a'"]);
   r.refuses(/push to main, the base branch/, [
@@ -110,6 +115,13 @@ test("a switch not joined by && may have failed: a commit or push after it is re
     "git switch feat/x &> log && git commit -m 'fix: a'",
     "(git switch feat/x) && git commit -m 'fix: a'",
     "git switch feat/x && TOP=$(git rev-parse HEAD) && git commit -m 'fix: a'",
+    "git switch feat/x && npm test 2>&1 | tail -5 && git commit -m 'fix: a'",
+    "git switch feat/x && (npm test || true) && git commit -m 'fix: a'",
+    "git switch feat/x && (git add -A; git commit -m 'fix: a')",
+    "git switch feat/x && { git add -A; git commit -m 'fix: a'; }",
+    "git switch feat/x && N=$(ls | wc -l) && git commit -m 'fix: a'",
+    "git switch feat/x && for f in a b; do echo $f; done && git commit -m 'fix: a'",
+    "git switch feat/x && if true; then npm test; fi && git commit -m 'fix: a'",
   ]);
 
   r.on("feat/x");

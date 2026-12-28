@@ -52,8 +52,19 @@ test("command words keep quoted text whole and mark the separators", () => {
   ]);
 });
 
-test("a redirection's & and a line split with a backslash separate nothing; a lone & still does", () => {
-  assert.deepEqual(commandWords("git push 2>&1 &> log \\\n  origin & ls"), ["git", "push", "2>&1", "&>", "log", "origin", "&", "ls"]);
+test("redirections are no words of a command, their & separates nothing, and a backslash joins two lines", () => {
+  const words = commandWords("git push 2>&1 &>\"a log\" >> b \\\n  origin 'x > y' <in & ls>out");
+
+  assert.deepEqual(words, ["git", "push", "origin", "x > y", "&", "ls"]);
+});
+
+test("an add or a push whose output is redirected is read as without it", () => {
+  for (const to of ["&>/dev/null", " &>/dev/null", " &> log", " >log 2>&1", ">&2"]) {
+    const [commit, push] = gitActions(`git add -A${to} && git commit -m x && git push${to}`);
+
+    assert.deepEqual(commit?.added, { paths: [], untracked: true }, to);
+    assert.deepEqual([push?.action, push?.words], ["push", []], to);
+  }
 });
 
 test("a path from the home folder is followed there, also after another cd", (t) => {

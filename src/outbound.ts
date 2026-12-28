@@ -30,31 +30,41 @@ const MAX_FILE = 1024 * 1024;
 
 export type GitAction = "commit" | "push";
 
+/** A redirection's operator with the blanks after it; `<(` and `>(` start a command instead. */
+const REDIRECTION = /^(?:&>>?|<<<|<>|>>|>\||[<>]&?)(?!\()(?:[ \t]|\\\n)*/;
+
+/** An operator and its blanks are looked for in this many characters, so a long command is not copied at each one. */
+const MAX_REDIRECTION = 200;
+
 const SEPARATORS = new Set([";", "&&", "||", "|", "&", "\n", "(", ")"]);
 
 /**
  * A command's words, with quoted text kept whole (quotes dropped, `\"` kept inside double quotes)
  * and the separators `;`, `&&`, `||`, `|`, `&`, parentheses and newlines as words of their own. A
- * heredoc's body is one word, marked by a leading NUL, placed before the newline that ends its line. The `&` of a
- * redirection (`2>&1`, `&> log`) separates nothing, and a line that ends in `\` goes on in the next. Not a shell parser
- * (ADR 0003): no expansion, no substitution, no redirection; only enough to tell words apart.
+ * heredoc's body is one word, marked by a leading NUL, placed before the newline that ends its line. A redirection
+ * (`2>&1`, `&> log`) is left out, with where it goes, and a line that ends in `\` goes on in the next. Not a shell
+ * parser (ADR 0003): no expansion, no substitution; only enough to tell words apart.
  */
 export function commandWords(command: string): string[] {
   const words: string[] = [];
   const pending: { delim: string; tabs: boolean }[] = [];
   let word = "";
   let open = false;
+  // The word being read is where a redirection goes.
+  let redirected = false;
 
   const end = () => {
-    if (open) words.push(word);
+    if (open && !redirected) words.push(word);
 
     word = "";
     open = false;
+    redirected = false;
   };
 
   for (let i = 0; i < command.length; i++) {
     const c = command[i]!;
     const pair = command.slice(i, i + 2);
+    const redirection = /[<>&]/.test(c) ? REDIRECTION.exec(command.slice(i, i + MAX_REDIRECTION)) : null;
 
     if (c === "'") {
       const close = command.indexOf(c, i + 1);
@@ -118,9 +128,13 @@ export function commandWords(command: string): string[] {
       end();
       words.push(pair);
       i++;
-    } else if (c === "&" && (/[<>]/.test(command[i - 1] ?? "") || command[i + 1] === ">")) {
-      word += c;
-      open = true;
+    } else if (redirection) {
+      // The digits right before it are the stream it redirects.
+      if (/^\d+$/.test(word)) open = false;
+
+      end();
+      redirected = true;
+      i += redirection[0].length - 1;
     } else if (SEPARATORS.has(c)) {
       end();
       words.push(c);
@@ -177,36 +191,75 @@ export interface GitCall {
   message?: string;
 }
 
-/** When a program runs after the one before it: when it worked, when it failed, or either way. */
-export type Joined = "&&" | "||" | ";";
+/** When a part runs after the one before it: when it worked, when it failed, beside it in a pipe, or either way. */
+export type Joined = "&&" | "||" | "|" | ";";
 
 /** A program a shell command starts: its words, the program's first, and the folder an earlier `cd` in the same command named. */
 export interface ProgramCall {
   /** None for a part that only sets variables. */
   words: string[];
   cd?: string;
-  joined: Joined;
 }
+
+/**
+ * What a shell command does, in order: run a program, or open and close a group (`( )`, `{ }`, a condition or a loop).
+ * An optional group, a condition or a loop, may work with none of its body run.
+ */
+export type Step =
+  { kind: "run"; joined: Joined; program: ProgramCall } | { kind: "open"; joined: Joined } | { kind: "close"; optional: boolean };
+
+/** Words that open a group, with the one that closes it. */
+const GROUPS = new Map([
+  ["{", "}"],
+  ["if", "fi"],
+  ["for", "done"],
+  ["select", "done"],
+  ["while", "done"],
+  ["until", "done"],
+  ["case", "esac"],
+]);
 
 /** How a separator joins what follows it; a parenthesis alone breaks no chain of `&&`. */
 function joinedBy(separator: string | undefined): Joined {
-  if (separator === "||") return "||";
+  if (separator === "||" || separator === "|") return separator;
 
   return separator === "&&" || separator === "(" || separator === ")" ? "&&" : ";";
 }
 
+/** Whether an empty part between two separators keeps the first: `a &&` then `b` on the next line, `&& (`, `|&`. */
+const keepsJoined = (before: string | undefined, separator: string | undefined) =>
+  before !== ")" && (separator === "\n" || separator === "(" || (before === "|" && separator === "&"));
+
 /**
- * The programs a shell command starts, read from its words: the first word of each part, after variable
+ * The steps of a shell command, read from its words: a program is the first word of each part, after variable
  * assignments and wrapper words. One built at run time is not seen (ADR 0003).
  */
-export function programCalls(command: string): ProgramCall[] {
-  const out: ProgramCall[] = [];
+export function commandSteps(command: string): Step[] {
+  const out: Step[] = [];
   const words = commandWords(command);
   let cd: string | undefined;
   const outer: (string | undefined)[] = [];
+  // What closes each group open now.
+  const closers: string[] = [];
   let joined: Joined = ";";
   let before: string | undefined;
   let start = 0;
+
+  const open = (closer: string) => {
+    out.push({ kind: "open", joined });
+    closers.push(closer);
+    joined = ";";
+  };
+
+  /** Closes the last group when `word` is what does. */
+  const close = (word: string | undefined) => {
+    if (word === undefined || closers.at(-1) !== word) return false;
+
+    closers.pop();
+    out.push({ kind: "close", optional: word !== ")" && word !== "}" });
+
+    return true;
+  };
 
   while (start < words.length) {
     let stop = start;
@@ -225,6 +278,10 @@ export function programCalls(command: string): ProgramCall[] {
 
       if (w === undefined) break;
 
+      const closer = GROUPS.get(w);
+
+      if (closer) open(closer);
+
       if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || WRAPPERS.has(w)) i++;
       else if (w.startsWith("-") || /^\d+(\.\d+)?[smhd]?$/.test(w)) i += WRAPPER_VALUES.has(w) ? 2 : 1;
       else break;
@@ -232,19 +289,29 @@ export function programCalls(command: string): ProgramCall[] {
 
     if (part[i] === "cd" && part[i + 1]) cd = within(cd, part[i + 1]!);
 
-    if (part.length > 0) out.push({ words: part.slice(i), joined, ...(cd === undefined ? {} : { cd }) });
+    if (part.length > 0 && !close(part[i])) {
+      out.push({ kind: "run", joined, program: { words: part.slice(i), ...(cd === undefined ? {} : { cd }) } });
+    }
 
-    // With nothing in between, a new line or a `(` keeps the operator before it (`a &&`, then `b` on the next line).
-    if (part.length > 0 || before === ")" || (separator !== "\n" && separator !== "(")) joined = joinedBy(separator);
+    if (part.length > 0 || !keepsJoined(before, separator)) joined = joinedBy(separator);
+
+    if (separator === "(") {
+      outer.push(cd);
+      open(")");
+    } else if (separator === ")") {
+      cd = outer.pop();
+      close(")");
+    }
 
     before = separator;
-
-    if (separator === "(") outer.push(cd);
-    else if (separator === ")") cd = outer.pop();
   }
 
   return out;
 }
+
+/** The programs a shell command starts, in order. */
+export const programCalls = (command: string): ProgramCall[] =>
+  commandSteps(command).flatMap((step) => (step.kind === "run" ? [step.program] : []));
 
 /** A git subcommand a program call runs, with the folder it runs in, resolved later against the cwd. */
 export interface Subcommand {

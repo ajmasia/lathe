@@ -8,81 +8,36 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { git } from "./git.ts";
 import { localBase } from "./gitfacts.ts";
+import { Checkout, type Branch } from "./gitguard-branches.ts";
 import { repoIdentity } from "./identity.ts";
-import { gitSubcommand, programCalls, type Joined, type Subcommand } from "./outbound.ts";
+import { commandSteps, gitSubcommand, type Joined, type Subcommand } from "./outbound.ts";
 import { repoConfigFile } from "./paths.ts";
-
-/** A branch the checkout may be on; null for none the guard can name (a detached HEAD). */
-type Branch = string | null;
-
-/** The branches a checkout may be on where the command is, whether its last program worked or failed, and those it created. */
-interface Checkout {
-  worked: Set<Branch>;
-  failed: Set<Branch>;
-  created: Set<string>;
-}
 
 /** The checkouts a command's `git` has run in so far, by their top. */
 type Checkouts = Map<string, Checkout>;
 
 const hasRef = (dir: string, ref: string) => git(dir, "rev-parse", "--verify", "--quiet", ref).ok;
 
-/** The checkout of `dir`, on the branch checked out now when the command had not touched it. */
-function checkoutOf(dir: string, checkouts: Checkouts): Checkout {
+/** The checkout of `dir`, on the branch checked out now when the command had not touched it; `open` are the groups it is in. */
+function checkoutOf(dir: string, checkouts: Checkouts, open: Joined[]): Checkout {
   const top = git(dir, "rev-parse", "--show-toplevel").out;
   const known = checkouts.get(top);
 
   if (known) return known;
 
   const head = git(dir, "symbolic-ref", "--quiet", "HEAD");
-  const branch = head.ok ? head.out.replace(/^refs\/heads\//, "") : null;
-  const checkout: Checkout = { worked: new Set([branch]), failed: new Set([branch]), created: new Set() };
+  const checkout = new Checkout(head.ok ? head.out.replace(/^refs\/heads\//, "") : null, open);
 
   checkouts.set(top, checkout);
 
   return checkout;
 }
 
-/** The branches a checkout may be on when a program joined so to the one before it runs. */
-function branchesAt({ worked, failed }: Checkout, joined: Joined): Set<Branch> {
-  if (joined === "&&") return worked;
-
-  return joined === "||" ? failed : new Set([...worked, ...failed]);
-}
-
-/** Moves a checkout past one program: one that worked left it on `to` when it switches, one that failed left it as it was. */
-function pass(checkout: Checkout, joined: Joined, to?: Branch): void {
-  const { worked, failed } = checkout;
-  const at = branchesAt(checkout, joined);
-
-  // After `||` the program is skipped when the one before worked; after `&&`, when it failed.
-  checkout.worked = new Set([...(joined === "||" ? worked : []), ...(to === undefined ? at : [to])]);
-  checkout.failed = new Set([...(joined === "&&" ? failed : []), ...at]);
-}
-
-/** A command's words with its comment, its redirections (`2>&1`, `> log`, `&> log`) and its heredocs dropped: what git itself gets. */
+/** A command's words with its comment and its heredocs dropped: what git itself gets. */
 function argumentsOf(words: string[]): string[] {
-  const out: string[] = [];
+  const comment = words.findIndex((w) => w.startsWith("#"));
 
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i]!;
-
-    if (w.startsWith("#")) break;
-
-    if (w.startsWith("\0")) continue;
-
-    const redirect = /^(.*?)(?:&|\d*)[<>]+(.*)$/.exec(w);
-
-    if (!redirect) out.push(w);
-    else {
-      if (redirect[1]) out.push(redirect[1]);
-
-      // Where it goes is the next word.
-      if (!redirect[2]) i++;
-    }
-  }
-
-  return out;
+  return (comment < 0 ? words : words.slice(0, comment)).filter((w) => w !== "<<" && !w.startsWith("\0"));
 }
 
 /** Options that take the next word as their value, by subcommand: that word is never an option itself. */
@@ -229,7 +184,7 @@ const UNSURE =
 const GUARDED = new Set(["add", "branch", "checkout", "commit", "push", "switch"]);
 
 /** Why a commit or a push is refused when the checkout may be on any of `branches`. */
-function baseProblem(push: Push | undefined, dir: string, branches: Set<Branch>): string | undefined {
+function baseProblem(push: Push | undefined, dir: string, branches: ReadonlySet<Branch>): string | undefined {
   // A repo with no commit yet has no branch to work on but its first.
   if (!hasRef(dir, "HEAD")) return undefined;
 
@@ -251,7 +206,7 @@ interface Reading {
 }
 
 function readSubcommand({ name, words: all }: Subcommand, dir: string, checkout: Checkout, joined: Joined): Reading {
-  // A commit's words hold its message, where `#` and `>` are text; only its options are read.
+  // A commit's words hold its message, where `#` is text; only its options are read.
   const words = name === "commit" ? all : argumentsOf(all);
   const options = optionsOf(name, words);
 
@@ -269,7 +224,7 @@ function readSubcommand({ name, words: all }: Subcommand, dir: string, checkout:
 
   if (push && forces(push)) return { problem: FORCE_PUSH };
 
-  return { problem: baseProblem(push, dir, branchesAt(checkout, joined)) };
+  return { problem: baseProblem(push, dir, checkout.at(joined)) };
 }
 
 /** Whether the words after `gh` merge a pull request. */
@@ -291,8 +246,22 @@ function configured(dir: string): boolean {
 /** Why the first git command the guard refuses in a shell command is refused, and what to run instead; undefined when all go through. */
 export function gitGuardProblem(command: string, cwd: string): string | undefined {
   const checkouts: Checkouts = new Map();
+  const open: Joined[] = [];
 
-  for (const program of programCalls(command)) {
+  for (const step of commandSteps(command)) {
+    if (step.kind === "open") {
+      open.push(step.joined);
+
+      for (const each of checkouts.values()) each.open(step.joined);
+    } else if (step.kind === "close") {
+      open.pop();
+
+      for (const each of checkouts.values()) each.close(step.optional);
+    }
+
+    if (step.kind !== "run") continue;
+
+    const { program, joined } = step;
     const [name = "", ...words] = program.words;
 
     if ((name === "gh" || name.endsWith("/gh")) && mergesPull(words) && configured(resolve(cwd, program.cd ?? "."))) return MERGE;
@@ -300,12 +269,12 @@ export function gitGuardProblem(command: string, cwd: string): string | undefine
     const sub = gitSubcommand(program);
     const dir = resolve(cwd, sub?.dir ?? ".");
     const read = sub && !sub.elsewhere && GUARDED.has(sub.name) && configured(dir);
-    const checkout = read ? checkoutOf(dir, checkouts) : undefined;
-    const { problem, to } = read && checkout ? readSubcommand(sub, dir, checkout, program.joined) : {};
+    const checkout = read ? checkoutOf(dir, checkouts, open) : undefined;
+    const { problem, to } = read && checkout ? readSubcommand(sub, dir, checkout, joined) : {};
 
     if (problem) return problem;
 
-    for (const each of checkouts.values()) pass(each, program.joined, each === checkout ? to : undefined);
+    for (const each of checkouts.values()) each.run(joined, each === checkout ? to : undefined);
   }
 
   return undefined;
