@@ -674,17 +674,23 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
         return { who, body: { team_reviewers: [team] } };
       });
 
-      return bodies.flatMap(({ who, body }) => {
+      const asked: string[] = [];
+
+      for (const { who, body } of bodies) {
         try {
           gh(["-X", "POST", path, "--input", "-"], JSON.stringify(body));
-
-          return [who];
+          asked.push(who);
         } catch (e) {
-          if (e instanceof LthError && /HTTP 422/.test(e.message)) return [];
+          if (e instanceof LthError && /HTTP 422/.test(e.message)) continue;
+
+          // Those asked before it were notified already: they are said, and the rest are left to ask again.
+          if (asked.length > 0) break;
 
           throw e;
         }
-      });
+      }
+
+      return asked;
     },
 
     markReady(id) {

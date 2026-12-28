@@ -187,7 +187,8 @@ export interface Forge {
   recentReviews(): ReviewedPull[] | undefined;
   /**
    * Asks people (logins, or teams as `org/team`) to review an open pull request; lathe calls it only with those of an
-   * approved preview. Answers the ones asked: a forge may refuse some, such as one with no access to the repo.
+   * approved preview. Answers the ones asked: a forge may refuse some, such as one with no access to the repo,
+   * or fail part way. It throws only when nobody was asked.
    */
   requestReviewers(number: string, reviewers: string[]): string[];
   /** Turns a draft pull request into one ready for review; lathe calls it only after the preview. */

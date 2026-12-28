@@ -58,6 +58,8 @@ interface State {
   /** Actions runs by commit; a rerun of the failed jobs is recorded in `reruns`. */
   actionRuns?: Record<string, { id: number; status: string; conclusion: string | null }[]>;
   reruns?: number[];
+  /** A reviewer whose request GitHub fails on (HTTP 502). */
+  failReviewer?: string;
   /** Runs GitHub refuses to start again (HTTP 403). */
   refuseRerun?: number[];
   issues: Record<
@@ -432,6 +434,8 @@ if (reviewersPath) {
   const asked = JSON.parse(readFileSync(0, "utf8")) as { reviewers?: string[]; team_reviewers?: string[] };
 
   if (!pr) die(1, "gh: Not Found (HTTP 404)");
+
+  if (state.failReviewer && asked.reviewers?.includes(state.failReviewer)) die(1, "gh: Server Error (HTTP 502)");
 
   // GitHub refuses the whole request when one of them cannot review.
   if ((asked.reviewers ?? []).some((r) => !assignable(reviewersPath[1]!).includes(r)))

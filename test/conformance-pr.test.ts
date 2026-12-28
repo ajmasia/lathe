@@ -98,3 +98,16 @@ test("contract: a draft and the recent reviews are checked, and an adapter witho
 
   assert.equal(toolTracker("standin", env).recentReviews(), undefined);
 });
+
+test("github: a request that fails part way still says who was asked; one that fails before anyone is asked is an error", (t) => {
+  const s = standIns(t, { ...ghState(1), assignable: { "owner/repo": ["ana", "bob", "cris"] }, failReviewer: "bob" });
+  const forge = githubTracker({ host: "github.com", repo: "owner/repo", env: withStandIns(isolatedEnv(tempDir(t)), s) });
+
+  forge.createPullRequest({ title: "x", body: "b", head: "feat/1-x", base: "main", draft: false, assignee: "jroe" });
+
+  const got = forge.requestReviewers("100", ["ana", "bob", "cris"]);
+
+  assert.deepEqual(got, ["ana"]);
+  assert.deepEqual(JSON.parse(readFileSync(s.stateFile, "utf8")).pulls["owner/repo"][0].reviewers, got);
+  assert.throws(() => forge.requestReviewers("100", ["bob"]), /502/);
+});
