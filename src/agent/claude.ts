@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, parse } from "node:path";
@@ -451,6 +452,34 @@ export const claude: AgentAdapter = {
       return { ok: false, detail: "installed, but the organisation's managed settings run only their own hooks" };
 
     return { ok: true, detail: `installed in ${settingsFile()}` };
+  },
+
+  gitGuardStatus(cwd: string): Status {
+    const installed = claude.hookStatus(cwd);
+
+    if (!installed.ok) return installed;
+
+    const hook = preToolEntries(readSettings().json)
+      .find(isOurs)!
+      .hooks!.find((h) => h.command?.includes(MARK))!;
+
+    /** What the hook exits with when the agent is about to run `command`, which is never run. */
+    const answers = (command: string) => {
+      const input = JSON.stringify({ hook_event_name: "PreToolUse", cwd, tool_name: "Bash", tool_input: { command } });
+
+      return spawnSync(hook.command!, { shell: true, cwd, input, timeout: 10_000 }).status;
+    };
+
+    // A hook that fails refuses everything: that is not the guard at work.
+    if (answers("git status") !== 0) return { ok: false, detail: "the installed hook refuses every command: run lth install again" };
+
+    if (answers("gh pr merge 1") !== 2)
+      return { ok: false, detail: "the installed hook runs a copy of lathe without the git guard: run lth install again" };
+
+    return {
+      ok: true,
+      detail: "the installed hook refuses a commit or push on the base branch, a force push, a merge and git add --force",
+    };
   },
 
   sandboxStatus(cwd?: string): Status {

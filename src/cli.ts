@@ -626,7 +626,7 @@ const commands: Command[] = [
     name: "install",
     usage: "lth install [--agent <name>]",
     summary:
-      "install lathe's agent integration at user level (the read hook, run from a stable copy of this checkout's last commit, and the skills), backing up the agent's settings first",
+      "install lathe's agent integration at user level (the read hook with its git guard, run from a stable copy of this checkout's last commit, and the skills), backing up the agent's settings first",
     values: ["agent"],
     run: (_args, options) => done(install(adapterFor(options.values.agent))),
   },

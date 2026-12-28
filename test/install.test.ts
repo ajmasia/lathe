@@ -112,6 +112,31 @@ test("doctor reports the read hook and the network sandbox", (t) => {
   assert.equal(sandbox().ok, true);
 });
 
+test("doctor asks the installed hook whether it guards git, and says when its copy of lathe is older than the guard", (t) => {
+  const { home, env, repo } = setup(t);
+  const guard = () => lth(repo, env, "doctor").json.data.readiness.find((c: { name: string }) => c.name === "git guard");
+
+  assert.equal(guard().ok, false, "nothing installed");
+  installer(env, "install");
+  assert.equal(guard().ok, true);
+
+  const runs = (code: string) => {
+    const bin = join(home, "lth.js");
+    const settings = read(settingsOf(home));
+
+    writeFileSync(bin, code);
+    settings.hooks.PreToolUse.at(-1).hooks[0].command = `'${process.execPath}' '${bin}' hook pre-tool`;
+    writeFileSync(settingsOf(home), JSON.stringify(settings));
+  };
+
+  runs("process.exit(0);\n");
+  assert.equal(guard().ok, false, "a copy that refuses no merge");
+  assert.match(guard().detail, /lth install/);
+
+  runs("process.exit(2);\n");
+  assert.equal(guard().ok, false, "a hook that refuses everything is broken, not guarding");
+});
+
 test("doctor says when the organisation runs only its own hooks", (t) => {
   const { home, env, repo } = setup(t);
 
