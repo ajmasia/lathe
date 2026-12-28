@@ -34,6 +34,11 @@ export function dataHome(env: NodeJS.ProcessEnv = process.env): string {
   return xdg(env.XDG_DATA_HOME) ?? join(home(env), ".local", "share");
 }
 
+/** Where the installer's clone of lathe lives, the one `lth update` moves between versions (#219). */
+export function sourceDir(env?: NodeJS.ProcessEnv): string {
+  return join(dataHome(env), "lth", "source");
+}
+
 /** Where lathe's stable copies live, each in a folder named by its commit. */
 export function runtimesDir(env?: NodeJS.ProcessEnv): string {
   return join(dataHome(env), "lth", "runtime");

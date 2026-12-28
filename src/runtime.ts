@@ -4,13 +4,25 @@
  * load then no longer blocks every agent session; the hook still fails closed on its own copy (ADR 0003).
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter, InstallReport } from "./agent/adapter.ts";
 import { git } from "./git.ts";
 import { installLauncher, uninstallLauncher, type LauncherReport } from "./launcher.ts";
 import { LthError } from "./output.ts";
-import { runtimesDir } from "./paths.ts";
+import { runtimesDir, sourceDir } from "./paths.ts";
 import { quoted } from "./publish.ts";
 
 /** The lathe checkout this code runs from. */
@@ -35,11 +47,70 @@ export interface Runtime {
 
 const recordFile = () => join(runtimesDir(), "installed.json");
 
-interface RuntimeRecord {
+export interface RuntimeRecord {
   current?: string;
   previous?: string;
   from?: string;
+  /** The copy came from the installer's clone (`scripts/install.sh` or `lth update`): uninstall removes that clone. */
+  installer?: boolean;
 }
+
+/** Whether `a` and `b` are the same folder, links resolved. */
+export function samePath(a: string, b: string): boolean {
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+
+  return real(a) === real(b);
+}
+
+/** Whether `path` is the installer's clone: that very folder, not a link to another one (a checkout of the user's). */
+export function ownClone(path: string | undefined): boolean {
+  const clone = sourceDir();
+
+  try {
+    const stat = lstatSync(clone);
+
+    return path !== undefined && stat.isDirectory() && !stat.isSymbolicLink() && samePath(path, clone);
+  } catch {
+    return false;
+  }
+}
+
+/** Commits in `clone`'s HEAD that no remote branch or tag holds: a move would lose them. */
+export function localCommits(clone: string): string[] {
+  const r = git(clone, "rev-list", "HEAD", "--not", "--remotes", "--tags");
+
+  return r.ok ? r.out.split("\n").filter(Boolean) : [];
+}
+
+/**
+ * Why removing `clone` would lose the user's work, or undefined when nothing would be lost: changes or untracked
+ * files, a stash, or commits on any branch or HEAD that no remote branch or tag holds. A check git cannot answer
+ * counts as work: the clone is kept.
+ */
+export function workIn(clone: string): string | undefined {
+  const status = git(clone, "status", "--porcelain");
+  const commits = git(clone, "rev-list", "HEAD", "--branches", "--not", "--remotes", "--tags");
+  const stash = git(clone, "rev-parse", "--verify", "--quiet", "refs/stash");
+
+  if (!status.ok || !commits.ok) return "git could not check it";
+
+  if (status.out !== "") return "it has changes";
+
+  if (commits.out !== "") return "it has commits origin does not have";
+
+  if (stash.ok) return "it has a stash";
+
+  return undefined;
+}
+
+/** What `lth install` recorded last: the copy that runs, the one before and the checkout it came from. */
+export const installedRecord = (): RuntimeRecord => readRecord();
 
 function readRecord(): RuntimeRecord {
   try {
@@ -165,10 +236,15 @@ export function installRuntime(adapter: AgentAdapter, root: string = latheRoot):
 /** Records `runtime` as the copy the hook runs, once the hook points at it, and removes copies older than the one before. */
 export function recordRuntime(runtime: Runtime): void {
   const keep = new Set([runtime.commit, ...(runtime.previous ? [runtime.previous] : [])]);
+  const before = readRecord();
+  // The installer's clone, installed by the installer or update, or again from it after them.
+  const installer =
+    ownClone(runtime.from) && (process.env.LTH_INSTALLER === "1" || (before.installer === true && before.from === runtime.from));
   const record: RuntimeRecord = {
     current: runtime.commit,
     from: runtime.from,
     ...(runtime.previous ? { previous: runtime.previous } : {}),
+    ...(installer ? { installer: true } : {}),
   };
 
   writeFileSync(recordFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
@@ -341,13 +417,26 @@ export function install(
 }
 
 /** `lth uninstall`: the agent's integration, the launcher, then every copy. */
-export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: LauncherReport } {
+export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: LauncherReport; source?: string; warning?: string } {
   return alone(() => {
+    const record = readRecord();
     const report = adapter.uninstall();
     const launcher = uninstallLauncher();
 
     removeRuntimes();
 
-    return { ...report, changed: report.changed || launcher.changed, launcher };
+    // Only the clone the installer made, never a checkout of the user's, nor one with work of its own in it.
+    const clone = record.installer === true && ownClone(record.from) ? sourceDir() : undefined;
+    const work = clone && workIn(clone);
+
+    if (clone && !work) rmSync(clone, { recursive: true, force: true });
+
+    return {
+      ...report,
+      changed: report.changed || launcher.changed || (clone !== undefined && !work),
+      launcher,
+      ...(clone && !work ? { source: clone } : {}),
+      ...(clone && work ? { warning: `the clone ${clone} is kept: ${work}` } : {}),
+    };
   });
 }

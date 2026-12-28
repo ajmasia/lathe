@@ -8,9 +8,17 @@ Code; v0.1 is still open ([#1](https://github.com/ajmasia/lathe/issues/1)).
 rounds and their time, CI waits, fix loops, what became of each review finding) or their totals over the closed
 tasks, with the share of findings that were false; tokens and cost are not measured yet.
 
-To install it, from a checkout with Node 24 or later: `npm ci`, then `node bin/lth.js install`. It adds the read hook
-and the skills to Claude Code and puts `lth` in `~/.local/bin`; run it again after a `git pull` to update them.
-`lth doctor` says what is missing, and `lth uninstall` takes it all away.
+To install it, with git and Node 24 or later, clone a release and run its installer (ADR 0031):
+
+```sh
+git clone --branch <release> git@github.com:ajmasia/lathe.git ~/.local/share/lth/source
+~/.local/share/lth/source/scripts/install.sh
+```
+
+With `XDG_DATA_HOME` set, clone it into `$XDG_DATA_HOME/lth/source` instead. It installs the dependencies, adds the read hook and the skills to Claude Code and puts `lth` in `~/.local/bin`.
+`lth version` says which version runs, and `lth update` moves to the latest release (or `--to` one) after showing
+what changed. `lth doctor` says what is missing, and `lth uninstall` takes it all away. To work on lathe itself,
+use a checkout: `npm ci`, then `node bin/lth.js install`, again after each `git pull`.
 
 What it aims for:
 

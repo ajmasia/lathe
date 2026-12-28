@@ -26,7 +26,8 @@ Left out:
 - Security built on parsing shell text and a mechanism per possible leak, which never converged
   under review; lathe defends against accidents with four small pieces (ADR 0003).
 - Files in the repo it works on (`.rig/`, edits to `.gitignore`, `.worktreeinclude`, local settings).
-- Most of its install, update and project-mode machinery, and features that saw little use.
+- Most of its install, update and project-mode machinery, and features that saw little use; a bounded installer
+  and a previewed update came back later (ADR 0031).
 
 ## rsc
 

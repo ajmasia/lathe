@@ -43,6 +43,7 @@ import { lintVault } from "./vault-lint.ts";
 import { addSource, initVault, wikiPage } from "./vault-wiki.ts";
 import { approvalsSetProblem } from "./approvals.ts";
 import { install, uninstall } from "./runtime.ts";
+import { update, version } from "./update.ts";
 
 interface Command {
   name: string;
@@ -636,6 +637,20 @@ const commands: Command[] = [
     summary: "remove lathe's agent integration, leaving the agent's settings as they were, and the lth that install put in ~/.local/bin",
     values: ["agent"],
     run: (_args, options) => done(uninstall(adapterFor(options.values.agent))),
+  },
+  {
+    name: "version",
+    usage: "lth version",
+    summary: "the version of lathe that runs, its commit and folder, and the checkout or clone it was installed from",
+    run: () => done(version()),
+  },
+  {
+    name: "update",
+    usage: "lth update [--to <vX.Y.Z>] [--approve <hash>]",
+    summary:
+      "move the installer's clone to the latest release, or --to one (down included), then install it: first the preview, with the changelog in between, then, with the approved hash, the move",
+    values: ["to", "approve"],
+    run: (_args, options) => done(update({ to: options.values.to, approve: options.values.approve })),
   },
   {
     name: "doctor",
