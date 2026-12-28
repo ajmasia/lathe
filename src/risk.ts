@@ -167,7 +167,7 @@ export function riskText(risk: Risk): string {
 }
 
 /** Whether each line is outside any fenced code block, the fences themselves left out. */
-function outsideFences(lines: string[]): boolean[] {
+export function outsideFences(lines: string[]): boolean[] {
   let fence: string | undefined;
 
   return lines.map((l) => {
