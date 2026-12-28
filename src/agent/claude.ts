@@ -7,6 +7,7 @@ import { stateHome } from "../paths.ts";
 import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, JudgeRun, Status } from "./adapter.ts";
 import type { ReadRequest } from "../guard.ts";
 import { installSkills, uninstallSkills } from "./claude-skills.ts";
+import { withWindow } from "./claude-compact.ts";
 
 type Json = Record<string, unknown>;
 
@@ -269,7 +270,7 @@ export const claude: AgentAdapter = {
     ];
   },
 
-  install(options?: { hookBin?: string }): InstallReport {
+  install(options?: { hookBin?: string; compactWindow?: number }): InstallReport {
     // Read first: a settings file lathe cannot read stops the install before anything changes.
     const { text, json } = readSettings();
     const skills = installSkills(configDir(), backup);
@@ -278,7 +279,8 @@ export const claude: AgentAdapter = {
     const entry: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command, timeout: 10, onFailure: "block" }] };
     // Every start (new, resumed, cleared, compacted): no matcher. It fails open, so no onFailure block.
     const start: HookEntry = { hooks: [{ type: "command", command: hookCommand(options?.hookBin, START), timeout: 10 }] };
-    const next = withoutOurs(json);
+    const window = withWindow(settingsFile(), withoutOurs(json), options?.compactWindow);
+    const next = window.settings;
 
     next.hooks = {
       ...((next.hooks as Json | undefined) ?? {}),
@@ -286,14 +288,18 @@ export const claude: AgentAdapter = {
       SessionStart: [...entriesOf(next, "SessionStart"), start],
     };
 
-    if (JSON.stringify(next) === JSON.stringify(json))
+    if (JSON.stringify(next) === JSON.stringify(json)) {
+      window.save();
+
       return { settings: settingsFile(), changed: skills.changed, skills: skills.files, ...saved };
+    }
 
     const backedUp = backup(text);
 
     if (text === undefined) setCreated([...created().filter((f) => f !== settingsFile()), settingsFile()]);
 
     writeSettings(next);
+    window.save();
 
     return { settings: settingsFile(), backup: backedUp, changed: true, skills: skills.files, ...saved };
   },
@@ -304,16 +310,23 @@ export const claude: AgentAdapter = {
     // Copies the user changed stay; they are named so the user can remove them.
     const kept = skills.files.length > 0 ? { skills: skills.files } : {};
 
-    if (!preToolEntries(json).some(isOurs) && !entriesOf(json, "SessionStart").some(isOurStart))
+    const window = withWindow(settingsFile(), withoutOurs(json), undefined);
+    const next = window.settings;
+
+    if (JSON.stringify(next) === JSON.stringify(json)) {
+      window.save();
+
       return { settings: settingsFile(), changed: skills.changed, ...kept };
+    }
 
     const saved = backup(text);
-    const next = withoutOurs(json);
 
     const ours = created().includes(settingsFile());
 
     if (Object.keys(next).length === 0 && ours) rmSync(settingsFile());
     else writeSettings(next);
+
+    window.save();
 
     if (ours) setCreated(created().filter((f) => f !== settingsFile()));
 

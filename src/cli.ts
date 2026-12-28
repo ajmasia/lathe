@@ -45,6 +45,7 @@ import { approvalsSetProblem } from "./approvals.ts";
 import { install, uninstall } from "./runtime.ts";
 import { update, version } from "./update.ts";
 import { runSessionStart } from "./session-start.ts";
+import { compactSetProblem } from "./compact.ts";
 
 interface Command {
   name: string;
@@ -130,7 +131,7 @@ const commands: Command[] = [
             `ask the orchestrating session: it runs lth config${flag} set ${key} from the main checkout`,
           );
 
-        const unusable = vaultSetProblem(user, key, value) ?? approvalsSetProblem(user, key, value);
+        const unusable = vaultSetProblem(user, key, value) ?? approvalsSetProblem(user, key, value) ?? compactSetProblem(user, key, value);
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 
