@@ -5,7 +5,7 @@ lathe needs git, Node 24 or later with npm, and Claude Code. It never uses sudo 
 ## Install a release
 
 ```sh
-git clone --branch v0.1.1 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
+git clone --branch v0.1.2 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 ```
 

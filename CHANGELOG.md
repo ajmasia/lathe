@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-28
+
+### Added
+
+- `commands.test_changed` takes `{base}`, filled in with the task's base (`npx jest --changedSince {base}`): `lth resume` gives the command as `testChanged` and the judge gets it the same way. The build skill runs it while working, and the whole suite before built, as now; without it, the whole suite. `lth setup detect` proposes it when the test script runs jest or vitest. A base that is not here, or whose name a shell could read as code, is never filled in, and `lth resume` says why (#223).
+- `language`, a repo setting (`lth config set language es`), is the language the skills write pull request descriptions, issue bodies, comments and closing summaries in, English when unset. `lth resume` and `lth issue` give it; titles (issue and pull request), code, commits, branches, changelog fragments, lathe's own files, the Risk section and the required headings stay in English (#225).
+- `lth env up|status|down|reset [<issue>]` runs a repo's app on this machine, in the task's checkout, from its settings:
+  `env.up`, `env.status`, `env.down`, `env.reset`, `env.url`, `env.test_data` and `env.timeout`. `up` starts its command
+  in the background and waits for `env.status`; an `up` that fails or runs out of time, and `lth work done`,
+  take down what is left up, with `env.down` when it is set. `{port}` is the port of the
+  task's worktree.
+- An `env.*` URL or command aimed at a host that is not local is refused, when it is set and when it runs.
+- `lth setup detect` and the setup skill propose the local environment's settings.
+
 ## [0.1.1] - 2026-12-28
 
 ### Added
