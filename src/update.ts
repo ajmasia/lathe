@@ -111,7 +111,7 @@ export interface UpdateOptions {
 }
 
 /** Runs `npm ci`, then the clone's own `lth install`, as the installer does: the new code installs itself. */
-function installClone(clone: string): { ok: boolean; detail: string } {
+export function installClone(clone: string): { ok: boolean; detail: string } {
   const env = { ...process.env, LTH_INSTALLER: "1" };
   const npm = spawnSync("npm", ["ci", "--no-audit", "--no-fund"], { cwd: clone, env, encoding: "utf8" });
 
@@ -147,7 +147,10 @@ export function update(options: UpdateOptions = {}): Record<string, unknown> {
     );
 
   if (git(clone, "status", "--porcelain").out !== "")
-    throw new LthError(`the clone ${clone} has local changes`, `commit or discard them in ${clone}, then run lth update again`);
+    throw new LthError(
+      `the clone ${clone} has local changes`,
+      `discard them in ${clone} (or keep them elsewhere), then run lth update again`,
+    );
 
   const head = git(clone, "rev-parse", "HEAD").out;
   const current = tagAt(clone, "HEAD");
@@ -201,10 +204,18 @@ export function update(options: UpdateOptions = {}): Record<string, unknown> {
   if (!target && git(clone, "merge-base", "--is-ancestor", targetCommit, head).ok)
     return { updated: false, version: fromName, detail: `already at ${fromName}, which has origin's main` };
 
-  // Down when the target is behind what runs, by history: main past the last release, moving to it, goes down.
-  const direction = git(clone, "merge-base", "--is-ancestor", targetCommit, head).ok ? "down" : "up";
+  // Between two releases, their numbers say up or down; from or to main, history does: main past the last release,
+  // moving to it, goes down.
+  const direction =
+    current && target
+      ? compare(target, current) < 0
+        ? "down"
+        : "up"
+      : git(clone, "merge-base", "--is-ancestor", targetCommit, head).ok
+        ? "down"
+        : "up";
   const [lowCommit, highCommit] = direction === "down" ? [targetCommit, head] : [head, targetCommit];
-  const lowRelease = releaseBelow(clone, lowCommit);
+  const lowRelease = tagAt(clone, lowCommit) ?? releaseBelow(clone, lowCommit);
   const highRelease = tagAt(clone, highCommit) ?? releaseBelow(clone, highCommit);
   const changelog = git(clone, "show", `${highCommit}:CHANGELOG.md`);
   const released = changelog.ok ? changesBetween(changelog.out, lowRelease, highRelease) : "";

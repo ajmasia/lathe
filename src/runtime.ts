@@ -88,6 +88,27 @@ export function localCommits(clone: string): string[] {
   return r.ok ? r.out.split("\n").filter(Boolean) : [];
 }
 
+/**
+ * Why removing `clone` would lose the user's work, or undefined when nothing would be lost: changes or untracked
+ * files, a stash, or commits on any branch or HEAD that no remote branch or tag holds. A check git cannot answer
+ * counts as work: the clone is kept.
+ */
+export function workIn(clone: string): string | undefined {
+  const status = git(clone, "status", "--porcelain");
+  const commits = git(clone, "rev-list", "HEAD", "--branches", "--not", "--remotes", "--tags");
+  const stash = git(clone, "rev-parse", "--verify", "--quiet", "refs/stash");
+
+  if (!status.ok || !commits.ok) return "git could not check it";
+
+  if (status.out !== "") return "it has changes";
+
+  if (commits.out !== "") return "it has commits origin does not have";
+
+  if (stash.ok) return "it has a stash";
+
+  return undefined;
+}
+
 /** What `lth install` recorded last: the copy that runs, the one before and the checkout it came from. */
 export const installedRecord = (): RuntimeRecord => readRecord();
 
@@ -406,7 +427,7 @@ export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: La
 
     // Only the clone the installer made, never a checkout of the user's, nor one with work of its own in it.
     const clone = record.installer === true && ownClone(record.from) ? sourceDir() : undefined;
-    const work = clone && (git(clone, "status", "--porcelain").out !== "" || localCommits(clone).length > 0);
+    const work = clone && workIn(clone);
 
     if (clone && !work) rmSync(clone, { recursive: true, force: true });
 
@@ -415,7 +436,7 @@ export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: La
       changed: report.changed || launcher.changed || (clone !== undefined && !work),
       launcher,
       ...(clone && !work ? { source: clone } : {}),
-      ...(clone && work ? { warning: `the clone ${clone} has changes or commits origin does not have: it is kept` } : {}),
+      ...(clone && work ? { warning: `the clone ${clone} is kept: ${work}` } : {}),
     };
   });
 }

@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
 import { LthError } from "../src/output.ts";
 import { runtimesDir, sourceDir } from "../src/paths.ts";
 import { installedRecord, latheRoot, recordRuntime, uninstall } from "../src/runtime.ts";
-import { changesBetween, releases, update, version } from "../src/update.ts";
+import { changesBetween, installClone, releases, update, version } from "../src/update.ts";
 import { useHome } from "./harness.ts";
 import { git, tempDir } from "./helpers.ts";
 
@@ -380,4 +380,108 @@ test("version gives the release of the commit that runs, not of where the clone 
   );
 
   assert.equal((version(copy) as { release: string }).release, "v0.1.0");
+});
+
+test("uninstall keeps the clone with work on another branch, in a stash, or when git cannot check it", (t) => {
+  const { clone, env } = installed(t, ["v0.1.0"], "v0.1.0");
+
+  git(clone, env, "checkout", "-q", "-b", "mine");
+  git(clone, env, "commit", "-q", "--allow-empty", "-m", "mine");
+  git(clone, env, "checkout", "-q", "--detach", "v0.1.0");
+  assert.match(uninstall(claude).warning ?? "", /commits origin does not have/);
+  assert.ok(existsSync(clone));
+
+  const stashed = installed(t, ["v0.1.0"], "v0.1.0");
+
+  writeFileSync(join(stashed.clone, "CHANGELOG.md"), "mine");
+  git(stashed.clone, env, "stash", "-q");
+  assert.match(uninstall(claude).warning ?? "", /stash/);
+
+  const broken = installed(t, ["v0.1.0"], "v0.1.0");
+
+  writeFileSync(join(broken.clone, ".git", "HEAD"), "garbage");
+  assert.match(uninstall(claude).warning ?? "", /could not check/);
+  assert.ok(existsSync(broken.clone));
+});
+
+test("between two releases the numbers say up or down, also off the main line", (t) => {
+  const { clone, installs, work, env } = installed(t, ["v0.1.0", "v0.2.0"], "v0.2.0");
+
+  git(work, env, "checkout", "-q", "-b", "fix", "v0.1.0");
+  git(work, env, "commit", "-q", "--allow-empty", "-m", "fix");
+  git(work, env, "tag", "v0.1.1");
+  git(work, env, "push", "-q", "origin", "--tags");
+  void clone;
+
+  const data = refusal(() => update({ installs, to: "v0.1.1" })).data as { direction: string; changes: string };
+
+  assert.equal(data.direction, "down");
+  assert.deepEqual(data.changes.match(/in [\d.]+/g), ["in 0.2.0"]);
+});
+
+test("installClone runs npm ci, then the clone's own lth install as the installer, and says which failed", (t) => {
+  const { env } = useHome(t);
+  const clone = tempDir(t);
+  const tools = tempDir(t);
+  const log = join(tools, "log");
+
+  mkdirSync(join(clone, "bin"), { recursive: true });
+  writeFileSync(
+    join(clone, "bin", "lth.js"),
+    `require("node:fs").appendFileSync(${JSON.stringify(log)}, "lth " + process.argv[2] + " " + process.env.LTH_INSTALLER + "\\n"); console.log("{}");`,
+  );
+  writeFileSync(join(tools, "npm"), `#!/bin/sh\necho "npm $1" >> ${JSON.stringify(log)}\n[ -z "$FAIL_NPM" ]\n`);
+  chmodSync(join(tools, "npm"), 0o755);
+  process.env.PATH = [tools, env.PATH].join(delimiter);
+
+  assert.equal(installClone(clone).ok, true);
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["npm ci", "lth install 1"]);
+
+  process.env.FAIL_NPM = "1";
+
+  const failed = installClone(clone);
+
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /npm ci failed/);
+});
+
+test("the installer refuses an old Node or no npm, and says when lth is not ready to run", (t) => {
+  const { env } = useHome(t);
+  const clone = tempDir(t);
+  const tools = tempDir(t);
+
+  mkdirSync(join(clone, "bin"), { recursive: true });
+  mkdirSync(join(clone, "scripts"), { recursive: true });
+  writeFileSync(join(clone, "scripts", "install.sh"), readFileSync(join(latheRoot, "scripts", "install.sh")));
+  writeFileSync(
+    join(clone, "bin", "lth.js"),
+    `console.log(JSON.stringify({ ok: true, code: 0, data: { launcher: { ok: false, detail: "add ~/.local/bin to PATH" } } }));`,
+  );
+
+  const tool = (name: string, body: string) => {
+    writeFileSync(join(tools, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(tools, name), 0o755);
+  };
+
+  const run = () =>
+    spawnSync("/bin/sh", [join(clone, "scripts", "install.sh")], {
+      env: { ...env, PATH: [tools, "/usr/bin", "/bin"].join(delimiter) },
+      encoding: "utf8",
+    });
+
+  tool("git", "exit 0");
+  tool("node", 'case "$1" in -p) echo 22;; --version) echo v22.0.0;; esac');
+  tool("npm", "exit 0");
+  assert.match(run().stderr, /Node 24 or later is required \(found v22/);
+
+  rmSync(join(tools, "npm"));
+  tool("node", `case "$1" in -p) echo 24;; *) exec ${JSON.stringify(process.execPath)} "$@";; esac`);
+  assert.match(run().stderr, /npm is required/);
+
+  tool("npm", "exit 0");
+
+  const r = run();
+
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /installed, but lth is not ready to run: add ~\/\.local\/bin to PATH/);
 });

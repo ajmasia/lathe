@@ -44,7 +44,13 @@ main() {
   out=$(cd "$clone" && LTH_INSTALLER=1 node bin/lth.js install) || fail "lth install failed: $out"
   printf '%s\n' "$out"
 
-  say "done: run lth version"
+  # lth install succeeds with lth not runnable yet (its folder off the PATH, another lth first): say what to do.
+  ready=$(printf '%s' "$out" | node -e 'const l = JSON.parse(require("fs").readFileSync(0, "utf8")).data?.launcher; process.stdout.write(l && !l.ok ? l.detail : "")' 2>/dev/null || true)
+  if [ -n "$ready" ]; then
+    say "installed, but lth is not ready to run: $ready"
+  else
+    say "done: run lth version"
+  fi
 }
 
 main "$@"
