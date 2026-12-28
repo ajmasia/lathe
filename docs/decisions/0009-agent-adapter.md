@@ -1,6 +1,6 @@
 # 0009. A thin agent adapter from day one
 
-- Status: accepted · 2026-12-14
+- Status: accepted · 2026-12-14 · amended by ADR 0030
 
 ## Context
 lathe starts with Claude Code but aims to run with other agents. In ai-rig about a quarter of the

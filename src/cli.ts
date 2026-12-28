@@ -626,14 +626,14 @@ const commands: Command[] = [
     name: "install",
     usage: "lth install [--agent <name>]",
     summary:
-      "install lathe's agent integration at user level (the read hook with its git guard, run from a stable copy of this checkout's last commit, and the skills), backing up the agent's settings first",
+      "install lathe's agent integration at user level (the read hook with its git guard, run from a stable copy of this checkout's last commit, and the skills), backing up the agent's settings first, and put lth in ~/.local/bin, running that copy",
     values: ["agent"],
     run: (_args, options) => done(install(adapterFor(options.values.agent))),
   },
   {
     name: "uninstall",
     usage: "lth uninstall [--agent <name>]",
-    summary: "remove lathe's agent integration, leaving the agent's settings as they were",
+    summary: "remove lathe's agent integration, leaving the agent's settings as they were, and the lth that install put in ~/.local/bin",
     values: ["agent"],
     run: (_args, options) => done(uninstall(adapterFor(options.values.agent))),
   },

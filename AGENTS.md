@@ -71,3 +71,4 @@ committed.
 - Lint and format check: `npm run lint`; fix both: `npm run format` (ADR 0015). Code goes in logical blocks
   separated by blank lines; the lint enforces it.
 - CLI: `node bin/lth.js <command>` (`lth help` lists them); `bin/lth.js` checks the Node version, then loads `src/cli.ts`.
+  The `lth` that `node bin/lth.js install` puts in `~/.local/bin` runs the installed copy, not this checkout (ADR 0030).

@@ -4,6 +4,7 @@ import { approvals, describeApprovals } from "./approvals.ts";
 import { readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
+import { launcherNote } from "./launcher.ts";
 import { LthError } from "./output.ts";
 import { configHome, repoConfigFile } from "./paths.ts";
 import { sensitiveOf } from "./risk.ts";
@@ -53,11 +54,11 @@ function hookChecks(cwd: string, configured: boolean): Check[] {
   ];
 }
 
-/** What doctor tells without failing on it: whether a network sandbox contains the agent, the commit the hook runs, and how task sessions run. */
+/** What doctor tells without failing on it: whether a network sandbox contains the agent, the commit the hook runs, which lth is on PATH, and how task sessions run. */
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
-  return [{ name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail }, riskNote(cwd), runtimeNote(), sessionNote()];
+  return [{ name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail }, riskNote(cwd), runtimeNote(), launcherNote(), sessionNote()];
 }
 
 /** Whether the repo names its sensitive paths, `risk.tier2`: without them no change is tier 2, and none gets the security lens. */

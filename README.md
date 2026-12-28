@@ -8,6 +8,10 @@ Code; v0.1 is still open ([#1](https://github.com/ajmasia/lathe/issues/1)).
 rounds and their time, CI waits, fix loops, what became of each review finding) or their totals over the closed
 tasks, with the share of findings that were false; tokens and cost are not measured yet.
 
+To install it, from a checkout with Node 24 or later: `npm ci`, then `node bin/lth.js install`. It adds the read hook
+and the skills to Claude Code and puts `lth` in `~/.local/bin`; run it again after a `git pull` to update them.
+`lth doctor` says what is missing, and `lth uninstall` takes it all away.
+
 What it aims for:
 
 - **Nothing in the repo by default.** Config, state and work files live under your own directories,
