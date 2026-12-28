@@ -7,7 +7,8 @@ under your config directory (`$XDG_CONFIG_HOME`, else `~/.config`):
   it finds the same settings. `lth repo` says which id and file a repo has.
 - **Yours**: `lth/config.yaml`, this machine's settings apart from any repo.
 
-Read and write them with `lth config get <key>` and `lth config set <key> <value>`; add `--user` for your own file.
+Read and write them with `lth config get <key>` and `lth config set <key> <value>`; for your own file, put `--user`
+right after `config`: `lth config --user set <key> <value>`.
 A key with a dot is nested (`commands.test`). A task's own session may not set config: set it from the main
 checkout. Where a key is read from both files, the repo's wins.
 
@@ -20,11 +21,12 @@ checkout. Where a key is read from both files, the repo's wins.
 | `git.branch` | The branch name pattern, from `{type}`, `{ticket}` and `{slug}` |
 | `git.pr_title` | The pull request title pattern, from `{summary}` and `{ticket}`; Conventional Commits when unset |
 | `git.subject_max`, `git.body_max_lines` | A commit message's limits: 72 characters and 10 lines by default |
-| `commands.test`, `commands.typecheck`, `commands.lint`, `commands.format` | The repo's commands; `lth test` runs `commands.test` |
+| `commands.test` | The repo's test command, which `lth test` runs |
 | `commands.test_changed` | A command for the tests a change touches, which the judge may run as well |
 | `test.timeout` | How long `lth test` lets the suite run, in seconds |
+| `<what>.model`, `<what>.timeout` | The model and the limit in seconds (600 by default) of the judge, the review lenses and the verifier of a blocker: `judge`, `review` and `verify` in place of `<what>` |
 | `worktree.setup`, `worktree.setup_timeout` | The command that prepares a task's new worktree (`npm ci`, say), and its limit in seconds, 600 by default |
-| `worktree.port_base` | The first port to give each task's worktree, for a dev server |
+| `worktree.port_base` | Where the ports for tasks' worktrees start: each new worktree gets the next free port after it, for a dev server |
 | `tasks.max` | How many tasks may have a worktree at once, three by default |
 | `risk.tier2` | The sensitive paths, as globs: a change to one gets the security lens too |
 | `forge.required_checks` | The checks the base requires, when the forge does not say |
@@ -41,7 +43,7 @@ checkout. Where a key is read from both files, the repo's wins.
 |---|---|
 | `vault` | The knowledge vault's folder, an absolute path |
 | `session.launcher` | How `lth work open` starts a task's session: `tmux`, `background`, `print` or `subagent` |
-| `session.permissions` | The permission mode a task's background session runs with |
+| `session.permissions` | The permission mode a task's session runs with, in a tmux window or in the background |
 | `notify.command` | The command that notifies you when a task waits for you; `none` for no notification, the system's own when unset |
 | `compact.window` | The context size, in tokens, at which the agent compacts; at least 100000. `lth install` writes it to the agent's settings |
 
