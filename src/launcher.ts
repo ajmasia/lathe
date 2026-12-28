@@ -1,6 +1,6 @@
 /**
- * The `lth` the user and their agents run (ADR 0029): a small script in `~/.local/bin` that runs the stable copy
- * `lth install` made. Only a file with exactly the text lathe writes is lathe's; any other is left and reported.
+ * The `lth` the user and their agents run (ADR 0030): a small script in `~/.local/bin` that runs the stable copy
+ * `lth install` made. Only a file with the text lathe writes, running a copy in lathe's own runtime folder, is lathe's; any other is left and reported.
  */
 import {
   accessSync,
@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
-import { binHome } from "./paths.ts";
+import { binHome, runtimesDir } from "./paths.ts";
 import { quoted } from "./publish.ts";
 
 /** What became of the launcher, and whether `lth` now runs it. */
@@ -38,7 +38,14 @@ const EXEC = new RegExp(`^exec ${WORD} ${WORD} "\\$@"\\n$`);
 
 const unquoted = (word: string) => word.replaceAll("'\\''", "'");
 
-/** The Node and the entry point the launcher at `file` runs; undefined when it is not lathe's: a link, or any other text. */
+/** Whether `bin` is the entry point of a copy in lathe's runtime folder: a launcher that runs anything else was edited. */
+function isCopy(bin: string): boolean {
+  const commit = basename(dirname(dirname(bin)));
+
+  return /^[0-9a-f]{40,64}$/.test(commit) && bin === join(runtimesDir(), commit, "bin", "lth.js");
+}
+
+/** The Node and the copy the launcher at `file` runs; undefined when it is not lathe's: a link, any other text, or another lathe. */
 function launcherAt(file: string): { node: string; bin: string } | undefined {
   try {
     if (!lstatSync(file).isFile()) return undefined;
@@ -46,7 +53,11 @@ function launcherAt(file: string): { node: string; bin: string } | undefined {
     const text = readFileSync(file, "utf8");
     const parts = text.startsWith(HEADER) ? EXEC.exec(text.slice(HEADER.length)) : null;
 
-    return parts ? { node: unquoted(parts[1]!), bin: unquoted(parts[2]!) } : undefined;
+    if (!parts) return undefined;
+
+    const bin = unquoted(parts[2]!);
+
+    return isCopy(bin) ? { node: unquoted(parts[1]!), bin } : undefined;
   } catch {
     return undefined;
   }
@@ -56,6 +67,16 @@ function launcherAt(file: string): { node: string; bin: string } | undefined {
 const taken = (file: string) => lstatSync(file, { throwIfNoEntry: false }) !== undefined;
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function executable(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** The first `lth` the shell would run, as PATH names it. */
 function onPath(): string | undefined {
@@ -103,6 +124,8 @@ function status(): { ok: boolean; detail: string } {
   if (!existsSync(ours.node) || !existsSync(ours.bin))
     return { ok: false, detail: `${file} runs a Node or a copy of lathe that is gone: run lth install again from a lathe checkout` };
 
+  if (!executable(file)) return { ok: false, detail: `${file} is not executable: run lth install again to repair it` };
+
   if (!found) {
     const add = `export PATH=${quoted(dirname(file))}:"$PATH"`;
 
@@ -135,7 +158,7 @@ export function installLauncher(bin: string): LauncherReport {
       // Exclusive: an lth put there meanwhile is not written over, nor is a link followed.
       writeFileSync(file, text, { mode: 0o755, flag: "wx" });
       changed = true;
-    } else if (launcherAt(file) && readFileSync(file, "utf8") !== text) {
+    } else if (launcherAt(file) && (readFileSync(file, "utf8") !== text || !executable(file))) {
       const tmp = `${file}.${process.pid}.tmp`;
 
       writeFileSync(tmp, text, { mode: 0o755, flag: "wx" });

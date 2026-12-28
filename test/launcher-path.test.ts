@@ -123,6 +123,49 @@ test("a launcher the user edited or replaced with a link is theirs: kept by inst
   assert.equal(readFileSync(target, "utf8"), ours);
 });
 
+test("a launcher edited to run another lathe is the user's: kept and reported by install, uninstall and doctor", (t) => {
+  const { file, run } = setup(t);
+  const { hook } = run(() => install(claude));
+  const ours = readFileSync(file, "utf8");
+  const runtimes = join(hook.runs, "..", "..", "..");
+
+  // A checkout, and paths that only look like a copy in lathe's runtime folder.
+  for (const bin of [
+    "/home/me/lathe/bin/lth.js",
+    join(runtimes, "mine", "bin", "lth.js"),
+    `${runtimes}/${hook.commit}/../mine/bin/lth.js`,
+    join(runtimes, hook.commit, "bin", "other.js"),
+  ]) {
+    const edited = ours.replace(hook.runs, bin);
+
+    assert.notEqual(edited, ours);
+    writeFileSync(file, edited);
+
+    assert.equal(run(() => install(claude)).launcher.ok, false, bin);
+    assert.equal(run(() => launcherNote()).ok, false, bin);
+    assert.equal(run(() => uninstall(claude)).launcher.ok, false, bin);
+    assert.equal(readFileSync(file, "utf8"), edited);
+  }
+});
+
+test("a launcher that lost its execute bit is reported as such, and install repairs it", (t) => {
+  const { file, run } = setup(t);
+
+  run(() => install(claude));
+  chmodSync(file, 0o644);
+
+  const note = run(() => launcherNote());
+
+  assert.equal(note.ok, false);
+  assert.match(note.detail, /not executable.*lth install/);
+
+  const { launcher } = run(() => install(claude));
+
+  assert.equal(launcher.changed, true);
+  assert.equal(launcher.ok, true, launcher.detail);
+  assert.equal(statSync(file).mode & 0o111, 0o111);
+});
+
 test("a launcher of an earlier install is updated to the new copy", (t) => {
   const { file, run } = setup(t);
   const { hook } = run(() => install(claude));

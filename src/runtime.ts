@@ -1,5 +1,5 @@
 /**
- * The stable copy of lathe the read hook and the installed `lth` run (#111, ADR 0029): `lth install` copies the checkout's committed HEAD outside any
+ * The stable copy of lathe the read hook and the installed `lth` run (#111, ADR 0030): `lth install` copies the checkout's committed HEAD outside any
  * repo, so a change in the checkout reaches the hook only when it is installed again. A checkout whose code does not
  * load then no longer blocks every agent session; the hook still fails closed on its own copy (ADR 0003).
  */
@@ -10,7 +10,7 @@ import type { AgentAdapter, InstallReport } from "./agent/adapter.ts";
 import { git } from "./git.ts";
 import { installLauncher, uninstallLauncher, type LauncherReport } from "./launcher.ts";
 import { LthError } from "./output.ts";
-import { dataHome } from "./paths.ts";
+import { runtimesDir } from "./paths.ts";
 import { quoted } from "./publish.ts";
 
 /** The lathe checkout this code runs from. */
@@ -33,7 +33,6 @@ export interface Runtime {
   previous?: string;
 }
 
-const runtimesDir = () => join(dataHome(), "lth", "runtime");
 const recordFile = () => join(runtimesDir(), "installed.json");
 
 interface RuntimeRecord {

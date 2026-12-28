@@ -34,6 +34,11 @@ export function dataHome(env: NodeJS.ProcessEnv = process.env): string {
   return xdg(env.XDG_DATA_HOME) ?? join(home(env), ".local", "share");
 }
 
+/** Where lathe's stable copies live, each in a folder named by its commit. */
+export function runtimesDir(env?: NodeJS.ProcessEnv): string {
+  return join(dataHome(env), "lth", "runtime");
+}
+
 /** Where the user's own commands go, on PATH in most distributions; the XDG spec gives it no variable. */
 export function binHome(env: NodeJS.ProcessEnv = process.env): string {
   return join(home(env), ".local", "bin");
