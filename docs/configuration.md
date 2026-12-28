@@ -31,6 +31,7 @@ checkout. Where a key is read from both files, the repo's wins.
 | `risk.tier2` | The sensitive paths, as globs: a change to one gets the security lens too |
 | `forge.required_checks` | The checks the base requires, when the forge does not say |
 | `approvals` | `all` (the default): you approve every publication; `policy`: lathe posts a merged pull request's closing summary and installs after a merge itself, then reports them ([ADR 0023](decisions/0023-an-approval-policy.md)) |
+| `language` | The language the skills write pull request descriptions, issue bodies, comments and closing summaries in, as a code (`es`, `pt-BR`); English when unset. Titles (issue and pull request), code, commits, lathe's own files, the Risk section and the required headings stay in English ([ADR 0033](decisions/0033-published-text-in-the-repos-language.md)) |
 | `pr.draft` | Whether the deliver skill proposes a draft pull request; false by default |
 | `pr.reviewers` | Reviewers to propose in a pull request's preview, beside CODEOWNERS and recent reviewers |
 | `compact.mid_task`, `compact.hold_max` | What happens to an automatic compaction while a task builds: `ask`, `defer` or `auto`, up to a ceiling in tokens |

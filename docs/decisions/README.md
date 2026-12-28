@@ -18,7 +18,7 @@ consequences.
 | [0008](0008-typescript-on-node.md) | TypeScript on Node, without a build step |
 | [0009](0009-agent-adapter.md) | A thin agent adapter from day one (which `lth` runs amended by 0030) |
 | [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory (first milestone superseded by 0016) |
-| [0011](0011-repository-conventions.md) | Repository conventions: git and language (changelog amended by 0022) |
+| [0011](0011-repository-conventions.md) | Repository conventions: git and language (changelog amended by 0022; the language of published text by 0033) |
 | [0012](0012-judge.md) | A judge decides whether each criterion is met (amended by 0021 and 0025) |
 | [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010; rounds amended by 0025) |
 | [0014](0014-yaml-dependency.md) | `yaml` is the one runtime dependency |
@@ -40,3 +40,4 @@ consequences.
 | [0030](0030-the-lth-on-the-path-runs-the-stable-copy.md) | The `lth` on the PATH runs the stable copy (amends 0009) |
 | [0031](0031-installing-and-updating-lathe.md) | Installing and updating lathe: a clone, its releases and a previewed update |
 | [0032](0032-lathe-sets-the-compaction.md) | lathe sets the agent's compaction window, and may hold a compaction mid-task (amends 0009) |
+| [0033](0033-published-text-in-the-repos-language.md) | Published text is written in the repo's language (amends 0011) |
