@@ -16,7 +16,7 @@ the pull request's preview without waiting for the user's word; the pull request
 
 `lth work push <id>`. The scanner checks what would leave first.
 
-- A finding stops it: take the text out of the commit that added it (amend it, or rewrite the unpushed
+- A finding stops it (in a delivery prepared without the user's word, bring it to them first): take the text out of the commit that added it (amend it, or rewrite the unpushed
   commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD
   changed: run the tier's lenses (`lth review <id>` names them), then the judge, first; in a task's
   worktree its session does, ending with its report again. Never add to the scanner's allow list yourself.
@@ -30,7 +30,7 @@ the pull request's preview without waiting for the user's word; the pull request
    the Risk section itself; any of yours stays above it. The title is
    `<type>(<scope>): <summary>`, at most 100 characters.
 2. `lth pr create <id> --title '<title>' --body-file <file>`: the title in single quotes, a `'` in it as `'\''`, never in double quotes.
-   - The judge or the review refuse it: do what the hint says, back in the build skill. The judge runs once:
+   - The judge or the review refuse it: do what the hint says, back in the build skill (a prepared delivery brings it to the user first). The judge runs once:
      after a clean rebase or a commit touching only tests, `lth test <id>` green on it keeps its verdict.
    - Exit 3 with a `hash`: this is the preview. Show the user the exact title and description, the
      second review when it ran, the criteria the judge could not verify, the review's decisions

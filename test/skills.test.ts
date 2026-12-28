@@ -668,6 +668,11 @@ test("a prepared delivery brings a scanner finding or a refused gate to the user
 
   assert.match(built, /scanner finding at push, or a gate that refuses the preview, goes to the user too/);
 
+  const deliver = all[1]!.replace(/\s+/g, " ");
+
+  assert.match(deliver, /A finding stops it \(in a delivery prepared without the user's word, bring it to them first\)/);
+  assert.match(deliver, /refuse it: [^.]*back in the build skill \(a prepared delivery brings it to the user first\)/);
+
   for (const text of all) assert.doesNotMatch(text, /--title "/);
 
   assert.match(all[1]!, /--title '<title>'[^\n]*single quotes, a `'` in it as `'\\''`/);
