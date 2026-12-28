@@ -1,13 +1,40 @@
 /** `lth pr ready`: the task's draft made ready for review, with the reviewers the user approves (#226). */
-import type { Forge } from "./contract.ts";
+import { existsSync } from "node:fs";
+import type { Forge, Tracker } from "./contract.ts";
 import { prRisk } from "./deliver-pr.ts";
 import { currentTask } from "./deliver-push.ts";
 import { askedReviewers, proposeReviewers, requestApproved, reviewerFlags } from "./deliver-reviewers.ts";
 import { baseCommit } from "./deliver-template.ts";
+import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
+import { specHash, verdictGate } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, quoted } from "./publish.ts";
-import { appendEvent } from "./task.ts";
+import { reviewGate } from "./review-gate.ts";
+import { LENSES } from "./review.ts";
+import { appendEvent, type TaskState } from "./task.ts";
+
+/**
+ * Why the commit the pull request carries may not go to reviewers, or undefined: the lenses of its tier and the judge
+ * must have passed on it, as when it opened. The task's state cannot say so: a commit pushed around lth leaves it in review.
+ */
+function headProblem(
+  tracker: Tracker,
+  cwd: string,
+  dir: string,
+  task: TaskState,
+  head: string,
+  { files, lenses }: Pick<ReturnType<typeof prRisk>, "files" | "lenses">,
+): string | undefined {
+  const spec = specHash(tracker, task.issue);
+  const reviewed = reviewGate(dir, task.issue, head, spec, files ? lenses : LENSES);
+
+  if (reviewed.problem) return reviewed.problem;
+
+  const checkout = task.worktree && existsSync(task.worktree) ? task.worktree : cwd;
+
+  return verdictGate(dir, task.issue, head, spec, { checkout, base: task.base }).problem;
+}
 
 /**
  * `lth pr ready [<issue>] [--reviewer <login>]... [--approve <hash>]`: without `approve`, what would change (the
@@ -15,7 +42,12 @@ import { appendEvent } from "./task.ts";
  * changed. With the approved hash, the draft is made ready, then its reviewers are asked. On a pull request that is
  * no draft it only asks the reviewers given, as when the forge refused one the first time.
  */
-export function readyPr(forge: Forge, opts: { issue?: string; reviewers?: string[]; approve?: string }, cwd: string): Result {
+export function readyPr(
+  forge: Forge,
+  tracker: Tracker,
+  opts: { issue?: string; reviewers?: string[]; approve?: string },
+  cwd: string,
+): Result {
   const { dir, task } = currentTask(cwd, opts.issue);
   const pr = forge.pullRequest(task.branch);
 
@@ -43,13 +75,23 @@ export function readyPr(forge: Forge, opts: { issue?: string; reviewers?: string
       "to ask someone to review it, add --reviewer <login>",
     );
 
+  // A commit that is not even here was never reviewed here, and its files could not be read.
+  const change = git(cwd, "cat-file", "-e", `${pr.headSha}^{commit}`).ok ? prRisk(forge, cwd, task, pr.base, pr.headSha) : undefined;
+  const problem = change ? headProblem(tracker, cwd, dir, task, pr.headSha, change) : "that commit is not in this checkout";
+
+  if (!change || problem)
+    return act(
+      `the pull request #${pr.number} carries ${pr.headSha.slice(0, 7)}, which cannot go to reviewers yet: ${problem}`,
+      `fetch the branch and look at what it carries with the user; the lenses of its tier and then the judge run on that commit, then lth pr create ${quoted(task.issue)}`,
+    );
+
   const repo = repoIdentity(cwd).id;
   const at = { number: pr.number, url: pr.url };
   const hash = hashOf(forge.name, repo, `ready #${pr.number} ${task.branch}`, JSON.stringify({ head: pr.headSha, draft, reviewers }));
   const again = `lth pr ready ${quoted(task.issue)}${reviewerFlags(reviewers)}`;
 
   if (opts.approve === undefined) {
-    const files = prRisk(forge, cwd, task, pr.base, pr.headSha).risk.areas.flatMap((a) => a.files);
+    const files = change.risk.areas.flatMap((a) => a.files);
 
     return act(
       `preview: show the user that ${draft ? "this draft would be ready for review" : "this pull request stays as it is"}, who would be asked to review it (reviewers), and who else could be, each with where they come from (proposedReviewers); do it only after their OK`,

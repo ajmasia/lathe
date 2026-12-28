@@ -548,7 +548,7 @@ const commands: Command[] = [
       if (action === "ready") {
         refuseInTaskSession(cwd, "lth pr ready");
 
-        return readyPr(forgeFor(cwd), { issue, reviewers, approve: options.values.approve }, cwd);
+        return readyPr(forgeFor(cwd), trackerFor(cwd), { issue, reviewers, approve: options.values.approve }, cwd);
       }
 
       if (action === "create") {

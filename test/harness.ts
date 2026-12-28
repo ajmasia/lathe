@@ -540,7 +540,7 @@ export function cycle(t: T, issues?: RawIssue[]) {
   };
 
   /** `lth pr ready` on task 6: the preview, or with `approve` the change. */
-  const markReady = (opts: { reviewers?: string[]; approve?: string } = {}) => call(() => readyPr(mem.hub, opts, repo));
+  const markReady = (opts: { reviewers?: string[]; approve?: string } = {}) => call(() => readyPr(mem.hub, mem.hub, opts, repo));
 
   const checks = (opts: { issue?: string; wait?: boolean; timeout?: number; missingAfter?: number; rerun?: boolean } = {}) =>
     call(() =>

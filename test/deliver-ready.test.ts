@@ -72,3 +72,31 @@ test("a commit pushed after the preview, or a task back in building, makes nothi
   c.merge();
   assert.equal(c.markReady().code, 3);
 });
+
+test("a draft carrying a commit the review and the judge did not pass on is not even previewed", (t) => {
+  const c = inReview(t);
+
+  c.mem.pulls[0]!.draft = true;
+  assert.ok(c.markReady().data.hash);
+
+  // Pushed around lth: the task stays in review.
+  c.commit("b.txt", "b\n");
+  c.push();
+
+  const unseen = c.markReady({ reviewers: ["ana"] });
+
+  assert.equal(unseen.code, 3);
+  assert.equal(unseen.data?.hash, undefined);
+
+  // Reviewed but not judged is not enough either.
+  c.move("6", "building", "built");
+  c.review("code");
+  c.review("security");
+  c.move("6", "delivering", "in_review");
+  assert.equal(c.state().state, "in_review");
+  assert.equal(c.markReady().data?.hash, undefined);
+  c.move("6", "building", "built");
+  c.judge();
+  c.move("6", "delivering", "in_review");
+  assert.ok(c.markReady().data?.hash);
+});
