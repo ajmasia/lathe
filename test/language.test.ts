@@ -71,7 +71,7 @@ test("the skills that publish write it in the repo's language, English without o
   );
 
   // What never follows it: a pull request's title may become a commit's subject, an issue's its branch's name.
-  for (const name of ["split", "build", "deliver"])
+  for (const name of ["grill", "split", "build", "deliver"])
     assert.match(skill(name), /[Tt]itles \(issue and pull request\)[^.]*stay in English/, name);
 
   for (const name of ["build", "deliver"])
