@@ -48,6 +48,39 @@ function worktreeSetup(root: string): Proposal {
   return { key, value: modern ? "yarn install --immutable" : commands[0]!, from };
 }
 
+/** The options that run only the tests a change touches, by test runner. Vitest watches in a terminal without `--run`. */
+const CHANGED: Record<string, string> = {
+  jest: "--changedSince {base}",
+  vitest: "--run --changed {base}",
+};
+
+/** The jest or vitest a test script runs, by name or by its file in node_modules, past what only starts it. */
+function runnerOf(words: string[]): string | undefined {
+  const program = words.find((w) => !/^(npx|node|cross-env|-.*|\w+=.*)$/.test(w)) ?? "";
+
+  return /^(?:\S*node_modules\/\S*\/)?(jest|vitest)$/.exec(program.replace(/\.m?js$/, ""))?.[1];
+}
+
+/** `commands.test_changed`: the test script with its runner's own option added, when that option reaches the runner. */
+function testChanged(script: unknown): Proposal {
+  const key = "commands.test_changed";
+
+  if (typeof script !== "string") return { key, value: null, from: "no package.json script test" };
+
+  const words = script.trim().split(/\s+/);
+  const runner = runnerOf(words);
+
+  if (!runner) return { key, value: null, from: "the test script does not run jest or vitest itself" };
+
+  if (/[;&|<>]/.test(script))
+    return { key, value: null, from: `the test script runs more than ${runner}: an option added may not reach it` };
+
+  if (words.some((w) => /^(-w|watch|dev|--watch(All)?(=true)?)$/.test(w)))
+    return { key, value: null, from: `the test script leaves ${runner} watching` };
+
+  return { key, value: `npm test -- ${CHANGED[runner]}`, from: `package.json script test, which runs ${runner}` };
+}
+
 /** The package's scripts, or why there are none to read. */
 function scripts(root: string): { found: Record<string, unknown> } | { missing: string } {
   const file = join(root, "package.json");
@@ -105,6 +138,7 @@ export function detect(cwd: string): { repo: string; proposals: Proposal[] } {
     );
   }
 
+  proposals.push("found" in read ? testChanged(read.found.test) : { key: "commands.test_changed", value: null, from: read.missing });
   proposals.push(worktreeSetup(identity.root));
 
   return { repo: identity.id, proposals };

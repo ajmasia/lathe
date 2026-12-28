@@ -35,6 +35,54 @@ test("lth setup detect proposes worktree.setup from the tracked lockfile of the 
   assert.equal(propose(["package.json"]), null);
 });
 
+test("lth setup detect proposes commands.test_changed for a jest or vitest test script, and none for any other", (t) => {
+  const repo = makeRepo(tempDir(t), isolatedEnv(tempDir(t)));
+
+  const propose = (script?: string) => {
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: script === undefined ? {} : { test: script } }));
+
+    const { value, from } = detect(repo).proposals.find(({ key }) => key === "commands.test_changed")!;
+
+    assert.notEqual(from, "", "it says where it came from, or why there is none");
+
+    return value;
+  };
+
+  // Through the script, so its own options (a config, a folder) stay.
+  const jest = "npm test -- --changedSince {base}";
+  const vitest = "npm test -- --run --changed {base}";
+
+  for (const script of [
+    "jest",
+    "jest --config jest.ci.js",
+    "NODE_ENV=test npx jest src",
+    "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+  ])
+    assert.equal(propose(script), jest, script);
+
+  for (const script of ["vitest", "vitest run --coverage", "cross-env CI=1 vitest run"]) assert.equal(propose(script), vitest, script);
+
+  for (const script of ["node --test", "mocha test/jest", "node --test test/vitest", "react-scripts test", "tsx test/jest.js"])
+    assert.equal(propose(script), null, script);
+
+  // Options added to the script would reach another command, or a run that never ends.
+  for (const script of ["jest && eslint .", "jest; echo done", "vitest run | tee out", "jest --watch", "vitest watch"])
+    assert.equal(propose(script), null, script);
+
+  assert.equal(propose(), null, "no test script");
+});
+
+test("the setup skill names commands.test_changed, and the build skill runs it while working and the whole suite before built", () => {
+  const text = (name: string) => readFileSync(join(skills, name, "SKILL.md"), "utf8").replace(/\s+/g, " ");
+  const build = text("build");
+  const working = build.slice(build.indexOf("## 2."), build.indexOf("## 3."));
+
+  assert.match(text("setup"), /`commands\.test_changed`[^.]*jest or vitest/);
+  assert.match(working, /`testChanged`/);
+  assert.match(working, /without one, the whole suite/i);
+  assert.ok(working.indexOf("`testChanged`") < working.indexOf("run the whole suite with `lth test <id>`"));
+});
+
 test("the setup skill proposes worktree.setup, and orchestrate reads its result instead of installing dependencies by hand", () => {
   const text = (name: string) => readFileSync(join(skills, name, "SKILL.md"), "utf8").replace(/\s+/g, " ");
 
