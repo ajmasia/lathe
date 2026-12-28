@@ -1,0 +1,27 @@
+# lathe documentation
+
+These pages describe the current release. `lth help` is always the exact reference for the commands, and
+`lth doctor` says what this machine and this repo still need.
+
+| Page | What it covers |
+|---|---|
+| [Getting started](guide.md) | Set a repo up, take an issue from the grill to a merged pull request, and run tasks in parallel |
+| [Install](install.md) | Install, update, uninstall, working from a checkout, and `lth doctor` |
+| [Configuration](configuration.md) | The user's and the repo's settings, kept outside the repo, and every key lathe reads |
+| [Security](security.md) | The read hook, the git guard, the outbound scanner, previews and text written by others |
+| [Development](development.md) | Working on lathe itself, its conventions, and how a release is cut |
+| [Testing](testing.md) | What deserves a test in lathe, and at which level |
+| [Prior art](prior-art.md) | Where the ideas come from |
+| [Decisions](decisions/README.md) | The decision records: the reasons behind each part |
+
+## How lathe is organised
+
+| Layer | What |
+|---|---|
+| Skills | One per step of the work, installed for the agent: `lth-setup`, `lth-grill`, `lth-split`, `lth-build`, `lth-deliver`, `lth-orchestrate` and `lth-lint` |
+| Hooks | A read hook that guards credential files and git, a session-start hook that tells a session its task, and compaction hooks that hold a compaction while a task builds |
+| CLI `lth` | The parts that must not depend on the agent's judgement: state, the gates, the review and the judge, publishing through previews, and git |
+| Adapters | One per tracker (GitHub, ClickUp, or an external tool), per forge (GitHub) and per agent (Claude Code) |
+
+A task's work file, state and event log live outside the repo, under your own directories
+([ADR 0006](decisions/0006-task-state.md)); nothing of them is ever committed.

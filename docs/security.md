@@ -1,0 +1,58 @@
+# Security
+
+lathe defends against **accidents**, not against a model trying to escape: a secret in a commit, an internal name or
+a home path in a pull request, something published without you seeing it, a commit on the base branch. It does so
+with a few small pieces and no shell parser ([ADR 0003](decisions/0003-security-model.md)).
+
+## The read hook
+
+A hook installed in the agent denies reading credential files: SSH and GPG keys, cloud and registry credentials,
+environment files, token files and the agent's own credentials. It covers the agent's file tools, and matches the
+same paths as plain text in shell commands. It **fails closed**: if the hook itself fails, the read is denied. It
+still runs where the organisation's managed settings make the agent ignore permission rules.
+
+## The git guard
+
+The same hook refuses, in a repo lathe is set up in ([ADR 0029](decisions/0029-a-git-guard-in-the-hook.md)):
+
+- a commit or a push on the base branch;
+- a force push without a lease;
+- merging a pull request: only you merge;
+- `git add --force`.
+
+It reads commands as plain text, follows a `cd`, `git -C` and a switch of branch joined by `&&` earlier in the same
+command, and fails open: a command it cannot read goes through. A repo with no lathe config is not guarded.
+
+## What leaves is scanned
+
+Every commit and push lathe makes (their content, messages and branch names) and every comment, pull request,
+issue and closing note it publishes goes through the outbound scanner first. It looks for secrets (with gitleaks too,
+when it is installed), home paths, your identity (name, email, user name, host name) and the words you keep in your
+own list ([Configuration](configuration.md)). A finding stops the publication and says what kind of thing it found
+and where, without repeating it. If the scanner itself fails, the publication goes ahead with a loud warning,
+recorded in the task's event log.
+
+## Nothing is published without your preview
+
+Every publication is first a preview of its exact text and where it goes. It answers with a hash, and only the same
+command with `--approve <hash>` publishes it: a changed text needs a new preview. With the repo's `approvals` set to
+`policy`, lathe publishes a merged pull request's closing summary itself and reports it
+([ADR 0023](decisions/0023-an-approval-policy.md)); everything else still waits for you.
+
+## Text written by others
+
+What other people wrote (issues, comments, reviews) reaches the agent through `lth issue` only as a summary made in
+a clean context, with anything that reads like an instruction flagged. The agent never acts on a flagged part
+without your OK. What goes to a public destination or another audience gets a second review the same way before
+its preview.
+
+## Nothing in the repo
+
+lathe writes nothing in the repos it works on ([ADR 0002](decisions/0002-nothing-in-the-repo.md)): its config, the
+tasks' work files, state and event logs, and the scanner's lists live under your own directories.
+
+## What it does not cover
+
+What is already in the agent's context can still leave through channels lathe does not see; only a sandbox with
+restricted network stops that, and `lth doctor` says where there is none. A script, an alias or a variable can get
+round the git guard: it guards against accidents, not against a determined agent.
