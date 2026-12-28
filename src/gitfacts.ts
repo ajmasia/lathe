@@ -63,9 +63,10 @@ function branchName(cwd: string, name: string): string {
   return name;
 }
 
-function resolveBase(cwd: string, option: string | undefined): Pick<GitFacts, "base" | "baseSource"> {
-  if (option) return { base: branchName(cwd, option), baseSource: "option" };
+type Base = Pick<GitFacts, "base" | "baseSource">;
 
+/** The base the repo's config names, or else the default branch git recorded for origin. */
+function recordedBase(cwd: string): Base | undefined {
   const configured = getValue(readRepoConfig(repoIdentity(cwd).id), "git.base");
 
   if (typeof configured === "string" && configured !== "") return { base: branchName(cwd, configured), baseSource: "config" };
@@ -77,16 +78,36 @@ function resolveBase(cwd: string, option: string | undefined): Pick<GitFacts, "b
     return { base: head.out.slice("refs/remotes/origin/".length), baseSource: "origin/HEAD" };
   }
 
+  return undefined;
+}
+
+/** `main` or `master`, whichever the repo has. */
+function usualBase(cwd: string): Base | undefined {
+  const name = ["main", "master"].find((n) => hasRef(cwd, `refs/remotes/origin/${n}`) || hasRef(cwd, `refs/heads/${n}`));
+
+  return name === undefined ? undefined : { base: name, baseSource: "local" };
+}
+
+function resolveBase(cwd: string, option: string | undefined): Base {
+  if (option) return { base: branchName(cwd, option), baseSource: "option" };
+
+  const recorded = recordedBase(cwd);
+
+  if (recorded) return recorded;
+
   const reported = git(cwd, "remote").out.split("\n").includes("origin") ? remoteDefault(cwd) : undefined;
 
   if (reported) return { base: reported, baseSource: "remote" };
 
-  for (const name of ["main", "master"]) {
-    if (hasRef(cwd, `refs/remotes/origin/${name}`) || hasRef(cwd, `refs/heads/${name}`)) return { base: name, baseSource: "local" };
-  }
+  const usual = usualBase(cwd);
+
+  if (usual) return usual;
 
   throw new LthError("no base branch found", "set it with lth config set git.base <branch>, or pass --base <branch>");
 }
+
+/** The base branch as `gitFacts` resolves it, but without asking the remote: for the hook, which must answer at once. */
+export const localBase = (cwd: string): string | undefined => (recordedBase(cwd) ?? usualBase(cwd))?.base;
 
 /**
  * The merge base with the base, local or remote-tracking, whichever is newer: the remote one when the
