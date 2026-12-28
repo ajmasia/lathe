@@ -4,6 +4,8 @@
 #   git clone --branch <release> <lathe's git URL> ~/.local/share/lth/source
 #   ~/.local/share/lth/source/scripts/install.sh
 #
+# (with XDG_DATA_HOME set, the clone goes in $XDG_DATA_HOME/lth/source instead).
+#
 # It checks for git, Node 24 or later and npm, installs the clone's dependencies with npm ci, then runs the clone's
 # own `lth install`: the stable copy, the read hook, the skills and `lth` in ~/.local/bin. It never uses sudo and
 # writes nothing outside $HOME. Everything runs from main(), called on the last line, so a script cut halfway runs
@@ -28,6 +30,12 @@ main() {
 
   clone=$(cd "$(dirname "$0")/.." && pwd -P)
   [ -f "$clone/bin/lth.js" ] || fail "$clone is not a clone of lathe"
+
+  # lth update moves only the clone in its own place (honouring XDG_DATA_HOME, as lathe does).
+  place="${XDG_DATA_HOME:-$HOME/.local/share}/lth/source"
+  if [ "$(cd "$place" 2>/dev/null && pwd -P || true)" != "$clone" ] || [ -L "$place" ]; then
+    say "note: $clone is not $place, so lth update will not move it: update it with git and run this script again"
+  fi
 
   say "installing the dependencies in $clone"
   (cd "$clone" && npm ci --no-audit --no-fund >/dev/null) || fail "npm ci failed in $clone"

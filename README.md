@@ -15,7 +15,7 @@ git clone --branch <release> git@github.com:ajmasia/lathe.git ~/.local/share/lth
 ~/.local/share/lth/source/scripts/install.sh
 ```
 
-It installs the dependencies, adds the read hook and the skills to Claude Code and puts `lth` in `~/.local/bin`.
+With `XDG_DATA_HOME` set, clone it into `$XDG_DATA_HOME/lth/source` instead. It installs the dependencies, adds the read hook and the skills to Claude Code and puts `lth` in `~/.local/bin`.
 `lth version` says which version runs, and `lth update` moves to the latest release (or `--to` one) after showing
 what changed. `lth doctor` says what is missing, and `lth uninstall` takes it all away. To work on lathe itself,
 use a checkout: `npm ci`, then `node bin/lth.js install`, again after each `git pull`.
