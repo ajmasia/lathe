@@ -26,7 +26,8 @@ When the user says the repo's tasks live in ClickUp, propose `tracker: clickup` 
 and ask in the same round for `clickup.workspace`, `clickup.list` and the list's status for each step
 (`clickup.statuses.in-progress`, `clickup.statuses.done`). Ask too whether the repo names branches and
 pull request titles its own way: `git.branch` (`{type}`, `{ticket}`, `{slug}`) and `git.pr_title`
-(`{summary}`, `{ticket}`). The token is the user's to place: tell them it goes in
+(`{summary}`, `{ticket}`). For a repo shared with a team, ask who reviews its pull requests (`pr.reviewers`, logins
+split by commas) and whether they open as drafts (`pr.draft`, `true` or `false`). The token is the user's to place: tell them it goes in
 `~/.config/lathe/clickup-token`, mode 600; never ask for it, and never read that file. Once written,
 `lth tools test clickup --issue <id>` checks the adapter and the statuses, reading only.
 
