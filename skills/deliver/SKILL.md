@@ -41,7 +41,7 @@ the pull request's preview without waiting for the user's word; the pull request
      with where each comes from, and ask which to add: preview again with a `--reviewer <login>` for each they name; when only that changed, their OK covers it.
    - Only after the user's OK in this conversation: the same command with `--approve <hash>`. A changed text
      needs a new preview. Once open, `lth pr edit <id> [--title '<t>'] [--body-file <f>]` changes it, previewed the same way.
-   - A draft asks nobody to review it. When the user wants it ready: `lth pr ready <id> [--reviewer <login>]...`, its preview, their OK, then `--approve <hash>`.
+   - GitHub itself asks the CODEOWNERS once a pull request is ready, opened so or turned so, whatever `--reviewer` names: tell the user. A draft asks nobody. When the user wants it ready: `lth pr ready <id> [--reviewer <login>]...`, its preview, their OK, then `--approve <hash>`.
 
 ## 3. CI
 

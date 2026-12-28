@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { prRisk } from "./deliver-pr.ts";
 import { currentTask } from "./deliver-push.ts";
-import { askedReviewers, proposeReviewers, requestApproved, reviewerFlags } from "./deliver-reviewers.ts";
+import { askedReviewers, ownersAsked, proposeReviewers, requestApproved, reviewerFlags } from "./deliver-reviewers.ts";
 import { baseCommit } from "./deliver-template.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
@@ -94,7 +94,7 @@ export function readyPr(
     const files = change.risk.areas.flatMap((a) => a.files);
 
     return act(
-      `preview: show the user that ${draft ? "this draft would be ready for review" : "this pull request stays as it is"}, who would be asked to review it (reviewers), and who else could be, each with where they come from (proposedReviewers); do it only after their OK`,
+      `preview: show the user that ${draft ? "this draft would be ready for review" : "this pull request stays as it is"}, who would be asked to review it (reviewers), and who else could be, each with where they come from (proposedReviewers); ${draft ? `${ownersAsked(forge)}; ` : ""}do it only after their OK`,
       `after the user's OK: ${again} --approve ${hash}; for other reviewers, preview it again with a --reviewer for each`,
       {
         forge: forge.name,

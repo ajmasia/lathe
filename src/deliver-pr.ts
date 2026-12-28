@@ -14,7 +14,15 @@ import { hashOf, quoted, readBody, RECOVER, scan, secondReview } from "./publish
 import type { Ask } from "./subagent.ts";
 import { appendEvent, checkPattern, readState, taskFiles, taskOfBranch, writeState, type TaskState } from "./task.ts";
 import { advance, currentTask, toBuilt } from "./deliver-push.ts";
-import { askedReviewers, draftSetting, proposeReviewers, requestApproved, reviewerFlags, reviewersLeft } from "./deliver-reviewers.ts";
+import {
+  askedReviewers,
+  draftSetting,
+  ownersAsked,
+  proposeReviewers,
+  requestApproved,
+  reviewerFlags,
+  reviewersLeft,
+} from "./deliver-reviewers.ts";
 import { templateAt, templateProblems, withoutComments } from "./deliver-template.ts";
 
 /** lathe's pull request shape: a Conventional Commits title and these sections, in its description. */
@@ -614,7 +622,7 @@ export function createPr(
           : "") +
         (opts.draft
           ? ""
-          : "; and who would be asked to review it (reviewers), and who else could be, each with where they come from (proposedReviewers): nobody is asked without a --reviewer in the approved command") +
+          : `; and who would be asked to review it (reviewers), and who else could be, each with where they come from (proposedReviewers); ${ownersAsked(forge)}`) +
         (draftProposed && !opts.draft ? "; and that the repo proposes a draft (pr.draft), which --draft opens" : ""),
       `after the user's OK: ${again} --approve ${hash}`,
       preview,

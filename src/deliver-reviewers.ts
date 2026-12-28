@@ -164,7 +164,7 @@ const some = (names: string[]) => names.slice(0, NAMED).join(", ") + (names.leng
 /**
  * Who could review a change to `files`, each with where they come from: CODEOWNERS as the base has it, the repo's
  * `pr.reviewers`, and who reviewed the recent merged pull requests that touched those files. Never the user. Only a
- * proposal: nobody is asked until the user approves a preview that names them.
+ * proposal: lathe asks nobody until the user approves a preview that names them.
  */
 export function proposeReviewers(
   forge: Forge,
@@ -223,6 +223,13 @@ export function proposeReviewers(
 
   return { proposedReviewers: found };
 }
+
+/**
+ * What a preview says of the reviewers lathe does not ask: a forge asks the code owners by itself when a pull request
+ * opens ready, or a draft turns ready, and the user's OK must not rest on nobody being asked.
+ */
+export const ownersAsked = (forge: Forge) =>
+  `lathe asks only those given with --reviewer, but ${forge.name === "github" ? "GitHub itself asks" : `${forge.name} itself may ask`} the CODEOWNERS of the changed files as soon as it is ready for review, whatever --reviewer names: say so`;
 
 /** The `--reviewer` flags as typed again in a command. */
 export const reviewerFlags = (reviewers: string[]) => reviewers.map((r) => ` --reviewer ${quoted(r)}`).join("");

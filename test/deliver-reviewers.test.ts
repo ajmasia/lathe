@@ -25,6 +25,9 @@ test("reviewers are proposed with where they come from, never the user, and only
     { reviewer: "cris", from: ["reviewed #9, #8"] },
   ]);
   assert.deepEqual(preview.data.reviewers, [], "a proposal asks nobody");
+  // The user's OK rests on it: GitHub asks the code owners by itself, whatever --reviewer names.
+  assert.match(preview.error ?? "", /GitHub itself asks the CODEOWNERS/);
+  assert.doesNotMatch(preview.error ?? "", /nobody is asked/);
 
   const named = c.pr({ reviewers: ["@ana", "Ana", "zoe"] });
 

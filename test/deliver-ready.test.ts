@@ -27,6 +27,7 @@ test("pr.draft has the preview propose a draft; a draft asks nobody, and lth pr 
   const bare = c.markReady();
 
   assert.equal(bare.code, 3);
+  assert.match(bare.error ?? "", /GitHub itself asks the CODEOWNERS/);
   assert.deepEqual(bare.data.proposedReviewers, [{ reviewer: "ana", from: ["pr.reviewers"] }]);
 
   const preview = c.markReady({ reviewers: ["ana"] });
