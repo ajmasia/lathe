@@ -21,7 +21,9 @@ never converged.
   runs in every repo the agent works in; elsewhere, as in a notes repo with only `main`, every git command goes through.
 - **It matches plain text and parses no shell.** It reads the words the outbound scanner already tells apart, and
   knows a few plain forms of these commands. It follows a `cd`, `git -C` and a switch of branch earlier in the same
-  command, so `git switch -c feat/x && git commit` goes through.
+  command, so `git switch -c feat/x && git commit` goes through. Only `&&` says the switch worked: after `;`, `|` or a
+  new line the checkout may be on either branch, after `||` on the one before, and a commit or push is refused when
+  one it may be on is the base.
 - **It fails open.** A command it cannot read, a repo named another way (`--git-dir`), a base it cannot resolve or an
   error of its own lets the command through, in silence. The read hook around it still fails closed: a call the hook
   cannot read at all is denied, as ADR 0003 says.

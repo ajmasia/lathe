@@ -52,6 +52,24 @@ test("command words keep quoted text whole and mark the separators", () => {
   ]);
 });
 
+test("a redirection's & and a line split with a backslash separate nothing; a lone & still does", () => {
+  assert.deepEqual(commandWords("git push 2>&1 &> log \\\n  origin & ls"), ["git", "push", "2>&1", "&>", "log", "origin", "&", "ls"]);
+});
+
+test("a path from the home folder is followed there, also after another cd", (t) => {
+  const home = process.env.HOME;
+
+  t.after(() => {
+    if (home === undefined) delete process.env.HOME;
+    else process.env.HOME = home;
+  });
+  process.env.HOME = "/h";
+
+  for (const command of ["cd ~/r && git push", "cd /tmp && cd ~/r && git push", "cd /tmp && git -C ~/r push"]) {
+    assert.equal(gitActions(command)[0]?.dir, "/h/r", command);
+  }
+});
+
 test("git behind a wrapper word, in a group or a condition, is recognised", () => {
   for (const command of [
     "timeout 60 git push",

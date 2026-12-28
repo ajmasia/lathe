@@ -1,4 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
@@ -34,8 +35,9 @@ const SEPARATORS = new Set([";", "&&", "||", "|", "&", "\n", "(", ")"]);
 /**
  * A command's words, with quoted text kept whole (quotes dropped, `\"` kept inside double quotes)
  * and the separators `;`, `&&`, `||`, `|`, `&`, parentheses and newlines as words of their own. A
- * heredoc's body is one word, marked by a leading NUL, placed before the newline that ends its line. Not a shell parser (ADR 0003): no expansion, no
- * substitution, no redirection; only enough to tell words apart.
+ * heredoc's body is one word, marked by a leading NUL, placed before the newline that ends its line. The `&` of a
+ * redirection (`2>&1`, `&> log`) separates nothing, and a line that ends in `\` goes on in the next. Not a shell parser
+ * (ADR 0003): no expansion, no substitution, no redirection; only enough to tell words apart.
  */
 export function commandWords(command: string): string[] {
   const words: string[] = [];
@@ -69,6 +71,8 @@ export function commandWords(command: string): string[] {
 
         word += command[i];
       }
+    } else if (pair === "\\\n") {
+      i++;
     } else if (c === "\\" && i + 1 < command.length) {
       word += command[++i];
       open = true;
@@ -114,6 +118,9 @@ export function commandWords(command: string): string[] {
       end();
       words.push(pair);
       i++;
+    } else if (c === "&" && (/[<>]/.test(command[i - 1] ?? "") || command[i + 1] === ">")) {
+      word += c;
+      open = true;
     } else if (SEPARATORS.has(c)) {
       end();
       words.push(c);
@@ -170,10 +177,22 @@ export interface GitCall {
   message?: string;
 }
 
+/** When a program runs after the one before it: when it worked, when it failed, or either way. */
+export type Joined = "&&" | "||" | ";";
+
 /** A program a shell command starts: its words, the program's first, and the folder an earlier `cd` in the same command named. */
 export interface ProgramCall {
+  /** None for a part that only sets variables. */
   words: string[];
   cd?: string;
+  joined: Joined;
+}
+
+/** How a separator joins what follows it; a parenthesis alone breaks no chain of `&&`. */
+function joinedBy(separator: string | undefined): Joined {
+  if (separator === "||") return "||";
+
+  return separator === "&&" || separator === "(" || separator === ")" ? "&&" : ";";
 }
 
 /**
@@ -185,6 +204,8 @@ export function programCalls(command: string): ProgramCall[] {
   const words = commandWords(command);
   let cd: string | undefined;
   const outer: (string | undefined)[] = [];
+  let joined: Joined = ";";
+  let before: string | undefined;
   let start = 0;
 
   while (start < words.length) {
@@ -211,7 +232,12 @@ export function programCalls(command: string): ProgramCall[] {
 
     if (part[i] === "cd" && part[i + 1]) cd = within(cd, part[i + 1]!);
 
-    if (part[i] !== undefined) out.push({ words: part.slice(i), ...(cd === undefined ? {} : { cd }) });
+    if (part.length > 0) out.push({ words: part.slice(i), joined, ...(cd === undefined ? {} : { cd }) });
+
+    // With nothing in between, a new line or a `(` keeps the operator before it (`a &&`, then `b` on the next line).
+    if (part.length > 0 || before === ")" || (separator !== "\n" && separator !== "(")) joined = joinedBy(separator);
+
+    before = separator;
 
     if (separator === "(") outer.push(cd);
     else if (separator === ")") cd = outer.pop();
@@ -242,6 +268,9 @@ export function gitSubcommand({ words, cd }: ProgramCall): Subcommand | undefine
     const w = words[i]!;
 
     if (w === "-C") dir = within(dir, words[i + 1] ?? ".");
+
+    // `git --help commit` shows a page and runs nothing.
+    if (w === "--help" || w === "-h") return undefined;
 
     if (/^--(git-dir|work-tree)(=|$)/.test(w)) elsewhere = true;
 
@@ -288,8 +317,12 @@ export function gitActions(command: string): GitCall[] {
   return out;
 }
 
-/** `dir` taken from `base`: an absolute `dir` as it is, a relative one joined to `base`. */
-const within = (base: string | undefined, dir: string) => (base === undefined || isAbsolute(dir) ? dir : join(base, dir));
+/** `dir` taken from `base`: an absolute `dir` as it is, one from the home (`~`, `~/x`) from there, a relative one joined to `base`. */
+function within(base: string | undefined, dir: string): string {
+  const path = dir.replace(/^~(?=\/|$)/, () => process.env.HOME || homedir());
+
+  return base === undefined || isAbsolute(path) ? path : join(base, path);
+}
 
 /** What a `git add` with these words stages, merged with what earlier adds staged. */
 function addedBy(words: string[], before: GitCall["added"]): GitCall["added"] {
