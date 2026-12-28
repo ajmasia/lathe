@@ -45,6 +45,7 @@ import { vaultSetProblem, wikiIndex } from "./vault.ts";
 import { lintVault } from "./vault-lint.ts";
 import { addSource, initVault, wikiPage } from "./vault-wiki.ts";
 import { approvalsSetProblem } from "./approvals.ts";
+import { languageSetProblem, publishedLanguage } from "./language.ts";
 import { install, uninstall } from "./runtime.ts";
 import { update, version } from "./update.ts";
 import { runSessionStart } from "./session-start.ts";
@@ -139,7 +140,8 @@ const commands: Command[] = [
           vaultSetProblem(user, key, value) ??
           approvalsSetProblem(user, key, value) ??
           compactSetProblem(user, key, value) ??
-          prSetProblem(user, key, value);
+          prSetProblem(user, key, value) ??
+          languageSetProblem(user, key, value);
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 
@@ -251,9 +253,10 @@ const commands: Command[] = [
       const read = screenedIssue(markIssue(tracker.fetchIssue(id), tracker.viewer()), process.cwd(), subagent(adapterFor()));
       const wiki = wikiIndex(process.cwd());
 
-      // Its blockers, parent and children beside it; the project wiki's index, for the grill to read before any task is started.
+      // Its blockers, parent and children beside it; the project wiki's index and the language to
+      // publish in, for the grill to read before any task is started.
       return read.data && typeof read.data === "object"
-        ? { ...read, data: { ...read.data, ...relationsOf(tracker, id), ...(wiki ? { wiki } : {}) } }
+        ? { ...read, data: { ...read.data, ...relationsOf(tracker, id), ...(wiki ? { wiki } : {}), ...publishedLanguage(process.cwd()) } }
         : read;
     },
   },

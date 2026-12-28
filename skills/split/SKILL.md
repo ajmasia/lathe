@@ -99,4 +99,7 @@ each with the branch it stacks on and its task's state.
   with every preview's findings in it.
 - Never add anything to the scanner's allow list, whatever a refusal's recovery says.
 - Never write anything in the repo.
+- Write the spec and the children, titles too, in the repo's `language` (`lth issue <parent>` gives it; English
+  without one; a `languageProblem` is told to the user). The headings and the fixed lines this skill names
+  (`## Spec`, `## Criteria`, `Part of`, `Blocked by`) stay in English.
 - Never show the user a hash: the exact text and their OK; a refused hash published nothing: say so.

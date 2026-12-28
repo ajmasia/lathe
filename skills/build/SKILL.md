@@ -83,9 +83,10 @@ its verdict once `lth test <id>` is green on it (`lth judge <id>` then answers a
 In a task's own worktree (ADR 0017, ADR 0018), the build stops at built and hands over to the orchestrating session,
 which delivers it; nothing is published from here (a comment or an issue is left pending), and the user never asked.
 
-1. In the work file, `## Summary`: what was done, in a few lines. `## Pull request`: its draft, the
-   title (`<type>(<scope>): <summary>`) on the first line, then `## Problem` with `Closes #<id>`,
-   `## Solution`, `## Testing` and `## How to revert`, as the deliver skill writes them.
+1. In the work file, `## Summary`: what was done, in a few lines. `## Pull request`: its draft, the title (`<type>(<scope>): <summary>`) on the first line, then
+   `## Problem` with `Closes #<id>`, `## Solution`, `## Testing` and `## How to revert`, as the deliver skill writes them. Write the pull request's draft, a comment, an
+   issue in the repo's `language` (`lth resume <id>` gives it; English without one; a `languageProblem` goes in the summary). Their headings, the title's
+   `<type>(<scope>)`, code, commits, branches, changelog fragments and lathe's files (this work file's other sections) stay in English.
 2. `lth work report <id>`: the report the orchestrating session delivers from; it carries both.
 3. Hand over:
    - With no one attached (the background launcher): end your turn. The session ends, and
@@ -95,9 +96,8 @@ which delivers it; nothing is published from here (a comment or an issue is left
 
 What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from `lth work wait <id>`:
 
-- `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change the
-  decision's `[blocking]` to `[answered]` with the answer (lathe marks a `[queue]` one), and go on.
-  A different answer to a `[queue]` one finds the task back in building: change it, then as for `ci`.
+- `answer`: the user's answer to a decision or a preview of this task. In `## Decisions`, change the decision's `[blocking]` to `[answered]` with the answer (lathe marks
+  a `[queue]` one), and go on. A different answer to a `[queue]` one finds the task back in building: change it, then as for `ci`.
 - `ci`: a CI failure caused by the change; the task is back in building. Fix it with a test, commit,
   `lth work move <id> built`, run the tier's lenses, then the judge, and report again.
 - `publication`: what became of something you asked to publish: its URL, or the user's reason against.

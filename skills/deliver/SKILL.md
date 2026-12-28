@@ -12,14 +12,16 @@ They refuse inside the task's worktree, and need the task session's fresh report
 (`lth work report <id>` there); a stale one goes back to that session. A `built` wait with a fresh report leads to the push and
 the pull request's preview without waiting for the user's word; the pull request opens only after their OK.
 
+Write the pull request (its title's summary too), a comment, an issue and the closing summary in the repo's `language` (`lth resume <id>` gives it; English without one; tell the user a `languageProblem`).
+The headings named here, the title's `<type>(<scope>)` and the Risk section stay in English; a repo's template keeps its own headings. Code, commits, branches, changelog fragments and lathe's files, the retro and the wiki included, stay in English.
+
 ## 1. Push
 
 `lth work push <id>`. The scanner checks what would leave first.
 
 - A finding stops it (in a delivery prepared without the user's word, bring it to them first): take the text out of the commit that added it (amend it, or rewrite the unpushed
-  commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD
-  changed: run the tier's lenses (`lth review <id>` names them), then the judge, first; in a task's
-  worktree its session does, ending with its report again. Never add to the scanner's allow list yourself.
+  commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD changed: run the tier's lenses (`lth review <id>` names them), then the
+  judge, first; in a task's worktree its session does, ending with its report again. Never add to the scanner's allow list yourself.
 - Behind its base: test it merged with the base first, in a throwaway checkout outside the repo (dependencies installed, the suite run): a conflict or a red suite goes to the user instead of a preview; a rebase only with their yes.
 - A rewritten branch needs `--force`, and only with the user's yes: it stops the preparation of a delivery and asks the user.
 
@@ -60,14 +62,12 @@ the pull request's preview without waiting for the user's word; the pull request
      minutes of the rerun): the forge may still show the old failure; wait again.
   4. Caused by this change: the fix loop below.
 
-  The fix loop: for a task in its worktree, hand the failure back to its session, which is still open:
-  `lth work send <id> --ci --file <file>`, with what you read in the failing job in the file. The task goes back to
-  building; its session fixes it there as below and ends with `lth work report <id>` again (the orchestrate skill waits
-  for it). Otherwise: `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run the
-  tier's lenses, then the judge (the build skill). Then `lth work push <id>`, then the same `lth pr create` command: with the pull request open it checks the same gates and
-  moves the task back to in review. Anything new since it opened (an unverified criterion, a decision, a
-  declined finding or a note) comes as a preview: show it; after their OK, run it again with `--approve <hash>`.
-  With `textDiffers` (the open one's text is not the one given), tell the user and run its `lth pr edit`.
+  The fix loop: for a task in its worktree, hand the failure back to its session, which is still open: `lth work send <id> --ci --file <file>`, with what you read in the
+  failing job in the file. The task goes back to building; its session fixes it there as below and ends with `lth work report <id>` again (the orchestrate skill waits for it).
+  Otherwise: `lth work move <id> building`, fix it with a test, commit, `lth work move <id> built`, run the tier's lenses, then the judge (the build skill). Then
+  `lth work push <id>`, then the same `lth pr create` command: with the pull request open it checks the same gates and moves the task back to in review. Anything new since it
+  opened (an unverified criterion, a decision, a declined finding or a note) comes as a preview: show it; after their OK, run it again with `--approve <hash>`. With
+  `textDiffers` (the open one's text is not the one given), tell the user and run its `lth pr edit`.
 - `missing`: a required check has not reported 10 minutes after the others settled
   (`--missing-after <s>` changes the wait); it may never run. Tell the user which one.
 - `pending` at the timeout: tell the user what it waits for. `none`: no check ran; tell them (the repo may have no CI).

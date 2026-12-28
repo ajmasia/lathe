@@ -37,6 +37,7 @@ import {
 import { addWorktree, checkLimit, overlaps, pickPort, removeWorktree } from "./worktree.ts";
 import { prepare } from "./worktree-setup.ts";
 import { vaultProblem, wikiIndex } from "./vault.ts";
+import { publishedLanguage } from "./language.ts";
 import { markRead, unread } from "./orchestrate-send.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { publications } from "./publications.ts";
@@ -584,6 +585,8 @@ export function resumeTask(issue: string | undefined, cwd: string, options: { ma
     ...(wiki ? { wiki } : {}),
     // A vault setting lathe cannot use, and why: without it the wiki would just be missing.
     ...(vaultUnusable ? { vault: vaultUnusable } : {}),
+    // The language the skills publish in (ADR 0033), or why the setting cannot be used.
+    ...publishedLanguage(cwd),
     // What the orchestrating session sent and the task's session has not read: lth work wait reads it.
     ...(inbox.length > 0 ? { inbox } : {}),
     // What the task's session left pending to publish, by number and kind, never its hash (#119, ADR 0019).
