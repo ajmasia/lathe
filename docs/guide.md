@@ -9,8 +9,9 @@ It assumes lathe is installed ([Install](install.md)).
 In the repo, ask the agent to set it up: the `lth-setup` skill runs `lth setup detect`, proposes the tracker, the
 forge, the base branch, the test, lint and type-check commands and the worktree's setup command, and saves what you
 confirm with `lth config set`, outside the repo ([Configuration](configuration.md)). It then proposes the labels
-lathe uses that the tracker lacks (`type/feature`, `type/bug`, `type/docs` and at least one `area/*`) and creates
-them with `lth setup labels --create` on your OK.
+lathe uses that the tracker lacks, `type/feature`, `type/bug` and `type/docs`, and creates them with
+`lth setup labels --create` on your OK. Create an `area/*` label per component in the tracker yourself: they let
+lathe warn about tasks that overlap.
 
 Then run `lth doctor`: it says whether lathe can run here and what is still missing, such as `risk.tier2`, the paths
 whose changes get the security review.
@@ -33,7 +34,8 @@ whose changes get the security review.
 5. **Merge and close.** You merge; lathe never does. Tell the agent, and it closes the task with
    `lth work close <n>`, its closing summary through a preview.
 
-Every publication goes the same way: the agent shows you the exact text, and only your OK publishes it. A task's
+Every comment, issue, pull request and closing note goes the same way: the agent shows you the exact text, and only
+your OK publishes it. A push is scanned, and you see it in the pull request. A task's
 state, criteria, evidence and next step are in `lth resume <n>`, in any session, also after a compaction.
 
 ## Several tasks at once
