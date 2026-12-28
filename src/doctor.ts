@@ -152,25 +152,19 @@ function approvalsCheck(cwd: string): Check {
 /** Whether an automatic compaction can be held mid-task (#242): the hooks running, and a window set. */
 function compactionNote(cwd: string): Check {
   const name = "compaction hold";
-  const hooks = adapterFor().compactStatus(cwd);
-
-  if (!hooks.ok) return { name, ...hooks };
-
   let window: number | undefined;
-
-  try {
-    window = compactWindow();
-  } catch (e) {
-    return { name, ok: false, detail: e instanceof Error ? e.message : String(e) };
-  }
-
   let policy;
 
   try {
+    window = compactWindow();
     policy = holdPolicy(cwd);
   } catch (e) {
     return { name, ok: false, detail: e instanceof Error ? e.message : String(e) };
   }
+
+  const hooks = adapterFor().compactStatus(cwd, window);
+
+  if (!hooks.ok) return { name, ...hooks };
 
   if (window === undefined || policy.holdMax === 0)
     return {
@@ -179,6 +173,8 @@ function compactionNote(cwd: string): Check {
       detail:
         "nothing is held mid-task without both compact.window and compact.hold_max above it (lth config --user set compact.window <tokens>, then lth install)",
     };
+
+  if (policy.mode === "auto") return { name, ok: true, detail: "compact.mid_task is auto: an automatic compaction mid-task goes ahead" };
 
   return {
     name,

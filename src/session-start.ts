@@ -151,10 +151,10 @@ export function sessionContext(cwd: string): string | undefined {
 export function runSessionStart(agent?: string): never {
   try {
     const adapter = adapterFor(agent);
-    const { cwd, compacted, session } = adapter.sessionStartEvent(JSON.parse(readFileSync(0, "utf8")));
+    const { cwd, fresh, session } = adapter.sessionStartEvent(JSON.parse(readFileSync(0, "utf8")));
 
-    // A compaction happened: any hold of it is over (#242).
-    if (cwd && compacted) {
+    // A new context (compacted, cleared or started): any hold is over (#242).
+    if (cwd && fresh) {
       try {
         clearHold(cwd, session);
       } catch {

@@ -203,8 +203,12 @@ test("install adds the compaction hooks and uninstall removes them; doctor says 
 
   user("compact.window", "400000");
   user("compact.hold_max", "700000");
+  assert.match(note().detail, /not in .* yet: run lth install/, "set in lathe, not yet in the agent's settings");
+  run("install");
   assert.equal(note().ok, true, note().detail);
   assert.match(note().detail, /below the model's context limit/);
+  repo("compact.mid_task", "auto");
+  assert.match(note().detail, /is auto: an automatic compaction mid-task goes ahead/);
 
   run("uninstall");
 
@@ -213,4 +217,19 @@ test("install adds the compaction hooks and uninstall removes them; doctor says 
 
   assert.equal(after.PreCompact, undefined);
   assert.deepEqual(after.Stop, [theirs]);
+});
+
+test("a new context, started or cleared, has no compaction held; a resumed one keeps it", (t) => {
+  const { cwd, dir } = building(t);
+  const start = (source: string) =>
+    spawnSync(process.execPath, [cli, "hook", "session-start"], {
+      input: JSON.stringify({ source, cwd, session_id: "s2" }),
+      encoding: "utf8",
+    });
+
+  holdCompaction(auto(cwd, 405000));
+  start("resume");
+  assert.ok(heldOf(dir), "a resumed conversation keeps it");
+  start("startup");
+  assert.equal(heldOf(dir), undefined, "a new session has a new context");
 });

@@ -378,13 +378,14 @@ export const claude: AgentAdapter = {
     return { ok: true, detail: "a session starting in a task's checkout is told its state, criteria and next step" };
   },
 
-  sessionStartEvent(input: unknown): { cwd?: string; compacted: boolean; session?: string } {
+  sessionStartEvent(input: unknown): { cwd?: string; fresh: boolean; session?: string } {
     const json = (input ?? {}) as Json;
     const cwd = typeof json.cwd === "string" && json.cwd !== "" ? json.cwd : undefined;
 
     return {
       ...(cwd ? { cwd } : {}),
-      compacted: json.source === "compact",
+      // Every start but a resumed conversation begins a new context: no compaction is held in it.
+      fresh: json.source !== "resume",
       ...(typeof json.session_id === "string" ? { session: json.session_id } : {}),
     };
   },
@@ -412,7 +413,7 @@ export const claude: AgentAdapter = {
     return JSON.stringify({ decision: "block", reason });
   },
 
-  compactStatus(cwd?: string): Status {
+  compactStatus(cwd?: string, window?: number): Status {
     let json: Json;
 
     try {
@@ -432,6 +433,9 @@ export const claude: AgentAdapter = {
 
     if (!commands.every((c) => commandCanStart(c!)))
       return { ok: false, detail: "the compaction hooks name a Node or an lth that is gone: run lth install again" };
+
+    if (window !== undefined && json.autoCompactWindow !== window)
+      return { ok: false, detail: `compact.window ${window} is not in ${settingsFile()} yet: run lth install` };
 
     return hooksOff(json, cwd) ?? { ok: true, detail: "installed" };
   },

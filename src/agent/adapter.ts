@@ -71,8 +71,8 @@ export interface AgentAdapter {
   gitGuardStatus(cwd: string): Status;
   /** Whether the installed session-start hook (#221) runs (hooks on, for the repo of `cwd`) and answers outside any task. */
   sessionStartStatus(cwd?: string): Status;
-  /** The folder a session starts in, and whether it starts after a compaction, from the agent's session-start input. */
-  sessionStartEvent(input: unknown): { cwd?: string; compacted: boolean; session?: string };
+  /** The folder a session starts in, and whether it starts a new context (anything but a resumed conversation). */
+  sessionStartEvent(input: unknown): { cwd?: string; fresh: boolean; session?: string };
   /** A compaction about to start (#242): where, whether automatic, the context's size and the session; throws on input it cannot read. */
   compactEvent(input: unknown): { cwd: string; auto: boolean; tokens?: number; session?: string };
   /** How the compaction hook holds a compaction, saying `message`. */
@@ -81,8 +81,8 @@ export interface AgentAdapter {
   stopEvent(input: unknown): { cwd?: string; session?: string; active: boolean };
   /** The stop hook's answer that keeps the turn going, telling the agent `reason`. */
   stopAnswer(reason: string): string;
-  /** Whether the compaction hooks are installed and hooks run, for the repo of `cwd`. */
-  compactStatus(cwd?: string): Status;
+  /** Whether the compaction hooks are installed and hooks run, for the repo of `cwd`, and `window` is in the agent's settings. */
+  compactStatus(cwd?: string, window?: number): Status;
   /** The session-start hook's answer that adds `context` to the session's context. */
   sessionStartAnswer(context: string): string;
   /** The hook's input for a harmless call that reads `file` in `cwd`: what checks a copy of lathe loads (#111). */
