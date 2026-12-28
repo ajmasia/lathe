@@ -4,13 +4,24 @@
  * load then no longer blocks every agent session; the hook still fails closed on its own copy (ADR 0003).
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { AgentAdapter, InstallReport } from "./agent/adapter.ts";
 import { git } from "./git.ts";
 import { installLauncher, uninstallLauncher, type LauncherReport } from "./launcher.ts";
 import { LthError } from "./output.ts";
-import { runtimesDir } from "./paths.ts";
+import { runtimesDir, sourceDir } from "./paths.ts";
 import { quoted } from "./publish.ts";
 
 /** The lathe checkout this code runs from. */
@@ -35,11 +46,29 @@ export interface Runtime {
 
 const recordFile = () => join(runtimesDir(), "installed.json");
 
-interface RuntimeRecord {
+export interface RuntimeRecord {
   current?: string;
   previous?: string;
   from?: string;
+  /** The copy came from the installer's clone (`scripts/install.sh` or `lth update`): uninstall removes that clone. */
+  installer?: boolean;
 }
+
+/** Whether `a` and `b` are the same folder, links resolved. */
+export function samePath(a: string, b: string): boolean {
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+
+  return real(a) === real(b);
+}
+
+/** What `lth install` recorded last: the copy that runs, the one before and the checkout it came from. */
+export const installedRecord = (): RuntimeRecord => readRecord();
 
 function readRecord(): RuntimeRecord {
   try {
@@ -165,10 +194,16 @@ export function installRuntime(adapter: AgentAdapter, root: string = latheRoot):
 /** Records `runtime` as the copy the hook runs, once the hook points at it, and removes copies older than the one before. */
 export function recordRuntime(runtime: Runtime): void {
   const keep = new Set([runtime.commit, ...(runtime.previous ? [runtime.previous] : [])]);
+  const before = readRecord();
+  // The installer's clone, installed by the installer or update, or again from it after them.
+  const installer =
+    samePath(runtime.from, sourceDir()) &&
+    (process.env.LTH_INSTALLER === "1" || (before.installer === true && before.from === runtime.from));
   const record: RuntimeRecord = {
     current: runtime.commit,
     from: runtime.from,
     ...(runtime.previous ? { previous: runtime.previous } : {}),
+    ...(installer ? { installer: true } : {}),
   };
 
   writeFileSync(recordFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
@@ -341,13 +376,19 @@ export function install(
 }
 
 /** `lth uninstall`: the agent's integration, the launcher, then every copy. */
-export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: LauncherReport } {
+export function uninstall(adapter: AgentAdapter): InstallReport & { launcher: LauncherReport; source?: string } {
   return alone(() => {
+    const record = readRecord();
     const report = adapter.uninstall();
     const launcher = uninstallLauncher();
 
     removeRuntimes();
 
-    return { ...report, changed: report.changed || launcher.changed, launcher };
+    // Only the clone the installer made, never a checkout of the user's.
+    const clone = record.installer === true && record.from !== undefined && samePath(record.from, sourceDir()) ? record.from : undefined;
+
+    if (clone) rmSync(clone, { recursive: true, force: true });
+
+    return { ...report, changed: report.changed || launcher.changed || clone !== undefined, launcher, ...(clone ? { source: clone } : {}) };
   });
 }
