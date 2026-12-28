@@ -62,6 +62,10 @@ test("lth setup detect proposes commands.test_changed for a jest or vitest test 
 
   for (const script of ["vitest", "vitest run --coverage", "cross-env CI=1 vitest run"]) assert.equal(propose(script), vitest, script);
 
+  // Vitest refuses an option given twice.
+  for (const script of ["vitest --run", "vitest --coverage --run=true"])
+    assert.equal(propose(script), "npm test -- --changed {base}", script);
+
   for (const script of ["node --test", "mocha test/jest", "node --test test/vitest", "react-scripts test", "tsx test/jest.js"])
     assert.equal(propose(script), null, script);
 

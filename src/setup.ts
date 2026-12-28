@@ -78,7 +78,10 @@ function testChanged(script: unknown): Proposal {
   if (words.some((w) => /^(-w|watch|dev|--watch(All)?(=true)?)$/.test(w)))
     return { key, value: null, from: `the test script leaves ${runner} watching` };
 
-  return { key, value: `npm test -- ${CHANGED[runner]}`, from: `package.json script test, which runs ${runner}` };
+  // The script's own `--run` is enough: vitest refuses the option given twice.
+  const added = words.some((w) => /^--run(=true)?$/.test(w)) ? CHANGED[runner]!.replace("--run ", "") : CHANGED[runner];
+
+  return { key, value: `npm test -- ${added}`, from: `package.json script test, which runs ${runner}` };
 }
 
 /** The package's scripts, or why there are none to read. */
