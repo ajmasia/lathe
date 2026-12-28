@@ -166,6 +166,10 @@ export function update(options: UpdateOptions = {}): Record<string, unknown> {
 
   if (targetCommit === head) return { updated: false, version: fromName, detail: `already at ${fromName}` };
 
+  // Following main, a clone already past origin's has nothing to move to.
+  if (!target && git(clone, "merge-base", "--is-ancestor", targetCommit, head).ok)
+    return { updated: false, version: fromName, detail: `already at ${fromName}, which has origin's main` };
+
   const direction = current && target && compare(target, current) < 0 ? "down" : "up";
   // The higher of the two names every version in between.
   const changelog = git(clone, "show", `${direction === "down" ? "HEAD" : targetRef}:CHANGELOG.md`);

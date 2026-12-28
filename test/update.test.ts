@@ -165,6 +165,10 @@ test("with no release yet, update moves main to origin's and says so", (t) => {
   update({ installs, approve: data.hash });
   assert.equal(head(), git(work, env, "rev-parse", "HEAD"));
   assert.equal(git(clone, env, "symbolic-ref", "--short", "HEAD"), "main");
+
+  // A clone already past origin's main does not go back.
+  git(clone, env, "commit", "-q", "--allow-empty", "-m", "ahead");
+  assert.equal(update({ installs }).updated, false);
 });
 
 test("update refuses a clone with local changes, one on neither a release nor main, and a development checkout", (t) => {
