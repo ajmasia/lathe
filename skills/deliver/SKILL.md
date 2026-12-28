@@ -1,16 +1,16 @@
 ---
 name: lth-deliver
-description: Takes a built lathe task to a pull request with green CI - pushes through the scanner, opens the pull request through the user's preview, follows CI and fixes what this change broke, and closes the task after the user merges. Never merges. Use when the user asks to deliver, ship, push or open the pull request of a built task.
+description: Takes a built lathe task to a pull request with green CI - pushes through the scanner, opens the pull request through the user's preview, follows CI and fixes what this change broke, and closes the task after the user merges. Never merges. Use when the user asks to deliver, ship, push or open the pull request of a built task, or when a built task's fresh report arrives in the orchestrating session.
 ---
 
 # Deliver
 
 A built task, reviewed and judged, taken to a pull request with green CI. The user merges; you never do.
 
-A task in its own worktree is delivered from the orchestrating session, the repo's main checkout,
-naming it: `lth work push <id>`, `lth pr create <id> …`, `lth pr edit <id> …`, `lth pr checks <id>`, `lth work close <id>`.
+A task in its own worktree is delivered from the orchestrating session, the repo's main checkout, naming it: `lth work push <id>`, `lth pr create <id> …`, `lth pr edit <id> …`, `lth pr checks <id>`, `lth work close <id>`.
 They refuse inside the task's worktree, and need the task session's fresh report
-(`lth work report <id>` there); a stale one goes back to that session.
+(`lth work report <id>` there); a stale one goes back to that session. A `built` wait with a fresh report leads to the push and
+the pull request's preview without waiting for the user's word; the pull request opens only after their OK.
 
 ## 1. Push
 

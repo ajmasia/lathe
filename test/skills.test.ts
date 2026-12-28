@@ -647,6 +647,10 @@ test("a built task's delivery is prepared without the user's word, and opened on
   assert.match(built, /fresh report[^.]*without waiting for the user's word/);
   assert.match(built, /pull request's preview[^.]*open it only on their OK/);
   assert.match(built, /in the order they came, a preview each, each opened on its own OK/);
+  assert.match(
+    deliver,
+    /`built` wait with a fresh report leads to the push and the pull request's preview without waiting for the user's word; the pull request opens only after their OK/,
+  );
 
   for (const text of [built, deliver]) {
     assert.match(text, /behind its base[^.]*merged with the base[^.]*throwaway checkout outside the repo/i);
