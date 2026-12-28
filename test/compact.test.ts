@@ -32,6 +32,32 @@ test("compact.window is a user setting of at least 100000 tokens, refused with t
   }
 
   assert.equal(run("config", "--user", "set", "compact.window", "400000").code, 0);
+
+  for (const key of ["compact", "compact.window.x"]) assert.equal(run("config", "--user", "set", key, "1").code, 1, key);
+});
+
+test("each settings folder keeps its own record of lathe's window", (t) => {
+  const { home, env, repo, settings, read } = setup(t);
+  const other = join(home, "other");
+  const otherEnv = { ...env, CLAUDE_CONFIG_DIR: other };
+  const otherSettings = () => JSON.parse(readFileSync(join(other, "settings.json"), "utf8"));
+
+  mkdirSync(join(home, ".claude"));
+  mkdirSync(other);
+  writeFileSync(settings, JSON.stringify({}));
+  writeFileSync(join(other, "settings.json"), JSON.stringify({ autoCompactWindow: 250000 }));
+
+  lth(repo, env, "config", "--user", "set", "compact.window", "400000");
+  lth(repo, env, "install");
+  lth(repo, otherEnv, "install");
+  assert.equal(read().autoCompactWindow, 400000);
+  assert.equal(otherSettings().autoCompactWindow, 400000);
+
+  lth(repo, otherEnv, "uninstall");
+  assert.equal(otherSettings().autoCompactWindow, 250000, "the other folder's own value comes back");
+
+  lth(repo, env, "uninstall");
+  assert.equal(read().autoCompactWindow, undefined, "and the first folder's record was kept apart");
 });
 
 test("install writes the window only when it is set, with a backup, and uninstall takes back only lathe's value", (t) => {

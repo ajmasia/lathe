@@ -279,7 +279,7 @@ export const claude: AgentAdapter = {
     const entry: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command, timeout: 10, onFailure: "block" }] };
     // Every start (new, resumed, cleared, compacted): no matcher. It fails open, so no onFailure block.
     const start: HookEntry = { hooks: [{ type: "command", command: hookCommand(options?.hookBin, START), timeout: 10 }] };
-    const window = withWindow(withoutOurs(json), options?.compactWindow);
+    const window = withWindow(settingsFile(), withoutOurs(json), options?.compactWindow);
     const next = window.settings;
 
     next.hooks = {
@@ -310,7 +310,7 @@ export const claude: AgentAdapter = {
     // Copies the user changed stay; they are named so the user can remove them.
     const kept = skills.files.length > 0 ? { skills: skills.files } : {};
 
-    const window = withWindow(withoutOurs(json), undefined);
+    const window = withWindow(settingsFile(), withoutOurs(json), undefined);
     const next = window.settings;
 
     if (JSON.stringify(next) === JSON.stringify(json)) {

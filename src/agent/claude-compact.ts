@@ -18,13 +18,14 @@ interface Mark {
 const KEY = "autoCompactWindow";
 const markFile = () => join(stateHome(), "lth", "claude-compact-window.json");
 
-function readMark(): Mark | undefined {
+/** What lathe wrote, per settings file: `CLAUDE_CONFIG_DIR` may point at another one. */
+function readMarks(): Record<string, Mark> {
   try {
-    const mark = JSON.parse(readFileSync(markFile(), "utf8")) as Mark;
+    const marks = JSON.parse(readFileSync(markFile(), "utf8")) as Record<string, Mark>;
 
-    return typeof mark.wrote === "number" ? mark : undefined;
+    return marks && typeof marks === "object" && !Array.isArray(marks) ? marks : {};
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -32,8 +33,9 @@ function readMark(): Mark | undefined {
  * `settings` with the window `want`, or with lathe's own value taken back (and the user's put back) when `want` is
  * undefined; `save` records it once the settings are written. A value the user changed after lathe's is theirs.
  */
-export function withWindow(settings: Json, want: number | undefined): { settings: Json; save: () => void } {
-  const mark = readMark();
+export function withWindow(file: string, settings: Json, want: number | undefined): { settings: Json; save: () => void } {
+  const found = readMarks()[file];
+  const mark = typeof found?.wrote === "number" ? found : undefined;
   const current = settings[KEY];
   const ours = mark !== undefined && current === mark.wrote;
   const next = { ...settings };
@@ -43,7 +45,7 @@ export function withWindow(settings: Json, want: number | undefined): { settings
 
     next[KEY] = want;
 
-    return { settings: next, save: () => writeMark({ wrote: want, before }) };
+    return { settings: next, save: () => writeMark(file, { wrote: want, before }) };
   }
 
   if (ours) {
@@ -51,10 +53,18 @@ export function withWindow(settings: Json, want: number | undefined): { settings
     else next[KEY] = mark.before;
   }
 
-  return { settings: next, save: () => rmSync(markFile(), { force: true }) };
+  return { settings: next, save: () => writeMark(file, undefined) };
 }
 
-function writeMark(mark: Mark): void {
+/** Records `mark` for the settings `file`, or forgets it; the record goes once it holds none. */
+function writeMark(file: string, mark: Mark | undefined): void {
+  const marks = readMarks();
+
+  if (mark) marks[file] = mark;
+  else delete marks[file];
+
+  if (Object.keys(marks).length === 0) return rmSync(markFile(), { force: true });
+
   mkdirSync(dirname(markFile()), { recursive: true, mode: 0o700 });
-  writeFileSync(markFile(), JSON.stringify(mark) + "\n", { mode: 0o600 });
+  writeFileSync(markFile(), JSON.stringify(marks) + "\n", { mode: 0o600 });
 }

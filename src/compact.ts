@@ -13,6 +13,9 @@ const tokens = (value: string) => (/^\d+$/.test(value) ? Number(value) : NaN);
 
 /** Why `lth config [--user] set <key> <value>` cannot take this compaction setting, or undefined. */
 export function compactSetProblem(user: boolean, key: string, value: string): string | undefined {
+  // A value above or below it would turn the setting into what lathe cannot read: set the setting itself.
+  if (key === "compact" || key.startsWith("compact.window.")) return `${key} would break compact.window: set compact.window itself`;
+
   if (key !== "compact.window") return undefined;
 
   if (!user)
