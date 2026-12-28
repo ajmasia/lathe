@@ -60,7 +60,13 @@ test("a commit on the base branch is refused, with the command that starts a tas
 
   r.on("feat/x");
   r.passes(["git commit -m 'fix: a'"]);
-  r.refuses(/the base branch/, ["git checkout main && git commit -m 'fix: a'"]);
+  r.refuses(/the base branch/, [
+    "git checkout main && git commit -m 'fix: a'",
+    "git checkout main 2>&1 && git merge feat/x && git push",
+    "git switch main 2>/dev/null && git commit -m 'fix: a'",
+    "git switch main > log && git commit -m 'fix: a'",
+    "git switch main # back\ngit commit -m 'fix: a'",
+  ]);
 });
 
 test("a commit after the command itself leaves the base branch goes through", (t) => {
@@ -70,6 +76,7 @@ test("a commit after the command itself leaves the base branch goes through", (t
     "git checkout -b feat/y && git commit -m 'fix: a'",
     "git switch -c feat/y && cd src && git commit -m 'fix: a'",
     "git switch feat/x && git commit -m 'fix: a'",
+    "git switch feat/x 2>&1 && git commit -m 'fix: a'",
     "git checkout --detach && git commit -m 'fix: a'",
   ]);
 

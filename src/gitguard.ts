@@ -29,6 +29,31 @@ function branchOf(dir: string, switched: Switched): string | undefined {
   return head.ok ? head.out.replace(/^refs\/heads\//, "") : undefined;
 }
 
+/** A command's words with its comment, its redirections (`2>&1`, `> log`) and its heredocs dropped: what git itself gets. */
+function argumentsOf(words: string[]): string[] {
+  const out: string[] = [];
+
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+
+    if (w.startsWith("#")) break;
+
+    if (w.startsWith("\0")) continue;
+
+    const redirect = /^(.*?)\d*[<>]+(.*)$/.exec(w);
+
+    if (!redirect) out.push(w);
+    else {
+      if (redirect[1]) out.push(redirect[1]);
+
+      // Where it goes is the next word.
+      if (!redirect[2]) i++;
+    }
+  }
+
+  return out;
+}
+
 /** Options of `git checkout` and `git switch` that name the branch they create, in the next word. */
 const CREATES = new Set(["-b", "-B", "-c", "-C", "--create", "--force-create", "--orphan"]);
 
@@ -66,22 +91,18 @@ interface Push {
   refspecs: string[];
 }
 
-/** A push's words told apart: its comment and redirections (`2>&1`, `> log`) dropped, its options from its refspecs. */
+/** A push's arguments told apart: its options from its refspecs. */
 function readPush(words: string[]): Push {
   const options: string[] = [];
   const names: string[] = [];
 
   for (let i = 0; i < words.length; i++) {
-    if (words[i]!.startsWith("#")) break;
+    const w = words[i]!;
 
-    const redirect = /^(.*?)\d*[<>]+(.*)$/.exec(words[i]!);
-    const word = redirect ? redirect[1]! : words[i]!;
+    if (w.startsWith("-")) options.push(w);
+    else names.push(w);
 
-    if (word.startsWith("-")) options.push(word);
-    else if (word !== "") names.push(word);
-
-    // The next word is where a redirection goes, or an option's value.
-    if (redirect ? redirect[2] === "" : PUSH_VALUES.has(word)) i++;
+    if (PUSH_VALUES.has(w)) i++;
   }
 
   return { options, refspecs: names.slice(1) };
@@ -137,7 +158,8 @@ const GUARDED = new Set(["add", "checkout", "commit", "push", "switch"]);
 
 /** Why one git subcommand is refused, noting the branch it switches to. */
 function subcommandProblem({ name, words: all }: Subcommand, dir: string, switched: Switched): string | undefined {
-  const words = all.filter((w) => !w.startsWith("\0"));
+  // A commit's words hold its message, where `#` and `>` are text; only its --dry-run is read below.
+  const words = name === "commit" ? all : argumentsOf(all);
 
   if (name === "add") {
     const options = words.includes("--") ? words.slice(0, words.indexOf("--")) : words;
