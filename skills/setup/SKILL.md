@@ -1,6 +1,6 @@
 ---
 name: lth-setup
-description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands and worktree setup from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo; then it creates the labels lathe uses that the tracker lacks, on the user's OK. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
+description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands, worktree setup and local environment from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo; then it creates the labels lathe uses that the tracker lacks, on the user's OK. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
 ---
 
 # Setup
@@ -21,8 +21,19 @@ Run `lth setup detect` from the repo. It answers JSON with a proposal per key an
 - `worktree.setup`: the command that installs the dependencies in a task's new worktree, from the repo's lockfile.
   `lth work start --worktree` runs it there, its install scripts included; `worktree.setup_timeout` is its limit in
   seconds, 600 when unset. A repo that needs more (a build, another package manager): the user says the command.
+- `env.up`, `env.down`, `env.reset`: the commands that start the repo's app on this machine, stop it and put its test
+  data back, from its package scripts or compose file. `lth env up` runs `env.up` in the background, so it stays in
+  the foreground (`docker compose up`, with no `-d`).
 
 A key it could not propose comes as `null` with the reason.
+
+For a repo with an app to run, complete the local environment in the same round, from its README, its scripts and the
+user: `env.url`, where the app answers; `env.status`, a command that succeeds once it does (propose
+`curl -fsS -o /dev/null <env.url>`); `env.test_data`, what test data there is and where (a test user, say), which only
+`lth env status` shows: name where a password is kept, never the password; and `env.timeout`, the seconds `lth env up`
+waits, 120 when unset. `{port}` in the URL and the commands is the port of the task's worktree, when the app can take
+one: it needs `worktree.port_base`. lathe refuses any host but this machine: never propose a remote environment. A repo
+with no app to run (a library, a CLI) leaves every `env.*` unset.
 
 When the user says the repo's tasks live in ClickUp, propose `tracker: clickup` with `forge: github`,
 and ask in the same round for `clickup.workspace`, `clickup.list` and the list's status for each step

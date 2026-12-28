@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { commandProblem } from "./env-local.ts";
 import { git } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
@@ -99,6 +100,40 @@ function scripts(root: string): { found: Record<string, unknown> } | { missing: 
   }
 }
 
+/** The compose files docker looks for on its own. */
+const COMPOSE = ["compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"];
+
+/** The settings of the local environment (#227): a command from the package's scripts or a compose file; the user says the rest. */
+function environment(root: string, read: ReturnType<typeof scripts>): Proposal[] {
+  const script = (key: string, names: string[]): Proposal => {
+    const name = "found" in read ? names.find((n) => typeof read.found[n] === "string") : undefined;
+
+    if (name === undefined || !("found" in read))
+      return { key, value: null, from: "found" in read ? `no package.json script for it (${names.join(", ")})` : read.missing };
+
+    const problem = commandProblem(String(read.found[name]));
+
+    if (problem) return { key, value: null, from: `package.json script ${name} is not for this machine: ${problem}` };
+
+    return { key, value: `npm run ${name}`, from: `package.json script ${name}` };
+  };
+
+  const compose = git(root, "ls-files", "--", ...COMPOSE).out.split("\n")[0];
+  const up = script("env.up", ["dev", "start", "serve"]);
+  const composed = up.value === null && !!compose;
+
+  return [
+    { key: "env.url", value: null, from: "the repo does not say where its app answers: the user does" },
+    composed ? { key: "env.up", value: "docker compose up", from: compose } : up,
+    { key: "env.status", value: null, from: "a command that succeeds once the app answers, from env.url" },
+    composed
+      ? { key: "env.down", value: "docker compose down", from: compose }
+      : { key: "env.down", value: null, from: "lth env down stops what env.up started: only for what that leaves running" },
+    script("env.reset", ["db:reset", "reset"]),
+    { key: "env.test_data", value: null, from: "what test data there is, and where: the user says it" },
+  ];
+}
+
 /**
  * `lth setup detect`: what lathe can propose for a repo's config from the repo alone, reading only.
  * The setup skill confirms each value with the user before anything is written.
@@ -142,7 +177,7 @@ export function detect(cwd: string): { repo: string; proposals: Proposal[] } {
   }
 
   proposals.push("found" in read ? testChanged(read.found.test) : { key: "commands.test_changed", value: null, from: read.missing });
-  proposals.push(worktreeSetup(identity.root));
+  proposals.push(worktreeSetup(identity.root), ...environment(identity.root, read));
 
   return { repo: identity.id, proposals };
 }
