@@ -84,9 +84,9 @@ In a task's own worktree (ADR 0017, ADR 0018), the build stops at built and hand
 which delivers it; nothing is published from here (a comment or an issue is left pending), and the user never asked.
 
 1. In the work file, `## Summary`: what was done, in a few lines. `## Pull request`: its draft, the title (`<type>(<scope>): <summary>`) on the first line, then
-   `## Problem` with `Closes #<id>`, `## Solution`, `## Testing` and `## How to revert`, as the deliver skill writes them. Write the pull request's draft, a comment, an
-   issue in the repo's `language` (`lth resume <id>` gives it; English without one; a `languageProblem` goes in the summary). Their headings, the title's
-   `<type>(<scope>)`, code, commits, branches, changelog fragments and lathe's files (this work file's other sections) stay in English.
+   `## Problem` with `Closes #<id>`, `## Solution`, `## Testing` and `## How to revert`, as the deliver skill writes them. Write the pull request's description, a comment, an
+   issue in the repo's `language` (`lth resume <id>` gives it; English without one; a `languageProblem` goes in the summary). Their headings, the pull
+   request's whole title, code, commits, branches, changelog fragments and lathe's files (this work file's other sections) stay in English.
 2. `lth work report <id>`: the report the orchestrating session delivers from; it carries both.
 3. Hand over:
    - With no one attached (the background launcher): end your turn. The session ends, and

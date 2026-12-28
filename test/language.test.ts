@@ -64,10 +64,12 @@ test("the skills that publish write it in the repo's language, English without o
   assert.match(skill("grill"), /`## Agreement`[^.]*`## Criteria`[^.]*stay in English/);
   // What each publishes.
   assert.match(skill("split"), /the spec and the children[^.]*in the repo's `language`/);
-  assert.match(skill("build"), /the pull request's draft, a comment, an issue[^.]*in the repo's `language`/);
-  assert.match(skill("deliver"), /the pull request[^.]*the closing summary[^.]*in the repo's `language`/);
+  assert.match(skill("build"), /the pull request's description, a comment, an issue[^.]*in the repo's `language`/);
+  assert.match(skill("deliver"), /the pull request's description[^.]*the closing summary[^.]*in the repo's `language`/);
 
-  // What never follows it.
+  // What never follows it: a squash merge makes the pull request's title a commit's subject.
+  for (const name of ["build", "deliver"]) assert.match(skill(name), /[Tt]he pull request's whole title[^.]*stay in English/, name);
+
   for (const name of ["build", "deliver"])
     assert.match(skill(name), /[Cc]ode, commits, branches, changelog fragments and lathe's files[^.]*stay in English/, name);
 });

@@ -1,4 +1,4 @@
-/** The language of what a repo publishes (ADR 0033): pull requests, comments, issues and closing summaries. */
+/** The language of what a repo publishes (ADR 0033): pull request descriptions, comments, issues and closing summaries. */
 import { getValue, readRepoConfig } from "./config.ts";
 import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";

@@ -12,8 +12,8 @@ They refuse inside the task's worktree, and need the task session's fresh report
 (`lth work report <id>` there); a stale one goes back to that session. A `built` wait with a fresh report leads to the push and
 the pull request's preview without waiting for the user's word; the pull request opens only after their OK.
 
-Write the pull request (its title's summary too), a comment, an issue and the closing summary in the repo's `language` (`lth resume <id>` gives it; English without one; tell the user a `languageProblem`).
-The headings named here, the title's `<type>(<scope>)` and the Risk section stay in English; a repo's template keeps its own headings. Code, commits, branches, changelog fragments and lathe's files, the retro and the wiki included, stay in English.
+Write the pull request's description, a comment, an issue and the closing summary in the repo's `language` (`lth resume <id>` gives it; English without one; tell the user a `languageProblem`).
+The pull request's whole title (a squash merge makes it a commit's subject), the headings named here and the Risk section stay in English; a repo's template keeps its own headings. Code, commits, branches, changelog fragments and lathe's files, the retro and the wiki included, stay in English.
 
 ## 1. Push
 
