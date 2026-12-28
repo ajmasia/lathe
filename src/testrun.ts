@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "./git.ts";
-import { checkoutOf, config, taskOf } from "./inspect.ts";
+import { baseRef, checkoutOf, config, taskOf } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { appendEvent } from "./task.ts";
 
@@ -47,6 +47,30 @@ export function testCommandOf(cwd: string): string | undefined {
   const command = config(cwd, "commands.test");
 
   return typeof command === "string" && command.trim() !== "" ? command : undefined;
+}
+
+/** What a base may hold to go into a command as it is: nothing a shell reads as code, though git allows it in a name. */
+const PLAIN_REF = /^[\w./@+-]+$/;
+
+/**
+ * The command for the tests a change touches, `commands.test_changed`, with `{base}` as the ref the change's diff
+ * starts from. Neither field when the repo sets none; `problem` when its base cannot be filled in.
+ */
+export function testChangedOf(cwd: string, base: string): { command?: string; problem?: string } {
+  const command = config(cwd, "commands.test_changed");
+
+  if (typeof command !== "string" || command.trim() === "") return {};
+
+  if (!command.includes("{base}")) return { command };
+
+  const ref = baseRef(cwd, base);
+
+  if (!ref) return { problem: `commands.test_changed needs the base ${base}, which is not here: fetch it` };
+
+  if (!PLAIN_REF.test(ref))
+    return { problem: `the base's name, ${ref}, has characters a shell may read as code: commands.test_changed is not used` };
+
+  return { command: command.replaceAll("{base}", ref) };
 }
 
 /** `lth test <issue>`: runs `commands.test` in the task's checkout and records the run in the task's folder. */

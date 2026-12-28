@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { testTask } from "../src/testrun.ts";
+import { testChangedOf, testTask } from "../src/testrun.ts";
+import { resumeTask } from "../src/work.ts";
 import { call, cycle } from "./harness.ts";
 import { git } from "./helpers.ts";
 
@@ -67,4 +68,55 @@ test("lth test records nothing for a run that changed tracked files, or one that
   assert.equal(slow.code, 3);
   assert.match(String(slow.error), /test\.timeout/, "names the setting to raise");
   assert.equal(existsSync(join(c.dir(), "test-run.json")), false, "a run that did not finish");
+});
+
+test("commands.test_changed reaches lth resume and the judge with the task's base filled in", (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  const resumed = () => call(() => resumeTask("6", c.repo)).data;
+
+  assert.equal(resumed().testChanged, undefined, "not set: the whole suite, as before");
+  assert.equal(resumed().testChangedUnusable, undefined);
+
+  c.config("commands.test_changed", "node --test --since={base} --again={base}");
+
+  const filled = "node --test --since=origin/main --again=origin/main";
+
+  assert.equal(resumed().testChanged, filled, "the remote's base, where the change's diff starts");
+  assert.equal(c.judge().code, 0);
+  assert.deepEqual(c.inputs().find((i) => i.kind === "judge").tests, ["node --test", filled]);
+
+  // Without the remote's branch, the local one; a command that names no base is given as written.
+  git(c.repo, c.env, "update-ref", "-d", "refs/remotes/origin/main");
+  assert.equal(resumed().testChanged, "node --test --since=main --again=main");
+  c.config("commands.test_changed", "node --test a.test.ts");
+  assert.equal(resumed().testChanged, "node --test a.test.ts");
+});
+
+test("a base a shell would read as code, or one that is not here, never fills commands.test_changed", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  c.config("commands.test_changed", "run {base}");
+
+  // git takes this as a branch's name, and a shell would run it.
+  const base = "x$(id)";
+
+  git(c.repo, c.env, "branch", base);
+
+  for (const name of [base, "gone"]) {
+    const given = testChangedOf(c.repo, name);
+
+    assert.equal(given.command, undefined, name);
+    assert.ok(given.problem, `${name}: it says why`);
+  }
+
+  writeFileSync(join(c.dir(), "state.json"), JSON.stringify({ ...c.state(), base }));
+
+  const resumed = call(() => resumeTask("6", c.repo)).data;
+
+  assert.equal(resumed.testChanged, undefined);
+  assert.ok(resumed.testChangedUnusable);
 });

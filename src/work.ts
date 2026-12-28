@@ -38,6 +38,7 @@ import { addWorktree, checkLimit, overlaps, pickPort, removeWorktree } from "./w
 import { prepare } from "./worktree-setup.ts";
 import { vaultProblem, wikiIndex } from "./vault.ts";
 import { markRead, unread } from "./orchestrate-send.ts";
+import { testChangedOf } from "./testrun.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { publications } from "./publications.ts";
 import { sensitiveOf } from "./risk.ts";
@@ -568,6 +569,7 @@ export function resumeTask(issue: string | undefined, cwd: string, options: { ma
   if (inbox.length > 0 && options.markRead !== false && taskSessionOf(cwd) === id) markRead(dir, inbox.at(-1)!.n);
 
   const held = heldOf(dir);
+  const changed = testChangedOf(cwd, state.base);
   const work = existsSync(files.work) ? readFileSync(files.work, "utf8") : "";
   const criteria = section(work, "Criteria")
     .split("\n")
@@ -580,6 +582,9 @@ export function resumeTask(issue: string | undefined, cwd: string, options: { ma
     evidence: section(work, "Evidence"),
     next: section(work, "Next") || nextStep(state),
     step: nextStep(state),
+    // The command for the tests the change touches, for the build skill to run while working; or why there is none to run.
+    ...(changed.command ? { testChanged: changed.command } : {}),
+    ...(changed.problem ? { testChangedUnusable: changed.problem } : {}),
     // The project wiki's index, for the build and grill skills to read before working.
     ...(wiki ? { wiki } : {}),
     // A vault setting lathe cannot use, and why: without it the wiki would just be missing.
