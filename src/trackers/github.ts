@@ -1,8 +1,27 @@
 import { spawnSync } from "node:child_process";
-import type { CheckRun, Forge, IssueLine, Person, PullRequest, RawComment, RawIssue, Tracker } from "../contract.ts";
+import type { CheckRun, Forge, IssueLine, Person, PullRequest, RawComment, RawIssue, ReviewedPull, Tracker } from "../contract.ts";
 import { LthError } from "../output.ts";
 import { withoutRelativeXdg } from "../paths.ts";
 import { linesToRead } from "../relations.ts";
+
+/** The last merged pull requests with their files and reviews, in one request: REST would take two for each. */
+const RECENT_REVIEWS = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: MERGED, first: 30, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes {
+        number
+        author { login }
+        files(first: 100) { nodes { path } }
+        reviews(first: 50) { nodes { author { __typename login } } }
+      }
+    }
+  }
+}`;
+
+/** Only GraphQL turns a draft ready: REST has no way to. */
+const MARK_READY = `mutation($id: ID!) {
+  markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } }
+}`;
 
 interface Options {
   /** The GitHub host, `github.com` or an Enterprise server. */
@@ -467,6 +486,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
         head: String(ref(newest.head).ref),
         base: String(ref(newest.base).ref),
         headSha: String(ref(newest.head).sha),
+        ...(typeof newest.draft === "boolean" ? { draft: newest.draft } : {}),
       };
 
       return pr;
@@ -604,6 +624,83 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
     /** Actions runs on the commit that failed, each started again on its failed jobs only. */
     retarget(number, base) {
       gh(["-X", "PATCH", `repos/${repo}/pulls/${Number(number)}`, "--input", "-"], JSON.stringify({ base }));
+    },
+
+    recentReviews() {
+      const [owner, name] = parts;
+
+      try {
+        const answer = gh(["graphql", "--input", "-"], JSON.stringify({ query: RECENT_REVIEWS, variables: { owner, name } })) as {
+          data: {
+            repository: {
+              pullRequests: {
+                nodes: {
+                  number: number;
+                  author: { login: string } | null;
+                  files: { nodes: { path: string }[] } | null;
+                  reviews: { nodes: { author: { __typename: string; login: string } | null }[] } | null;
+                }[];
+              };
+            };
+          };
+        };
+
+        return answer.data.repository.pullRequests.nodes.map((pr): ReviewedPull => {
+          // An author's replies on their own pull request count as reviews; an app or a deleted user reviews nothing.
+          const people = (pr.reviews?.nodes ?? []).flatMap((r) =>
+            r.author?.__typename === "User" && r.author.login !== pr.author?.login ? [r.author.login] : [],
+          );
+
+          return { number: String(pr.number), files: (pr.files?.nodes ?? []).map((f) => f.path), reviewers: [...new Set(people)] };
+        });
+      } catch {
+        return undefined;
+      }
+    },
+
+    /** One request each: GitHub refuses them all when it refuses one (422). */
+    requestReviewers(id, reviewers) {
+      const path = `repos/${repo}/pulls/${number(id)}/requested_reviewers`;
+
+      const bodies = reviewers.map((who) => {
+        const [owner, team, ...rest] = who.split("/");
+
+        // An enterprise's managed users have an underscore in their login, which no mention needs here.
+        if (team === undefined) return { who, body: { reviewers: [login(who.replaceAll("_", "-")) && who] } };
+
+        if (owner!.toLowerCase() !== parts[0]!.toLowerCase() || rest.length > 0 || !/^[A-Za-z0-9_-]+$/.test(team))
+          throw new LthError(`not a team of ${parts[0]}: ${who}`, "give a login, or a team of the repo's organization as org/team");
+
+        return { who, body: { team_reviewers: [team] } };
+      });
+
+      const asked: string[] = [];
+
+      for (const { who, body } of bodies) {
+        try {
+          gh(["-X", "POST", path, "--input", "-"], JSON.stringify(body));
+          asked.push(who);
+        } catch (e) {
+          if (e instanceof LthError && /HTTP 422/.test(e.message)) continue;
+
+          // Those asked before it were notified already: they are said, and the rest are left to ask again.
+          if (asked.length > 0) break;
+
+          throw e;
+        }
+      }
+
+      return asked;
+    },
+
+    markReady(id) {
+      const pr = gh([`repos/${repo}/pulls/${number(id)}`]) as { node_id: unknown };
+      const answer = gh(["graphql", "--input", "-"], JSON.stringify({ query: MARK_READY, variables: { id: String(pr.node_id) } })) as {
+        data?: { markPullRequestReadyForReview?: { pullRequest?: { isDraft?: unknown } } };
+      };
+
+      if (answer.data?.markPullRequestReadyForReview?.pullRequest?.isDraft !== false)
+        throw new LthError(`GitHub did not make the pull request #${id} ready`, "look at it on GitHub, then run it again");
     },
 
     rerunFailed(sha) {

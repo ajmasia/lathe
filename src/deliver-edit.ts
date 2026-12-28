@@ -2,6 +2,7 @@
 import type { Forge, Tracker } from "./contract.ts";
 import { bodyProblems, closesOf, prRisk, restacked, tier2Warning, titleFor, titleProblems } from "./deliver-pr.ts";
 import { currentTask } from "./deliver-push.ts";
+import { baseCommit, templateAt } from "./deliver-template.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, quoted, readBody, RECOVER, scanParts, secondReview } from "./publish.ts";
@@ -46,17 +47,18 @@ export function editPr(
   const { risk, files, tier2Changed } = prRisk(forge, cwd, task, pr.base, pr.headSha);
   const own = opts.file === undefined ? now!.body : restacked(forge, cwd, pr.base, readBody(opts.file, "the description"));
   const body = withRisk(own, riskText(risk));
+  const template = opts.file === undefined ? {} : templateAt(cwd, baseCommit(forge, cwd, pr.base, pr.headSha));
   // The shape holds for what the user gives: a text kept from the forge may be older than it.
   const problems = [
     ...(given ? titleProblems(title, given.conventional) : []),
-    ...(opts.file === undefined ? [] : bodyProblems(body, closesOf(tracker, forge, task), opts.attribution)),
+    ...(opts.file === undefined ? [] : bodyProblems(body, closesOf(tracker, forge, task), opts.attribution, template.template?.text)),
   ];
 
   if (problems.length > 0) {
     return act(
       `this pull request would not follow the shape: ${problems.join("; ")}`,
       "fix the title or the description, then preview again",
-      { problems },
+      { problems, ...template },
     );
   }
 
@@ -103,6 +105,7 @@ export function editPr(
         title,
         body,
         hash,
+        ...template,
         ...(review ? { review } : {}),
         ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
       },

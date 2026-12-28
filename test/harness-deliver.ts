@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { git } from "./helpers.ts";
 import { cycle, issueOf, prBody } from "./harness.ts";
 
@@ -17,6 +19,19 @@ export const SHA = "f".repeat(40);
 
 /** Issue 6, and issue 7 to stack on it. */
 const twoIssues = () => [issueOf(), { ...issueOf(), id: "7", title: "Stacked work", url: "https://github.com/owner/repo/issues/7" }];
+
+/** Commits files on the base before any task starts, and pushes them: what the repo already has. */
+export function onBase(c: ReturnType<typeof cycle>, files: Record<string, string>) {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(c.repo, path)), { recursive: true });
+    writeFileSync(join(c.repo, path), text);
+    git(c.repo, c.env, "add", path);
+  }
+
+  git(c.repo, c.env, "commit", "-q", "-m", "chore: the repo's own files");
+  git(c.repo, c.env, "push", "-q", "origin", "main");
+  git(c.repo, c.env, "fetch", "-q", c.bare, "main:refs/remotes/origin/main");
+}
 
 /** A task in review, its pull request opened by lth. */
 export function inReview(t: T) {

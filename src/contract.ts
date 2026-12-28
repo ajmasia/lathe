@@ -124,6 +124,15 @@ export interface PullRequest {
   base: string;
   /** The commit the pull request's head points at. */
   headSha: string;
+  /** Whether it is a draft, when the forge says so. */
+  draft?: boolean;
+}
+
+/** A merged pull request's files and the people who reviewed it, its author and bots left out. */
+export interface ReviewedPull {
+  number: string;
+  files: string[];
+  reviewers: string[];
 }
 
 /** One check on a commit, as the forge reports it. */
@@ -174,6 +183,16 @@ export interface Forge {
   rerunFailed(sha: string): number;
   /** Moves an open pull request onto another base branch (#161: the next in a stack, once the one under it merged). */
   retarget(number: string, base: string): void;
+  /** The recent merged pull requests, newest first, with who reviewed each; undefined when the forge cannot say. */
+  recentReviews(): ReviewedPull[] | undefined;
+  /**
+   * Asks people (logins, or teams as `org/team`) to review an open pull request; lathe calls it only with those of an
+   * approved preview. Answers the ones asked: a forge may refuse some, such as one with no access to the repo,
+   * or fail part way. It throws only when nobody was asked.
+   */
+  requestReviewers(number: string, reviewers: string[]): string[];
+  /** Turns a draft pull request into one ready for review; lathe calls it only after the preview. */
+  markReady(number: string): void;
 }
 
 /** The operations an external adapter answers, one JSON request per run. */
@@ -206,7 +225,10 @@ export type Operation =
   | "pr.compare"
   | "pr.files"
   | "pr.rerun"
-  | "pr.retarget";
+  | "pr.retarget"
+  | "pr.reviews"
+  | "pr.reviewers"
+  | "pr.ready";
 
 export interface Request {
   op: Operation;
@@ -281,6 +303,8 @@ export function checkPullRequest(value: unknown): PullRequest {
   if (o.state !== "open" && o.state !== "closed" && o.state !== "merged")
     throw new Error("pullRequest.state is not open, closed or merged");
 
+  if (o.draft !== undefined && typeof o.draft !== "boolean") throw new Error("pullRequest.draft is neither true nor false");
+
   return {
     number: o.number as string,
     url: o.url as string,
@@ -288,7 +312,25 @@ export function checkPullRequest(value: unknown): PullRequest {
     head: o.head as string,
     base: o.base as string,
     headSha: o.headSha as string,
+    ...(o.draft === undefined ? {} : { draft: o.draft }),
   };
+}
+
+/** Checks an adapter's recent reviews against the contract; only its fields come back. */
+export function checkReviews(value: unknown): ReviewedPull[] {
+  if (!Array.isArray(value)) throw new Error("reviews is not a list");
+
+  return value.map((r: Partial<Record<keyof ReviewedPull, unknown>> | null, i) => {
+    const { number, files, reviewers } = r ?? {};
+
+    if (!isString(number)) throw new Error(`reviews[${i}].number is not text`);
+
+    if (!Array.isArray(files) || !files.every(isString)) throw new Error(`reviews[${i}].files is not a list of text`);
+
+    if (!Array.isArray(reviewers) || !reviewers.every(isString)) throw new Error(`reviews[${i}].reviewers is not a list of text`);
+
+    return { number, files: [...files], reviewers: [...reviewers] };
+  });
 }
 
 /**

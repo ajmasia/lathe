@@ -26,6 +26,10 @@ interface State {
       merged: boolean;
       draft: boolean;
       assignees: string[];
+      reviewers?: string[];
+      author?: string;
+      files?: string[];
+      reviews?: { login: string; type: string }[];
     }[]
   >;
   /** Check runs and commit statuses by commit. */
@@ -54,6 +58,8 @@ interface State {
   /** Actions runs by commit; a rerun of the failed jobs is recorded in `reruns`. */
   actionRuns?: Record<string, { id: number; status: string; conclusion: string | null }[]>;
   reruns?: number[];
+  /** A reviewer whose request GitHub fails on (HTTP 502). */
+  failReviewer?: string;
   /** Runs GitHub refuses to start again (HTTP 403). */
   refuseRerun?: number[];
   issues: Record<
@@ -332,6 +338,7 @@ if (pullsMatch) {
       html_url: `https://${state.host}/${pullsMatch[1]}/pull/${p.number}`,
       state: p.state,
       merged_at: p.merged ? "2026-12-14T00:00:00Z" : null,
+      draft: p.draft,
       head: { ref: p.head, sha: p.sha },
       base: { ref: p.base },
     })),
@@ -372,7 +379,76 @@ if (
   out({ number: pr.number, base: { ref: pr.base } });
 }
 
-const assignable = (repo: string) => state.assignable?.[repo] ?? [state.login, "someone-else"];
+const onePull = rest.length === 1 ? /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(rest[0]!) : null;
+
+if (onePull) {
+  const pr = state.pulls?.[onePull[1]!]?.find((p) => p.number === Number(onePull[2]));
+
+  if (!pr) die(1, "gh: Not Found (HTTP 404)");
+
+  out({ number: pr.number, node_id: `PR_${pr.number}`, draft: pr.draft });
+}
+
+if (rest.length === 3 && rest[0] === "graphql" && rest[1] === "--input" && rest[2] === "-") {
+  const { query, variables } = JSON.parse(readFileSync(0, "utf8")) as { query: string; variables: Record<string, string> };
+
+  if (/markPullRequestReadyForReview/.test(query)) {
+    const pr = Object.values(state.pulls ?? {})
+      .flat()
+      .find((p) => `PR_${p.number}` === variables.id);
+
+    if (!pr) die(1, "gh: Could not resolve to a node with the global id");
+
+    pr.draft = false;
+    save();
+    out({ data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } });
+  }
+
+  const pulls = state.pulls?.[`${variables.owner}/${variables.name}`];
+
+  if (!pulls) die(1, "gh: Could not resolve to a Repository");
+
+  out({
+    data: {
+      repository: {
+        pullRequests: {
+          nodes: pulls
+            .filter((p) => p.merged)
+            .map((p) => ({
+              number: p.number,
+              author: p.author ? { login: p.author } : null,
+              files: { nodes: (p.files ?? []).map((path) => ({ path })) },
+              reviews: { nodes: (p.reviews ?? []).map((r) => ({ author: { __typename: r.type, login: r.login } })) },
+            })),
+        },
+      },
+    },
+  });
+}
+
+const reviewersPath =
+  rest.length === 5 && rest[1] === "POST" ? /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/requested_reviewers$/.exec(rest[2]!) : null;
+
+if (reviewersPath) {
+  const pr = state.pulls?.[reviewersPath[1]!]?.find((p) => p.number === Number(reviewersPath[2]));
+  const asked = JSON.parse(readFileSync(0, "utf8")) as { reviewers?: string[]; team_reviewers?: string[] };
+
+  if (!pr) die(1, "gh: Not Found (HTTP 404)");
+
+  if (state.failReviewer && asked.reviewers?.includes(state.failReviewer)) die(1, "gh: Server Error (HTTP 502)");
+
+  // GitHub refuses the whole request when one of them cannot review.
+  if ((asked.reviewers ?? []).some((r) => !assignable(reviewersPath[1]!).includes(r)))
+    die(1, "gh: Reviews may only be requested from collaborators. (HTTP 422)");
+
+  pr.reviewers = [...(pr.reviewers ?? []), ...(asked.reviewers ?? []), ...(asked.team_reviewers ?? []).map((team) => `team:${team}`)];
+  save();
+  out({ number: pr.number });
+}
+
+function assignable(repo: string): string[] {
+  return state.assignable?.[repo] ?? [state.login, "someone-else"];
+}
 
 if (
   rest.length === 5 &&

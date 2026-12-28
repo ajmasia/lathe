@@ -139,6 +139,7 @@ else if (request.op === "issue.fetch") {
           head: request.args.head,
           base: "main",
           headSha: "a".repeat(40),
+          draft: true,
           ...(process.env.STANDIN_PR_TEXT === "1" ? { title: "feat(x): y", body: "b" } : {}),
         }
       : null,
@@ -160,6 +161,12 @@ else if (request.op === "issue.fetch") {
 } else if (request.op === "pr.retarget") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
 } else if (request.op === "pr.edit" && process.env.STANDIN_NO_EDIT !== "1") {
+  answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
+} else if (request.op === "pr.reviews" && process.env.STANDIN_NO_REVIEWS !== "1") {
+  answer({ ok: true, data: [{ number: "3", files: ["src/a.ts"], reviewers: ["second"], title: "text by others" }] });
+} else if (request.op === "pr.reviewers") {
+  answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: JSON.parse(request.args.reviewers!) });
+} else if (request.op === "pr.ready") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
 } else if (request.op === "pr.rerun") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: 0 });

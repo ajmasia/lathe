@@ -4,6 +4,7 @@ import {
   checkRelations,
   checkPullRequest,
   checkPullRequestText,
+  checkReviews,
   checkRuns,
   type Capabilities,
   type Forge,
@@ -435,6 +436,27 @@ export function toolTracker(
 
     retarget(number, base) {
       call("pr.retarget", { number, base });
+    },
+
+    /** An adapter that cannot say answers `null`, or does not know the operation: CODEOWNERS and the setting still propose. */
+    recentReviews() {
+      try {
+        return checkReviews(call("pr.reviews"));
+      } catch {
+        return undefined;
+      }
+    },
+
+    requestReviewers(number, reviewers) {
+      const answer = call("pr.reviewers", { number, reviewers: JSON.stringify(reviewers) });
+
+      if (!Array.isArray(answer) || !answer.every((r) => typeof r === "string")) throw outside("pr.reviewers");
+
+      return answer;
+    },
+
+    markReady(number) {
+      call("pr.ready", { number });
     },
 
     rerunFailed(sha) {
