@@ -72,6 +72,8 @@ test("a template's headings are held to its order, a repeated one as many times 
   assert.deepEqual(templateProblems("## A\n## B\n", template), ["no `## A` section"]);
   assert.deepEqual(templateProblems("## A\n## A\n## B\n", template), ["the template's sections are not in its order: ## A, ## B, ## A"]);
   assert.deepEqual(templateProblems("## A\n```\n## B\n```\n## A\n", template), ["no `## B` section"]);
+  // A code span in three backticks on one line opens no fence.
+  assert.deepEqual(templateProblems("## A\n```npm test```\n## B\n## A\n", template), []);
 });
 
 test("a comment's opening shown as code hides nothing after it, and a real comment still does", () => {

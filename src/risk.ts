@@ -171,7 +171,8 @@ export function outsideFences(lines: string[]): boolean[] {
   let fence: string | undefined;
 
   return lines.map((l) => {
-    const open = /^\s*(`{3,}|~{3,})/.exec(l);
+    // Backticks again on the same line make it a code span, which opens and closes no fence.
+    const open = /^\s*(`{3,}(?!.*`)|~{3,})/.exec(l);
 
     if (fence) {
       if (open && open[1]!.startsWith(fence[0]!) && open[1]!.length >= fence.length) fence = undefined;
