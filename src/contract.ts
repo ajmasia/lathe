@@ -66,6 +66,8 @@ export interface Tracker {
   closeIssue(id: string): "closed" | "already";
   /** The labels the repo has (ClickUp: the space's tags), so an unknown one is refused before anything is published. */
   labels(): string[];
+  /** Creates a label in the repo (ClickUp: a tag in the space); lathe asks only for one `labels()` lacks. */
+  createLabel(name: string): void;
   /**
    * Creates an issue exactly as given; lathe calls it only after the scanner and the preview. `labels`
    * and `assignees` (ids) are the ones the issue got, when the tracker says: it may drop some without failing.
@@ -195,6 +197,7 @@ export type Operation =
   | "repo.members"
   | "repo.milestones"
   | "repo.labels"
+  | "repo.label.create"
   | "pr.view"
   | "pr.create"
   | "pr.edit"

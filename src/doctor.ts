@@ -5,11 +5,13 @@ import { approvals, describeApprovals } from "./approvals.ts";
 import { readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
+import { labelsNote } from "./labels.ts";
 import { launcherNote } from "./launcher.ts";
 import { LthError } from "./output.ts";
 import { configHome, repoConfigFile } from "./paths.ts";
 import { sensitiveOf } from "./risk.ts";
 import { runtimeNote } from "./runtime.ts";
+import { trackerFor } from "./trackers/index.ts";
 import { sessionNote } from "./worktree.ts";
 
 export interface Check {
@@ -55,7 +57,7 @@ function hookChecks(cwd: string, configured: boolean): Check[] {
   ];
 }
 
-/** What doctor tells without failing on it: whether a network sandbox contains the agent, the commit the hook runs, which lth is on PATH, and how task sessions run. */
+/** What doctor tells without failing on it: whether a network sandbox contains the agent, the commit the hook runs, which lth is on PATH, how task sessions run, and the labels the tracker lacks. */
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
@@ -67,6 +69,7 @@ export function notes(cwd: string): Check[] {
     sessionNote(),
     { name: "session start", ...adapterFor().sessionStartStatus(cwd) },
     compactionNote(cwd),
+    labelsNote(() => trackerFor(cwd)),
   ];
 }
 

@@ -11,6 +11,7 @@ import type { Tracker } from "./contract.ts";
 import { git, mainWorktree, ownCommits } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
+import { areasOf } from "./labels.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
 import {
@@ -206,7 +207,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     base,
     state: "new" as const,
     updatedAt: now,
-    areas: raw.labels.filter((l) => l.startsWith("area/")),
+    areas: areasOf(raw.labels),
     tier2: sensitiveOf(cwd),
   };
   // Asked before anything is made: once the task exists, stacking it is no longer a start option.

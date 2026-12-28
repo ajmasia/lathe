@@ -17,6 +17,7 @@ import { blockIssue, parentIssue, relationsOf } from "./blockers.ts";
 import { runPlan } from "./run.ts";
 import { commentFrom, issueCreateFrom } from "./publications.ts";
 import { acceptDecisions, listDecisions } from "./decisions.ts";
+import { setupLabels } from "./labels.ts";
 import { detect } from "./setup.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
@@ -286,10 +287,23 @@ const commands: Command[] = [
   },
   {
     name: "setup",
-    usage: "lth setup detect",
-    summary: "propose the repo's config (tracker, forge, base branch, commands, worktree setup) from the repo itself, reading only",
+    usage: "lth setup detect | lth setup labels [--create]",
+    summary:
+      "propose the repo's config (tracker, forge, base branch, commands, worktree setup) from the repo itself, reading only; list the labels lathe uses that the tracker lacks, and with --create create them",
+    flags: ["create"],
     positional: 1,
-    run: ([action]) => (action === "detect" ? done(detect(process.cwd())) : fail("wrong arguments for setup", "lth setup detect")),
+    run: ([action], options) => {
+      const create = options.flags.create === true;
+
+      if (action === "detect" && !create) return done(detect(process.cwd()));
+
+      if (action !== "labels") return fail("wrong arguments for setup", "lth setup detect, or lth setup labels [--create]");
+
+      // Writing in the tracker is the orchestrating session's, as every other write there is (ADR 0017).
+      if (create) refuseInTaskSession(process.cwd(), "lth setup labels --create");
+
+      return setupLabels(trackerFor(process.cwd()), create);
+    },
   },
   {
     name: "work",

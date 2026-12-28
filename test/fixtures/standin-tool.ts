@@ -55,6 +55,8 @@ else if (request.op === "issue.fetch") {
   answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: "closed" });
 } else if (request.op === "repo.labels") {
   answer({ ok: true, data: ["bug", "feature"] });
+} else if (request.op === "repo.label.create" && process.env.STANDIN_NO_CREATE_LABEL !== "1") {
+  answer(readOnly ? { ok: false, error: "this adapter is read-only" } : { ok: true, data: null });
 } else if (request.op === "issue.create" && process.env.STANDIN_CREATE_BROKEN === "1") {
   answer({ ok: true, data: { id: 8, url: "https://tracker.example.org/8" } });
 } else if (request.op === "issue.create") {

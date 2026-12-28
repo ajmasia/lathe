@@ -257,6 +257,10 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       return pages.flat().map((l) => String(l.name));
     },
 
+    createLabel(name) {
+      gh(["-X", "POST", `repos/${repo}/labels`, "--input", "-"], JSON.stringify({ name }));
+    },
+
     createIssue({ title, body, labels, assignees = [] }) {
       let posted: { number: unknown; html_url: unknown; labels?: unknown[]; assignees?: { login?: unknown }[] };
       const asked = { title, body, labels, ...(assignees.length > 0 ? { assignees: assignees.map(login) } : {}) };

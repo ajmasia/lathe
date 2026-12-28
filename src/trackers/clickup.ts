@@ -400,6 +400,12 @@ export function clickupTracker({
 
     labels: () => [...spaceTags()],
 
+    /** ClickUp takes no tag without its two colours: a neutral pair, the user's to change. */
+    createLabel(name) {
+      call("POST", `space/${segment(theSpace())}/tag`, { tag: { name, tag_fg: "#ffffff", tag_bg: "#6b7280" } }, true);
+      tags = undefined;
+    },
+
     /** In the repo's list, with the description as Markdown; the id is the custom one when the workspace has them. */
     createIssue({ title, body, labels, assignees = [] }) {
       const asked = {
