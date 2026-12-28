@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cycle, prBody } from "./harness.ts";
 import { RISK, onBase } from "./harness-deliver.ts";
-import { templateProblems } from "../src/deliver-template.ts";
+import { bodyProblems } from "../src/deliver-pr.ts";
+import { templateProblems, withoutComments } from "../src/deliver-template.ts";
 
 const TEMPLATE = "## What <!-- one line -->\n\n<!--\n## Not a heading\n-->\n\n### Checklist\n- [ ] Tests\n\n```\n## A sample\n```\n";
 
@@ -71,4 +72,22 @@ test("a template's headings are held to its order, a repeated one as many times 
   assert.deepEqual(templateProblems("## A\n## B\n", template), ["no `## A` section"]);
   assert.deepEqual(templateProblems("## A\n## A\n## B\n", template), ["the template's sections are not in its order: ## A, ## B, ## A"]);
   assert.deepEqual(templateProblems("## A\n```\n## B\n```\n## A\n", template), ["no `## B` section"]);
+});
+
+test("a comment's opening shown as code hides nothing after it, and a real comment still does", () => {
+  const rest = "\n\nCloses #6\n\n## Solution\nx\n\n## Testing\nx\n\n## How to revert\nx\n";
+
+  for (const shown of [
+    "The `<!--` marker.",
+    "The `` a ` <!-- `` marker.",
+    "```html\n<!-- open\n```",
+    "~~~\n<!--\n~~~",
+    "An escaped \\<!-- one.",
+  ])
+    assert.deepEqual(bodyProblems(`## Problem\n${shown}${rest}`, "Closes #6"), [], shown);
+
+  assert.equal(withoutComments("a <!-- `x\ny` --> b"), "a  b");
+  assert.equal(withoutComments("a\n<!--\n```\n\n## No\n--> b"), "a\n b");
+  assert.equal(withoutComments("a\n<!-- never closed\n\nCloses #6"), "a\n", "one that starts a line runs to the end");
+  assert.equal(withoutComments("one ` alone <!-- c -->\n"), "one ` alone \n");
 });
