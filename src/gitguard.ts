@@ -1,0 +1,191 @@
+/**
+ * The git guard (ADR 0029): refuses the few git commands an agent runs by accident that go round lathe, a commit or a
+ * push on the base branch, a force push without lease, merging a pull request and `git add --force`. It matches their
+ * plain forms in a command's words, as the outbound scanner does, and parses no shell. What it cannot read goes through.
+ */
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+import { git } from "./git.ts";
+import { localBase } from "./gitfacts.ts";
+import { gitSubcommand, programCalls, type Subcommand } from "./outbound.ts";
+
+/** The branches the command itself switches to, by the checkout's top; null when it leaves for one the guard cannot name. */
+type Switched = Map<string, string | null>;
+
+const hasRef = (dir: string, ref: string) => git(dir, "rev-parse", "--verify", "--quiet", ref).ok;
+
+/** The branch a command's `git` runs on: the one an earlier part switches to, or the one checked out; undefined when none is known. */
+function branchOf(dir: string, switched: Switched): string | undefined {
+  const top = git(dir, "rev-parse", "--show-toplevel").out;
+
+  if (switched.has(top)) return switched.get(top) ?? undefined;
+
+  const head = git(dir, "symbolic-ref", "--quiet", "HEAD");
+
+  return head.ok ? head.out.replace(/^refs\/heads\//, "") : undefined;
+}
+
+/** Options of `git checkout` and `git switch` that name the branch they create, in the next word. */
+const CREATES = new Set(["-b", "-B", "-c", "-C", "--create", "--force-create", "--orphan"]);
+
+/** Notes the branch a `git checkout` or `git switch` leaves the checkout on; one that only restores files changes nothing. */
+function noteSwitch(words: string[], dir: string, switched: Switched): void {
+  const top = git(dir, "rev-parse", "--show-toplevel").out;
+  const created = words.findIndex((w) => CREATES.has(w));
+
+  if (created >= 0) {
+    switched.set(top, words[created + 1] ?? null);
+
+    return;
+  }
+
+  if (words.includes("--detach") || words.includes("-")) {
+    switched.set(top, null);
+
+    return;
+  }
+
+  const [target, ...files] = words.filter((w) => !w.startsWith("-"));
+
+  if (target === undefined || files.length > 0 || words.includes("--")) return;
+
+  if (hasRef(dir, `refs/heads/${target}`) || hasRef(dir, `refs/remotes/origin/${target}`)) switched.set(top, target);
+  else if (hasRef(dir, `${target}^{commit}`)) switched.set(top, null);
+}
+
+/** Options of `git push` that take the next word as their value. */
+const PUSH_VALUES = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
+
+interface Push {
+  options: string[];
+  /** The refspecs, after the remote. */
+  refspecs: string[];
+}
+
+/** A push's words told apart: its comment and redirections (`2>&1`, `> log`) dropped, its options from its refspecs. */
+function readPush(words: string[]): Push {
+  const options: string[] = [];
+  const names: string[] = [];
+
+  for (let i = 0; i < words.length; i++) {
+    if (words[i]!.startsWith("#")) break;
+
+    const redirect = /^(.*?)\d*[<>]+(.*)$/.exec(words[i]!);
+    const word = redirect ? redirect[1]! : words[i]!;
+
+    if (word.startsWith("-")) options.push(word);
+    else if (word !== "") names.push(word);
+
+    // The next word is where a redirection goes, or an option's value.
+    if (redirect ? redirect[2] === "" : PUSH_VALUES.has(word)) i++;
+  }
+
+  return { options, refspecs: names.slice(1) };
+}
+
+const forces = ({ options, refspecs }: Push) =>
+  options.some((o) => o === "--force" || o === "--mirror" || /^-[a-np-zA-Z]*f/.test(o)) || refspecs.some((r) => r.startsWith("+"));
+
+/** The branch a push with no refspec updates, as git's own `push.default` and upstream say. */
+function defaultTarget(dir: string, branch: string): string | undefined {
+  const target = git(dir, "rev-parse", "--symbolic-full-name", `${branch}@{push}`);
+
+  return target.ok ? target.out.replace(/^refs\/remotes\/[^/]+\//, "") : undefined;
+}
+
+/** Whether a push updates the base branch: named by a refspec, among all the branches, or the one a bare push sends. */
+function pushesBase({ options, refspecs }: Push, base: string, dir: string, switched: Switched): boolean {
+  if (options.some((o) => o === "--all" || o === "--branches")) return true;
+
+  const current = branchOf(dir, switched);
+
+  if (refspecs.length === 0) {
+    // With --tags and no refspec, git pushes the tags alone.
+    if (current === undefined || options.includes("--tags")) return false;
+
+    return current === base || defaultTarget(dir, current) === base;
+  }
+
+  return refspecs.some((refspec) => {
+    const target = refspec.slice(refspec.indexOf(":") + 1).replace(/^refs\/heads\//, "");
+
+    return (target === "HEAD" || target === "@" ? current : target) === base;
+  });
+}
+
+const FORCE_PUSH =
+  "This would force push without a lease, which can drop commits someone else pushed. Recover: run git push --force-with-lease on the task's branch, or lth work push --force for a task lathe started.";
+
+const FORCE_ADD =
+  "This would add an ignored file by force. Recover: run git add without --force; if the file belongs in the repo, change the .gitignore rule that leaves it out, in the same change.";
+
+const MERGE =
+  "This would merge a pull request, and only the user merges. Recover: follow its CI with lth pr checks <issue>, tell the user it is ready, and run lth work done <issue> after they merge.";
+
+const commitOnBase = (base: string) =>
+  `This would commit on ${base}, the base branch, which changes only through a pull request. Recover: run lth work start <issue> for the task's branch, or git switch -c <type>/<slug> to take these changes to a branch, and commit there.`;
+
+const pushToBase = (base: string) =>
+  `This would push to ${base}, the base branch, which changes only through a pull request. Recover: push the task's branch with lth work push <issue>, then open its pull request with lth pr create <issue>.`;
+
+/** Why one git subcommand is refused, noting the branch it switches to. */
+function subcommandProblem({ name, words: all, elsewhere }: Subcommand, dir: string, switched: Switched): string | undefined {
+  const words = all.filter((w) => !w.startsWith("\0"));
+
+  if (name === "add") {
+    const options = words.includes("--") ? words.slice(0, words.indexOf("--")) : words;
+
+    return options.some((w) => w === "--force" || /^-[a-zA-Z]*f/.test(w)) ? FORCE_ADD : undefined;
+  }
+
+  if ((name === "checkout" || name === "switch") && !elsewhere) noteSwitch(words, dir, switched);
+
+  if ((name !== "commit" && name !== "push") || words.includes("--dry-run")) return undefined;
+
+  const push = name === "push" ? readPush(words) : undefined;
+
+  if (push && forces(push)) return FORCE_PUSH;
+
+  // A repo with no commit yet has no branch to work on but its first.
+  if (elsewhere || !hasRef(dir, "HEAD")) return undefined;
+
+  const base = localBase(dir);
+
+  if (base === undefined) return undefined;
+
+  if (push) return pushesBase(push, base, dir, switched) ? pushToBase(base) : undefined;
+
+  return branchOf(dir, switched) === base ? commitOnBase(base) : undefined;
+}
+
+/** Whether the words after `gh` merge a pull request. */
+function mergesPull(words: string[]): boolean {
+  const names = words.filter((w, i) => !w.startsWith("-") && words[i - 1] !== "-R" && words[i - 1] !== "--repo");
+
+  return names[0] === "pr" && names[1] === "merge" && !words.includes("--help");
+}
+
+/** Why the first git command the guard refuses in a shell command is refused, and what to run instead; undefined when all go through. */
+export function gitGuardProblem(command: string, cwd: string): string | undefined {
+  const switched: Switched = new Map();
+
+  for (const program of programCalls(command)) {
+    const [name = "", ...words] = program.words;
+
+    if ((name === "gh" || name.endsWith("/gh")) && mergesPull(words)) return MERGE;
+
+    const sub = gitSubcommand(program);
+
+    if (!sub) continue;
+
+    const dir = resolve(
+      cwd,
+      (sub.dir ?? ".").replace(/^~(?=\/|$)/, () => process.env.HOME || homedir()),
+    );
+    const problem = subcommandProblem(sub, dir, switched);
+
+    if (problem) return problem;
+  }
+
+  return undefined;
+}
