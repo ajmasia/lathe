@@ -665,7 +665,8 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       const bodies = reviewers.map((who) => {
         const [owner, team, ...rest] = who.split("/");
 
-        if (team === undefined) return { who, body: { reviewers: [login(who)] } };
+        // An enterprise's managed users have an underscore in their login, which no mention needs here.
+        if (team === undefined) return { who, body: { reviewers: [login(who.replaceAll("_", "-")) && who] } };
 
         if (owner!.toLowerCase() !== parts[0]!.toLowerCase() || rest.length > 0 || !/^[A-Za-z0-9_-]+$/.test(team))
           throw new LthError(`not a team of ${parts[0]}: ${who}`, "give a login, or a team of the repo's organization as org/team");
