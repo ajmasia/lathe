@@ -38,3 +38,4 @@ consequences.
 | [0028](0028-work-done-ends-the-tasks-own-window-session.md) | `lth work done` ends the task's own window session (amends 0019) |
 | [0029](0029-a-git-guard-in-the-hook.md) | A git guard in the hook, matched as plain text (amends 0003) |
 | [0030](0030-the-lth-on-the-path-runs-the-stable-copy.md) | The `lth` on the PATH runs the stable copy (amends 0009) |
+| [0031](0031-installing-and-updating-lathe.md) | Installing and updating lathe: a clone, its releases and a previewed update |
