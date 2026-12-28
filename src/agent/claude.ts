@@ -1,12 +1,12 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { LthError } from "../output.ts";
 import { stateHome } from "../paths.ts";
 import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, JudgeRun, Status } from "./adapter.ts";
 import type { ReadRequest } from "../guard.ts";
+import { installSkills, uninstallSkills } from "./claude-skills.ts";
 
 type Json = Record<string, unknown>;
 
@@ -20,7 +20,6 @@ const MARK = "hook pre-tool";
 const START = "hook session-start";
 const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash|Monitor|PowerShell";
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
-const skillsSource = join(import.meta.dirname, "..", "..", "skills");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 const home = () => process.env.HOME || homedir();
@@ -102,124 +101,6 @@ function setCreated(files: string[]): void {
 
   mkdirSync(dirname(createdMark()), { recursive: true, mode: 0o700 });
   writeFileSync(createdMark(), files.join("\n") + "\n", { mode: 0o600 });
-}
-
-/** lathe's skills, by folder name in the source: each installs as `lth-<name>` in the user's skills folder. */
-function ourSkills(): { name: string; text: string }[] {
-  return readdirSync(skillsSource, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && existsSync(join(skillsSource, e.name, "SKILL.md")))
-    .map((e) => ({ name: `lth-${e.name}`, text: readFileSync(join(skillsSource, e.name, "SKILL.md"), "utf8") }));
-}
-
-const skillFile = (name: string) => join(configDir(), "skills", name, "SKILL.md");
-
-const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
-
-/**
- * What lathe installed, by the skill file's full path (one agent config folder or several): the hash
- * of the text it wrote, so an older copy of its own is told from the user's edit.
- */
-const installedMark = () => join(stateHome(), "lth", "claude-installed-skills.json");
-
-function installed(): Record<string, string> {
-  try {
-    const value: unknown = JSON.parse(readFileSync(installedMark(), "utf8"));
-
-    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function setInstalled(record: Record<string, string>): void {
-  if (Object.keys(record).length === 0) return rmSync(installedMark(), { force: true });
-
-  mkdirSync(dirname(installedMark()), { recursive: true, mode: 0o700 });
-  writeFileSync(installedMark(), JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
-}
-
-/** Whether the copy on disk is one lathe wrote (as recorded, or this lathe's own text), not one the user changed. */
-function oursOnDisk(file: string, record: Record<string, string>, current?: string): boolean {
-  const text = readFileSync(file, "utf8");
-
-  return (record[file] !== undefined && sha(text) === record[file]) || text === current;
-}
-
-/** Whether a recorded skill file is in this agent config folder's skills. */
-const isHere = (file: string) => file.startsWith(join(configDir(), "skills") + "/");
-
-/** Removes a skill's SKILL.md, and its folder only when nothing else is left in it. */
-function removeSkill(file: string): void {
-  rmSync(file, { force: true });
-
-  if (readdirSync(dirname(file)).length === 0) rmSync(dirname(file), { recursive: true, force: true });
-}
-
-/**
- * Writes each skill whose copy differs. A copy the user changed is backed up before it is replaced,
- * and a skill of an earlier lathe that is no longer shipped is removed when it is still lathe's own.
- */
-function installSkills(): { files: string[]; backups: string[]; changed: boolean } {
-  const record = installed();
-  const next: Record<string, string> = Object.fromEntries(Object.entries(record).filter(([file]) => !isHere(file)));
-  const backups: string[] = [];
-  let changed = false;
-
-  const files = ourSkills().map(({ name, text }) => {
-    const file = skillFile(name);
-
-    next[file] = sha(text);
-
-    if (existsSync(file) && readFileSync(file, "utf8") === text) return file;
-
-    if (existsSync(file) && !oursOnDisk(file, record)) backups.push(backup(readFileSync(file, "utf8"), `skill-${name}.md`));
-
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, text);
-    changed = true;
-
-    return file;
-  });
-
-  for (const file of Object.keys(record).filter(isHere)) {
-    if (next[file] || !existsSync(file) || !oursOnDisk(file, record)) continue;
-
-    removeSkill(file);
-    changed = true;
-  }
-
-  setInstalled(next);
-
-  return { files, backups, changed };
-}
-
-/**
- * Removes lathe's skills from this agent config folder: those it recorded, and any copy of this
- * lathe's own text should the record be lost. A copy the user changed, and any file the user added,
- * is left where it is.
- */
-function uninstallSkills(): { files: string[]; changed: boolean } {
-  const record = installed();
-  const shipped = new Map(ourSkills().map(({ name, text }) => [skillFile(name), text]));
-  const kept: string[] = [];
-  let changed = false;
-
-  for (const file of new Set([...Object.keys(record).filter(isHere), ...shipped.keys()])) {
-    if (!existsSync(file)) continue;
-
-    if (!oursOnDisk(file, record, shipped.get(file))) {
-      if (record[file] !== undefined) kept.push(file);
-
-      continue;
-    }
-
-    removeSkill(file);
-    changed = true;
-  }
-
-  setInstalled(Object.fromEntries(Object.entries(record).filter(([file]) => !isHere(file))));
-
-  return { files: kept, changed };
 }
 
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
@@ -350,6 +231,24 @@ function resultText(content: unknown): string {
   return content.map((c) => (typeof (c as Json).text === "string" ? (c as Json).text : "")).join("\n");
 }
 
+/** Why hooks would not run though installed: turned off in the user's, the repo's or the organisation's settings. */
+function hooksOff(json: Json, cwd?: string): Status | undefined {
+  if (json.disableAllHooks === true)
+    return { ok: false, detail: `installed, but disableAllHooks in ${settingsFile()} turns every hook off` };
+
+  const project = projectSettings(cwd).find((p) => p.json.disableAllHooks === true);
+
+  if (project) return { ok: false, detail: `installed, but disableAllHooks in ${project.file} turns every hook off` };
+
+  if (managedSays("disableAllHooks"))
+    return { ok: false, detail: "installed, but the organisation's managed settings turn every hook off" };
+
+  if (managedSays("allowManagedHooksOnly"))
+    return { ok: false, detail: "installed, but the organisation's managed settings run only their own hooks" };
+
+  return undefined;
+}
+
 export const claude: AgentAdapter = {
   name: "claude",
   capabilities: { hooks: true, subagent: true, otherModel: true, session: true },
@@ -373,7 +272,7 @@ export const claude: AgentAdapter = {
   install(options?: { hookBin?: string }): InstallReport {
     // Read first: a settings file lathe cannot read stops the install before anything changes.
     const { text, json } = readSettings();
-    const skills = installSkills();
+    const skills = installSkills(configDir(), backup);
     const saved = skills.backups.length > 0 ? { skillBackups: skills.backups } : {};
     const command = hookCommand(options?.hookBin);
     const entry: HookEntry = { matcher: MATCHER, hooks: [{ type: "command", command, timeout: 10, onFailure: "block" }] };
@@ -401,7 +300,7 @@ export const claude: AgentAdapter = {
 
   uninstall(): InstallReport {
     const { text, json } = readSettings();
-    const skills = uninstallSkills();
+    const skills = uninstallSkills(configDir());
     // Copies the user changed stay; they are named so the user can remove them.
     const kept = skills.files.length > 0 ? { skills: skills.files } : {};
 
@@ -421,7 +320,7 @@ export const claude: AgentAdapter = {
     return { settings: settingsFile(), backup: saved, changed: true, ...kept };
   },
 
-  sessionStartStatus(): Status {
+  sessionStartStatus(cwd?: string): Status {
     let json: Json;
 
     try {
@@ -436,10 +335,14 @@ export const claude: AgentAdapter = {
 
     if (!hook?.command) return { ok: false, detail: "the session-start hook is not installed: run lth install" };
 
+    const off = hooksOff(json, cwd);
+
+    if (off) return off;
+
     // Asked outside any task: in one it would read, and mark read, the task's inbox.
-    const cwd = tmpdir();
-    const input = JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd });
-    const r = spawnSync(hook.command, { shell: true, cwd, input, timeout: 10_000, encoding: "utf8" });
+    const outside = tmpdir();
+    const input = JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: outside });
+    const r = spawnSync(hook.command, { shell: true, cwd: outside, input, timeout: 10_000, encoding: "utf8" });
 
     if (r.status !== 0) return { ok: false, detail: "the session-start hook does not answer: run lth install again" };
 
@@ -488,20 +391,7 @@ export const claude: AgentAdapter = {
       };
     }
 
-    if (json.disableAllHooks === true)
-      return { ok: false, detail: `installed, but disableAllHooks in ${settingsFile()} turns every hook off` };
-
-    const project = projectSettings(cwd).find((p) => p.json.disableAllHooks === true);
-
-    if (project) return { ok: false, detail: `installed, but disableAllHooks in ${project.file} turns every hook off` };
-
-    if (managedSays("disableAllHooks"))
-      return { ok: false, detail: "installed, but the organisation's managed settings turn every hook off" };
-
-    if (managedSays("allowManagedHooksOnly"))
-      return { ok: false, detail: "installed, but the organisation's managed settings run only their own hooks" };
-
-    return { ok: true, detail: `installed in ${settingsFile()}` };
+    return hooksOff(json, cwd) ?? { ok: true, detail: `installed in ${settingsFile()}` };
   },
 
   gitGuardStatus(cwd: string): Status {

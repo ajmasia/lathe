@@ -64,7 +64,7 @@ export function notes(cwd: string): Check[] {
     runtimeNote(),
     launcherNote(),
     sessionNote(),
-    { name: "session start", ...adapterFor().sessionStartStatus() },
+    { name: "session start", ...adapterFor().sessionStartStatus(cwd) },
   ];
 }
 

@@ -546,7 +546,7 @@ function currentTask(cwd: string, repoId: string): string {
 }
 
 /** `lth resume [<issue>]`: the task's state, criteria, evidence and next step, from its files. */
-export function resumeTask(issue: string | undefined, cwd: string): Result {
+export function resumeTask(issue: string | undefined, cwd: string, options: { markRead?: boolean } = {}): Result {
   const repoId = repoIdentity(cwd).id;
   const id = issue ?? currentTask(cwd, repoId);
   const dir = taskDir(repoId, id);
@@ -563,7 +563,7 @@ export function resumeTask(issue: string | undefined, cwd: string): Result {
     .map((p) => ({ n: p.n, kind: p.kind }));
 
   // Read in the task's own session (one opened again to read it), it is read: lth work wait does not give it again.
-  if (inbox.length > 0 && taskSessionOf(cwd) === id) markRead(dir, inbox.at(-1)!.n);
+  if (inbox.length > 0 && options.markRead !== false && taskSessionOf(cwd) === id) markRead(dir, inbox.at(-1)!.n);
 
   const work = existsSync(files.work) ? readFileSync(files.work, "utf8") : "";
   const criteria = section(work, "Criteria")

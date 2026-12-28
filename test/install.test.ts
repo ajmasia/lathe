@@ -163,7 +163,7 @@ test("only the agent adapters name an agent's tools or files", () => {
     /PreToolUse|\bSessionStart\b|hookSpecificOutput|\.claude\b|"Read"|"Bash"|"Grep"|"Glob"|CLAUDE_CONFIG_DIR|generated with \\\[\?claude/;
 
   for (const file of files(src)) {
-    if (file.includes(join("src", "agent", "claude.ts"))) continue;
+    if (/[\\/]src[\\/]agent[\\/]claude(-[a-z]+)?\.ts$/.test(file)) continue;
 
     assert.doesNotMatch(readFileSync(file, "utf8"), agentWords, file);
   }
