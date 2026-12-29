@@ -101,3 +101,30 @@ test("a draft carrying a commit the review and the judge did not pass on is not 
   c.move("6", "delivering", "in_review");
   assert.ok(c.markReady().data?.hash);
 });
+
+test("a pull request whose base was changed on the forge is not made ready, before or after its preview (#248)", (t) => {
+  const c = inReview(t);
+  const pull = c.mem.pulls[0]!;
+
+  pull.draft = true;
+
+  const { hash } = c.markReady({ reviewers: ["ana"] }).data;
+
+  pull.base = "release";
+
+  for (const approve of [undefined, hash]) {
+    const refused = c.markReady({ reviewers: ["ana"], approve });
+
+    assert.equal(refused.code, 3);
+    assert.equal(refused.data?.hash, undefined);
+    // Both bases are what the user needs to act.
+    assert.match(refused.error ?? "", /release.*main/);
+  }
+
+  assert.equal(pull.draft, true);
+  assert.equal(pull.base, "release", "lathe never changes the base itself");
+  assert.deepEqual(c.mem.reviews.asked, {});
+
+  pull.base = "main";
+  assert.equal(c.markReady({ reviewers: ["ana"], approve: hash }).code, 0);
+});
