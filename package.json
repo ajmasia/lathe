@@ -16,6 +16,7 @@
     "test:ci": "node --test --test-concurrency=4 test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "changelog": "node scripts/changelog.ts",
+    "release-notes": "node scripts/changelog.ts notes",
     "lint": "eslint bin scripts src test eslint.config.js && prettier --check bin scripts src test .github eslint.config.js package.json tsconfig.json .prettierrc.json",
     "format": "prettier --write bin scripts src test .github eslint.config.js package.json tsconfig.json .prettierrc.json && eslint --fix bin scripts src test eslint.config.js"
   },
