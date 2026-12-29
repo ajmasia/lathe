@@ -320,9 +320,9 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 <pre><code>name: login
 steps:
   - goto: /login
-  - fill: { field: "#email", value: "test@example.com" }
+  - fill: { selector: "#email", text: test@example.com }
   - click: "button[type=submit]"
-  - expect: { text: "Welcome" }
+  - expect: Welcome
   - screenshot: after-login</code></pre>
 </details>
 
