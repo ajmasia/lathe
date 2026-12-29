@@ -29,6 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   scanner passed it, and the preview says when the Risk section or a heading of the repo's template does not show. A
   template heading that lathe misread as missing no longer refuses the pull request when the forge shows it. Without a
   rendering (an external adapter, a failed request or a failed scanner), lathe's own reading holds and the preview says so (#264).
+- The README shows its logo by GitHub's theme, not the system's mode, so the dark logo shows on GitHub's dark theme whatever the system says (#279).
 
 ## [0.1.4] - 2026-12-29
 
