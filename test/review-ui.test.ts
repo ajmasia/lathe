@@ -199,6 +199,19 @@ test("the ui lens reading new records of the same commit uses a round", (t) => {
   assert.equal(c.state().reviewRound.n, 2);
 });
 
+test("on a new commit, the ui lens shares the round another lens opened, though its flows were walked again (C1-1)", (t) => {
+  const c = changed(t);
+
+  c.walked();
+  c.review("code");
+  c.review("ui");
+  c.commit("web/fix.txt", "fixed\n");
+  c.walked();
+  c.review("code");
+  c.review("ui");
+  assert.equal(c.state().reviewRound.n, 2);
+});
+
 test("--all runs the ui lens beside the others and links its blocker to theirs of the same defect", (t) => {
   const c = changed(t);
 

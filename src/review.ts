@@ -287,7 +287,8 @@ export function reviewTask(
   // (ADR 0025) and, for the ui lens, the same flows (ADR 0039).
   const mark = markOf(dir);
   const declines = Object.keys(declined).length;
-  const newFlows = previous !== undefined && flowsMoved(dir, previous);
+  // On a commit it has not read, the flows walked there come with the commit: its round is the other lenses' (C1-1).
+  const newFlows = previous !== undefined && previous.head === head && flowsMoved(dir, previous);
 
   if (
     previous &&
