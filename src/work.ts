@@ -35,7 +35,7 @@ import {
   writeState,
 } from "./task.ts";
 import { hereOf, takeHere } from "./worktree-external.ts";
-import { addWorktree, checkLimit, overlaps, pickPort, removeWorktree } from "./worktree.ts";
+import { addWorktree, checkLimit, holderOf, overlaps, pickPort, removeWorktree } from "./worktree.ts";
 import { prepare } from "./worktree-setup.ts";
 import { vaultProblem, wikiIndex } from "./vault.ts";
 import { publishedLanguage } from "./language.ts";
@@ -167,7 +167,7 @@ export function startTask(
     // A done task is not reopened: no branch to switch to, no worktree to build again.
     if (existing.state === "done") return act(`task ${issue} is done`, "start another issue, or look at it with lth resume " + issue);
 
-    const here = inHere ? hereOf(cwd, id, issue, existing, taskSessionOf(cwd)) : undefined;
+    const here = inHere ? hereOf(cwd, id, issue, existing, holderOf(id, issue, cwd)) : undefined;
     const wantsWorktree = inWorktree || existing.worktree !== undefined;
     const has = existing.worktree !== undefined && existsSync(existing.worktree);
 
@@ -208,7 +208,7 @@ export function startTask(
     });
   }
 
-  const here = inHere ? hereOf(cwd, id, issue, undefined, taskSessionOf(cwd)) : undefined;
+  const here = inHere ? hereOf(cwd, id, issue, undefined, holderOf(id, issue, cwd)) : undefined;
   /** The start's own way, for the commands its refusals name. */
   const how = here ? " --here" : inWorktree ? " --worktree" : "";
 
@@ -289,7 +289,14 @@ export function startTask(
 
   const prepared = inWorktree && !here ? worktreeFor(cwd, id, dir, state) : undefined;
 
-  const warnings = [blocking.warning, moveIssue(tracker, dir, readState(dir)!), prepared?.warning].filter(Boolean);
+  // Lathe cuts its own worktree's branch from the parent's; a tool cut this one, from the base more often than not.
+  const from = fromRef(cwd, base);
+  const apartFromParent =
+    here && after !== undefined && !git(here.path, "merge-base", "--is-ancestor", from, "HEAD").ok
+      ? `${here.branch} does not hold the commits of ${from}, the branch of task ${after} it stacks on: merge or rebase onto it before building`
+      : undefined;
+
+  const warnings = [blocking.warning, apartFromParent, moveIssue(tracker, dir, readState(dir)!), prepared?.warning].filter(Boolean);
   const task = readState(dir)!;
 
   return done({

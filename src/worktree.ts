@@ -39,6 +39,10 @@ const config = (repoId: string, key: string): unknown => getValue(readRepoConfig
 const withWorktree = (repoId: string) =>
   listTasks(repoId).filter(({ task }) => task.state !== "done" && task.worktree && existsSync(task.worktree));
 
+/** The other task, done or not, that still has recorded the worktree `cwd` is in: a done one holds it until `lth work done`. */
+export const holderOf = (repoId: string, issue: string, cwd: string): TaskState | undefined =>
+  listTasks(repoId).find(({ task }) => task.issue !== issue && task.worktree !== undefined && inFolder(cwd, task.worktree))?.task;
+
 /** Refuses a new worktree past the repo's limit, naming the tasks that hold one. */
 export function checkLimit(repoId: string): void {
   const raw = config(repoId, "tasks.max");
@@ -337,6 +341,19 @@ export function removeWorktree(
   if (task.external && task.worktree) return leaveExternal(dir, task, task.worktree);
 
   if (!task.worktree || !existsSync(task.worktree)) throw new LthError(`task ${issue} has no worktree`, "nothing to remove", 3);
+
+  const path = task.worktree;
+  const guest = listTasks(repoId).find(
+    (o) => o.task.issue !== issue && o.task.external && o.task.worktree && inFolder(o.task.worktree, path),
+  );
+
+  // Checked before anything is stopped: another task works there as in a worktree lathe never removes (ADR 0036).
+  if (guest)
+    throw new LthError(
+      `task ${guest.task.issue} holds the worktree of ${issue} as external, so it is not removed: ${path}`,
+      `finish task ${guest.task.issue} and let go of it with lth work done ${guest.task.issue}, then lth work done ${issue}`,
+      3,
+    );
 
   const dirty = git(task.worktree, "status", "--porcelain");
 

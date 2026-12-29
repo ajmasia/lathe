@@ -17,7 +17,7 @@ export interface Here {
 }
 
 /** The worktree `cwd` is in, for the task: a linked one, on a branch that is not the base nor another task's. */
-export function hereOf(cwd: string, repoId: string, issue: string, existing: TaskState | undefined, holder: string | undefined): Here {
+export function hereOf(cwd: string, repoId: string, issue: string, existing: TaskState | undefined, holder: TaskState | undefined): Here {
   const path = chomp(gitRaw(cwd, "rev-parse", "--show-toplevel").out);
   const refuse = (error: string, hint: string) => new LthError(error, hint, 3);
 
@@ -32,8 +32,13 @@ export function hereOf(cwd: string, repoId: string, issue: string, existing: Tas
       `run it inside the tool's worktree; to work here, lth work start ${issue}`,
     );
 
-  if (holder !== undefined && holder !== issue)
-    throw refuse(`this worktree is task ${holder}'s`, `make another worktree in the tool, then lth work start ${issue} --here in it`);
+  // Also a done task's: its lth work done would remove the worktree, or have the user remove it, under this one.
+  if (holder) {
+    const another = `make another worktree in the tool, then lth work start ${issue} --here in it`;
+    const free = holder.state === "done" && holder.external ? `let go of it first with lth work done ${holder.issue}, or ` : "";
+
+    throw refuse(`this worktree is task ${holder.issue}'s (${holder.state})`, `${free}${another}`);
+  }
 
   const branch = git(path, "symbolic-ref", "--quiet", "--short", "HEAD").out;
 

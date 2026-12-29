@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claude } from "../src/agent/claude.ts";
-import { readState, taskDir, taskFiles } from "../src/task.ts";
+import { readState, taskDir, taskFiles, writeState } from "../src/task.ts";
 import { dropTask } from "../src/work.ts";
 import { alive } from "../src/worktree-proc.ts";
 import { call, REPO_ID } from "./harness.ts";
@@ -100,6 +100,65 @@ test("--here refuses a worktree or a branch another task has, and one lathe made
 
   assert.equal(start("8", { here: own }).code, 3);
   assert.equal(saved("8")!.external, undefined, "lathe's worktree stays lathe's");
+});
+
+test("--here refuses a worktree a done task still has recorded, lathe's or a tool's, until that task lets go of it", (t) => {
+  const { env, start, remove, toDone, toolWorktree } = toolSetup(t);
+  const own = start("6", { worktree: true }).data.task.worktree as string;
+
+  toDone("6");
+  git(own, env, "switch", "-q", "-c", "next");
+  assert.equal(start("8", { here: own }).code, 3, "lathe's, which lth work done 6 will remove");
+
+  const tools = toolWorktree("tool/amber-fox");
+
+  start("7", { here: tools });
+  toDone("7");
+  git(tools, env, "switch", "-q", "-c", "tool/next");
+
+  const held = start("8", { here: tools });
+
+  assert.equal(held.code, 3);
+  assert.match(held.hint ?? "", /lth work done 7/);
+  assert.ok(!existsSync(taskDir(REPO_ID, "8")));
+
+  remove("7");
+  assert.equal(start("8", { here: tools }).code, 0, "let go of, it is free");
+});
+
+test("lth work done never removes nor stops anything in a worktree another task holds as external", (t) => {
+  const { start, remove, toDone, repo } = toolSetup(t);
+  const own = start("6", { worktree: true }).data.task.worktree as string;
+
+  toDone("6");
+  start("8");
+  // As an lth without the refusal at the start recorded it.
+  writeState(taskDir(REPO_ID, "8"), { ...saved("8")!, worktree: own, external: true });
+
+  const r = remove("6", repo, true);
+
+  assert.equal(r.code, 3, JSON.stringify(r));
+  assert.match(r.error ?? "", /8/);
+  assert.ok(existsSync(own));
+  assert.doesNotMatch(events("6"), /session-closed/, "refused before anything is stopped");
+});
+
+test("--after with --here warns when the tool's branch does not hold the parent's commits, and starts the task", (t) => {
+  const { env, start, toolWorktree } = toolSetup(t);
+  const parent = start("6", { worktree: true }).data.task;
+
+  git(parent.worktree, env, "commit", "-q", "--allow-empty", "-m", "feat(core): the parent's work");
+
+  const without = start("7", { here: toolWorktree("tool/without"), after: "6" });
+
+  assert.equal(without.code, 0, JSON.stringify(without));
+  assert.equal(without.data.task.base, parent.branch);
+  assert.ok(without.data.warning?.includes(parent.branch), "said");
+
+  const path = toolWorktree("tool/with");
+
+  git(path, env, "merge", "-q", "--ff-only", parent.branch);
+  assert.equal(start("8", { here: path, after: "6" }).data.warning, undefined);
 });
 
 test("--here counts for the limit of tasks, and its way on past a shared area keeps --here", (t) => {

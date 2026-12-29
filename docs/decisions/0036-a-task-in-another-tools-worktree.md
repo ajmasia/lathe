@@ -14,9 +14,10 @@ is **external**.
 
 - **lathe takes the worktree as it is** (amends ADR 0017). `lth work start <id> --here`, run inside it, records its
   folder and its branch, whatever the branch is called, and changes nothing there: no branch, no switch, no
-  `worktree.setup`, which is the tool's to do. It refuses the base branch, a detached HEAD, a worktree or branch of
-  another task, one lathe made, and the main checkout, which is the orchestrating session's. The task counts for
-  `tasks.max` and gets its port like any other.
+  `worktree.setup`, which is the tool's to do. It refuses the base branch, a detached HEAD, a branch of another
+  task, a worktree lathe has recorded for another task (a done one too, until its `lth work done`), one lathe made, and
+  the main checkout, which is the orchestrating session's. Stacked with `--after`, it warns when the branch does not
+  hold the parent's commits: the tool cut it. The task counts for `tasks.max` and gets its port like any other.
 - **lathe opens nothing there** (amends ADR 0020). The launcher `external` gives the text to start the session with,
   the same one lathe's own sessions start with, and records the opening. It is an external task's launcher when none is
   named, and the only one it takes: any other would put a second session in the same checkout.
@@ -24,7 +25,7 @@ is **external**.
   through lathe. `lth status` marks the task `external`.
 - **`lth work done` lets go of it.** It removes no worktree, deletes no branch and stops nothing, even with `--stop`,
   and says to remove the worktree in the tool. Work not committed there does not stop it, as nothing is lost.
-  `lth work drop` does the same.
+  `lth work drop` does the same. Nor does closing another task remove a worktree an external one holds.
 
 ## Consequences
 - ADR 0017's publishing guard and sealed report hold in an external worktree: it is a task's worktree like any other.
