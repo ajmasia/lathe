@@ -86,8 +86,8 @@ a task needs, the user answers here.
 Write the user's answer, in their words, to a new temporary file (`mktemp`), then
 `lth work send <id> --file <file>`, which records it. For a task built by a subagent, then continue
 that subagent with the text it sent (`sent.text`) in a message: nothing else reaches it. `delivered: true` means a session reads it now: one waiting in
-`lth work wait <id>`, or a background session that had ended, opened again continuing its conversation. `delivered: false` means it was left in the task's inbox, and `detail` says why (its
-session is still at work, or its window is gone); its session reads it with `lth resume <id>`, and
+`lth work wait <id>`, a window session idle without waiting, prompted in its window to read it, or a background session that had ended, opened again continuing its conversation. `delivered: false` means it was left in the task's inbox, and `detail` says why (its
+session is still at work, or its window is gone or not known to be idle); its session reads it with `lth resume <id>`, and
 `lth status --wait` says so if a background session ends without reading it.
 
 ## 4. Deliver

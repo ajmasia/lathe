@@ -77,7 +77,7 @@ export interface AgentAdapter {
   compactEvent(input: unknown): { cwd: string; auto: boolean; tokens?: number; session?: string };
   /** How the compaction hook holds a compaction, saying `message`. */
   holdAnswer(message: string): { code: number; stdout?: string; stderr?: string };
-  /** A turn about to end: where, the session, and whether a stop hook already kept it going. */
+  /** A turn about to end, or to start (then only where and the session count), and whether a stop hook already kept it going. */
   stopEvent(input: unknown): { cwd?: string; session?: string; active: boolean };
   /** The stop hook's answer that keeps the turn going, telling the agent `reason`. */
   stopAnswer(reason: string): string;

@@ -25,7 +25,7 @@ consequences.
 | [0015](0015-lint-and-format.md) | Lint and format with enforced spacing |
 | [0016](0016-v0.1-for-daily-work.md) | v0.1 is the harness for daily work (supersedes part of 0010, amends 0001) |
 | [0017](0017-orchestrating-session-and-task-sessions.md) | The orchestrating session and the task sessions (amends 0007; where the user answers amended by 0018) |
-| [0018](0018-the-user-talks-only-to-the-orchestrating-session.md) | The user talks only to the orchestrating session (amends 0017; default launcher amended by 0019) |
+| [0018](0018-the-user-talks-only-to-the-orchestrating-session.md) | The user talks only to the orchestrating session (amends 0017; default launcher amended by 0019, a window session's wait by 0035) |
 | [0019](0019-subagents-build-tasks-in-parallel.md) | Subagents build tasks in parallel (amends 0018; tasks in parallel superseded by 0020; `--stop` amended by 0028) |
 | [0020](0020-run-work-in-three-ways.md) | Three ways to run work: one task, a split feature, tasks in parallel (supersedes part of 0019) |
 | [0021](0021-the-judge-takes-a-recorded-test-run.md) | The judge takes a test run lathe recorded on the same commit (amends 0012) |
@@ -42,3 +42,4 @@ consequences.
 | [0032](0032-lathe-sets-the-compaction.md) | lathe sets the agent's compaction window, and may hold a compaction mid-task (amends 0009) |
 | [0033](0033-published-text-in-the-repos-language.md) | Published text is written in the repo's language (amends 0011) |
 | [0034](0034-screenshots-of-the-interface.md) | A change to the interface comes with screenshots, taken on this machine and checked by the user |
+| [0035](0035-an-idle-window-session-is-prompted.md) | An idle window session is prompted to read its inbox (amends 0018) |

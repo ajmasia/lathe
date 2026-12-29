@@ -5,10 +5,10 @@ import { taskFiles } from "./task.ts";
 import { alive, inFolder, membersIn, runsInside, sidOf, startOf } from "./worktree-proc.ts";
 
 /** A session `lth work open` started in a tmux window: its pane's process, and when that started. */
-type Opened = { pid: number; started: string };
+export type Opened = { pid: number; started: string };
 
 /** The sessions the task's log says were opened in a window; a line that cannot be read is skipped. */
-function openedInWindow(dir: string): Opened[] {
+export function openedInWindow(dir: string): Opened[] {
   let log: string;
 
   try {
@@ -31,7 +31,7 @@ function openedInWindow(dir: string): Opened[] {
 }
 
 /** Whether the recorded pid was given to another process since: whatever goes by it is not the task's. */
-const reused = ({ pid, started }: Opened) => alive(pid) && startOf(pid) !== started;
+export const reused = ({ pid, started }: Opened) => alive(pid) && startOf(pid) !== started;
 
 /** The agent sessions lathe opened in the task's window (#207). */
 export interface WindowSessions {
@@ -83,16 +83,17 @@ export function windowsOf(issue: string, worktree: string): string[] | undefined
   return panes && [...new Set(panes.filter((p) => paneIn(p, worktree)).map((p) => p.window))];
 }
 
-type Pane = { window: string; path: string; pane: string; pid: number };
+/** `inMode`: the user scrolls or copies in it, and tmux takes the keys. */
+type Pane = { window: string; path: string; pane: string; pid: number; inMode: boolean };
 
 /** Whether a pane's folder is in the worktree; one tmux cannot say (another user's process) is not. */
 const paneIn = (p: Pane, worktree: string) => p.path !== "" && inFolder(p.path, worktree);
 
 /** Every pane of the windows named `lth-<issue>`, wherever its folder is, said or not; undefined when tmux does not answer. */
-function panesOf(issue: string): Pane[] | undefined {
+export function panesOf(issue: string): Pane[] | undefined {
   const list = spawnSync(
     "tmux",
-    ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}\t#{pane_id}\t#{pane_pid}"],
+    ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}\t#{pane_id}\t#{pane_pid}\t#{pane_in_mode}"],
     {
       encoding: "utf8",
     },
@@ -107,7 +108,13 @@ function panesOf(issue: string): Pane[] | undefined {
     .split("\n")
     .map((l) => l.split("\t"))
     .filter(([id, name]) => id && name === `lth-${issue}`)
-    .map(([id, , path, pane, pid]) => ({ window: id!, path: path ?? "", pane: pane ?? "", pid: Number(pid) }));
+    .map(([id, , path, pane, pid, mode]) => ({
+      window: id!,
+      path: path ?? "",
+      pane: pane ?? "",
+      pid: Number(pid),
+      inMode: Number(mode) > 0,
+    }));
 }
 
 /**

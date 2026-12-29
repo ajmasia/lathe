@@ -228,11 +228,18 @@ export function openTask(
   const session = adapter.sessionCommand({ prompt, ...(launcher === "tmux" ? { permissions: sessionPermissions().mode } : {}) });
   const line = [...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...session].map(shellWord).join(" ");
 
-  if (launcher === "print") return { launcher, command: `cd ${shellWord(task.worktree)} && ${line}` };
+  if (launcher === "print") {
+    // The user runs it, in a terminal: recorded so its session knows how to hand over.
+    appendEvent(dir, { event: "opened", launcher });
+
+    return { launcher, command: `cd ${shellWord(task.worktree)} && ${line}` };
+  }
 
   if (launcher === "tmux") {
     const args = [
       "new-window",
+      // Detached: the user stays in the window they are in, the orchestrating session's.
+      "-d",
       "-c",
       task.worktree,
       "-n",

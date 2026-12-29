@@ -15,14 +15,16 @@ import type { Tracker } from "./contract.ts";
 import { appendEvent, type TaskState } from "./task.ts";
 import { openTask } from "./worktree.ts";
 import { alive } from "./worktree-proc.ts";
+import { wakeWindow } from "./worktree-wake.ts";
 import { taskWindows } from "./worktree-window.ts";
 import { type Message, inboxFile, messages, taskOf, waiting } from "./orchestrate-send.ts";
-import { eventsOf } from "./orchestrate-wait.ts";
+import { eventsOf, lastOpened } from "./orchestrate-wait.ts";
 
 /**
  * A message for the task's session, queued in its inbox before anything else (`then` runs once it is
- * there), then delivered: at once to a session waiting for it, by opening again a background session
- * that has ended, or left in the inbox, saying where it stands.
+ * there), then delivered: at once to a session waiting for it, by prompting a window session idle without
+ * waiting (ADR 0035), by opening again a background session that has ended, or left in the inbox, saying
+ * where it stands.
  */
 export function post(
   agent: AgentAdapter,
@@ -40,7 +42,7 @@ export function post(
   then();
 
   // The message is in the inbox from here: what follows only says whether a session reads it now, or makes sure one does.
-  const opened = eventsOf(dir).findLast((e) => e.event === "opened");
+  const opened = lastOpened(eventsOf(dir));
   const inbox = `left in the inbox: the task's session reads it with lth resume ${issue} or lth work wait ${issue}`;
   let delivered = false;
   let detail = inbox;
@@ -49,6 +51,9 @@ export function post(
   if (waiting(dir)) {
     delivered = true;
     detail = "its session is waiting for it";
+  } else if (opened?.launcher === "tmux" && wakeWindow(issue, dir)) {
+    delivered = true;
+    detail = `its session was idle, not waiting: prompted in its window lth-${issue} to run lth resume ${issue}`;
   } else if (opened?.launcher === "tmux") {
     detail =
       task.worktree && taskWindows(issue, task.worktree).length > 0

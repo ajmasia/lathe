@@ -22,6 +22,8 @@ const START = "hook session-start";
 /** The compaction hooks' words (#242). */
 const COMPACT = "hook pre-compact";
 const STOP = "hook stop";
+/** The words of the hook that says a turn starts (#237). */
+const PROMPT = "hook prompt-submit";
 const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash|Monitor|PowerShell";
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
@@ -110,10 +112,16 @@ function setCreated(files: string[]): void {
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
 const isOurStart = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(START)) ?? false;
 
-type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop";
+type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop" | "UserPromptSubmit";
 
 /** Each hook event lathe installs, by the words its command carries. */
-const OURS: Record<Event, string> = { PreToolUse: MARK, SessionStart: START, PreCompact: COMPACT, Stop: STOP };
+const OURS: Record<Event, string> = {
+  PreToolUse: MARK,
+  SessionStart: START,
+  PreCompact: COMPACT,
+  Stop: STOP,
+  UserPromptSubmit: PROMPT,
+};
 
 /** lathe's own entry for `event`: a command that runs lathe's entry point with that hook, never another tool's. */
 const ourEntry = (event: Event) => (entry: HookEntry) =>
@@ -293,7 +301,7 @@ export const claude: AgentAdapter = {
     const window = withWindow(settingsFile(), withoutOurs(json), options?.compactWindow);
     const next = window.settings;
 
-    // Only automatic compactions are held; both hooks fail open.
+    // Only automatic compactions are held; these hooks fail open.
     const hook = (kind: string) => [{ type: "command", command: hookCommand(options?.hookBin, kind), timeout: 10 }];
 
     next.hooks = {
@@ -302,6 +310,7 @@ export const claude: AgentAdapter = {
       SessionStart: [...entriesOf(next, "SessionStart"), start],
       PreCompact: [...entriesOf(next, "PreCompact"), { matcher: "auto", hooks: hook(COMPACT) }],
       Stop: [...entriesOf(next, "Stop"), { hooks: hook(STOP) }],
+      UserPromptSubmit: [...entriesOf(next, "UserPromptSubmit"), { hooks: hook(PROMPT) }],
     };
 
     if (JSON.stringify(next) === JSON.stringify(json)) {

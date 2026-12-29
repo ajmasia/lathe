@@ -28,7 +28,7 @@ test("opening a task inside tmux starts the agent in a new window in the worktre
   const log = readFileSync(tmuxLog, "utf8");
 
   assert.equal(r.data.launcher, "tmux");
-  assert.match(log, new RegExp(`new-window -c ${join(worktrees, "feat", "6-task-6")} -n lth-6 -e PORT=4001`));
+  assert.match(log, new RegExp(`new-window -d -c ${join(worktrees, "feat", "6-task-6")} -n lth-6 -e PORT=4001`));
   assert.ok(log.includes(`claude --permission-mode auto -- '${claude.taskPrompt("6")}'`), "watched, it asks nothing either (ADR 0018)");
 });
 
@@ -56,7 +56,7 @@ test("Claude's task message resumes the task, builds it with the build skill and
 });
 
 test("outside tmux, opening a task prints the command", (t) => {
-  const { worktrees, start, open } = setup(t);
+  const { worktrees, start, open, status } = setup(t);
 
   start("6", { worktree: true });
   updateUserConfig((doc) => setValue(doc, "session.launcher", "tmux"));
@@ -65,6 +65,7 @@ test("outside tmux, opening a task prints the command", (t) => {
 
   assert.equal(r.data.launcher, "print");
   assert.equal(r.data.command, `cd ${join(worktrees, "feat", "6-task-6")} && claude -- '${claude.taskPrompt("6")}'`);
+  assert.equal(status(true).data.tasks[0].launcher, "print", "recorded, for its session to hand over by it");
 });
 
 test("session.launcher in the user's settings chooses the launcher: by default a tmux window inside tmux, a background session outside (ADR 0020)", (t) => {
@@ -291,7 +292,7 @@ test("the whole cycle through lth: tasks in worktrees, stacked or apart, opened 
   const opened = lth(repo, tmux, "work", "open", "6", "--launcher", "tmux");
 
   assert.equal(opened.json.data.launcher, "tmux");
-  assert.match(readFileSync(tmuxLog, "utf8"), /^new-window -c \S+6-task-6 -n lth-6/m);
+  assert.match(readFileSync(tmuxLog, "utf8"), /^new-window -d -c \S+6-task-6 -n lth-6/m);
   assert.equal(lth(repo, env, "work", "open", "6", "--launcher", "nope").code, 1, "an unknown launcher is refused");
   assert.deepEqual(
     lth(repo, env, "status", "--local").json.data.tasks.map((r: { worktree: string | null }) => r.worktree !== null),
