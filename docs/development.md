@@ -62,7 +62,7 @@ fails a pull request that touches it off a `release/*` branch
 1. From an up-to-date `main`, make a branch `release/<version>`.
 2. `npm run changelog -- <version>` gathers every fragment into `CHANGELOG.md` under that version and removes them.
 3. Set the version in `package.json` and its lock (`npm version <version> --no-git-tag-version`), and the release
-   the README and the install page name.
+   the README, the install page and the project page (`docs/index.html`) name.
 4. Open a pull request from that branch. Once it is merged, tag the merge commit `v<version>` and push the tag:
    `lth update` and the installer find releases by their tags.
 5. Publish the GitHub Release of that tag, marked the latest, with the version's section of `CHANGELOG.md` as its

@@ -1,5 +1,10 @@
 # lathe documentation
 
+**Start with the project page**, `docs/index.html`: what lathe is, how to start on a new or an existing project, the
+skills, the commands and the main flows, in English and Spanish. Open it from disk, or serve it on this machine with
+`npm run site` (http://127.0.0.1:4173, this machine only). It is self-contained and loads nothing from other sites:
+copying `docs/` to any static web server serves it as it is.
+
 These pages describe the current release. `lth help` is always the exact reference for the commands, and
 `lth doctor` says what this machine and this repo still need.
 

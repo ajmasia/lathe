@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lathe: a harness for coding agents</title>
+<meta name="description" content="lathe takes an issue to a merged pull request with a coding agent: aligned with you first, built tests first, reviewed, judged, and published only with your OK.">
+<link rel="icon" href="assets/logo-avatar.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/site.css">
+<script src="site/site.js"></script>
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#top"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="" width="28" height="28"></picture> lathe</a>
+  <nav aria-label="Sections">
+    <a href="#what"><span class="t" lang="en">What</span><span class="t" lang="es">Qué es</span></a>
+    <a href="#install"><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span></a>
+    <a href="#flows"><span class="t" lang="en">Flows</span><span class="t" lang="es">Flujos</span></a>
+    <a href="#guides"><span class="t" lang="en">Guides</span><span class="t" lang="es">Guías</span></a>
+    <a href="#skills">Skills</a>
+    <a href="#commands"><span class="t" lang="en">Commands</span><span class="t" lang="es">Comandos</span></a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <div class="lang" role="group" aria-label="Language / Idioma">
+    <button type="button" data-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-lang="es" aria-pressed="false">ES</button>
+  </div>
+</header>
+
+<main id="top">
+
+<div class="hero">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="lathe" width="96" height="96"></picture>
+  <h1>lathe</h1>
+  <p class="t" lang="en">A harness for coding agents. lathe takes an issue to a merged pull request with an agent such as Claude Code: aligned with you before any code, built tests first, reviewed, judged against its criteria, and published only with your OK. You merge; lathe never does.</p>
+  <p class="t" lang="es">Un arnés para agentes de código. lathe lleva una issue hasta una pull request mergeada con un agente como Claude Code: alineada contigo antes de escribir código, construida con los tests primero, revisada, juzgada contra sus criterios y publicada solo con tu OK. Tú mergeas; lathe nunca lo hace.</p>
+</div>
+
+<section id="what">
+<h2><span class="t" lang="en">What lathe is</span><span class="t" lang="es">Qué es lathe</span></h2>
+<p class="t" lang="en">You talk to the agent as usual. At each step of the work it follows one of lathe's <strong>skills</strong>, and for everything that must not depend on its judgement (the task's state, the gates, the review, the judge, publishing, git) it runs the <strong>CLI <code>lth</code></strong>. lathe writes nothing in your repo: its settings, the tasks' state and their logs live under your own directories.</p>
+<p class="t" lang="es">Hablas con el agente como siempre. En cada paso del trabajo sigue una de las <strong>skills</strong> de lathe, y para todo lo que no debe depender de su criterio (el estado de la tarea, las puertas, la revisión, el juez, publicar, git) ejecuta la <strong>CLI <code>lth</code></strong>. lathe no escribe nada en tu repo: su configuración, el estado de las tareas y sus logs viven en tus propios directorios.</p>
+<div class="cards">
+  <div class="card"><h3>Skills</h3><p class="t" lang="en">One per step of the work: set a repo up, align an issue, split a feature, build, deliver, orchestrate tasks in parallel, check the wiki.</p><p class="t" lang="es">Una por cada paso del trabajo: preparar un repo, alinear una issue, dividir una funcionalidad, construir, entregar, orquestar tareas en paralelo, revisar la wiki.</p></div>
+  <div class="card"><h3>Hooks</h3><p class="t" lang="en">They guard credential files and git, tell a session which task it is on, and hold a compaction while a task builds.</p><p class="t" lang="es">Protegen los ficheros de credenciales y git, le dicen a una sesión en qué tarea está y frenan una compactación mientras una tarea construye.</p></div>
+  <div class="card"><h3><span class="t" lang="en">The CLI <code>lth</code></span><span class="t" lang="es">La CLI <code>lth</code></span></h3><p class="t" lang="en">State, gates, review lenses, the judge, previews before anything is published, and git. The agent runs it; you can too, from any terminal.</p><p class="t" lang="es">Estado, puertas, lentes de revisión, el juez, vistas previas antes de publicar nada, y git. La ejecuta el agente, y tú también, desde cualquier terminal.</p></div>
+  <div class="card"><h3><span class="t" lang="en">Adapters</span><span class="t" lang="es">Adaptadores</span></h3><p class="t" lang="en">One per tracker (GitHub, ClickUp, or a tool of your own), per forge (GitHub) and per agent (Claude Code).</p><p class="t" lang="es">Uno por tracker (GitHub, ClickUp o una herramienta tuya), por forge (GitHub) y por agente (Claude Code).</p></div>
+</div>
+<h3><span class="t" lang="en">What it guarantees</span><span class="t" lang="es">Lo que garantiza</span></h3>
+<ul class="t" lang="en">
+  <li><strong>Nothing is published without your OK.</strong> Every issue, comment, pull request and closing note is shown to you as exact text first; only your OK publishes it.</li>
+  <li><strong>Nothing secret leaves.</strong> A scanner checks every push and every text before it goes out.</li>
+  <li><strong>You merge.</strong> lathe never merges, never pushes the base branch, and force-pushes only with your yes.</li>
+  <li><strong>Your repo stays clean.</strong> No config file, no state, no log is ever written in it.</li>
+  <li><strong>Quality is checked, not assumed.</strong> Tests first, review lenses in a clean context, and a judge that gives a verdict per criterion with a quote as proof.</li>
+</ul>
+<ul class="t" lang="es">
+  <li><strong>Nada se publica sin tu OK.</strong> Cada issue, comentario, pull request y nota de cierre se te enseña antes como texto exacto; solo tu OK lo publica.</li>
+  <li><strong>Nada secreto sale.</strong> Un escáner revisa cada push y cada texto antes de que salga.</li>
+  <li><strong>Mergeas tú.</strong> lathe nunca mergea, nunca hace push a la rama base y solo hace force push con tu sí.</li>
+  <li><strong>Tu repo queda limpio.</strong> Nunca se escribe en él ningún fichero de configuración, estado ni log.</li>
+  <li><strong>La calidad se comprueba, no se supone.</strong> Tests primero, lentes de revisión en un contexto limpio y un juez que da un veredicto por criterio con una cita como prueba.</li>
+</ul>
+</section>
+
+<section id="install">
+<h2><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span></h2>
+<p class="t" lang="en">lathe needs git, Node 24 or later with npm, and Claude Code. It never uses sudo and writes nothing outside your home.</p>
+<p class="t" lang="es">lathe necesita git, Node 24 o posterior con npm, y Claude Code. Nunca usa sudo y no escribe nada fuera de tu home.</p>
+<pre><code>git clone --branch v0.1.5 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
+~/.local/share/lth/source/scripts/install.sh
+lth doctor</code></pre>
+<p class="t" lang="en">The installer runs <code>lth install</code>: it adds the hooks to Claude Code's user settings (after backing them up), installs the skills at user level and puts <code>lth</code> in <code>~/.local/bin</code>, which must be on your <code>PATH</code>. <code>lth doctor</code> says what this machine and the current repo still need. Later, <code>lth update</code> moves to the latest release, showing you the changelog first. <a href="install.md">Install, in detail</a>.</p>
+<p class="t" lang="es">El instalador ejecuta <code>lth install</code>: añade los hooks a la configuración de usuario de Claude Code (tras hacer copia), instala las skills a nivel de usuario y pone <code>lth</code> en <code>~/.local/bin</code>, que debe estar en tu <code>PATH</code>. <code>lth doctor</code> dice qué le falta todavía a esta máquina y al repo actual. Más adelante, <code>lth update</code> pasa a la última release y antes te enseña el changelog. <a href="install.md">La instalación, en detalle</a>.</p>
+</section>
+
+<section id="concepts">
+<h2><span class="t" lang="en">The ideas in one minute</span><span class="t" lang="es">Las ideas en un minuto</span></h2>
+<div class="cards">
+  <div class="card"><h3><span class="t" lang="en">Task</span><span class="t" lang="es">Tarea</span></h3><p class="t" lang="en">An issue being worked on: its branch, its work file (criteria, evidence, decisions) and its state, kept outside the repo. States: new, aligned, building, built, delivering, in review, done.</p><p class="t" lang="es">Una issue en curso: su rama, su work file (criterios, evidencias, decisiones) y su estado, guardados fuera del repo. Estados: new, aligned, building, built, delivering, in review, done.</p></div>
+  <div class="card"><h3><span class="t" lang="en">Agreement</span><span class="t" lang="es">Acuerdo</span></h3><p class="t" lang="en">Before any code, the agent asks you one round of questions, each with a proposal. What you agree is published on the issue; its criteria are checkboxes the judge reads.</p><p class="t" lang="es">Antes de escribir código, el agente te hace una ronda de preguntas, cada una con una propuesta. Lo que acordáis se publica en la issue; sus criterios son casillas que lee el juez.</p></div>
+  <div class="card"><h3><span class="t" lang="en">Risk tier and lenses</span><span class="t" lang="es">Nivel de riesgo y lentes</span></h3><p class="t" lang="en">Docs only: tier 0, no review. Code: tier 1, the code lens. Sensitive paths (<code>risk.tier2</code>): tier 2, code and security. A change to the interface (<code>ui.paths</code>) adds the ui lens on any tier.</p><p class="t" lang="es">Solo documentación: nivel 0, sin revisión. Código: nivel 1, la lente de código. Rutas sensibles (<code>risk.tier2</code>): nivel 2, código y seguridad. Un cambio de interfaz (<code>ui.paths</code>) añade la lente de UI en cualquier nivel.</p></div>
+  <div class="card"><h3><span class="t" lang="en">Judge</span><span class="t" lang="es">Juez</span></h3><p class="t" lang="en">A clean-context agent that gives each criterion a verdict, met, not met or unverifiable, quoting the code or a test it ran again. What it cannot verify goes to you.</p><p class="t" lang="es">Un agente en un contexto limpio que da a cada criterio un veredicto, cumplido, no cumplido o no verificable, citando el código o un test que vuelve a ejecutar. Lo que no puede verificar te llega a ti.</p></div>
+  <div class="card"><h3><span class="t" lang="en">Preview</span><span class="t" lang="es">Vista previa</span></h3><p class="t" lang="en">Anything that leaves your machine is first a preview of its exact text, sealed with a hash. Only your OK sends it, and a changed text needs a new preview.</p><p class="t" lang="es">Todo lo que sale de tu máquina es primero una vista previa de su texto exacto, sellada con un hash. Solo tu OK lo envía, y un texto cambiado necesita otra vista previa.</p></div>
+  <div class="card"><h3><span class="t" lang="en">Orchestrating session</span><span class="t" lang="es">Sesión orquestadora</span></h3><p class="t" lang="en">The one session you talk to, in the repo's main checkout. It starts tasks in their own worktrees and sessions, brings you every question and preview, and delivers each built task.</p><p class="t" lang="es">La única sesión con la que hablas, en el checkout principal del repo. Arranca tareas en sus propios worktrees y sesiones, te trae cada pregunta y vista previa, y entrega cada tarea construida.</p></div>
+</div>
+</section>
+
+<section id="flows">
+<h2><span class="t" lang="en">How the work flows</span><span class="t" lang="es">Cómo fluye el trabajo</span></h2>
+
+<figure class="flow" id="flow-issue">
+<svg viewBox="0 0 880 300" role="img" aria-labelledby="f1t" class="n8">
+  <title id="f1t">From an issue to a merged pull request</title>
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="tip" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+  <path class="arrow" d="M140,70 H220 M360,70 H440 M580,70 H660"/>
+  <path class="arrow" d="M730,105 V150"/>
+  <path class="arrow" d="M660,190 H580 M440,190 H360 M220,190 H140"/>
+  <g><rect class="box lit" data-i="0" x="20" y="35" width="120" height="70" rx="10"/><text class="lbl" x="80" y="68">Issue</text><text class="lbl sub t" lang="en" x="80" y="88">in the tracker</text><text class="lbl sub t" lang="es" x="80" y="88">en el tracker</text></g>
+  <g><rect class="box lit you" data-i="1" x="220" y="35" width="140" height="70" rx="10"/><text class="lbl" x="290" y="68">Grill</text><text class="lbl sub t" lang="en" x="290" y="88">you agree</text><text class="lbl sub t" lang="es" x="290" y="88">acordáis</text></g>
+  <g><rect class="box lit" data-i="2" x="440" y="35" width="140" height="70" rx="10"/><text class="lbl" x="510" y="68">Build</text><text class="lbl sub t" lang="en" x="510" y="88">tests first</text><text class="lbl sub t" lang="es" x="510" y="88">tests primero</text></g>
+  <g><rect class="box lit" data-i="3" x="660" y="35" width="140" height="70" rx="10"/><text class="lbl" x="730" y="68">Review</text><text class="lbl sub t" lang="en" x="730" y="88">lenses</text><text class="lbl sub t" lang="es" x="730" y="88">lentes</text></g>
+  <g><rect class="box lit" data-i="4" x="660" y="155" width="140" height="70" rx="10"/><text class="lbl t" lang="en" x="730" y="188">Judge</text><text class="lbl t" lang="es" x="730" y="188">Juez</text><text class="lbl sub t" lang="en" x="730" y="208">per criterion</text><text class="lbl sub t" lang="es" x="730" y="208">por criterio</text></g>
+  <g><rect class="box lit you" data-i="5" x="440" y="155" width="140" height="70" rx="10"/><text class="lbl" x="510" y="188">Pull request</text><text class="lbl sub t" lang="en" x="510" y="208">your OK</text><text class="lbl sub t" lang="es" x="510" y="208">tu OK</text></g>
+  <g><rect class="box lit" data-i="6" x="220" y="155" width="140" height="70" rx="10"/><text class="lbl" x="290" y="188">CI</text><text class="lbl sub t" lang="en" x="290" y="208">green</text><text class="lbl sub t" lang="es" x="290" y="208">en verde</text></g>
+  <g><rect class="box lit you" data-i="7" x="20" y="155" width="120" height="70" rx="10"/><text class="lbl" x="80" y="188">Merge</text><text class="lbl sub t" lang="en" x="80" y="208">by you</text><text class="lbl sub t" lang="es" x="80" y="208">lo haces tú</text></g>
+  <circle class="dot travel" r="7"><animateMotion dur="12s" repeatCount="indefinite" path="M80,70 H730 V190 H80"/></circle>
+  <text class="lbl sub t" lang="en" x="440" y="270">Dashed: a step that waits for you.</text>
+  <text class="lbl sub t" lang="es" x="440" y="270">Discontinuo: un paso que te espera.</text>
+</svg>
+<figcaption><span class="t" lang="en">An issue's way to a merged pull request: the grill aligns it with you, the build writes the tests first, the review lenses and the judge check it, the pull request opens after your OK, and you merge.</span><span class="t" lang="es">El camino de una issue hasta una pull request mergeada: el grill la alinea contigo, el build escribe los tests primero, las lentes de revisión y el juez la comprueban, la pull request se abre tras tu OK y tú mergeas.</span></figcaption>
+</figure>
+
+<figure class="flow" id="flow-preview">
+<svg viewBox="0 0 880 230" role="img" aria-labelledby="f2t" class="n5">
+  <title id="f2t">The preview before anything is published</title>
+  <path class="arrow" d="M150,80 H190 M320,80 H360 M490,80 H530 M660,80 H700"/>
+  <path class="arrow you" d="M595,115 V170 H85 V120"/>
+  <g><rect class="box lit" data-i="0" x="20" y="45" width="130" height="70" rx="10"/><text class="lbl t" lang="en" x="85" y="78">The agent</text><text class="lbl t" lang="es" x="85" y="78">El agente</text><text class="lbl sub t" lang="en" x="85" y="98">writes the text</text><text class="lbl sub t" lang="es" x="85" y="98">escribe el texto</text></g>
+  <g><rect class="box lit" data-i="1" x="190" y="45" width="130" height="70" rx="10"/><text class="lbl t" lang="en" x="255" y="78">Scanner</text><text class="lbl t" lang="es" x="255" y="78">Escáner</text><text class="lbl sub t" lang="en" x="255" y="98">no secrets</text><text class="lbl sub t" lang="es" x="255" y="98">sin secretos</text></g>
+  <g><rect class="box lit" data-i="2" x="360" y="45" width="130" height="70" rx="10"/><text class="lbl t" lang="en" x="425" y="78">Preview</text><text class="lbl t" lang="es" x="425" y="78">Vista previa</text><text class="lbl sub t" lang="en" x="425" y="98">exact text + hash</text><text class="lbl sub t" lang="es" x="425" y="98">texto exacto + hash</text></g>
+  <g><rect class="box lit you" data-i="3" x="530" y="45" width="130" height="70" rx="10"/><text class="lbl t" lang="en" x="595" y="78">You</text><text class="lbl t" lang="es" x="595" y="78">Tú</text><text class="lbl sub t" lang="en" x="595" y="98">OK or changes</text><text class="lbl sub t" lang="es" x="595" y="98">OK o cambios</text></g>
+  <g><rect class="box lit" data-i="4" x="700" y="45" width="160" height="70" rx="10"/><text class="lbl t" lang="en" x="780" y="78">Published</text><text class="lbl t" lang="es" x="780" y="78">Publicado</text><text class="lbl sub t" lang="en" x="780" y="98">the same text</text><text class="lbl sub t" lang="es" x="780" y="98">el mismo texto</text></g>
+  <circle class="dot travel" r="7"><animateMotion dur="8s" repeatCount="indefinite" path="M150,80 H700"/></circle>
+  <text class="lbl sub t" lang="en" x="340" y="200">A change goes back to the agent, and needs a new preview.</text>
+  <text class="lbl sub t" lang="es" x="340" y="200">Un cambio vuelve al agente y necesita otra vista previa.</text>
+</svg>
+<figcaption><span class="t" lang="en">Every issue, comment, pull request and closing note: the scanner first, then the exact text for you to read, and only your OK sends it. The hash ties your OK to that text.</span><span class="t" lang="es">Cada issue, comentario, pull request y nota de cierre: primero el escáner, después el texto exacto para que lo leas, y solo tu OK lo envía. El hash ata tu OK a ese texto.</span></figcaption>
+</figure>
+
+<figure class="flow" id="flow-parallel">
+<svg viewBox="0 0 880 330" role="img" aria-labelledby="f3t" class="n3">
+  <title id="f3t">The orchestrating session with tasks in parallel</title>
+  <path class="arrow you" d="M440,92 V60"/>
+  <path class="arrow" d="M370,150 L180,215 M440,150 V215 M510,150 L700,215"/>
+  <path class="arrow" d="M580,115 H690"/>
+  <g><rect class="box you" x="370" y="10" width="140" height="48" rx="10"/><text class="lbl t" lang="en" x="440" y="40">You</text><text class="lbl t" lang="es" x="440" y="40">Tú</text></g>
+  <g><rect class="box" x="300" y="92" width="280" height="58" rx="10"/><text class="lbl t" lang="en" x="440" y="118">Orchestrating session</text><text class="lbl t" lang="es" x="440" y="118">Sesión orquestadora</text><text class="lbl sub t" lang="en" x="440" y="138">main checkout · grills · previews · delivers</text><text class="lbl sub t" lang="es" x="440" y="138">checkout principal · grill · vistas previas · entrega</text></g>
+  <g><rect class="box" x="690" y="90" width="170" height="50" rx="10"/><text class="lbl" x="775" y="113">GitHub</text><text class="lbl sub" x="775" y="130">issues · PRs · CI</text></g>
+  <g><rect class="box lit" data-i="0" x="80" y="215" width="200" height="80" rx="10"/><text class="lbl t" lang="en" x="180" y="245">Task 41</text><text class="lbl t" lang="es" x="180" y="245">Tarea 41</text><text class="lbl sub t" lang="en" x="180" y="265">own worktree · tmux window</text><text class="lbl sub t" lang="es" x="180" y="265">worktree propio · ventana tmux</text></g>
+  <g><rect class="box lit" data-i="1" x="340" y="215" width="200" height="80" rx="10"/><text class="lbl t" lang="en" x="440" y="245">Task 42</text><text class="lbl t" lang="es" x="440" y="245">Tarea 42</text><text class="lbl sub t" lang="en" x="440" y="265">building</text><text class="lbl sub t" lang="es" x="440" y="265">construyendo</text></g>
+  <g><rect class="box lit" data-i="2" x="600" y="215" width="200" height="80" rx="10"/><text class="lbl t" lang="en" x="700" y="245">Task 43</text><text class="lbl t" lang="es" x="700" y="245">Tarea 43</text><text class="lbl sub t" lang="en" x="700" y="265">built: report</text><text class="lbl sub t" lang="es" x="700" y="265">construida: informe</text></g>
+  <circle class="dot travel" r="6"><animateMotion dur="3s" repeatCount="indefinite" path="M180,215 L370,150"/></circle>
+  <circle class="dot travel" r="6"><animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M440,150 V215"/></circle>
+  <circle class="dot travel" r="6"><animateMotion dur="3s" begin="2s" repeatCount="indefinite" path="M700,215 L510,150"/></circle>
+</svg>
+<figcaption><span class="t" lang="en">You talk only to the orchestrating session. Each task builds in its own worktree and session; its questions, decisions and finished report come up to the orchestrator, which brings them to you and takes your answers back. Up to three tasks at once by default.</span><span class="t" lang="es">Solo hablas con la sesión orquestadora. Cada tarea construye en su propio worktree y sesión; sus preguntas, decisiones e informe final suben al orquestador, que te los trae y devuelve tus respuestas. Hasta tres tareas a la vez por defecto.</span></figcaption>
+</figure>
+</section>
+
+<section id="guides">
+<h2><span class="t" lang="en">Guides by case</span><span class="t" lang="es">Guías por caso</span></h2>
+<p class="t" lang="en">You invoke a skill by its name (<code>/lth-grill 42</code>) or simply in words ("start issue 42", "set this repo up for lathe"): the agent picks the skill whose description matches.</p>
+<p class="t" lang="es">Invocas una skill por su nombre (<code>/lth-grill 42</code>) o simplemente con palabras («empieza la issue 42», «prepara este repo para lathe»): el agente elige la skill cuya descripción encaja.</p>
+
+<details open><summary><span class="t" lang="en">A new project, from zero</span><span class="t" lang="es">Un proyecto nuevo, desde cero</span></summary>
+<ol class="steps t" lang="en">
+  <li>Create the repo on GitHub with a README, the test command your stack uses, and a first commit on <code>main</code>.</li>
+  <li>In the repo, ask the agent: <em>"set this repo up for lathe"</em>. The <code>lth-setup</code> skill runs <code>lth setup detect</code>, proposes the tracker, forge, base branch, commands and worktree setup, and saves what you confirm with <code>lth config set</code>, outside the repo. It then creates the labels lathe uses, on your OK.</li>
+  <li>Add an <code>area/*</code> label per component of your project in the tracker, and set the sensitive paths: <code>lth config set risk.tier2 "src/auth/**, .github/**, package.json"</code>.</li>
+  <li>Run <code>lth doctor</code> until the repo reads as ready.</li>
+  <li>Write the first issues with checkbox criteria (<code>- [ ] …</code>), or ask the agent to draft them: they go through <code>lth issue create</code> and its preview.</li>
+  <li>Start the first one: <em>"start issue 1"</em>. From there, follow the one-task guide below.</li>
+</ol>
+<ol class="steps t" lang="es">
+  <li>Crea el repo en GitHub con un README, el comando de tests que use tu stack y un primer commit en <code>main</code>.</li>
+  <li>En el repo, pídele al agente: <em>«prepara este repo para lathe»</em>. La skill <code>lth-setup</code> ejecuta <code>lth setup detect</code>, propone el tracker, el forge, la rama base, los comandos y el setup de los worktrees, y guarda lo que confirmes con <code>lth config set</code>, fuera del repo. Después crea las etiquetas que usa lathe, con tu OK.</li>
+  <li>Añade en el tracker una etiqueta <code>area/*</code> por cada componente del proyecto, y define las rutas sensibles: <code>lth config set risk.tier2 "src/auth/**, .github/**, package.json"</code>.</li>
+  <li>Ejecuta <code>lth doctor</code> hasta que el repo aparezca como listo.</li>
+  <li>Escribe las primeras issues con criterios en casillas (<code>- [ ] …</code>), o pídele al agente que las redacte: pasan por <code>lth issue create</code> y su vista previa.</li>
+  <li>Empieza la primera: <em>«empieza la issue 1»</em>. A partir de ahí, sigue la guía de una tarea.</li>
+</ol>
+</details>
+
+<details><summary><span class="t" lang="en">An existing project</span><span class="t" lang="es">Un proyecto existente</span></summary>
+<ol class="steps t" lang="en">
+  <li>Install lathe once on your machine; nothing is added to the project's repo, so your team sees no change.</li>
+  <li>In the project, ask the agent to set it up (<code>lth-setup</code>). <code>lth setup detect</code> reads what the repo already has: its test, lint and type-check commands, the dependency install for new worktrees (<code>worktree.setup</code>), and how to run the app (<code>env.*</code>).</li>
+  <li>Check what it proposes against how your team works: the base branch, the pull request template (lathe writes into it), the reviewers (<code>pr.reviewers</code>), the language of published text (<code>language</code>), and with ClickUp the workspace, list and statuses.</li>
+  <li>Set <code>risk.tier2</code> to what is sensitive in this project, and <code>ui.paths</code> if its interface is not in the usual places.</li>
+  <li>With ClickUp, prove the adapter first: <code>lth tools test clickup --issue &lt;id&gt;</code> reads a real task without writing.</li>
+  <li>Take a small, low-risk issue first, alone, and read its pull request as you would a colleague's.</li>
+</ol>
+<ol class="steps t" lang="es">
+  <li>Instala lathe una vez en tu máquina; no se añade nada al repo del proyecto, así que tu equipo no ve ningún cambio.</li>
+  <li>En el proyecto, pídele al agente que lo prepare (<code>lth-setup</code>). <code>lth setup detect</code> lee lo que el repo ya tiene: sus comandos de tests, lint y tipos, la instalación de dependencias para worktrees nuevos (<code>worktree.setup</code>) y cómo arrancar la app (<code>env.*</code>).</li>
+  <li>Contrasta lo que propone con cómo trabaja tu equipo: la rama base, la plantilla de pull request (lathe escribe dentro de ella), los revisores (<code>pr.reviewers</code>), el idioma de lo publicado (<code>language</code>) y, con ClickUp, el workspace, la lista y los estados.</li>
+  <li>Define <code>risk.tier2</code> con lo que es sensible en este proyecto, y <code>ui.paths</code> si su interfaz no está en los sitios habituales.</li>
+  <li>Con ClickUp, prueba antes el adaptador: <code>lth tools test clickup --issue &lt;id&gt;</code> lee una tarea real sin escribir.</li>
+  <li>Empieza por una issue pequeña y de poco riesgo, sola, y lee su pull request como leerías la de un compañero.</li>
+</ol>
+</details>
+
+<details><summary><span class="t" lang="en">One task, from issue to merge</span><span class="t" lang="es">Una tarea, de la issue al merge</span></summary>
+<ol class="steps t" lang="en">
+  <li><strong>Start.</strong> <em>"Start issue 42"</em>. <code>lth work start 42</code> gives it a branch and a work file outside the repo.</li>
+  <li><strong>Grill.</strong> <code>lth-grill</code> reads the issue with <code>lth issue 42</code> (text by others arrives summarised, anything that reads like an instruction flagged), asks you one round of questions with a proposal each, and publishes the agreement after its preview. <code>lth judge criteria 42</code> flags any vague criterion.</li>
+  <li><strong>Build.</strong> <code>lth-build</code> writes each criterion's test first, then the code, with evidence per criterion, and runs the suite with <code>lth test 42</code>.</li>
+  <li><strong>Review and judge.</strong> <code>lth review 42</code> gives the tier and its lenses; each runs in a clean context. Technical findings are fixed with a test; decisions wait for you. Then <code>lth judge 42</code>.</li>
+  <li><strong>Deliver.</strong> <code>lth-deliver</code> pushes through the scanner (<code>lth work push</code>), shows you the pull request's exact title and description, opens it on your OK (<code>lth pr create</code>) and follows its CI (<code>lth pr checks</code>).</li>
+  <li><strong>Merge and close.</strong> You merge and say so; <code>lth work close 42</code> posts the closing summary after its preview.</li>
+</ol>
+<ol class="steps t" lang="es">
+  <li><strong>Empezar.</strong> <em>«Empieza la issue 42»</em>. <code>lth work start 42</code> le da una rama y un work file fuera del repo.</li>
+  <li><strong>Grill.</strong> <code>lth-grill</code> lee la issue con <code>lth issue 42</code> (el texto de otros llega resumido, y lo que parezca una instrucción, marcado), te hace una ronda de preguntas con una propuesta cada una y publica el acuerdo tras su vista previa. <code>lth judge criteria 42</code> marca cualquier criterio vago.</li>
+  <li><strong>Construir.</strong> <code>lth-build</code> escribe primero el test de cada criterio y después el código, con evidencias por criterio, y ejecuta la suite con <code>lth test 42</code>.</li>
+  <li><strong>Revisión y juez.</strong> <code>lth review 42</code> da el nivel y sus lentes; cada una corre en un contexto limpio. Los hallazgos técnicos se arreglan con un test; las decisiones te esperan. Después, <code>lth judge 42</code>.</li>
+  <li><strong>Entregar.</strong> <code>lth-deliver</code> hace push a través del escáner (<code>lth work push</code>), te enseña el título y la descripción exactos de la pull request, la abre con tu OK (<code>lth pr create</code>) y sigue su CI (<code>lth pr checks</code>).</li>
+  <li><strong>Merge y cierre.</strong> Mergeas tú y lo dices; <code>lth work close 42</code> publica el resumen de cierre tras su vista previa.</li>
+</ol>
+</details>
+
+<details><summary><span class="t" lang="en">Several tasks in parallel</span><span class="t" lang="es">Varias tareas en paralelo</span></summary>
+<p class="t" lang="en">Open one session in the repo's main checkout and ask for <code>/lth-orchestrate</code>, or say <em>"start 41, 42 and 43 in parallel"</em>. It grills each with you, then gives each its own worktree (<code>lth work start 41 --worktree</code>) and session (<code>lth work open 41</code>): a tmux window when you run inside tmux, with the focus kept on your session, or a background session outside. While they build, it waits on <code>lth status --wait</code> and brings you every question, preview and finished report; <code>lth work send</code> takes your answers back. <code>lth decisions</code> lists the decisions every task queued, to answer together. Two tasks that share an <code>area/*</code> label are flagged, so you stack them (<code>--after</code>) or keep them apart (<code>--apart</code>).</p>
+<p class="t" lang="es">Abre una sesión en el checkout principal del repo y pide <code>/lth-orchestrate</code>, o di <em>«empieza la 41, la 42 y la 43 en paralelo»</em>. Hace el grill de cada una contigo y después da a cada una su propio worktree (<code>lth work start 41 --worktree</code>) y su sesión (<code>lth work open 41</code>): una ventana de tmux si trabajas dentro de tmux, sin quitarle el foco a tu sesión, o una sesión en segundo plano fuera de tmux. Mientras construyen, espera con <code>lth status --wait</code> y te trae cada pregunta, vista previa e informe final; <code>lth work send</code> devuelve tus respuestas. <code>lth decisions</code> lista las decisiones que cada tarea dejó en cola, para responderlas juntas. Dos tareas con la misma etiqueta <code>area/*</code> se marcan, para apilarlas (<code>--after</code>) o mantenerlas aparte (<code>--apart</code>).</p>
+</details>
+
+<details><summary><span class="t" lang="en">A feature too large for one pull request</span><span class="t" lang="es">Una funcionalidad demasiado grande para una pull request</span></summary>
+<p class="t" lang="en">When the grill finds several deliveries that could be reviewed apart, it proposes splitting. On your yes, <code>lth-split</code> writes the spec as a comment on the parent issue and the child issues with their criteria and blockers, all through one preview. <code>lth run &lt;parent&gt;</code> shows the plan in dependency order, and <code>lth run &lt;parent&gt; --next</code> names the next child to start, stacked on the one it needs. Once every child is merged, the parent is closed with its summary.</p>
+<p class="t" lang="es">Cuando el grill encuentra varias entregas que se podrían revisar por separado, propone dividir. Con tu sí, <code>lth-split</code> escribe la spec como comentario en la issue padre y las issues hijas con sus criterios y bloqueos, todo en una vista previa. <code>lth run &lt;padre&gt;</code> muestra el plan en orden de dependencias, y <code>lth run &lt;padre&gt; --next</code> nombra la siguiente hija que arrancar, apilada sobre la que necesita. Cuando todas las hijas están mergeadas, el padre se cierra con su resumen.</p>
+</details>
+
+<details><summary><span class="t" lang="en">With Orca, T3 Code or Herdr</span><span class="t" lang="es">Con Orca, T3 Code o Herdr</span></summary>
+<p class="t" lang="en">A tool that makes the worktrees and runs the agents itself keeps doing so. Inside its worktree, on a branch of its own, <code>lth work start 42 --here</code> takes both for the task, and <code>lth work open 42 --launcher external</code> gives you the text to start the session with in the tool. lathe opens nothing there, never types into a tool it did not open, and leaves the worktree for you to remove in the tool. The agent's hooks tell that session when an answer waits for it.</p>
+<p class="t" lang="es">Una herramienta que crea los worktrees y lanza los agentes por su cuenta lo sigue haciendo. Dentro de su worktree, en una rama propia, <code>lth work start 42 --here</code> toma ambos para la tarea, y <code>lth work open 42 --launcher external</code> te da el texto con el que arrancar la sesión en la herramienta. lathe no abre nada allí, nunca escribe en una herramienta que no abrió y deja que borres el worktree desde la herramienta. Los hooks del agente avisan a esa sesión cuando le espera una respuesta.</p>
+</details>
+
+<details><summary><span class="t" lang="en">A change to the interface</span><span class="t" lang="es">Un cambio de interfaz</span></summary>
+<p class="t" lang="en">Install Playwright once (<code>npm install -g playwright &amp;&amp; playwright install chromium</code>) and set how the app runs: <code>env.up</code>, <code>env.status</code> and <code>env.url</code>, with <code>{port}</code> so each worktree gets its own. <code>lth env up 42</code> starts it in the task's checkout. <code>lth capture 42 /settings --name settings-page</code> takes a screenshot, and <code>lth check 42 --flow login.yaml</code> walks a flow and records its steps, screenshots, console errors and failed requests. The ui lens reads those records; the pull request carries the screenshots, shown to you in its preview.</p>
+<p class="t" lang="es">Instala Playwright una vez (<code>npm install -g playwright &amp;&amp; playwright install chromium</code>) y define cómo se arranca la app: <code>env.up</code>, <code>env.status</code> y <code>env.url</code>, con <code>{port}</code> para que cada worktree tenga el suyo. <code>lth env up 42</code> la arranca en el checkout de la tarea. <code>lth capture 42 /settings --name settings-page</code> hace una captura, y <code>lth check 42 --flow login.yaml</code> recorre un flujo y registra sus pasos, capturas, errores de consola y peticiones fallidas. La lente de UI lee esos registros; la pull request lleva las capturas, que ves en su vista previa.</p>
+<pre><code>name: login
+steps:
+  - goto: /login
+  - fill: { field: "#email", value: "test@example.com" }
+  - click: "button[type=submit]"
+  - expect: { text: "Welcome" }
+  - screenshot: after-login</code></pre>
+</details>
+
+<details><summary><span class="t" lang="en">When something fails</span><span class="t" lang="es">Cuando algo falla</span></summary>
+<ul class="t" lang="en">
+  <li><strong>CI fails.</strong> <code>lth pr checks</code> classifies it: a branch behind its base (update it, with your yes), red on the base too (not this change's), flaky (one rerun), or caused by the change (fixed with a test, reviewed and judged again). After three attempts it comes to you.</li>
+  <li><strong>The branch is behind its base.</strong> <code>lth pr create</code> tests it merged with the base in a throwaway checkout; a conflict or a red merge stops it, with the next step.</li>
+  <li><strong>The review blocks after three rounds.</strong> You see what is open and decide; the unblock goes through a preview.</li>
+  <li><strong>The scanner refuses a push.</strong> The text is taken out of the commit that added it; nothing is ever added to its allow list for you.</li>
+  <li><strong>A session was lost or compacted.</strong> <code>lth resume 42</code> gives the task's state, criteria, evidence and next step in any session.</li>
+  <li><strong>A task is given up.</strong> <code>lth work drop 42 --reason "…"</code>, through your OK.</li>
+</ul>
+<ul class="t" lang="es">
+  <li><strong>La CI falla.</strong> <code>lth pr checks</code> la clasifica: rama por detrás de su base (se actualiza, con tu sí), también en rojo en la base (no es de este cambio), inestable (una sola repetición) o causada por el cambio (se arregla con un test y se revisa y juzga de nuevo). Tras tres intentos te llega a ti.</li>
+  <li><strong>La rama va por detrás de su base.</strong> <code>lth pr create</code> la prueba mergeada con la base en un checkout temporal; un conflicto o un merge en rojo lo paran, con el siguiente paso.</li>
+  <li><strong>La revisión se bloquea tras tres rondas.</strong> Ves lo que queda abierto y decides; el desbloqueo pasa por una vista previa.</li>
+  <li><strong>El escáner rechaza un push.</strong> El texto se quita del commit que lo añadió; nunca se añade nada a su lista de permitidos por ti.</li>
+  <li><strong>Se perdió o compactó una sesión.</strong> <code>lth resume 42</code> da el estado, los criterios, las evidencias y el siguiente paso de la tarea en cualquier sesión.</li>
+  <li><strong>Se abandona una tarea.</strong> <code>lth work drop 42 --reason "…"</code>, con tu OK.</li>
+</ul>
+</details>
+</section>
+
+<section id="skills">
+<h2>Skills</h2>
+<div class="table"><table>
+<thead><tr><th>Skill</th><th><span class="t" lang="en">What it does, and when</span><span class="t" lang="es">Qué hace, y cuándo</span></th><th><span class="t" lang="en">Ask for it</span><span class="t" lang="es">Cómo pedirla</span></th></tr></thead>
+<tbody>
+<tr data-skill="lth-setup"><td><code>lth-setup</code></td><td><span class="t" lang="en">Sets a repo up once: proposes its config from the repo, saves what you confirm outside it, creates the missing labels.</span><span class="t" lang="es">Prepara un repo una vez: propone su configuración a partir del repo, guarda fuera lo que confirmes y crea las etiquetas que falten.</span></td><td><span class="t" lang="en">"set this repo up for lathe"</span><span class="t" lang="es">«prepara este repo para lathe»</span></td></tr>
+<tr data-skill="lth-grill"><td><code>lth-grill</code></td><td><span class="t" lang="en">Aligns an issue with you before any code: one round of questions, each with a proposal, and the agreement published.</span><span class="t" lang="es">Alinea una issue contigo antes del código: una ronda de preguntas, cada una con una propuesta, y el acuerdo publicado.</span></td><td><span class="t" lang="en">"let's grill issue 42"</span><span class="t" lang="es">«hagamos el grill de la 42»</span></td></tr>
+<tr data-skill="lth-split"><td><code>lth-split</code></td><td><span class="t" lang="en">Splits a feature too large for one pull request: its spec on the parent and child issues with criteria and blockers.</span><span class="t" lang="es">Divide una funcionalidad demasiado grande para una pull request: su spec en el padre e issues hijas con criterios y bloqueos.</span></td><td><span class="t" lang="en">"split issue 40"</span><span class="t" lang="es">«divide la issue 40»</span></td></tr>
+<tr data-skill="lth-build"><td><code>lth-build</code></td><td><span class="t" lang="en">Builds an aligned task tests first, with evidence per criterion, then runs the review lenses and the judge.</span><span class="t" lang="es">Construye una tarea alineada con los tests primero, con evidencias por criterio, y después pasa las lentes de revisión y el juez.</span></td><td><span class="t" lang="en">"build issue 42"</span><span class="t" lang="es">«construye la 42»</span></td></tr>
+<tr data-skill="lth-deliver"><td><code>lth-deliver</code></td><td><span class="t" lang="en">Takes a built task to a pull request with green CI, through the scanner and your preview, and closes it after you merge.</span><span class="t" lang="es">Lleva una tarea construida a una pull request con la CI en verde, pasando por el escáner y tu vista previa, y la cierra cuando mergeas.</span></td><td><span class="t" lang="en">"open the pull request of 42"</span><span class="t" lang="es">«abre la pull request de la 42»</span></td></tr>
+<tr data-skill="lth-orchestrate"><td><code>lth-orchestrate</code></td><td><span class="t" lang="en">Runs the orchestrating session: tasks in parallel in their own sessions, every question and preview brought to you.</span><span class="t" lang="es">Lleva la sesión orquestadora: tareas en paralelo en sus propias sesiones, con cada pregunta y vista previa traída a ti.</span></td><td><span class="t" lang="en">"start 41, 42 and 43 in parallel"</span><span class="t" lang="es">«arranca la 41, la 42 y la 43 en paralelo»</span></td></tr>
+<tr data-skill="lth-lint"><td><code>lth-lint</code></td><td><span class="t" lang="en">Checks the project wiki in the knowledge vault and proposes each fix, written only after your OK.</span><span class="t" lang="es">Revisa la wiki del proyecto en el knowledge vault y propone cada arreglo, que solo se escribe con tu OK.</span></td><td><span class="t" lang="en">"lint the wiki"</span><span class="t" lang="es">«revisa la wiki»</span></td></tr>
+</tbody></table></div>
+<div class="chat">
+  <p class="t" lang="en"><span class="who">You:</span> start issue 42</p>
+  <p class="t" lang="es"><span class="who">Tú:</span> empieza la issue 42</p>
+  <p class="t" lang="en"><span class="who">Agent:</span> Issue 42 asks for an export to CSV. Three open points, each with my proposal: 1. which columns (the ones the table shows); 2. the file's encoding (UTF-8 with a header row); 3. what blocks it (nothing). Do you agree?</p>
+  <p class="t" lang="es"><span class="who">Agente:</span> La issue 42 pide exportar a CSV. Tres puntos abiertos, cada uno con mi propuesta: 1. qué columnas (las que muestra la tabla); 2. la codificación del fichero (UTF-8 con cabecera); 3. qué la bloquea (nada). ¿Estás de acuerdo?</p>
+  <p class="t" lang="en"><span class="who">You:</span> yes, publish the agreement</p>
+  <p class="t" lang="es"><span class="who">Tú:</span> sí, publica el acuerdo</p>
+</div>
+</section>
+
+<section id="commands">
+<h2><span class="t" lang="en">The <code>lth</code> commands</span><span class="t" lang="es">Los comandos de <code>lth</code></span></h2>
+<p class="t" lang="en">The agent runs them for you, and you can run any of them in a terminal outside the agent. Every command answers in JSON; <code>lth help</code> lists them all with their exact options. Exit 3 with a <code>hash</code> is a preview waiting for your OK: run the same command again with <code>--approve &lt;hash&gt;</code>.</p>
+<p class="t" lang="es">Los ejecuta el agente por ti, y tú puedes ejecutar cualquiera en un terminal fuera del agente. Todos responden en JSON; <code>lth help</code> los lista con sus opciones exactas. Un exit 3 con un <code>hash</code> es una vista previa que espera tu OK: vuelve a ejecutar el mismo comando con <code>--approve &lt;hash&gt;</code>.</p>
+<div class="table"><table>
+<thead><tr><th><span class="t" lang="en">Command</span><span class="t" lang="es">Comando</span></th><th><span class="t" lang="en">What for</span><span class="t" lang="es">Para qué</span></th></tr></thead>
+<tbody>
+<tr><th colspan="2"><span class="t" lang="en">Install and health</span><span class="t" lang="es">Instalación y salud</span></th></tr>
+<tr data-cmd="install"><td><code>lth install</code></td><td><span class="t" lang="en">Install the hooks and skills at user level, and <code>lth</code> in <code>~/.local/bin</code>.</span><span class="t" lang="es">Instala los hooks y las skills a nivel de usuario, y <code>lth</code> en <code>~/.local/bin</code>.</span></td></tr>
+<tr data-cmd="uninstall"><td><code>lth uninstall</code></td><td><span class="t" lang="en">Remove them, leaving the agent's settings as they were.</span><span class="t" lang="es">Los quita y deja la configuración del agente como estaba.</span></td></tr>
+<tr data-cmd="update"><td><code>lth update</code></td><td><span class="t" lang="en">Move to the latest release (or <code>--to vX.Y.Z</code>), with the changelog in its preview.</span><span class="t" lang="es">Pasa a la última release (o <code>--to vX.Y.Z</code>), con el changelog en su vista previa.</span></td></tr>
+<tr data-cmd="version"><td><code>lth version</code></td><td><span class="t" lang="en">The version that runs, its commit and where it was installed from.</span><span class="t" lang="es">La versión que corre, su commit y desde dónde se instaló.</span></td></tr>
+<tr data-cmd="doctor"><td><code>lth doctor</code></td><td><span class="t" lang="en">What this machine and this repo still need.</span><span class="t" lang="es">Qué les falta todavía a esta máquina y a este repo.</span></td></tr>
+<tr data-cmd="help"><td><code>lth help</code></td><td><span class="t" lang="en">Every command and its options.</span><span class="t" lang="es">Todos los comandos y sus opciones.</span></td></tr>
+<tr><th colspan="2"><span class="t" lang="en">The repo</span><span class="t" lang="es">El repo</span></th></tr>
+<tr data-cmd="repo"><td><code>lth repo</code></td><td><span class="t" lang="en">The repo's id and where its config and state live.</span><span class="t" lang="es">El id del repo y dónde viven su configuración y su estado.</span></td></tr>
+<tr data-cmd="config"><td><code>lth config set commands.test "npm test"</code></td><td><span class="t" lang="en">Read or write the repo's config (or yours, with <code>--user</code>), outside the repo.</span><span class="t" lang="es">Lee o escribe la configuración del repo (o la tuya, con <code>--user</code>), fuera del repo.</span></td></tr>
+<tr data-cmd="setup"><td><code>lth setup detect</code></td><td><span class="t" lang="en">Propose the config from the repo; <code>lth setup labels --create</code> adds the missing labels.</span><span class="t" lang="es">Propone la configuración a partir del repo; <code>lth setup labels --create</code> añade las etiquetas que faltan.</span></td></tr>
+<tr data-cmd="tools"><td><code>lth tools test clickup --issue 86</code></td><td><span class="t" lang="en">Prove a tracker adapter answers, reading only.</span><span class="t" lang="es">Comprueba que un adaptador de tracker responde, solo leyendo.</span></td></tr>
+<tr data-cmd="git"><td><code>lth git</code></td><td><span class="t" lang="en">Branch, base, merge base and the files a branch changed.</span><span class="t" lang="es">Rama, base, merge base y los ficheros que cambió una rama.</span></td></tr>
+<tr><th colspan="2"><span class="t" lang="en">Issues</span><span class="t" lang="es">Issues</span></th></tr>
+<tr data-cmd="issue"><td><code>lth issue 42</code></td><td><span class="t" lang="en">Read an issue (others' text summarised); <code>create</code>, <code>edit</code>, <code>list</code>, <code>label</code>, <code>assign</code>, <code>block</code>, <code>parent</code>.</span><span class="t" lang="es">Lee una issue (el texto de otros, resumido); <code>create</code>, <code>edit</code>, <code>list</code>, <code>label</code>, <code>assign</code>, <code>block</code>, <code>parent</code>.</span></td></tr>
+<tr data-cmd="comment"><td><code>lth comment 42 --body-file f.md</code></td><td><span class="t" lang="en">Publish a comment, after its preview.</span><span class="t" lang="es">Publica un comentario, tras su vista previa.</span></td></tr>
+<tr><th colspan="2"><span class="t" lang="en">Tasks</span><span class="t" lang="es">Tareas</span></th></tr>
+<tr data-cmd="work"><td><code>lth work start 42</code></td><td><span class="t" lang="en">A task's life: <code>start</code>, <code>open</code>, <code>move</code>, <code>push</code>, <code>report</code>, <code>send</code>, <code>wait</code>, <code>publish</code>, <code>close</code>, <code>done</code>, <code>drop</code>.</span><span class="t" lang="es">La vida de una tarea: <code>start</code>, <code>open</code>, <code>move</code>, <code>push</code>, <code>report</code>, <code>send</code>, <code>wait</code>, <code>publish</code>, <code>close</code>, <code>done</code>, <code>drop</code>.</span></td></tr>
+<tr data-cmd="resume"><td><code>lth resume 42</code></td><td><span class="t" lang="en">Where a task stands and its next step.</span><span class="t" lang="es">Dónde está una tarea y su siguiente paso.</span></td></tr>
+<tr data-cmd="status"><td><code>lth status</code></td><td><span class="t" lang="en">Every task at a glance; <code>--wait</code> returns when one needs you.</span><span class="t" lang="es">Todas las tareas de un vistazo; <code>--wait</code> vuelve cuando una te necesita.</span></td></tr>
+<tr data-cmd="run"><td><code>lth run 40 --next</code></td><td><span class="t" lang="en">A split feature's plan, and the next child to start.</span><span class="t" lang="es">El plan de una funcionalidad dividida, y la siguiente hija que arrancar.</span></td></tr>
+<tr data-cmd="decisions"><td><code>lth decisions</code></td><td><span class="t" lang="en">The decisions every open task queued for you.</span><span class="t" lang="es">Las decisiones que cada tarea abierta dejó en cola para ti.</span></td></tr>
+<tr data-cmd="metrics"><td><code>lth metrics 42</code></td><td><span class="t" lang="en">Time in each state, review and judge rounds, CI waits.</span><span class="t" lang="es">Tiempo en cada estado, rondas de revisión y juez, esperas de CI.</span></td></tr>
+<tr><th colspan="2"><span class="t" lang="en">Quality</span><span class="t" lang="es">Calidad</span></th></tr>
+<tr data-cmd="test"><td><code>lth test 42</code></td><td><span class="t" lang="en">Run the whole suite and record it on HEAD.</span><span class="t" lang="es">Ejecuta la suite completa y la registra sobre HEAD.</span></td></tr>
+<tr data-cmd="review"><td><code>lth review 42 --lens code</code></td><td><span class="t" lang="en">The tier and its lenses, or one lens's review in a clean context.</span><span class="t" lang="es">El nivel y sus lentes, o la revisión de una lente en un contexto limpio.</span></td></tr>
+<tr data-cmd="judge"><td><code>lth judge 42</code></td><td><span class="t" lang="en">A verdict per criterion; <code>lth judge criteria 42</code> flags vague ones first.</span><span class="t" lang="es">Un veredicto por criterio; <code>lth judge criteria 42</code> marca antes los vagos.</span></td></tr>
+<tr><th colspan="2"><span class="t" lang="en">The app and the browser</span><span class="t" lang="es">La app y el navegador</span></th></tr>
+<tr data-cmd="env"><td><code>lth env up 42</code></td><td><span class="t" lang="en">Start, check, stop or reset the repo's app on this machine.</span><span class="t" lang="es">Arranca, comprueba, para o reinicia la app del repo en esta máquina.</span></td></tr>
+<tr data-cmd="capture"><td><code>lth capture 42 / --name home</code></td><td><span class="t" lang="en">A screenshot of a page of the running app.</span><span class="t" lang="es">Una captura de una página de la app en marcha.</span></td></tr>
+<tr data-cmd="check"><td><code>lth check 42 --flow login.yaml</code></td><td><span class="t" lang="en">Walk a flow in the running app and record it.</span><span class="t" lang="es">Recorre un flujo en la app en marcha y lo registra.</span></td></tr>
+<tr><th colspan="2"><span class="t" lang="en">Pull requests and knowledge</span><span class="t" lang="es">Pull requests y conocimiento</span></th></tr>
+<tr data-cmd="pr"><td><code>lth pr create 42 --title … --body-file …</code></td><td><span class="t" lang="en">Open, edit or ready the task's pull request through its preview; <code>lth pr checks 42 --wait</code> follows its CI.</span><span class="t" lang="es">Abre, edita o marca lista la pull request de la tarea mediante su vista previa; <code>lth pr checks 42 --wait</code> sigue su CI.</span></td></tr>
+<tr data-cmd="vault"><td><code>lth vault lint</code></td><td><span class="t" lang="en">The project wiki in your knowledge vault: its schema, health and pages.</span><span class="t" lang="es">La wiki del proyecto en tu knowledge vault: su esquema, su salud y sus páginas.</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="faq">
+<h2><span class="t" lang="en">FAQ and troubleshooting</span><span class="t" lang="es">Preguntas frecuentes y problemas</span></h2>
+<details><summary><span class="t" lang="en">Does lathe change anything in my repo?</span><span class="t" lang="es">¿lathe cambia algo en mi repo?</span></summary><p class="t" lang="en">No. Its config, the tasks' state and logs, and the throwaway checkouts live under your own directories. Only the commits and pull requests of a task reach the repo, and only through you.</p><p class="t" lang="es">No. Su configuración, el estado y los logs de las tareas y los checkouts temporales viven en tus propios directorios. Al repo solo llegan los commits y las pull requests de una tarea, y solo a través de ti.</p></details>
+<details><summary><span class="t" lang="en">Can I use <code>lth</code> without the agent?</span><span class="t" lang="es">¿Puedo usar <code>lth</code> sin el agente?</span></summary><p class="t" lang="en">Yes, for anything that reads (<code>lth status</code>, <code>lth resume</code>, <code>lth issue</code>, <code>lth doctor</code>) and for config. The build, review and judge use the agent: lathe drives it, you do not need to.</p><p class="t" lang="es">Sí, para todo lo que lee (<code>lth status</code>, <code>lth resume</code>, <code>lth issue</code>, <code>lth doctor</code>) y para la configuración. El build, la revisión y el juez usan al agente: lathe lo dirige, tú no necesitas hacerlo.</p></details>
+<details><summary><span class="t" lang="en"><code>lth doctor</code> says the repo has no config</span><span class="t" lang="es"><code>lth doctor</code> dice que el repo no tiene configuración</span></summary><p class="t" lang="en">Ask the agent to set it up (<code>lth-setup</code>). Set config from the main checkout: a task's own session may not.</p><p class="t" lang="es">Pídele al agente que lo prepare (<code>lth-setup</code>). La configuración se cambia desde el checkout principal: la sesión de una tarea no puede.</p></details>
+<details><summary><span class="t" lang="en"><code>lth doctor</code> warns about <code>risk.tier2</code> or the <code>PATH</code></span><span class="t" lang="es"><code>lth doctor</code> avisa de <code>risk.tier2</code> o del <code>PATH</code></span></summary><p class="t" lang="en">Set the sensitive paths with <code>lth config set risk.tier2 "…"</code>, and put <code>~/.local/bin</code> on your <code>PATH</code>. Hooks that do not run: <code>lth install</code> again.</p><p class="t" lang="es">Define las rutas sensibles con <code>lth config set risk.tier2 "…"</code>, y pon <code>~/.local/bin</code> en tu <code>PATH</code>. Si los hooks no corren: <code>lth install</code> otra vez.</p></details>
+<details><summary><span class="t" lang="en">"issue N has no criteria"</span><span class="t" lang="es">«issue N has no criteria»</span></summary><p class="t" lang="en">lathe reads criteria as checkboxes (<code>- [ ] …</code>) under a <code>## Criteria</code> heading; a numbered list is not read.</p><p class="t" lang="es">lathe lee los criterios como casillas (<code>- [ ] …</code>) bajo un título <code>## Criteria</code>; una lista numerada no se lee.</p></details>
+<details><summary><span class="t" lang="en">A command answers "this checkout is on main, not …"</span><span class="t" lang="es">Un comando responde «this checkout is on main, not …»</span></summary><p class="t" lang="en">A task without a worktree works on its own branch in the main checkout: switch to it, or start the task with <code>--worktree</code>.</p><p class="t" lang="es">Una tarea sin worktree trabaja en su rama dentro del checkout principal: cámbiate a ella, o arranca la tarea con <code>--worktree</code>.</p></details>
+<details><summary><span class="t" lang="en">What does a hash mean?</span><span class="t" lang="es">¿Qué significa un hash?</span></summary><p class="t" lang="en">It seals the exact text you saw in a preview. The agent uses it to publish; if the text changed, the hash no longer matches and a new preview is shown.</p><p class="t" lang="es">Sella el texto exacto que viste en una vista previa. El agente lo usa para publicar; si el texto cambió, el hash ya no coincide y se muestra otra vista previa.</p></details>
+<details><summary><span class="t" lang="en">In which language are pull requests written?</span><span class="t" lang="es">¿En qué idioma se escriben las pull requests?</span></summary><p class="t" lang="en">English by default; <code>lth config set language es</code> makes descriptions, issue bodies and comments Spanish. Titles stay as the repo's convention says.</p><p class="t" lang="es">En inglés por defecto; <code>lth config set language es</code> hace que descripciones, cuerpos de issue y comentarios vayan en español. Los títulos siguen la convención del repo.</p></details>
+</section>
+
+<section id="glossary">
+<h2><span class="t" lang="en">Glossary</span><span class="t" lang="es">Glosario</span></h2>
+<div class="table"><table><tbody>
+<tr><td>Work file</td><td><span class="t" lang="en">A task's criteria, evidence, decisions and next step, outside the repo.</span><span class="t" lang="es">Los criterios, evidencias, decisiones y siguiente paso de una tarea, fuera del repo.</span></td></tr>
+<tr><td>Evidence</td><td><span class="t" lang="en">Per criterion, the command run and what it showed, or <code>not run</code> and why.</span><span class="t" lang="es">Por criterio, el comando ejecutado y lo que mostró, o <code>not run</code> y por qué.</span></td></tr>
+<tr><td>Finding</td><td><span class="t" lang="en">What a lens found: a blocker, a should-fix or a nit. Only blockers block.</span><span class="t" lang="es">Lo que encontró una lente: un bloqueante, un should-fix o un detalle menor. Solo los bloqueantes bloquean.</span></td></tr>
+<tr><td>Decision</td><td><span class="t" lang="en">A doubt for you: queued (the task goes on with a proposal) or blocking (it waits).</span><span class="t" lang="es">Una duda para ti: en cola (la tarea sigue con una propuesta) o bloqueante (espera).</span></td></tr>
+<tr><td>Report</td><td><span class="t" lang="en">What a task session hands over once built: its summary and the pull request's draft, sealed with HEAD.</span><span class="t" lang="es">Lo que entrega la sesión de una tarea al terminar: su resumen y el borrador de la pull request, sellado con HEAD.</span></td></tr>
+<tr><td>Worktree</td><td><span class="t" lang="en">A second checkout of the repo, so a task builds apart from the others.</span><span class="t" lang="es">Un segundo checkout del repo, para que una tarea construya aparte de las demás.</span></td></tr>
+<tr><td>Flow</td><td><span class="t" lang="en">A short YAML list of steps walked in the running app, never a script.</span><span class="t" lang="es">Una lista corta de pasos en YAML que se recorre en la app en marcha, nunca un script.</span></td></tr>
+<tr><td>Scanner</td><td><span class="t" lang="en">Checks every push and text for secrets and your own forbidden words before it leaves.</span><span class="t" lang="es">Revisa cada push y cada texto en busca de secretos y de tus palabras prohibidas antes de que salga.</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="more">
+<h2><span class="t" lang="en">More</span><span class="t" lang="es">Más</span></h2>
+<p class="t" lang="en">The reference pages: <a href="guide.md">Getting started</a>, <a href="install.md">Install</a>, <a href="configuration.md">Configuration</a> (every key), <a href="security.md">Security</a>, <a href="development.md">Development</a> and the <a href="decisions/README.md">decision records</a>.</p>
+<p class="t" lang="es">Las páginas de referencia, en inglés: <a href="guide.md">Getting started</a>, <a href="install.md">Install</a>, <a href="configuration.md">Configuration</a> (cada clave), <a href="security.md">Security</a>, <a href="development.md">Development</a> y las <a href="decisions/README.md">decisiones de diseño</a>.</p>
+</section>
+
+</main>
+
+<footer><span class="t" lang="en">lathe · MIT licence · this page loads nothing from other sites</span><span class="t" lang="es">lathe · licencia MIT · esta página no carga nada de otros sitios</span></footer>
+
+</body>
+</html>
