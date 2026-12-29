@@ -1,4 +1,4 @@
-# 0034. An idle window session is prompted to read its inbox
+# 0035. An idle window session is prompted to read its inbox
 
 - Status: accepted · 2026-12-29 · amends ADR 0018
 
@@ -14,13 +14,16 @@ window by hand (#237).
 - **Always the same line.** The message itself is never typed: the session reads it from its inbox.
 - **Only the task's own pane.** The pane's process must be the one `lth work open` recorded (ADR 0028), with the same
   start. A window with the right name or folder is not enough.
-- **Only when known to be idle.** The agent's adapter says whether a session is idle (ADR 0009). A session that waits,
-  works, asks something or has a command in the background is left alone, as is one the agent says nothing of, and a
-  pane the user is scrolling.
+- **Only once its turn ended.** The agent's hooks say so: one records the end of the window session's turn in the
+  task's folder, another forgets it when a turn starts, whoever starts it. Only the agent's adapter names them
+  (ADR 0009). A session with no recorded end is left alone, as is a pane the user is scrolling.
 
 ## Consequences
-- Claude Code's adapter reads the status in the agent's own session file, whose format is not documented. If it
-  changes, nothing is typed: the message stays in the inbox and `lth status --wait` says it is unread, as before.
+- `lth install` adds a hook that runs at each prompt; like the stop hook it fails open and says nothing.
+- A turn the user interrupts records no end, and a session opened before the hooks were installed has none: the
+  message stays in the inbox and `lth status --wait` says it is unread, as before.
+- Claude Code keeps a status in a file of each session, whose format is not documented: lathe does not read it. So a
+  turn another tool's stop hook keeps going after lathe recorded its end is taken as ended until the next one starts.
 - Text the user left half written in that prompt is sent together with the line: a task's window is not where the
   user writes (ADR 0018).
 - A session that is at work when the message comes, and then ends its turn without waiting, is not prompted until

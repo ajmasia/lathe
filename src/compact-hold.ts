@@ -11,6 +11,7 @@ import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { listTasks } from "./worktree.ts";
+import { recordTurn } from "./worktree-wake.ts";
 import { appendEvent, readState, taskDir, taskOfBranch } from "./task.ts";
 
 /** A held compaction, as the task's state keeps it. */
@@ -143,14 +144,17 @@ export function runPreCompact(agent?: string): never {
   process.exit(0);
 }
 
-/** `lth hook stop`: keeps the turn going once to ask about a held compaction; never twice, never on a failure. */
+/** `lth hook stop`: keeps the turn going once to ask about a held compaction, or records its end (ADR 0035); never twice, never on a failure. */
 export function runStop(agent?: string): never {
   try {
     const adapter = adapterFor(agent);
     const event = adapter.stopEvent(JSON.parse(readFileSync(0, "utf8")));
     const reason = event.cwd && !event.active ? askOnce(event.cwd, event.session) : undefined;
 
+    const pid = Number(adapter.agentSession());
+
     if (reason) process.stdout.write(adapter.stopAnswer(reason));
+    else if (event.cwd && pid > 0) recordTurn(event.cwd, pid, true);
   } catch {
     // Fail open: the turn ends as usual.
   }

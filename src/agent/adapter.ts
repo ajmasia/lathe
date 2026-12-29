@@ -77,7 +77,7 @@ export interface AgentAdapter {
   compactEvent(input: unknown): { cwd: string; auto: boolean; tokens?: number; session?: string };
   /** How the compaction hook holds a compaction, saying `message`. */
   holdAnswer(message: string): { code: number; stdout?: string; stderr?: string };
-  /** A turn about to end: where, the session, and whether a stop hook already kept it going. */
+  /** A turn about to end, or to start (then only where and the session count), and whether a stop hook already kept it going. */
   stopEvent(input: unknown): { cwd?: string; session?: string; active: boolean };
   /** The stop hook's answer that keeps the turn going, telling the agent `reason`. */
   stopAnswer(reason: string): string;
@@ -123,11 +123,6 @@ export interface AgentAdapter {
    * carries it, even once orphaned (ADR 0019). Nothing for a process no agent session started.
    */
   agentSession(pid?: number): string | undefined;
-  /**
-   * Whether the interactive session `pid` runs sits idle at its prompt, ready for a message typed there; false while it
-   * works, runs something in the background or asks something. Nothing when the agent does not say (ADR 0034).
-   */
-  sessionIdle(pid: number): boolean | undefined;
   /** The command that starts an interactive session with a first message, and a permission mode for a task's session. */
   sessionCommand(spec: { prompt: string; permissions?: string }): string[];
   /** Whether a session left a conversation in `folder` that a new one can continue (ADR 0018). */

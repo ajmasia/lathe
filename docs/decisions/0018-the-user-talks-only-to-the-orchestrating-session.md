@@ -1,6 +1,6 @@
 # 0018. The user talks only to the orchestrating session
 
-- Status: accepted · 2026-12-18 · amends ADR 0017 · its default launcher amended by ADR 0019 · a window session's wait amended by ADR 0034
+- Status: accepted · 2026-12-18 · amends ADR 0017 · its default launcher amended by ADR 0019 · a window session's wait amended by ADR 0035
 
 ## Context
 ADR 0017 split a task between its own session and the orchestrating session, and gave the user two

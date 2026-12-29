@@ -7,7 +7,6 @@ import { stateHome } from "../paths.ts";
 import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, JudgeRun, Status } from "./adapter.ts";
 import type { ReadRequest } from "../guard.ts";
 import { installSkills, uninstallSkills } from "./claude-skills.ts";
-import { startOf } from "../worktree-proc.ts";
 import { compactEventOf, withWindow } from "./claude-compact.ts";
 
 type Json = Record<string, unknown>;
@@ -23,6 +22,8 @@ const START = "hook session-start";
 /** The compaction hooks' words (#242). */
 const COMPACT = "hook pre-compact";
 const STOP = "hook stop";
+/** The words of the hook that says a turn starts (#237). */
+const PROMPT = "hook prompt-submit";
 const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash|Monitor|PowerShell";
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
@@ -111,10 +112,16 @@ function setCreated(files: string[]): void {
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
 const isOurStart = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(START)) ?? false;
 
-type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop";
+type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop" | "UserPromptSubmit";
 
 /** Each hook event lathe installs, by the words its command carries. */
-const OURS: Record<Event, string> = { PreToolUse: MARK, SessionStart: START, PreCompact: COMPACT, Stop: STOP };
+const OURS: Record<Event, string> = {
+  PreToolUse: MARK,
+  SessionStart: START,
+  PreCompact: COMPACT,
+  Stop: STOP,
+  UserPromptSubmit: PROMPT,
+};
 
 /** lathe's own entry for `event`: a command that runs lathe's entry point with that hook, never another tool's. */
 const ourEntry = (event: Event) => (entry: HookEntry) =>
@@ -294,7 +301,7 @@ export const claude: AgentAdapter = {
     const window = withWindow(settingsFile(), withoutOurs(json), options?.compactWindow);
     const next = window.settings;
 
-    // Only automatic compactions are held; both hooks fail open.
+    // Only automatic compactions are held; these hooks fail open.
     const hook = (kind: string) => [{ type: "command", command: hookCommand(options?.hookBin, kind), timeout: 10 }];
 
     next.hooks = {
@@ -303,6 +310,7 @@ export const claude: AgentAdapter = {
       SessionStart: [...entriesOf(next, "SessionStart"), start],
       PreCompact: [...entriesOf(next, "PreCompact"), { matcher: "auto", hooks: hook(COMPACT) }],
       Stop: [...entriesOf(next, "Stop"), { hooks: hook(STOP) }],
+      UserPromptSubmit: [...entriesOf(next, "UserPromptSubmit"), { hooks: hook(PROMPT) }],
     };
 
     if (JSON.stringify(next) === JSON.stringify(json)) {
@@ -704,21 +712,6 @@ export const claude: AgentAdapter = {
         .find((e) => e.startsWith("CLAUDE_PID="));
 
       return entry ? entry.slice("CLAUDE_PID=".length) || undefined : undefined;
-    } catch {
-      return undefined;
-    }
-  },
-
-  sessionIdle(pid) {
-    // Claude Code keeps each running session's state in a file named by its pid: its `status` is `idle` at the prompt,
-    // `busy` in a turn, `shell` with a command in the background. The format is not documented: anything else is not idle.
-    try {
-      const { status, procStart } = JSON.parse(readFileSync(join(configDir(), "sessions", `${pid}.json`), "utf8")) as Json;
-
-      // One left by an earlier process with the same pid; where the system has no /proc, its start is written another way.
-      if (typeof procStart === "string" && /^\d+$/.test(procStart) && procStart !== startOf(pid)) return undefined;
-
-      return typeof status === "string" ? status === "idle" : undefined;
     } catch {
       return undefined;
     }

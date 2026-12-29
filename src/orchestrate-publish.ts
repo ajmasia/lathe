@@ -15,14 +15,15 @@ import type { Tracker } from "./contract.ts";
 import { appendEvent, type TaskState } from "./task.ts";
 import { openTask } from "./worktree.ts";
 import { alive } from "./worktree-proc.ts";
-import { taskWindows, wakeWindow } from "./worktree-window.ts";
+import { wakeWindow } from "./worktree-wake.ts";
+import { taskWindows } from "./worktree-window.ts";
 import { type Message, inboxFile, messages, taskOf, waiting } from "./orchestrate-send.ts";
 import { eventsOf } from "./orchestrate-wait.ts";
 
 /**
  * A message for the task's session, queued in its inbox before anything else (`then` runs once it is
  * there), then delivered: at once to a session waiting for it, by prompting a window session idle without
- * waiting (ADR 0034), by opening again a background session that has ended, or left in the inbox, saying
+ * waiting (ADR 0035), by opening again a background session that has ended, or left in the inbox, saying
  * where it stands.
  */
 export function post(
@@ -50,7 +51,7 @@ export function post(
   if (waiting(dir)) {
     delivered = true;
     detail = "its session is waiting for it";
-  } else if (opened?.launcher === "tmux" && task.worktree && wakeWindow(issue, task.worktree, dir, agent)) {
+  } else if (opened?.launcher === "tmux" && wakeWindow(issue, dir)) {
     delivered = true;
     detail = `its session was idle, not waiting: prompted in its window lth-${issue} to run lth resume ${issue}`;
   } else if (opened?.launcher === "tmux") {

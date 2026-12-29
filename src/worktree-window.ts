@@ -5,10 +5,10 @@ import { taskFiles } from "./task.ts";
 import { alive, inFolder, membersIn, runsInside, sidOf, startOf } from "./worktree-proc.ts";
 
 /** A session `lth work open` started in a tmux window: its pane's process, and when that started. */
-type Opened = { pid: number; started: string };
+export type Opened = { pid: number; started: string };
 
 /** The sessions the task's log says were opened in a window; a line that cannot be read is skipped. */
-function openedInWindow(dir: string): Opened[] {
+export function openedInWindow(dir: string): Opened[] {
   let log: string;
 
   try {
@@ -31,7 +31,7 @@ function openedInWindow(dir: string): Opened[] {
 }
 
 /** Whether the recorded pid was given to another process since: whatever goes by it is not the task's. */
-const reused = ({ pid, started }: Opened) => alive(pid) && startOf(pid) !== started;
+export const reused = ({ pid, started }: Opened) => alive(pid) && startOf(pid) !== started;
 
 /** The agent sessions lathe opened in the task's window (#207). */
 export interface WindowSessions {
@@ -90,7 +90,7 @@ type Pane = { window: string; path: string; pane: string; pid: number; inMode: b
 const paneIn = (p: Pane, worktree: string) => p.path !== "" && inFolder(p.path, worktree);
 
 /** Every pane of the windows named `lth-<issue>`, wherever its folder is, said or not; undefined when tmux does not answer. */
-function panesOf(issue: string): Pane[] | undefined {
+export function panesOf(issue: string): Pane[] | undefined {
   const list = spawnSync(
     "tmux",
     ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}\t#{pane_id}\t#{pane_pid}\t#{pane_in_mode}"],
@@ -115,39 +115,6 @@ function panesOf(issue: string): Pane[] | undefined {
       pid: Number(pid),
       inMode: Number(mode) > 0,
     }));
-}
-
-/** Between the text and its Enter: sent at once, the agent's prompt may take both as a paste and submit nothing. */
-const ENTER_MS = 300;
-
-/**
- * Types the instruction to read the inbox into the task's session, idle at its prompt (ADR 0034): only into the pane
- * of the process `lth work open` started last, and only when the agent says every session in it is idle. The line is
- * the same every time, never the message's text. Whether it was typed.
- */
-export function wakeWindow(issue: string, worktree: string, dir: string, agent: AgentAdapter): boolean {
-  const opened = openedInWindow(dir).at(-1);
-
-  if (!opened || !alive(opened.pid) || reused(opened)) return false;
-
-  const pane = panesOf(issue)?.find((p) => p.pid === opened.pid && p.pane !== "");
-
-  if (!pane || pane.inMode) return false;
-
-  // The agent may be the pane's process or, under a shell that stays, one of its session's.
-  const said = [opened.pid, ...membersIn(undefined, worktree).filter((pid) => pid !== opened.pid && sidOf(pid) === opened.pid)]
-    .map((pid) => agent.sessionIdle(pid))
-    .filter((idle) => idle !== undefined);
-
-  if (said.length === 0 || said.includes(false)) return false;
-
-  const line = `A message for this task waits in its inbox: run lth resume ${issue} and go on with it.`;
-
-  if (spawnSync("tmux", ["send-keys", "-t", pane.pane, "-l", "--", line]).status !== 0) return false;
-
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ENTER_MS);
-
-  return spawnSync("tmux", ["send-keys", "-t", pane.pane, "Enter"]).status === 0;
 }
 
 /**
