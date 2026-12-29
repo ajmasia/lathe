@@ -4,6 +4,7 @@ import { isDoc } from "./docs.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import { git, gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
+import { headingsIn, hiddenFrom, outsideFences, visibleLines } from "./markdown.ts";
 import { LthError } from "./output.ts";
 
 /** A change's risk, from its files alone: the tier, why, and the files grouped by area. */
@@ -166,30 +167,6 @@ export function riskText(risk: Risk): string {
   return [`**Tier ${risk.tier}**: ${risk.why.length > 500 ? risk.why.slice(0, 499) + "…" : risk.why}.`, "", ...lines].join("\n");
 }
 
-/** Whether each line is outside any fenced code block, the fences themselves left out. */
-export function outsideFences(lines: string[]): boolean[] {
-  let fence: string | undefined;
-
-  return lines.map((l) => {
-    // Backticks again on the same line make it a code span, which opens and closes no fence.
-    const open = /^\s*(`{3,}(?!.*`)|~{3,})/.exec(l);
-
-    if (fence) {
-      if (open && open[1]!.startsWith(fence[0]!) && open[1]!.length >= fence.length) fence = undefined;
-
-      return false;
-    }
-
-    if (open) {
-      fence = open[1];
-
-      return false;
-    }
-
-    return true;
-  });
-}
-
 /** The first line `riskText` writes, and its list's lines. */
 const TIER_LINE = /^\*\*Tier [0-2]\*\*: (?:sensitive paths \(risk\.tier2\): .+|documentation only|code changes)\.$/;
 const AREA_LINE = /^- (?:`.+`: `.+|\d+ more areas, \d+ files)$/;
@@ -220,32 +197,36 @@ function withoutRiskText(lines: string[], outside: boolean[]): string[] {
 
 /**
  * The body with lth's Risk part: under the author's own Risk section when there is one, else as a new section at
- * the end. A part lth wrote there before is replaced, so a description read back from the forge takes the new one.
+ * the end, never inside an HTML comment. A part lth wrote there before is replaced, so a description read back from
+ * the forge takes the new one.
  */
 export function withRisk(body: string, text: string): string {
   // A forge's web editor saves CRLF line ends.
-  const lines = body.replace(/\r\n/g, "\n").replace(/\s+$/, "").split("\n");
-  // Headings count only outside fenced code blocks: a sample there is not the author's section.
-  const outside = outsideFences(lines);
-  const heading = lines.map((l, i) => outside[i]! && /^#{1,2}\s/.test(l));
-  const at = lines.findIndex((l, i) => heading[i] && /^##\s+risk\s*$/i.test(l.trim()));
+  const full = body.replace(/\r\n/g, "\n").replace(/\s+$/, "");
+  // Past a comment never closed nothing shows: what lth writes goes before it (#248).
+  const cut = hiddenFrom(full);
+  const lines = full.split("\n").slice(0, cut);
+  const rest = cut === undefined ? "" : `\n${full.split("\n").slice(cut).join("\n")}\n`;
+  // Only the headings a reader sees count: one in a comment or a fenced sample is not the author's section.
+  const headings = headingsIn(lines.join("\n")).filter((h) => h.level <= 2);
+  const at = headings.findIndex((h) => h.level === 2 && h.words.toLowerCase() === "risk");
 
-  if (at < 0) return `${lines.join("\n")}\n\n## Risk\n\n${text}\n`.replace(/^\n+/, "");
+  if (at < 0) return `${lines.join("\n").replace(/\s+$/, "")}\n\n## Risk\n\n${text}\n${rest}`.replace(/^\n+/, "");
 
+  const start = headings[at]!.end;
   // The author's section runs to the next heading of the same level or above.
-  let end = heading.findIndex((h, i) => i > at && h);
-
-  if (end < 0) end = lines.length;
-
-  const mine = withoutRiskText(lines.slice(at + 1, end), outside.slice(at + 1, end))
+  const end = headings[at + 1]?.start ?? lines.length;
+  const mine = withoutRiskText(lines.slice(start, end), outsideFences(visibleLines(lines.join("\n"))).slice(start, end))
     .join("\n")
     .replace(/\s+$/, "");
 
   return (
     [
-      ...lines.slice(0, at + 1),
+      ...lines.slice(0, start),
       mine.replace(/^\n+/, "") ? `${mine}\n\n${text}` : `\n${text}`,
-      ...(end < lines.length ? ["", ...lines.slice(end)] : []),
-    ].join("\n") + "\n"
+      ...(end < lines.length ? ["", lines.slice(end).join("\n").replace(/\s+$/, "")] : []),
+    ].join("\n") +
+    "\n" +
+    rest
   );
 }

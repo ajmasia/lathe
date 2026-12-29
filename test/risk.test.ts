@@ -197,3 +197,39 @@ test("the author no longer has to write the Risk section", () => {
 
   assert.deepEqual(shapeProblems("feat(x): y", body, "Closes #6"), []);
 });
+
+test("the Risk part is never inside an HTML comment, whatever comments the description holds (#248)", () => {
+  const part = "**Tier 1**: code changes.";
+  const end = `\n\n## Risk\n\n${part}\n`;
+
+  for (const hidden of [
+    "## What\nx\n\n<!--\n## Risk\nSay what could break.\n-->",
+    "<!-- a --> <!-- b\n\n## Risk\n-->",
+    "- <!-- a\n\n## Risk\n-->",
+    // A stray backtick opens no code span that reaches into a comment.
+    "## What\nA ` tick\n<!--\n`x`\n## Risk\n-->",
+    // A fence opened in a comment is no fence.
+    "<!--\n```\n-->\n\n## What\nx",
+  ])
+    assert.equal(withRisk(hidden, part), hidden + end, hidden);
+
+  // The author's own section holds a comment with a heading in it: the part goes past the comment.
+  assert.equal(
+    withRisk("## Risk\n<!--\n## Notes\n-->\n\n## Testing\nx\n", part),
+    `## Risk\n<!--\n## Notes\n-->\n\n${part}\n\n## Testing\nx\n`,
+  );
+
+  // A comment never closed hides all that follows: the part goes before it.
+  assert.equal(withRisk("## What\nx\n<!-- open\n\n## Risk\n", part), `## What\nx${end}\n<!-- open\n\n## Risk\n`);
+  assert.equal(withRisk("## Risk\nLow.\n\n<!-- open\n", part), `## Risk\nLow.\n\n${part}\n\n<!-- open\n`);
+  assert.equal(withRisk("## What\n<!-- a\n--> <!-- open\n", part), `## What${end}\n<!-- a\n--> <!-- open\n`);
+
+  for (const body of ["x\n<!-- open\n", "## Risk\nLow.\n<!-- open\n", "<!--\n## Risk\n-->\n", "Risk\n---\nLow.\n\nNotes\n---\nx\n"])
+    assert.equal(withRisk(withRisk(body, "**Tier 0**: documentation only."), part), withRisk(body, part), body);
+});
+
+test("a Risk section with an underlined heading is the author's, and an underlined heading ends one (#248)", () => {
+  const part = "**Tier 1**: code changes.";
+
+  assert.equal(withRisk("Risk\n----\nLow.\n\nNotes\n=====\nx\n", part), `Risk\n----\nLow.\n\n${part}\n\nNotes\n=====\nx\n`);
+});
