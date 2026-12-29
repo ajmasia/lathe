@@ -2,6 +2,7 @@
 import type { Forge, Tracker } from "./contract.ts";
 import { bodyProblems, closesOf, prRisk, restacked, tier2Warning, titleFor, titleProblems } from "./deliver-pr.ts";
 import { currentTask } from "./deliver-push.ts";
+import { renderingOf } from "./deliver-render.ts";
 import { baseCommit, templateAt } from "./deliver-template.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
@@ -60,10 +61,22 @@ export function editPr(
   const { body: withShots, shots } = placeScreenshots(dir, own, screenshotsOf(dir));
   const body = withRisk(withShots, riskText(risk));
   const template = opts.file === undefined ? {} : templateAt(cwd, baseCommit(forge, cwd, pr.base, pr.headSha));
+  // Before the shape, whose check may send the description to the forge's renderer.
+  const parts = [
+    { where: "the title", text: title },
+    { where: "the description", text: body },
+  ];
+  const { findings, warning } = scanParts(parts, cwd, home);
+
+  if (findings.length > 0) return act(`This edit would publish ${findings.map((f) => `${f.kind} in ${f.where}`).join("; ")}`, RECOVER);
+
+  const rendering = renderingOf(forge, body, risk, template.template?.text);
   // The shape holds for what the user gives: a text kept from the forge may be older than it.
   const problems = [
     ...(given ? titleProblems(title, given.conventional) : []),
-    ...(opts.file === undefined ? [] : bodyProblems(body, closesOf(tracker, forge, task), opts.attribution, template.template?.text)),
+    ...(opts.file === undefined
+      ? []
+      : bodyProblems(body, closesOf(tracker, forge, task), opts.attribution, template.template?.text, rendering)),
   ];
 
   if (problems.length > 0) {
@@ -77,14 +90,6 @@ export function editPr(
   const refused = notAttachable(forge, shots);
 
   if (refused) return refused;
-
-  const parts = [
-    { where: "the title", text: title },
-    { where: "the description", text: body },
-  ];
-  const { findings, warning } = scanParts(parts, cwd, home);
-
-  if (findings.length > 0) return act(`This edit would publish ${findings.map((f) => `${f.kind} in ${f.where}`).join("; ")}`, RECOVER);
 
   const at = { number: pr.number, url: pr.url };
 
@@ -104,12 +109,14 @@ export function editPr(
 
   if (opts.approve === undefined) {
     const review = secondReview(forge, `${title}\n\n${body}`, cwd, ask);
+    const { warning: hidden } = rendering();
     const warnings = [
       ...(warning ? [warning] : []),
       ...(tier2Changed ? [tier2Warning(tier2Changed)] : []),
       ...(files
         ? []
         : ["WARNING: the forge did not give the files this pull request changes; the Risk section is this checkout's estimate."]),
+      ...(hidden ? [hidden] : []),
       ...(review && !review.ran
         ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
         : []),
