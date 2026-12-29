@@ -419,6 +419,7 @@ test("lth setup detect proposes tracker, forge, base and commands from the repo,
     "env.down": null,
     "env.reset": null,
     "env.test_data": null,
+    "ui.paths": null,
     "worktree.setup": null,
   });
   assert.equal(git(repo, env, "status", "--porcelain", "--ignored"), "", "nothing in the repo");

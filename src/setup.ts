@@ -131,6 +131,11 @@ function environment(root: string, read: ReturnType<typeof scripts>): Proposal[]
       : { key: "env.down", value: null, from: "lth env down stops what env.up started: only for what that leaves running" },
     script("env.reset", ["db:reset", "reset"]),
     { key: "env.test_data", value: null, from: "what test data there is, and where: the user says it" },
+    {
+      key: "ui.paths",
+      value: null,
+      from: "unset, lathe's default set counts as the interface: components, markup, styles and templates; the user narrows it",
+    },
   ];
 }
 
