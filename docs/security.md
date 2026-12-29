@@ -36,6 +36,11 @@ an image, so your review of a screenshot is its only check
 ([ADR 0034](decisions/0034-screenshots-of-the-interface.md)): the pull request's preview lists each one, and what is
 uploaded is exactly the bytes you approved. An attachment uploaded to GitHub cannot be deleted from here.
 
+`lth check` walks a flow in that same browser. The flow is data: a step lathe does not know, or a page that is not one of
+`env.url`, is refused before the browser starts, and nothing in it runs as code. What the page says goes to the task's
+evidence on one line and cut, a request without its query or credentials, and never what the flow typed
+([ADR 0038](decisions/0038-flows-walked-in-the-browser.md)).
+
 ## What leaves is scanned
 
 Every commit and push lathe makes (their content, messages and branch names) and every comment, pull request,

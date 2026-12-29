@@ -20,7 +20,7 @@ consequences.
 | [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory (first milestone superseded by 0016) |
 | [0011](0011-repository-conventions.md) | Repository conventions: git and language (changelog amended by 0022; the language of published text by 0033) |
 | [0012](0012-judge.md) | A judge decides whether each criterion is met (amended by 0021 and 0025) |
-| [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010; rounds amended by 0025) |
+| [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010; rounds amended by 0025, flows in the browser added by 0038) |
 | [0014](0014-yaml-dependency.md) | `yaml` is the one runtime dependency |
 | [0015](0015-lint-and-format.md) | Lint and format with enforced spacing |
 | [0016](0016-v0.1-for-daily-work.md) | v0.1 is the harness for daily work (supersedes part of 0010, amends 0001) |
@@ -45,3 +45,4 @@ consequences.
 | [0035](0035-an-idle-window-session-is-prompted.md) | An idle window session is prompted to read its inbox (amends 0018) |
 | [0036](0036-a-task-in-another-tools-worktree.md) | A task in a worktree and a session another tool made (amends 0017, 0018 and 0020) |
 | [0037](0037-a-session-lathe-did-not-open-is-told-by-the-hooks.md) | A session lathe did not open is told of its messages by the hooks (amends 0035 and 0036) |
+| [0038](0038-flows-walked-in-the-browser.md) | A change's flows are walked in the browser, as data (amends 0013) |
