@@ -49,7 +49,7 @@ go on with the proposal; lathe records the user's answer, so never mark a `[queu
 proposal is costly to undo, or that stops the work, blocks: a `[blocking]` line, and ask the user.
 
 When every criterion has its evidence: run the whole suite with `lth test <id>` (it runs the repo's test
-command and records the run on HEAD, outside the repo), fix what it finds, then `lth work move <id> built`. When `lth resume` gives `ui.touched`, take its screenshots first, and again after any later change to those views: `lth env up <id>`, `lth capture <id> <path> --name <what-it-shows>` for each view the change adds or alters, look at each picture (the right view, test data only: nothing else checks an image), then `lth env down <id>`. The pull request is refused without them; with no `env.*` set, or no Playwright, tell the user which.
+command and records the run on HEAD, outside the repo), fix what it finds, then `lth work move <id> built`. When `lth resume` gives `ui.touched`, take its screenshots first, and again after any later change to those views: `lth env up <id>`, `lth capture <id> <path> --name <what-it-shows>` for each view the change adds or alters, look at each picture (the right view, test data only: nothing else checks an image), and walk each flow the criteria name with `lth check <id> --flow <file>` (a file of your own outside the repo: YAML, `name` and `steps` of `goto`, `click`, `fill: { selector, text }`, `expect`, `screenshot`), fixing what fails and reading its console errors and failed requests; `not run` stays in the evidence with its reason. Then `lth env down <id>`. The pull request is refused without them; with no `env.*` set, or no Playwright, tell the user which.
 
 ## 3. The review
 
