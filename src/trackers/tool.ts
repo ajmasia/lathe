@@ -349,10 +349,18 @@ export function toolTracker(
       }
     },
 
+    /** The JSON contract carries text only. */
+    noAttachments: () => ({
+      problem: `${command} takes no attachments`,
+      hint: "tell the user: open the pull request by hand and add the screenshots there",
+    }),
+
     /** An adapter that does not know the operation answers its own error: the hint says what it lacks. */
     editPullRequest(number, { title, body }) {
       try {
         call("pr.edit", { number, title, body });
+
+        return {};
       } catch (e) {
         if (!(e instanceof LthError)) throw e;
 

@@ -4,9 +4,10 @@
  * codes and messages. Its state is a JSON file named by FAKE_GH_STATE; posted comments are added to it.
  */
 import { spawnSync } from "node:child_process";
+import { prAttach } from "./fake-gh-attach.ts";
 import { appendFileSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 
-interface State {
+export interface State {
   loggedIn: boolean;
   login: string;
   host: string;
@@ -62,6 +63,12 @@ interface State {
   failReviewer?: string;
   /** Runs GitHub refuses to start again (HTTP 403). */
   refuseRerun?: number[];
+  /** A `gh` from before `--attach`. */
+  oldGh?: boolean;
+  /** An attached file whose upload GitHub refuses; those after it are not tried. */
+  failUpload?: string;
+  /** The files uploaded, in order, as text. */
+  uploaded?: string[];
   issues: Record<
     string,
     {
@@ -103,7 +110,14 @@ function out(value: unknown): never {
   process.exit(0);
 }
 
+if (argv.join(" ") === "pr create --help") {
+  writeSync(1, `FLAGS\n${state.oldGh ? "" : "      --attach file\n"}  -b, --body string\n`);
+  process.exit(0);
+}
+
 if (!state.loggedIn) die(4, "To get started with GitHub CLI, please run:  gh auth login");
+
+if (argv[0] === "pr" && (argv[1] === "create" || argv[1] === "edit")) prAttach(state, argv.slice(1), file, die);
 
 if (argv[0] !== "api" || argv[1] !== "--hostname") die(1, `unknown command ${JSON.stringify(argv)} for fake gh`);
 

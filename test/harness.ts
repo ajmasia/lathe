@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { AgentAdapter } from "../src/agent/adapter.ts";
 import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig } from "../src/config.ts";
-import type { CheckRun, Forge, Person, PullRequest, RawIssue, ReviewedPull, Tracker } from "../src/contract.ts";
+import type { Attachments, CheckRun, Forge, Person, PullRequest, RawIssue, ReviewedPull, Tracker } from "../src/contract.ts";
 import { closeTask } from "../src/deliver-close.ts";
 import { createPr } from "../src/deliver-pr.ts";
 import { editPr } from "../src/deliver-edit.ts";
@@ -73,6 +73,23 @@ export function memHub(
   const statuses: { id: string; status: string }[] = [];
   const closed: string[] = [];
   const pulls: Pull[] = [];
+  /** What was uploaded with pull requests, in order; `none`, the forge takes no attachments; `fail`, the files whose upload fails. */
+  const uploads: { files: { name: string; bytes: string; url: string }[]; none?: boolean; fail: string[] } = { files: [], fail: [] };
+
+  /** The body with each attached file it names at its own address, as a forge writes it. */
+  const attach = (body: string, attachments?: Attachments) => {
+    for (const name of attachments?.files ?? []) {
+      if (uploads.fail.includes(name)) return { body, uploadProblem: `${name}: upload failed` };
+
+      const url = `https://github.com/user-attachments/assets/${uploads.files.length + 1}`;
+
+      uploads.files.push({ name, bytes: readFileSync(join(attachments!.dir, name), "latin1"), url });
+      body = body.replaceAll(`](${name})`, `](${url})`);
+    }
+
+    return { body };
+  };
+
   const checks: Record<string, CheckRun[]> = {};
   const required: Record<string, string[]> = {};
   /** Where each base stands, by its name: its last commit and how far a head is behind it. */
@@ -215,20 +232,27 @@ export function memHub(
 
       return pr ? { title: pr.title, body: pr.body } : undefined;
     },
-    editPullRequest(number, text) {
+    noAttachments: () => (uploads.none ? { problem: "this forge takes no attachments", hint: "open it by hand" } : undefined),
+    editPullRequest(number, { title, body, attachments }) {
       const pull = pulls.find((p) => p.number === number);
 
       if (!pull) throw new LthError(`no pull request ${number}`, "edit one that exists");
 
-      Object.assign(pull, text);
+      const { body: written, ...rest } = attach(body, attachments);
+
+      Object.assign(pull, { title, body: written });
+
+      return rest;
     },
-    createPullRequest(pr) {
+    createPullRequest({ attachments, ...pr }) {
       const number = String(100 + pulls.length);
       const url = `https://github.com/owner/repo/pull/${number}`;
 
-      pulls.push({ ...pr, number, url, state: "open", headSha: "f".repeat(40) });
+      const { body, ...rest } = attach(pr.body, attachments);
 
-      return { number, url, assigned: true };
+      pulls.push({ ...pr, body, number, url, state: "open", headSha: "f".repeat(40) });
+
+      return { number, url, assigned: true, ...rest };
     },
     checks: (sha) => checks[sha] ?? [],
     requiredChecks: (base) => required[base],
@@ -270,6 +294,7 @@ export function memHub(
     statuses,
     closed,
     pulls,
+    uploads,
     checks,
     required,
     bases,

@@ -144,6 +144,15 @@ export interface CheckRun {
   completedAt?: string;
 }
 
+/**
+ * Images to upload with a pull request: files of `dir`, which its description names by file name
+ * (`![what it shows](settings.png)`), where the forge puts each one's own address.
+ */
+export interface Attachments {
+  dir: string;
+  files: string[];
+}
+
 export interface Forge {
   name: string;
   readOnly: boolean;
@@ -158,15 +167,27 @@ export interface Forge {
   pullRequestText(head: string): { title: string; body: string } | undefined;
   /**
    * Opens a pull request exactly as given, assigned to `assignee`; lathe calls it only after the scanner
-   * and the preview. `assigned` is false when the pull request opened but could not be assigned.
+   * and the preview. `assigned` is false when the pull request opened but could not be assigned, and
+   * `uploadProblem` is what the forge said when it opened without every attachment.
    */
-  createPullRequest(pr: { title: string; body: string; head: string; base: string; draft: boolean; assignee: string }): {
+  createPullRequest(pr: {
+    title: string;
+    body: string;
+    head: string;
+    base: string;
+    draft: boolean;
+    assignee: string;
+    attachments?: Attachments;
+  }): {
     number: string;
     url: string;
     assigned: boolean;
+    uploadProblem?: string;
   };
   /** Changes an open pull request's title and description exactly as given; lathe calls it only after the scanner and the preview. */
-  editPullRequest(number: string, text: { title: string; body: string }): void;
+  editPullRequest(number: string, text: { title: string; body: string; attachments?: Attachments }): { uploadProblem?: string };
+  /** Why the forge takes no attachments, and what to do then; undefined when it takes them. Asked before anything is published. */
+  noAttachments(): { problem: string; hint: string } | undefined;
   /** Every check reported on a commit. */
   checks(sha: string): CheckRun[];
   /** The checks the base branch requires, or undefined when the forge does not say (no protection, or no right to read it). */
