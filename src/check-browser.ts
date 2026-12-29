@@ -101,6 +101,47 @@ const plainUrl = (url: string) => {
 
 const said = (e: unknown) => oneLine(e instanceof Error ? e.message : String(e));
 
+/** What Playwright says of a step it could not do, each in lathe's words; the first that is in its error is the cause. */
+const CAUSES: [RegExp, (found: RegExpExecArray) => string][] = [
+  [/strict mode violation[^]*?resolved to (\d+) elements/, ([, n]) => `the selector finds ${n} elements, and a step takes one`],
+  [/Timeout (\d+)ms exceeded/, ([, ms]) => `it was not done in ${Math.ceil(Number(ms) / 1000)} s`],
+  [/interrupted by another navigation/, () => "the page went to another address meanwhile"],
+  [/while parsing|Unknown engine|Unexpected token/, () => "the selector cannot be read"],
+  [/Element is not an? <input>/, () => "the element takes no text"],
+  [/has been closed|Target closed|crashed/, () => "the page or the browser closed"],
+];
+
+/** What a step that ran out of time was waiting for, when Playwright's log says it. */
+const WAITING: [RegExp, string][] = [
+  [/intercepts pointer events/, "another element covers it"],
+  [/element is not enabled/, "the element is disabled"],
+  [/element is not visible/, "the element is hidden"],
+  [/element is not stable/, "the element keeps moving"],
+];
+
+/**
+ * Why a step failed. Playwright's own error is never repeated: it holds whole addresses, elements with their values and
+ * what a fill typed, anywhere in its text (ADR 0038).
+ */
+function whyFailed(step: Step, e: unknown): string {
+  const error = e instanceof Error ? e.message : String(e);
+  const code = step.kind === "goto" ? /^(?:page\.goto: )?(net::ERR_[A-Z_]+)/.exec(error)?.[1] : undefined;
+
+  if (code) return `the page did not load: ${code}`;
+
+  for (const [pattern, words] of CAUSES) {
+    const found = pattern.exec(error);
+
+    if (!found) continue;
+
+    const waited = found[0].startsWith("Timeout") ? WAITING.find(([p]) => p.test(error))?.[1] : undefined;
+
+    return `${words(found)}${waited ? `: ${waited}` : ""}`;
+  }
+
+  return "the browser gave an error lathe does not know, not repeated here as it may hold what the page shows";
+}
+
 async function walk(plan: Plan, save: (walk: Walk) => void): Promise<void> {
   const out: Walk = { done: 0, ended: false, consoleErrors: { count: 0, first: [] }, failedRequests: { count: 0, first: [] } };
   const until = Date.now() + plan.limitMs;
@@ -129,13 +170,7 @@ async function walk(plan: Plan, save: (walk: Walk) => void): Promise<void> {
       case "click":
         return page.locator(step.selector).click(within(STEP_MS));
       case "fill":
-        // Playwright's log of a fill repeats what it types, which is never recorded.
-        return page
-          .locator(step.selector)
-          .fill(step.text, within(STEP_MS))
-          .catch((e: unknown) => {
-            throw new Error(said(e).split("Call log:")[0]);
-          });
+        return page.locator(step.selector).fill(step.text, within(STEP_MS));
       case "expect":
         // Any place that shows it: the first that holds it may be hidden.
         return page.getByText(step.text).locator("visible=true").first().waitFor(within(STEP_MS));
@@ -165,29 +200,31 @@ async function walk(plan: Plan, save: (walk: Walk) => void): Promise<void> {
 
   save(out);
 
-  try {
-    for (const step of plan.steps) {
+  for (const step of plan.steps) {
+    try {
       await act(page, step);
-      out.done++;
-      save(out);
+    } catch (e) {
+      out.why = whyFailed(step, e);
+      break;
     }
 
-    await page.waitForTimeout(SETTLE_MS);
-  } catch (e) {
-    out.why = said(e);
+    out.done++;
+    save(out);
   }
+
+  // For what the page still has to say; one that closed itself says nothing more.
+  await page.waitForTimeout(SETTLE_MS).catch(() => {});
 
   out.ended = true;
   save(out);
   await browser.close();
 }
 
-if (import.meta.main) {
-  const plan = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Plan;
+// Run whenever it is loaded, as group-run.ts is: a module cannot ask whether it is the main one before Node 24.2.
+const plan = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Plan;
 
-  await walk(plan, (walked) => {
-    writeFileSync(`${plan.answer}.tmp`, JSON.stringify(walked), { mode: 0o600 });
-    renameSync(`${plan.answer}.tmp`, plan.answer);
-  });
-  process.exit(0);
-}
+await walk(plan, (walked) => {
+  writeFileSync(`${plan.answer}.tmp`, JSON.stringify(walked), { mode: 0o600 });
+  renameSync(`${plan.answer}.tmp`, plan.answer);
+});
+process.exit(0);

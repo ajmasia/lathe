@@ -36,7 +36,9 @@ new code outside the tests and the review.
   whether the checkout had uncommitted changes, each step, the errors and the requests, and its screenshots beside it.
   lathe also writes it in short in the work file's `## Evidence`, in the place of that flow's earlier lines.
 - **What a page says is data.** It is kept on one line and cut, so it cannot write a heading or a decision in the work
-  file. A request loses its query and credentials, and what a `fill` types is not recorded.
+  file. A request loses its query and credentials, and what a `fill` types is not recorded. Why a step failed is said in
+  lathe's own words, never Playwright's, whose errors hold addresses, elements with their values and typed text. The
+  flow's own paths, selectors and expected texts are recorded as written, and so are the console's errors.
 - **A task in a worktree is walked in its own app or not at all.** Without `{port}` in `env.url`, or a port given to the
   worktree, what answers is another checkout's app: the check is `not run: worktree`. Without `env.url`, Playwright or
   its Chromium it is `not run` with the reason. Both are recorded, and answer with exit 3.

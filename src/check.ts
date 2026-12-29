@@ -125,7 +125,7 @@ export function checkFlow(issue: string, file: string, cwd: string): Result {
     if (record.result === "passed") return done({ ...record, folder: kept });
 
     return act(
-      `the flow ${flow.name} failed at step ${walked.done + 1}`,
+      `the flow ${flow.name} failed at step ${record.steps.findIndex((s) => s.did === "failed") + 1}`,
       "read why in its steps: the app must be up (lth env up) and the page must stay on this machine; then run it again",
       { ...record, folder: kept },
     );

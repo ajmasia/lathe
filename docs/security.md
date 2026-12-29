@@ -38,7 +38,9 @@ uploaded is exactly the bytes you approved. An attachment uploaded to GitHub can
 
 `lth check` walks a flow in that same browser. The flow is data: a step lathe does not know, or a page that is not one of
 `env.url`, is refused before the browser starts, and nothing in it runs as code. What the page says goes to the task's
-evidence on one line and cut, a request without its query or credentials, and never what the flow typed
+evidence on one line and cut, a request without its query or credentials, and never what a `fill` typed. Why a step failed
+is said in lathe's words, as the browser's error may hold what the page shows. The console's errors are kept as the page
+wrote them, so walk flows with test data only
 ([ADR 0038](decisions/0038-flows-walked-in-the-browser.md)).
 
 ## What leaves is scanned

@@ -153,18 +153,51 @@ test("a step that fails stops the flow, and what came before and after it is sai
     a.record().steps.map((s: { did: string }) => s.did),
     ["done", "done", "done", "failed", "not reached"],
   );
-  assert.match(a.record().steps[3].why, /^Timeout 10000ms exceeded/);
+  assert.equal(a.record().steps[3].why, "it was not done in 10 s");
   assert.match(a.evidence(), /failed, 3 of 5 steps/);
   assert.equal(a.calls().at(-1).call, "close");
-
-  a.check(FLOW, { fail: { "fill #name": 'Timeout 10000ms exceeded.\nCall log:\n  - fill("Ada $(id)")' } });
-  assert.match(a.record().steps[2].why, /^Timeout 10000ms exceeded/);
-  assert.doesNotMatch(readFileSync(a.work, "utf8") + JSON.stringify(a.record()), /Ada/, "nor is it kept when the fill fails");
 
   const picture = a.check(FLOW, { picture: "not a picture" });
 
   assert.equal(picture.data.result, "failed");
+  assert.match(picture.error!, /at step 5$/, "the step the record says failed, though the walk went on past it");
   assert.deepEqual(a.record().screenshots, []);
+});
+
+test("a failed step's error says why in lathe's words, never with an address's query, what the page shows or what the flow typed", (t) => {
+  const a = app(t);
+  const shown = '<input value="s3cret-Ada" id="name">';
+
+  const errors: [step: string, error: string, why: RegExp][] = [
+    [
+      "goto http://localhost:3000/settings?tab=team",
+      "page.goto: net::ERR_ABORTED at http://localhost:3000/cb?code=s3cret",
+      /net::ERR_ABORTED/,
+    ],
+    ["click text=Team", `locator.click: Error: strict mode violation: resolved to 2 elements:\n 1) ${shown}`, /2 elements/],
+    [
+      "click text=Team",
+      `locator.click: Timeout 10000ms exceeded.\nCall log:\n - navigated to "http://localhost:3000/cb?code=s3cret"\n - ${shown} intercepts pointer events`,
+      /10 s.*covers it/,
+    ],
+    ["fill #name", 'locator.fill: Timeout 10000ms exceeded.\nCall log:\n - fill("Ada $(id)")', /10 s/],
+    ["fill #name", `something new about ${shown} at http://localhost:3000/?code=s3cret`, /not repeated/],
+  ];
+
+  for (const [step, error, why] of errors) {
+    const r = a.check(FLOW, { fail: { [step]: error } });
+    const failed = a.record().steps.find((s: { did: string }) => s.did === "failed");
+
+    assert.match(failed.why, why, error);
+    assert.doesNotMatch(JSON.stringify([r, a.record()]) + readFileSync(a.work, "utf8"), /s3cret|Ada/, error);
+  }
+});
+
+test("no module of lathe's asks import.meta.main, which Node 24.0 and 24.1 do not have", () => {
+  const src = join(import.meta.dirname, "..", "src");
+
+  for (const file of readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts")))
+    assert.doesNotMatch(readFileSync(join(src, file), "utf8"), /import\.meta\.main/, file);
 });
 
 test("a browser that hangs is stopped, and the steps it did are kept", (t) => {
