@@ -18,15 +18,15 @@ export interface Row {
   waits: string | null;
   /** Whether another tool made its worktree and runs its session (ADR 0036). */
   external: boolean;
-  /** How its session was last opened (subagent, background, tmux, print, external), or null when it never was (ADR 0019). */
+  /** How its session was opened in its worktree (subagent, background, tmux, print, external), or null when none was (ADR 0019, 0037). */
   launcher: string | null;
   /** The issues still open that block it, or null when they were not read (a done task, --local, a tracker that did not answer). */
   blockers: string[] | null;
 }
 
 /** The launcher of the task's session, from its event log. */
-function launcherOf(dir: string): string | null {
-  const launcher = lastOpened(eventsOf(dir))?.launcher;
+function launcherOf(dir: string, task: TaskState): string | null {
+  const launcher = lastOpened(eventsOf(dir), task.external)?.launcher;
 
   return typeof launcher === "string" ? launcher : null;
 }
@@ -106,7 +106,7 @@ export function board(forge: Forge | undefined, repoId: string, trackerOf?: () =
         pr,
         ci,
         waits: waits(task, ci, blockingDecision(dir)),
-        launcher: task.state === "done" ? null : launcherOf(dir),
+        launcher: task.state === "done" ? null : launcherOf(dir, task),
         blockers,
       };
     });

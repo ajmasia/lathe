@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { inboxFile, waitingDir } from "../src/orchestrate-send.ts";
-import { done } from "../src/output.ts";
+import { waitingDir } from "../src/orchestrate-send.ts";
+import { eventsOf } from "../src/orchestrate-wait.ts";
+import { board } from "../src/status.ts";
 import { appendEvent } from "../src/task.ts";
-import { removeWorktree } from "../src/worktree.ts";
 import { recordTurn } from "../src/worktree-wake.ts";
 import { startOf } from "../src/worktree-proc.ts";
-import { call, REPO_ID } from "./harness.ts";
+import { REPO_ID } from "./harness.ts";
 import { orchestrator } from "./harness-orchestrate.ts";
 
 const PANE = "%7";
@@ -168,24 +168,79 @@ test("a command only printed does not take the place of the task's window: its i
   assert.equal(o.typed().length, 2);
 });
 
-test("a command only printed does not take the place of a background session: ended, it is reported and opened again", (t) => {
+/** A pid no process has: a session that ended. */
+const ENDED = 2 ** 22 + 7;
+
+for (const launcher of ["print", "external"] as const) {
+  test(`an opening with ${launcher} takes the place of a session lathe opened only once that one is gone`, (t) => {
+    const o = orchestrator(t);
+    const opened = (issue: string) => board(undefined, REPO_ID).tasks.find((row) => row.issue === issue)?.launcher;
+
+    for (const [issue, own, session] of [
+      ["6", "background", { pid: process.pid, started: startOf(process.pid) }],
+      ["7", "tmux", { pid: ENDED, started: "1" }],
+    ] as const) {
+      o.start(issue);
+      appendEvent(o.dir(issue), { event: "opened", launcher: own, ...session });
+      o.open(issue, launcher);
+    }
+
+    assert.equal(opened("6"), "background", "still alive");
+    assert.equal(opened("7"), launcher, "gone");
+
+    // One opened after it and gone does not hide that it still runs.
+    appendEvent(o.dir("6"), { event: "opened", launcher: "tmux", pid: ENDED, started: "1" });
+    o.open("6", launcher);
+    assert.equal(opened("6"), "background", "an earlier one still alive");
+
+    // A pid given to another process since is not the session's.
+    appendEvent(o.dir("7"), { event: "opened", launcher: "background", pid: process.pid, started: "1" });
+    o.open("7", launcher);
+    assert.equal(opened("7"), launcher);
+  });
+
+  test(`once a session was opened with ${launcher}, lth work send opens no background session beside it`, (t) => {
+    const o = orchestrator(t);
+
+    o.start("6");
+    appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: ENDED });
+    o.open("6", launcher);
+
+    const r = o.send("6", { text: "yes" });
+
+    assert.equal(r.data.delivered, false, JSON.stringify(r.data));
+    assert.ok(r.data.detail.includes(o.wt("6")), "says where its session is");
+    assert.equal(eventsOf(o.dir("6")).filter((e) => e.event === "opened").length, 2, "none opened again");
+  });
+}
+
+test("a turn a prompt starts in a task's session is told that unread messages wait, never their text", (t) => {
   const o = orchestrator(t);
 
+  const prompt = (cwd: string) => {
+    const r = spawnSync(process.execPath, [CLI, "hook", "prompt-submit"], {
+      env: process.env,
+      input: JSON.stringify({ cwd, session_id: "s1" }),
+      encoding: "utf8",
+    });
+
+    assert.equal(r.status, 0);
+
+    return r.stdout;
+  };
+
   o.start("6");
-  // A session that ended: no process has this pid.
-  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
-  o.open("6", "print");
+  assert.equal(prompt(o.wt("6")), "", "nothing waits");
+  o.send("6", { text: "Ship $(it) now." });
 
-  const reasons = () => o.waits().map((w: { reason: string }) => w.reason);
+  const { hookSpecificOutput: said } = JSON.parse(prompt(o.wt("6")));
 
-  assert.deepEqual(reasons(), ["stalled"], "it ended with nothing handed over");
+  assert.equal(said.hookEventName, "UserPromptSubmit");
+  assert.match(said.additionalContext, /1 message.*lth resume 6/);
+  assert.doesNotMatch(said.additionalContext, /Ship/);
+  assert.equal(prompt(o.repo), "", "the orchestrating session is not the task's");
+  assert.notEqual(prompt(o.wt("6")), "", "still unread: the note marks nothing read");
 
-  writeFileSync(inboxFile(o.dir("6")), JSON.stringify({ n: 1, at: new Date().toISOString(), kind: "answer", text: "yes" }) + "\n");
-  assert.deepEqual(reasons(), ["unread"]);
-
-  const r = o.send("6", { text: "no" });
-
-  assert.equal(r.data.delivered, true);
-  assert.match(r.data.detail, /opened again/);
-  call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
+  o.inbox("6");
+  assert.equal(prompt(o.wt("6")), "", "read");
 });

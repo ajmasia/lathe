@@ -85,6 +85,8 @@ export interface AgentAdapter {
   compactStatus(cwd?: string, window?: number): Status;
   /** The session-start hook's answer that adds `context` to the session's context. */
   sessionStartAnswer(context: string): string;
+  /** The answer of the hook a prompt runs that adds `context` to the turn it starts. */
+  promptAnswer(context: string): string;
   /** The hook's input for a harmless call that reads `file` in `cwd`: what checks a copy of lathe loads (#111). */
   hookProbe(cwd: string, file: string): string;
   /** Whether a network sandbox contains the agent (in the repo of `cwd`, when given). */
@@ -109,9 +111,10 @@ export interface AgentAdapter {
   judgeRun(stdout: string): JudgeRun;
   /**
    * The first message of a task's session (ADR 0018): it resumes the task, builds it with lathe's build
-   * skill, and says no one is attached, so it asks nothing and hands over as the skill says (#121).
+   * skill, and says no one is attached, so it asks nothing and hands over as the skill says (#121). With `port`, it
+   * names the task's own, for a session whose environment lathe does not set.
    */
-  taskPrompt(issue: string): string;
+  taskPrompt(issue: string, port?: number): string;
   /**
    * The brief a subagent of the orchestrating session builds a task with, in its worktree (ADR 0019):
    * where it works, how to run lth and git there, the build skill, ask nothing, hand back a status,

@@ -73,7 +73,7 @@ a task needs, the user answers here.
   - `preview` without one: the task's session raised a preview (a judge's unblock, a parked task's way on): show it to the user and approve it after their OK.
   - `blocked`: show the user what blocks it, from `lth resume <id>`; take what they decide back.
   - `unread`: its session has not read what you sent. A background session that ended: `lth work open <id> --launcher background`.
-    A window gone: `lth work open <id>`. A window open, its task quiet 10 minutes: tell the user, naming the task and its window.
+    A window gone: `lth work open <id>`. A window open, its task quiet 10 minutes: tell the user, naming the task and its window. A session lathe did not open (`where.worktree`): ask the user to give it a turn there, with any prompt; lathe's hook tells it to read.
   - `merged`: the forge says its pull request (`pr`) is merged. Tell the user and close the task, section 5, without waiting for their word.
   - `closed`: its pull request was closed without a merge. Tell the user and ask how to go on; never close the task.
   - `stalled`: its background session ended with nothing handed over (no fresh report, block, decision or preview). Tell the user, with the log
@@ -87,7 +87,7 @@ Write the user's answer, in their words, to a new temporary file (`mktemp`), the
 `lth work send <id> --file <file>`, which records it. For a task built by a subagent, then continue
 that subagent with the text it sent (`sent.text`) in a message: nothing else reaches it. `delivered: true` means a session reads it now: one waiting in
 `lth work wait <id>`, a window session idle without waiting, prompted in its window to read it, or a background session that had ended, opened again continuing its conversation. `delivered: false` means it was left in the task's inbox, and `detail` says why (its
-session is still at work, or its window is gone or not known to be idle); its session reads it with `lth resume <id>`, and
+session is still at work, or its window is gone or not known to be idle, or lathe did not open it: tell the user to give it a turn); its session reads it with `lth resume <id>`, and
 `lth status --wait` says so if a background session ends without reading it.
 
 ## 4. Deliver

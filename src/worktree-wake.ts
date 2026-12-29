@@ -7,6 +7,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { adapterFor } from "./agent/index.ts";
 import { repoIdentity } from "./identity.ts";
+import { unread } from "./orchestrate-send.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { taskDir } from "./task.ts";
 import { alive, procStat } from "./worktree-proc.ts";
@@ -85,7 +86,23 @@ export function wakeWindow(issue: string, dir: string): boolean {
   return spawnSync("tmux", ["send-keys", "-t", pane.pane, "Enter"]).status === 0;
 }
 
-/** `lth hook prompt-submit`: a turn of the session starts, so its last end no longer counts; never stops the turn. */
+/**
+ * What a turn starting in `cwd` is told when messages wait unread for the task whose worktree it is, whoever opened its
+ * session (ADR 0037): how many and how to read them, never their text; nothing is marked read.
+ */
+export function unreadNote(cwd: string): string | undefined {
+  const issue = taskSessionOf(cwd);
+  const n = issue === undefined ? 0 : unread(taskDir(repoIdentity(cwd).id, issue)).length;
+
+  return n > 0
+    ? `lathe: ${n} message(s) for task #${issue} wait unread in its inbox. Run lth resume ${issue} to read them, and go on with them.`
+    : undefined;
+}
+
+/**
+ * `lth hook prompt-submit`: a turn of the session starts, so its last end no longer counts, and it is told of the
+ * messages that wait for it; never stops the turn.
+ */
 export function runPromptSubmit(agent?: string): never {
   try {
     const adapter = adapterFor(agent);
@@ -93,6 +110,10 @@ export function runPromptSubmit(agent?: string): never {
     const pid = Number(adapter.agentSession());
 
     if (cwd && pid > 0) recordTurn(cwd, pid, false);
+
+    const note = cwd ? unreadNote(cwd) : undefined;
+
+    if (note) process.stdout.write(adapter.promptAnswer(note));
   } catch {
     // Fail open: the turn starts as usual.
   }

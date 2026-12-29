@@ -201,7 +201,7 @@ test("opening with the external launcher starts nothing, gives the text to start
   start("6", { here: path });
   process.env.TMUX = "/tmp/fake,1,0";
   assert.equal(row().external, true, "external before it is opened");
-  assert.equal(row().launcher, null);
+  assert.equal(row().launcher, "external", "the tool runs its session");
 
   const r = open("6", "external");
 
@@ -211,6 +211,9 @@ test("opening with the external launcher starts nothing, gives the text to start
   assert.equal(row().launcher, "external");
 
   assert.equal(open("6").data.launcher, "external", "with no launcher named, also inside tmux");
+
+  writeState(taskDir(REPO_ID, "6"), { ...saved("6")!, port: 4001 });
+  assert.match(open("6").data.prompt, /PORT=4001/, "the task's port, as every launcher gives it");
 
   for (const launcher of ["tmux", "background", "subagent", "print"] as const) assert.equal(open("6", launcher).code, 3, launcher);
 
@@ -288,8 +291,12 @@ test("lth work done on an external task works once the tool removed the worktree
   start("6", { here: path });
   toDone("6");
   git(repo, env, "worktree", "remove", path);
+  writeFileSync(join(taskDir(REPO_ID, "6"), "env.json"), JSON.stringify({ pid: 2 ** 22 + 7, started: "1" }));
 
-  assert.equal(remove("6").code, 0);
+  const r = remove("6");
+
+  assert.equal(r.code, 0);
+  assert.match(r.data.next, /lth env down 6/, "an environment still recorded as up is said");
   assert.equal(saved("6")!.worktree, undefined);
 });
 

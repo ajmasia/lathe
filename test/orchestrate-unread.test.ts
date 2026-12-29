@@ -4,9 +4,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inboxFile, waitingDir } from "../src/orchestrate-send.ts";
 import { waitingOf } from "../src/orchestrate-wait.ts";
-import { appendEvent, taskFiles } from "../src/task.ts";
+import { appendEvent, taskFiles, writeState } from "../src/task.ts";
+import { board } from "../src/status.ts";
 import { resumeTask } from "../src/work.ts";
-import { call } from "./harness.ts";
+import { call, REPO_ID } from "./harness.ts";
 import { orchestrator } from "./harness-orchestrate.ts";
 
 type O = ReturnType<typeof orchestrator>;
@@ -149,3 +150,75 @@ test("an answer read through lth resume or lth work wait is no longer reported",
   assert.match(o.inbox("6").data.messages[0].text, /everyone/);
   assert.deepEqual(unreads(o), [], "read through lth work wait");
 });
+
+for (const launcher of ["print", "external"] as const) {
+  test(`an answer a session opened with ${launcher} leaves unread is reported once its task is quiet, with its worktree`, (t) => {
+    const o = orchestrator(t);
+
+    o.start("6");
+    o.open("6", launcher);
+    o.send("6", { text: "Ship it." });
+    assert.deepEqual(unreads(o), [], "too soon: it may be at work");
+    age(o, 11);
+
+    const r = unreads(o);
+
+    assert.equal(r.length, 1, JSON.stringify(o.waits()));
+    assert.equal(r[0].where.worktree, o.wt("6"));
+    assert.match(r[0].detail, /1 message/);
+    assert.ok(o.notes().includes(o.wt("6")), "the notification says where");
+    assert.deepEqual(unreads(o), [], "said once");
+  });
+}
+
+test("a session started in a tool that lth work open never opened counts as external, also after one of lathe's that is gone", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
+  writeState(o.dir("6"), { ...o.state("6"), external: true });
+
+  const r = o.send("6", { text: "Ship it." });
+
+  assert.equal(r.data.warning, undefined, "it does not try to open one");
+  assert.ok(r.data.detail.includes(o.wt("6")));
+  age(o, 11);
+  assert.equal(unreads(o)[0]?.where.worktree, o.wt("6"));
+  assert.equal(board(undefined, REPO_ID).tasks[0]?.launcher, "external", "lth status names the same session");
+});
+
+for (const launcher of ["print", "external", "background"] as const) {
+  test(`a session opened with ${launcher} in a worktree the task no longer has is not its session: lth work open is said`, (t) => {
+    const o = orchestrator(t);
+
+    o.start("6");
+    appendEvent(o.dir("6"), { event: "opened", launcher, ...(launcher === "background" ? { pid: process.pid } : {}) });
+    appendEvent(o.dir("6"), { event: "worktree", path: o.wt("6") });
+
+    const r = o.send("6", { text: "Ship it." });
+
+    assert.equal(r.data.delivered, false);
+    assert.match(r.data.detail, /lth work open 6/);
+    assert.doesNotMatch(r.data.detail, /give it a turn|still at work/);
+    assert.equal(board(undefined, REPO_ID).tasks[0]?.launcher, null);
+    age(o, 11);
+
+    const [w] = unreads(o);
+
+    assert.deepEqual(w?.where, {});
+    assert.match(w?.detail, /lth work open 6/);
+  });
+}
+
+for (const launcher of ["print", "external"] as const) {
+  test(`an opening with ${launcher} takes the place of a subagent's, and what it leaves unread is reported`, (t) => {
+    const o = orchestrator(t);
+
+    o.start("6");
+    o.open("6", "subagent");
+    o.open("6", launcher);
+    o.send("6", { text: "Ship it." });
+    age(o, 11);
+    assert.equal(unreads(o)[0]?.where.worktree, o.wt("6"));
+  });
+}

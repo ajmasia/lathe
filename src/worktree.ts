@@ -223,7 +223,7 @@ export function openTask(
   if (launcher === "external") {
     appendEvent(dir, { event: "opened", launcher });
 
-    return { launcher, prompt: adapter.taskPrompt(issue), worktree: task.worktree };
+    return { launcher, prompt: adapter.taskPrompt(issue, task.port), worktree: task.worktree };
   }
 
   // Two sessions would work in one checkout, and lathe's would be left running there by lth work done.
@@ -316,7 +316,7 @@ export function openTask(
     throw new LthError(`${background[0]} could not be started`, `check that ${background[0]} is on PATH, then open the task again`);
 
   child.unref();
-  appendEvent(dir, { event: "opened", launcher, pid: child.pid });
+  appendEvent(dir, { event: "opened", launcher, pid: child.pid, started: startOf(child.pid) });
 
   return { launcher, command: background.map(shellWord).join(" "), log };
 }

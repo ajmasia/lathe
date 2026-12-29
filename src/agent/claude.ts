@@ -453,6 +453,10 @@ export const claude: AgentAdapter = {
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } });
   },
 
+  promptAnswer(context: string): string {
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: context } });
+  },
+
   hookProbe(cwd: string, file: string): string {
     return JSON.stringify({ hook_event_name: "PreToolUse", cwd, tool_name: "Read", tool_input: { file_path: file } });
   },
@@ -694,10 +698,11 @@ export const claude: AgentAdapter = {
     return { answer, commands };
   },
 
-  taskPrompt(issue) {
+  taskPrompt(issue, port) {
     return (
       `Run \`lth resume ${issue}\`, then build the task with the lth-build skill. ` +
-      "No one is attached to this session: ask nothing, and hand over as the skill says."
+      "No one is attached to this session: ask nothing, and hand over as the skill says." +
+      (port ? ` The task's own port is ${port}: run its server and its tests with PORT=${port}.` : "")
     );
   },
 
