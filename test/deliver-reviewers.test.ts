@@ -56,6 +56,25 @@ test("reviewers are proposed with where they come from, never the user, and only
   assert.deepEqual(c.mem.reviews.asked, { "100": ["ana"] });
 });
 
+test("a reviewer the forge refuses is said with its reason, and the others are still asked (#248)", (t) => {
+  const c = cycle(t);
+
+  c.ready();
+  c.mem.reviews.failed = { "other/web": "not a team of owner", "a.b": "not a GitHub login" };
+  c.mem.reviews.refused = ["zoe"];
+
+  const reviewers = ["other/web", "ana", "a.b", "zoe", "bob"];
+  const opened = c.pr({ reviewers, approve: c.pr({ reviewers }).data.hash });
+
+  assert.equal(opened.code, 0, JSON.stringify(opened));
+  assert.deepEqual(c.mem.reviews.asked, { "100": ["ana", "bob"] });
+  assert.deepEqual(opened.data.reviewers, ["ana", "bob"]);
+
+  // The user must see who was refused and why.
+  for (const said of ["other/web (not a team of owner)", "a.b (not a GitHub login)", "zoe"])
+    assert.ok(opened.data.warning.includes(said), said);
+});
+
 test("opened with no --reviewer, a pull request asks nobody; a forge that cannot say who reviewed is named", (t) => {
   const c = cycle(t);
 

@@ -82,8 +82,13 @@ export function memHub(
   /** Where a base stands when `bases` does not say: `cycle` reads it from its bare repo; unset, the forge cannot say. */
   const forgeBase: { of?: (base: string) => { baseSha: string; behindBy: number } | undefined } = {};
   const reruns: string[] = [];
-  /** The recent merged pull requests; `pulls` unset, the forge cannot say. `asked` is who was asked to review, `refused` who cannot be. */
-  const reviews: { pulls?: ReviewedPull[]; asked: Record<string, string[]>; refused: string[] } = { pulls: [], asked: {}, refused: [] };
+  /** The recent merged pull requests; `pulls` unset, the forge cannot say. `asked` is who was asked to review, `refused` who cannot be, `failed` who makes the whole request fail, and why. */
+  const reviews: { pulls?: ReviewedPull[]; asked: Record<string, string[]>; refused: string[]; failed: Record<string, string> } = {
+    pulls: [],
+    asked: {},
+    refused: [],
+    failed: {},
+  };
   /** The issues blocking each, and each one's parent, by id. */
   const blockedBy: Record<string, string[]> = {};
   const parentOf: Record<string, string> = {};
@@ -238,6 +243,10 @@ export function memHub(
     },
     recentReviews: () => structuredClone(reviews.pulls),
     requestReviewers(number, who) {
+      const failed = who.find((w) => reviews.failed[w]);
+
+      if (failed) throw new LthError(reviews.failed[failed]!, "ask someone else");
+
       const got = who.filter((w) => !reviews.refused.includes(w));
 
       reviews.asked[number] = [...(reviews.asked[number] ?? []), ...got];

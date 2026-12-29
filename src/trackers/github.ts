@@ -675,13 +675,17 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       });
 
       const asked: string[] = [];
+      let refused: LthError | undefined;
 
       for (const { who, body } of bodies) {
         try {
           gh(["-X", "POST", path, "--input", "-"], JSON.stringify(body));
           asked.push(who);
         } catch (e) {
-          if (e instanceof LthError && /HTTP 422/.test(e.message)) continue;
+          if (e instanceof LthError && /HTTP 422/.test(e.message)) {
+            refused ??= e;
+            continue;
+          }
 
           // Those asked before it were notified already: they are said, and the rest are left to ask again.
           if (asked.length > 0) break;
@@ -689,6 +693,9 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
           throw e;
         }
       }
+
+      // With nobody asked, GitHub's reason is what the user needs.
+      if (asked.length === 0 && refused) throw refused;
 
       return asked;
     },
