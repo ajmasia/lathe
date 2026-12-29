@@ -35,7 +35,7 @@ Titles (issue and pull request), which end up in a branch's name or a commit's s
    - Refused for want of screenshots: take them as its hint says (a task in its worktree: its session does, `lth work send <id> --file <f>`); missing `env.*` settings, or a forge that takes no attachments, go to the user. Never narrow `ui.paths` to get past it.
    - The judge or the review refuse it: do what the hint says, back in the build skill (a prepared delivery brings it to the user first). The judge runs once:
      after a clean rebase or a commit touching only tests, `lth test <id>` green on it keeps its verdict.
-   - Exit 3 with a `hash`: this is the preview. Show the user the exact title and description, every one of its `screenshots` (its `path`, what it `shows`, and the picture itself: open it for them, their review is its only check; one to leave out is deleted at its path), the second review when it
+   - Exit 3 with a `hash`: this is the preview. Show the user the exact title and description, every one of its `screenshots` (its `path`, what it `shows`, and the picture itself: open it for them, their review is its only check; one to leave out is deleted at its path and in the description), the second review when it
      ran, the criteria the judge could not verify, the review's decisions and declined findings, the task's `queued`
      decisions with their proposals, and those already `answered` (each with how and when). Their OK answers all of them;
      a different answer to a queued one goes back with `lth work send <id> --file <f> --queued <id>`.

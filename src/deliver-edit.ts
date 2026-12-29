@@ -149,6 +149,24 @@ export function editPr(
     forge.editPullRequest(pr.number, { title, body, ...(attachments ? { attachments } : {}) }),
   );
 
+  // A forge that took none of the images may leave the description as it was: never said to be edited then.
+  if (uploadProblem !== undefined) {
+    let after: ReturnType<Forge["pullRequestText"]>;
+
+    try {
+      after = forge.pullRequestText(task.branch);
+    } catch (e) {
+      if (!(e instanceof LthError)) throw e;
+    }
+
+    if (!after || after.body === now?.body)
+      return act(
+        `${after ? "the description did not change" : "it is not known whether the description changed"}: the screenshots failed to upload (${uploadProblem})`,
+        `look at the pull request, then preview it again: ${again}`,
+        { pr: at, edited: false, ...(after ? { titleChanged: after.title !== now?.title } : {}) },
+      );
+  }
+
   appendEvent(dir, { event: "pr-edited", number: pr.number, url: pr.url, hash });
 
   const warnings = [warning, recordUploads(forge, dir, task.branch, body, shots, uploadProblem)].filter((w) => w !== undefined);

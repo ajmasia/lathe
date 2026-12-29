@@ -226,6 +226,65 @@ test("a screenshot that failed to upload is said, the pull request being open, a
   assert.doesNotMatch(c.mem.pulls[0]!.body, /\.png/);
 });
 
+test("an edit whose first upload fails says the description did not change, never that it was edited", (t) => {
+  const c = uiTask(t);
+
+  c.shoot("home");
+  assert.equal(c.pr({ approve: c.pr().data.hash }).code, 0);
+
+  const old = c.mem.pulls[0]!.body;
+  const change = { title: "feat(forge): later", body: prBody().replace("What changed.", "Rewritten.") };
+
+  c.shoot("home", "retaken");
+  c.mem.uploads.fail.push("home.png");
+
+  const failed = c.edit({ ...change, approve: c.edit(change).data.hash });
+
+  assert.equal(failed.code, 3);
+  assert.deepEqual([failed.data.edited, failed.data.titleChanged], [false, true]);
+  assert.match(failed.error!, /description did not change.*home\.png: upload failed/);
+  assert.equal(c.mem.pulls[0]!.body, old);
+  assert.doesNotMatch(c.events(), /"event":"pr-edited"/);
+
+  c.mem.uploads.fail.length = 0;
+
+  const again = c.edit({ ...change, approve: c.edit(change).data.hash });
+
+  assert.deepEqual([again.code, again.data.edited, again.data.warning], [0, true, undefined]);
+  assert.match(c.mem.pulls[0]!.body, /Rewritten\./);
+});
+
+test("a description that names a picture the task does not have is refused, naming it, on create and on edit", (t) => {
+  const c = uiTask(t);
+
+  c.shoot("home");
+
+  const naming = (file: string) => prBody().replace("What changed.", `![x](${file})`);
+
+  for (const file of ["list.png", "./hme.png", "Home.png", "screenshots/home.png"]) {
+    const r = c.pr({ body: naming(file) });
+
+    assert.equal(r.code, 3);
+    assert.equal(r.data, undefined, "no preview to approve");
+    assert.ok(r.error!.includes(file), r.error);
+  }
+
+  for (const fine of ["https://example.com/list.png", "home.png"]) assert.ok(c.pr({ body: naming(fine) }).data.hash, fine);
+
+  assert.equal(c.pr({ approve: c.pr().data.hash }).code, 0);
+
+  const before = structuredClone(c.mem.pulls);
+
+  assert.match(c.edit({ body: naming("list.png") }).error!, /list\.png/);
+  assert.deepEqual(c.mem.pulls, before);
+
+  // With no screenshot at all, too.
+  const none = tempDir(t);
+
+  assert.throws(() => placeScreenshots(none, naming("list.png"), []), /list\.png/);
+  assert.equal(placeScreenshots(none, "`![x](list.png)`", []).body, "`![x](list.png)`", "one in code is text");
+});
+
 test("only a picture lth capture could have saved is uploaded", (t) => {
   const dir = tempDir(t);
   const folder = join(dir, "screenshots");

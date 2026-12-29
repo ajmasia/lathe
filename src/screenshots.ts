@@ -127,17 +127,25 @@ const REFERENCE = /\]\((?:\.\/)?([a-z0-9][a-z0-9-]*)\.png(?=[\s)])/g;
 
 const IMAGE = /!\[((?:\\.|[^\]\\\n])*)\]\((?:\.\/)?([a-z0-9][a-z0-9-]*)\.png(?=[\s)])/g;
 
-/** The images a reader would see, by file name, each with its text: none in a comment or in code. */
-function imagesIn(body: string): Map<string, string> {
+/** An image at a relative `.png` address, which no forge can show but for a screenshot uploaded in its place. */
+const LOCAL_IMAGE = /!\[(?:\\.|[^\]\\\n])*\]\(<?(?![a-z][a-z0-9+.-]*:|\/\/)([^\s()<>]+\.png)(?=[\s)>])/gi;
+
+/** The description as a reader sees it: without its comments and its code. */
+function readable(body: string): string {
   const lines = visibleLines(body);
   const outside = outsideFences(lines);
-  const seen = lines
+
+  return lines
     .filter((_, i) => outside[i])
     .join("\n")
     .replace(/`+[^`\n]+`+/g, "");
+}
+
+/** The images of a description that name a screenshot, by its name, each with its text. */
+function imagesIn(body: string): Map<string, string> {
   const out = new Map<string, string>();
 
-  for (const [, text, name] of seen.matchAll(IMAGE)) if (!out.has(name!)) out.set(name!, text!.trim());
+  for (const [, text, name] of readable(body).matchAll(IMAGE)) if (!out.has(name!)) out.set(name!, text!.trim());
 
   return out;
 }
@@ -164,8 +172,19 @@ function inSection(body: string, block: string): string {
 /**
  * The description with every screenshot in it as an image: those it does not name go in its Screenshots section. One
  * the forge has already is named by its address there, and only new or changed ones by their file, to be uploaded.
+ * A picture the task does not have stops it: it would show broken.
  */
 export function placeScreenshots(dir: string, given: string, shots: Shot[]): { body: string; shots: PlacedShot[] } {
+  const files = new Set(shots.map(fileOf));
+  const unknown = [...readable(given).matchAll(LOCAL_IMAGE)].map((m) => m[1]!).filter((f) => !files.has(f.replace(/^\.\//, "")));
+
+  if (unknown.length > 0)
+    throw new LthError(
+      `the description names pictures that are not among the task's screenshots: ${[...new Set(unknown)].join(", ")}`,
+      `${shots.length > 0 ? `the task has ${[...files].join(", ")}` : "the task has none"}: correct the name, take the image out of the description, or take it with lth capture`,
+      3,
+    );
+
   if (shots.length === 0) return { body: given, shots: [] };
 
   const uploads = uploadsOf(dir);

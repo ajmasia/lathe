@@ -238,9 +238,12 @@ export function memHub(
 
       if (!pull) throw new LthError(`no pull request ${number}`, "edit one that exists");
 
+      const had = uploads.files.length;
       const { body: written, ...rest } = attach(body, attachments);
+      // As gh does: with nothing uploaded, the title is written and the description is not.
+      const none = "uploadProblem" in rest && uploads.files.length === had;
 
-      Object.assign(pull, { title, body: written });
+      Object.assign(pull, { title }, none ? {} : { body: written });
 
       return rest;
     },
