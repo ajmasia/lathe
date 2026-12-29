@@ -195,6 +195,41 @@ test("a warning of the merged test on the user's OK reaches the answer when the 
   assert.match(opened.data.warning, /not tested merged/);
 });
 
+test("a branch or a task that moved while the merged tests ran on the user's OK opens nothing", (t) => {
+  const c = behind(t);
+  // Up to date at the preview, so the suite first runs on the OK.
+  const { hash } = c.pr().data;
+  const head = c.head();
+  const remote = `refs/remotes/origin/${git(c.repo, c.env, "symbolic-ref", "--short", "HEAD")}`;
+  const state = readFileSync(join(c.dir(), "state.json"), "utf8");
+
+  c.land("landed.txt", "x\n");
+
+  const moves = {
+    HEAD: `git -C ${c.repo} commit -q --allow-empty -m meanwhile`,
+    "the pushed branch": `git -C ${c.repo} update-ref ${remote} origin/main`,
+    "the task": `sed -i.bak s/delivering/building/ ${join(c.dir(), "state.json")}`,
+  };
+
+  for (const [what, command] of Object.entries(moves)) {
+    c.config("commands.test", command);
+
+    const r = c.pr({ approve: hash });
+
+    assert.equal(r.code, 3, `${what}: ${JSON.stringify(r)}`);
+    assert.deepEqual(c.mem.pulls, [], what);
+    assert.match(r.hint ?? "", /lth pr create/, what);
+
+    git(c.repo, c.env, "reset", "-q", "--hard", head);
+    git(c.repo, c.env, "update-ref", remote, head);
+    writeFileSync(join(c.dir(), "state.json"), state);
+  }
+
+  // Nothing moved: the same OK opens it.
+  c.config("commands.test", "true");
+  assert.equal(c.pr({ approve: hash }).code, 0);
+});
+
 test("the checkout of a run that was stopped is removed by the next one of any task, and one still running is left alone", (t) => {
   const c = behind(t);
   // Over any process id the system gives.
