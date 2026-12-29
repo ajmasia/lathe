@@ -20,6 +20,7 @@ import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { setupLabels } from "./labels.ts";
 import { detect } from "./setup.ts";
 import { capture } from "./capture.ts";
+import { checkFlow } from "./check.ts";
 import { uiSetProblem } from "./ui.ts";
 import { envCommand } from "./env.ts";
 import { envSetProblem, shownValue } from "./env-local.ts";
@@ -525,6 +526,18 @@ const commands: Command[] = [
       issue === undefined || path === undefined
         ? fail("which issue, and which page?", "lth capture <issue> <path> --name <what-it-shows>")
         : capture(issue, path, options.values.name, process.cwd()),
+  },
+  {
+    name: "check",
+    usage: "lth check <issue> --flow <file>",
+    summary:
+      "walks a flow (a YAML file: its name and its steps, from goto, click, fill, expect and screenshot) in the task's running app, with this machine's Playwright in a headless Chromium that reaches this machine only, and records its steps, screenshots, console errors and failed requests in the task's folder and evidence (ADR 0038)",
+    values: ["flow"],
+    positional: 1,
+    run: ([issue], { values: { flow } }) =>
+      issue === undefined || flow === undefined
+        ? fail("which issue, and which flow?", "lth check <issue> --flow <file>")
+        : checkFlow(issue, flow, process.cwd()),
   },
   {
     name: "review",
