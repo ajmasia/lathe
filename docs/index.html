@@ -69,7 +69,7 @@
 <h2><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span></h2>
 <p class="t" lang="en">lathe needs git, Node 24 or later with npm, Claude Code, and <code>gh</code>, the GitHub CLI, signed in (<code>gh auth login</code>). It never uses sudo and writes nothing outside your home.</p>
 <p class="t" lang="es">lathe necesita git, Node 24 o posterior con npm, Claude Code y <code>gh</code>, la CLI de GitHub, con la sesión iniciada (<code>gh auth login</code>). Nunca usa sudo y no escribe nada fuera de tu home.</p>
-<pre><code>git clone --branch v0.1.5 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
+<pre><code>git clone --branch v0.2.0 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 lth doctor</code></pre>
 <p class="t" lang="en">The installer runs <code>lth install</code>: it adds the hooks to Claude Code's user settings (after backing them up), installs the skills at user level and puts <code>lth</code> in <code>~/.local/bin</code>, which must be on your <code>PATH</code>. <code>lth doctor</code> says what this machine and the current repo still need. Later, <code>lth update</code> moves to the latest release, showing you the changelog first. <a href="install.md">Install, in detail</a>.</p>
