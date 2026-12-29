@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-29
+
+### Added
+
+- `lth capture <issue> <path> --name <what-it-shows>` takes a screenshot of a page of the task's running app (`env.url`)
+  in a headless Chromium, with the Playwright on this machine, and keeps it in the task's folder. The browser reaches
+  this machine only. `lth doctor` says when Playwright is missing.
+- `ui.paths` says which files are a repo's interface, with a default set, and `lth resume` whether the task's change
+  touches them.
+
+### Fixed
+
+- `lth work send` reaches a window session that ended its turn without `lth work wait`: when the session is idle, lathe
+  prompts it in its own window to run `lth resume <id>`, and says so. It types nothing into a window it did not open for
+  the task, nor into one whose session waits or works.
+  The end of a turn comes from the agent's hooks: run `lth install` again to add the one that says a turn starts.
+- `lth work open` with tmux opens the task's window without taking the focus to it.
+- A task opened with the `print` launcher shows it in `lth status`, and its session waits for answers as a window's does.
+- The Risk section of a pull request is never put inside an HTML comment of the description, where the forge hides it.
+- Reviewers are asked one by one: one the forge refuses is reported with its reason, and the others are still asked.
+- A pull request template's headings underlined with `===` or `---` are checked like `#` ones.
+- `lth pr ready` refuses when the pull request's base on the forge is not its task's.
+
 ## [0.1.2] - 2026-12-28
 
 ### Added
