@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkChanges, gather, parseFragment, release } from "../scripts/changelog.ts";
+import { checkChanges, gather, parseFragment, release, releaseNotes } from "../scripts/changelog.ts";
 
 const changelog = `# Changelog
 
@@ -148,4 +148,19 @@ test("only a release branch may change CHANGELOG.md, and an empty list of files 
   assert.equal(checkChanges("fix/release/x", "CHANGELOG.md\n").ok, false);
   assert.equal(checkChanges("feat/1-x", "docs/CHANGELOG.md\n").ok, true);
   assert.equal(checkChanges("feat/1-x", "\n").ok, false, "a failed git diff lists nothing: never a pass");
+});
+
+test("a version's release notes are its section, up to the next version or the end of the file", () => {
+  const released = gather(changelog, [parseFragment("4.md", "Fixed\n- Four.\n")], "0.1.0", "2026-12-18");
+
+  assert.equal(
+    releaseNotes(released, "0.1.0"),
+    "### Added\n\n- An old feature.\n\n### Fixed\n\n- An old fix\n  wrapped over two lines.\n- Four.",
+  );
+  assert.equal(releaseNotes(released, "0.0.1"), "### Added\n\n- The first one.");
+});
+
+test("release notes are refused for a version that is not in the changelog", () => {
+  for (const version of ["9.9.9", "0.0", "0.0.10", "Unreleased", "v0.0.1"])
+    assert.throws(() => releaseNotes(changelog, version), /is not in CHANGELOG\.md/, version);
 });

@@ -2,6 +2,7 @@
 // into CHANGELOG.md. It is lathe's own convention, not one lth puts on the repos it works on (ADR 0002).
 //
 //   npm run changelog -- <version>          gather the fragments under <version> and remove them
+//   npm run release-notes -- <version>      print <version>'s section, without its heading, for its GitHub Release
 //   node scripts/changelog.ts check <branch> fail when CHANGELOG.md is in the files on stdin, off a release branch,
 //                                            or when stdin lists none
 
@@ -95,6 +96,16 @@ export function release(root: string, version: string, date: string): { ok: bool
   return { ok: true, message: `${version}: ${names.length} fragments gathered into CHANGELOG.md` };
 }
 
+/** The section of `version` in `changelog`, without its heading: the notes of its GitHub Release. */
+export function releaseNotes(changelog: string, version: string): string {
+  const [, ...blocks] = changelog.split(/^## /m);
+  const block = version === "Unreleased" ? undefined : blocks.find((text) => text.startsWith(`[${version}]`));
+
+  if (block === undefined) throw new Error(`${version} is not in CHANGELOG.md`);
+
+  return block.split("\n").slice(1).join("\n").trim();
+}
+
 /** Whether a pull request from `branch` may change the files `listed`, one per line: only a release changes CHANGELOG.md. */
 export function checkChanges(branch: string, listed: string): { ok: boolean; message: string } {
   const files = listed.split("\n").filter(Boolean);
@@ -117,7 +128,19 @@ function main(args: string[]): number {
     return result.ok ? 0 : 1;
   }
 
-  if (command && !value && command !== "check") {
+  if (command === "notes" && value && extra.length === 0) {
+    try {
+      console.log(releaseNotes(readFileSync("CHANGELOG.md", "utf8"), value));
+
+      return 0;
+    } catch (error) {
+      console.error((error as Error).message);
+
+      return 1;
+    }
+  }
+
+  if (command && !value && command !== "check" && command !== "notes") {
     const result = release(process.cwd(), command, new Date().toISOString().slice(0, 10));
 
     (result.ok ? console.log : console.error)(result.message);
@@ -125,7 +148,9 @@ function main(args: string[]): number {
     return result.ok ? 0 : 1;
   }
 
-  console.error("usage: npm run changelog -- <version> | node scripts/changelog.ts check <branch> < files");
+  console.error(
+    "usage: npm run changelog -- <version> | npm run release-notes -- <version> | node scripts/changelog.ts check <branch> < files",
+  );
 
   return 1;
 }

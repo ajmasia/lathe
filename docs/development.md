@@ -55,3 +55,11 @@ fails a pull request that touches it off a `release/*` branch
    the README and the install page name.
 4. Open a pull request from that branch. Once it is merged, tag the merge commit `v<version>` and push the tag:
    `lth update` and the installer find releases by their tags.
+5. Publish the GitHub Release of that tag, marked the latest, with the version's section of `CHANGELOG.md` as its
+   notes. `npm run release-notes -- <version>` prints that section, and fails on a version the changelog does not
+   have, so nothing is published then:
+
+   ```sh
+   notes=$(npm run --silent release-notes -- <version>) &&
+     gh release create v<version> --verify-tag --latest --title v<version> --notes "$notes"
+   ```
