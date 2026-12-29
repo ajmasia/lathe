@@ -1,7 +1,8 @@
 /** A pull request's description as the forge itself shows it: whether its Risk section and the template's headings do (#264). */
 import type { Forge } from "./contract.ts";
-import { headingProblems, shownHeading } from "./deliver-template.ts";
+import { headingProblems, shownHeading, templateProblems } from "./deliver-template.ts";
 import { LthError } from "./output.ts";
+import { scan } from "./publish.ts";
 import type { Risk } from "./risk.ts";
 
 /** Comments whole, tags with their quoted attributes, and the text between them; a `<` alone is text. */
@@ -76,22 +77,50 @@ const riskShown = (headings: RenderedHeading[], risk: Risk) =>
 export interface Rendering {
   /** What the page misses of the template's headings; undefined when the forge did not render it. */
   problems?: string[];
+  /** Why there is no page, when there is none. */
+  notRendered?: string;
   /** Said plainly in the preview: what the page hides, or that nothing but lathe's own reading was checked. */
   warning?: string;
 }
 
 /**
- * How the forge shows `body`, asked once and only when needed: it must have passed the scanner by then. The template is
- * rendered too, so its headings are compared as they show, whatever marks they hold.
+ * Why the scanner keeps a description and its template from the forge's renderer, if it does: it failed on either, or
+ * found something in the template. A finding in the description stops the publication before.
  */
-export function renderingOf(forge: Pick<Forge, "name" | "renderMarkdown">, body: string, risk: Risk, template?: string): () => Rendering {
+export function keptBack(scanWarning: string | undefined, template: string | undefined, cwd: string, home: string): string | undefined {
+  if (scanWarning !== undefined) return "the scanner failed";
+
+  if (template === undefined) return undefined;
+
+  const { findings, warning } = scan(template, cwd, home, "the template");
+
+  if (findings.length > 0) return `the scanner found ${findings.map((f) => `${f.kind} in ${f.where}`).join("; ")}`;
+
+  return warning === undefined ? undefined : "the scanner failed";
+}
+
+/** Why the template's headings that lathe reads as missing were not settled by the forge, for the refusal to say. */
+export const unsettled = (body: string, template: string | undefined, rendering: () => Rendering): string | undefined =>
+  template !== undefined && templateProblems(body, template).length > 0 ? rendering().notRendered : undefined;
+
+/**
+ * How the forge shows `body`, asked once and only when needed; never when the scanner kept it back (`kept` says why).
+ * The template is rendered too, so its headings are compared as they show, whatever marks they hold.
+ */
+export function renderingOf(
+  forge: Pick<Forge, "name" | "renderMarkdown">,
+  { body, risk, template, kept }: { body: string; risk: Risk; template?: string; kept?: string },
+): () => Rendering {
   let rendering: Rendering | undefined;
 
   const notRendered = (why: string): Rendering => ({
+    notRendered: why,
     warning: `WARNING: ${why}; that the Risk section${template === undefined ? "" : " and the template's headings"} will show is lathe's own reading of the Markdown.`,
   });
 
   const render = (): Rendering => {
+    if (kept !== undefined) return notRendered(`the description was not rendered as ${forge.name} shows it (${kept})`);
+
     let page: string | undefined;
     let wantedPage: string | undefined;
 

@@ -2,7 +2,7 @@
 import type { Forge, Tracker } from "./contract.ts";
 import { bodyProblems, closesOf, prRisk, restacked, tier2Warning, titleFor, titleProblems } from "./deliver-pr.ts";
 import { currentTask } from "./deliver-push.ts";
-import { renderingOf } from "./deliver-render.ts";
+import { keptBack, renderingOf, unsettled } from "./deliver-render.ts";
 import { baseCommit, templateAt } from "./deliver-template.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
@@ -70,18 +70,19 @@ export function editPr(
 
   if (findings.length > 0) return act(`This edit would publish ${findings.map((f) => `${f.kind} in ${f.where}`).join("; ")}`, RECOVER);
 
-  const rendering = renderingOf(forge, body, risk, template.template?.text);
+  const headings = template.template?.text;
+  const rendering = renderingOf(forge, { body, risk, template: headings, kept: keptBack(warning, headings, cwd, home) });
   // The shape holds for what the user gives: a text kept from the forge may be older than it.
   const problems = [
     ...(given ? titleProblems(title, given.conventional) : []),
-    ...(opts.file === undefined
-      ? []
-      : bodyProblems(body, closesOf(tracker, forge, task), opts.attribution, template.template?.text, rendering)),
+    ...(opts.file === undefined ? [] : bodyProblems(body, closesOf(tracker, forge, task), opts.attribution, headings, rendering)),
   ];
 
   if (problems.length > 0) {
+    const doubt = unsettled(body, headings, rendering);
+
     return act(
-      `this pull request would not follow the shape: ${problems.join("; ")}`,
+      `this pull request would not follow the shape: ${[...problems, ...(doubt ? [doubt] : [])].join("; ")}`,
       "fix the title or the description, then preview again",
       { problems, ...template },
     );

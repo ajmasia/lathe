@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { cycle, prBody } from "./harness.ts";
 import { onBase } from "./harness-deliver.ts";
 import { renderAsRead } from "./harness-render.ts";
 import { renderedHeadings, renderingOf } from "../src/deliver-render.ts";
 import { LthError } from "../src/output.ts";
+import { tempDir } from "./helpers.ts";
 
 const TIER = "<p><strong>Tier 2</strong>: sensitive paths (risk.tier2): a.txt.</p>";
 
@@ -36,9 +39,8 @@ const CASES = {
 };
 
 /** A task ready for its pull request in a repo whose template has two headings; its description renders as `html`. */
-function withTemplate(t: Parameters<typeof cycle>[0]) {
+function withTemplate(t: Parameters<typeof cycle>[0], template = "## What\n\n## How\n") {
   const c = cycle(t);
-  const template = "## What\n\n## How\n";
 
   onBase(c, { ".github/pull_request_template.md": template });
   c.ready();
@@ -102,7 +104,11 @@ test("without a rendering, for lack of an API or a failure, lathe's own reading 
   ]) {
     c.mem.rendering.of = of;
 
-    assert.deepEqual(c.pr({ body }).data.problems, ["no `## How` section"], "today's reading");
+    const refused = c.pr({ body });
+
+    assert.deepEqual(refused.data.problems, ["no `## How` section"], "today's reading");
+    // The heading may well be there: the refusal says why nothing settled it.
+    assert.match(refused.error!, /render/);
     assert.match(c.pr({ body: "## What\nCloses #6\n\n## How\ny\n" }).data.warning, /lathe's own reading/);
   }
 });
@@ -114,6 +120,51 @@ test("a text goes to the forge's renderer only once the scanner found nothing in
   // Lathe reads a heading missing too, which would ask the forge.
   assert.match(c.pr({ body: `## What\nCloses #6 ${token}\n` }).error!, /would publish/);
   assert.match(c.pr({ body: `## What\nCloses #6 ${token}\n\n## How\n` }).error!, /would publish/);
+  assert.deepEqual(c.mem.rendering.asked, []);
+});
+
+test("a refusal once approved, or of an edit, says that the rendering failed when it could have settled it", (t) => {
+  const c = withTemplate(t);
+  const { body, html } = CASES["C4-1"];
+
+  c.renders(html);
+
+  const { hash } = c.pr({ body }).data;
+
+  assert.equal(c.pr({ body, approve: hash }).code, 0);
+
+  c.mem.rendering.of = () => {
+    throw new LthError("gh failed: rate limit", "wait");
+  };
+
+  assert.match(c.edit({ body }).error!, /rate limit/);
+  // Nothing about the template's headings is in doubt here: only what is wrong is said.
+  assert.doesNotMatch(c.edit({ body: "## What\n\n## How\ny\n" }).error!, /rate limit/);
+});
+
+test("nothing goes to the forge's renderer when gitleaks failed, and the preview says why", (t) => {
+  const c = withTemplate(t);
+  const bin = tempDir(t);
+  const body = "## What\nCloses #6\n\n## How\ny\n";
+
+  writeFileSync(join(bin, "gitleaks"), "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+  process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+
+  const preview = c.pr({ body });
+
+  assert.match(preview.data.warning, /not rendered.*the scanner failed/);
+  assert.equal(c.pr({ body, approve: preview.data.hash }).code, 0);
+  assert.match(c.edit({ body: body.replace("y", "z") }).data.warning, /not rendered.*the scanner failed/);
+  assert.deepEqual(c.mem.rendering.asked, []);
+});
+
+test("nothing goes to the forge's renderer when the scanner finds something in the template, and the preview says why", (t) => {
+  const token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+  const c = withTemplate(t, `## What\n<!-- ${token} -->\n\n## How\n`);
+  const preview = c.pr({ body: "## What\nCloses #6\n\n## How\ny\n" });
+
+  assert.match(preview.data.warning, /not rendered.*in the template/);
+  assert.equal(preview.data.warning.includes(token), false);
   assert.deepEqual(c.mem.rendering.asked, []);
 });
 
@@ -129,7 +180,7 @@ test("without a template only the Risk section is checked, and a clean descripti
 
 test("Risk shows only as a heading with lathe's own text under it, out of any code block, <details> or comment", () => {
   const risk = { tier: 2 as const, why: "sensitive paths (risk.tier2): a.txt", areas: [] };
-  const warned = (html: string) => renderingOf({ name: "github", renderMarkdown: () => html }, "x", risk)().warning !== undefined;
+  const warned = (html: string) => renderingOf({ name: "github", renderMarkdown: () => html }, { body: "x", risk })().warning !== undefined;
 
   for (const shown of [
     RISK_SHOWN,
@@ -160,7 +211,8 @@ test("a template's headings are compared as rendered: its inline marks, and one 
     collapsed: `<details><h2><code>npm</code> \u{1F4DD} Q&amp;A</h2><h3>More</h3></details>${RISK_SHOWN}`,
   };
   const risk = { tier: 2 as const, why: "sensitive paths (risk.tier2): a.txt", areas: [] };
-  const problems = (body: string) => renderingOf({ name: "github", renderMarkdown: (x) => html[x] }, body, risk, "template")().problems;
+  const problems = (body: string) =>
+    renderingOf({ name: "github", renderMarkdown: (x) => html[x] }, { body, risk, template: "template" })().problems;
 
   assert.deepEqual(problems("same"), []);
   assert.deepEqual(problems("collapsed"), ["no `## npm \u{1F4DD} Q&A` section"]);
