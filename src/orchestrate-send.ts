@@ -15,6 +15,7 @@ import { act, done, LthError, type Result } from "./output.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { moveTask, readState, taskDir, type TaskState } from "./task.ts";
 import { alive } from "./worktree-proc.ts";
+import { forgetTurn } from "./worktree-wake.ts";
 import { post } from "./orchestrate-publish.ts";
 import { sleep } from "./orchestrate-wait.ts";
 
@@ -239,6 +240,8 @@ function waitLoop(dir: string, issue: string, interval: number, deadline: number
     const got = unread(dir);
 
     if (got.length > 0) {
+      // Its session goes on with the message, whatever hook the agent runs for that turn (ADR 0035).
+      forgetTurn(dir);
       markRead(dir, got.at(-1)!.n);
 
       return done({

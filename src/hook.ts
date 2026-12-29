@@ -8,6 +8,7 @@ import { gitGuardProblem } from "./gitguard.ts";
 import { judge, RECOVER } from "./guard.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
 import { isLthOwned } from "./task.ts";
+import { recordTurn } from "./worktree-wake.ts";
 
 const FAILED = "Recover: run lth doctor to see what is wrong; until it is fixed, ask the user to do this step.";
 
@@ -120,6 +121,17 @@ export function preTool(adapter: AgentAdapter, input: unknown): HookAnswer {
   return outbound(adapter, event.request.command, event.cwd, process.env.HOME || homedir());
 }
 
+/** A tool call shows its session works, however its turn started (ADR 0035); a failure here never decides the call. */
+function works(adapter: AgentAdapter, input: unknown): void {
+  try {
+    const pid = Number(adapter.agentSession());
+
+    if (pid > 0) recordTurn(adapter.hookEvent(input).cwd, pid, false);
+  } catch {
+    // The record stays as it was: the call is judged all the same.
+  }
+}
+
 /**
  * The read hook. It fails closed: any error, its own included, denies the call (ADR 0003); the agent
  * registers it so that a crash or a timeout blocks too.
@@ -141,7 +153,11 @@ export function runHook(kind: string | undefined, agent?: string): never {
   try {
     if (kind !== "pre-tool") return answer(failed(`unknown hook ${kind}`));
 
-    return answer(preTool(adapter, JSON.parse(readFileSync(0, "utf8"))));
+    const input: unknown = JSON.parse(readFileSync(0, "utf8"));
+
+    works(adapter, input);
+
+    return answer(preTool(adapter, input));
   } catch (e) {
     return answer(failed(e instanceof Error ? e.message.split("\n")[0]! : String(e)));
   }

@@ -129,4 +129,29 @@ test("the agent's hooks record the end of the window session's turn and its next
   assert.equal(existsSync(ended), false);
   assert.deepEqual([start.status, start.stdout], [0, ""], "what it prints would go into the session's context");
   assert.equal(hook("prompt-submit", process.pid, "not json").status, 0);
+
+  // A turn no prompt hook announced, or one another tool's stop hook kept going: its tool calls say it works.
+  const call = { hook_event_name: "PreToolUse", cwd: o.wt("6"), tool_name: "Read", tool_input: { file_path: join(o.wt("6"), "a.md") } };
+
+  o.turn(true);
+  hook("pre-tool", process.ppid, call);
+  assert.equal(existsSync(ended), true, "another session's tool call");
+  assert.equal(hook("pre-tool", process.pid, call).status, 0);
+  assert.equal(existsSync(ended), false);
+  left(o, "it works");
+});
+
+test("a window session whose wait returned with a message works on it: nothing is typed into it", (t) => {
+  const o = windowed(t);
+
+  left(o, "no end recorded yet");
+  o.turn(true);
+  assert.equal(o.inbox("6").code, 0, "its wait gives it the message");
+  left(o, "it works on the message");
+
+  assert.equal(o.inbox("6").code, 0);
+  o.turn(true);
+  assert.equal(o.inbox("6").code, 3, "nothing sent: its wait timed out");
+  assert.equal(o.send("6", { text: "yes" }).data.delivered, true);
+  assert.equal(o.typed().length, 2);
 });

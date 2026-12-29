@@ -42,8 +42,11 @@ export function recordTurn(cwd: string, pid: number, ended: boolean): void {
   if (!opened || !isWindows(pid, opened)) return;
 
   if (ended) writeFileSync(endedFile(dir), JSON.stringify({ pid, at: new Date().toISOString() }) + "\n", { mode: 0o600 });
-  else rmSync(endedFile(dir), { force: true });
+  else forgetTurn(dir);
 }
+
+/** The session works again: the end of its last turn no longer counts. */
+export const forgetTurn = (dir: string): void => rmSync(endedFile(dir), { force: true });
 
 /** Whether the last turn of the task's window session ended and no other started. */
 function turnEnded(dir: string, opened: Opened): boolean {
@@ -77,7 +80,7 @@ export function wakeWindow(issue: string, dir: string): boolean {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ENTER_MS);
 
   // A turn starts with it: another message sent before the agent says so types nothing more.
-  rmSync(endedFile(dir), { force: true });
+  forgetTurn(dir);
 
   return spawnSync("tmux", ["send-keys", "-t", pane.pane, "Enter"]).status === 0;
 }
