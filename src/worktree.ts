@@ -233,6 +233,8 @@ export function openTask(
   if (launcher === "tmux") {
     const args = [
       "new-window",
+      // Detached: the user stays in the window they are in, the orchestrating session's.
+      "-d",
       "-c",
       task.worktree,
       "-n",
