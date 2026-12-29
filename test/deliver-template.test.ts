@@ -86,6 +86,7 @@ test("a comment's opening shown as code hides nothing after it, and a real comme
     "```html\n<!-- open\n```",
     "~~~\n<!--\n~~~",
     "An escaped \\<!-- one.",
+    "Such as:\n\n    <!-- open",
   ])
     assert.deepEqual(bodyProblems(`## Problem\n${shown}${rest}`, "Closes #6"), [], shown);
 
@@ -112,6 +113,7 @@ test("a template's headings underlined with = or - are checked as # and ## ones,
     "  <!-- x -->\n---\n",
     "# A\n---\n",
     "***\n---\n",
+    "| Q | A |\n|---|---|\n| Bug fix? | |\n---\n",
   ])
     assert.deepEqual(templateProblems("# A\n", rule), [], rule);
 });

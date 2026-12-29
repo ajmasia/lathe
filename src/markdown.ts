@@ -12,8 +12,8 @@ const HTML_BLOCK = new RegExp(
   "i",
 );
 
-/** A tag alone on its line: an HTML block too, but not in a paragraph. */
-const TAG_ALONE = new RegExp(String.raw`^${MARKS}</?[a-z][^>]*>\s*$`, "i");
+/** A tag alone on its line, never a link in angle brackets: an HTML block too, but not in a paragraph. */
+const TAG_ALONE = new RegExp(String.raw`^${MARKS}</?[a-z][a-z0-9-]*(?=[\s/>])[^>]*>\s*$`, "i");
 
 const startsHtml = (line: string) => HTML_BLOCK.test(line) || TAG_ALONE.test(line);
 
@@ -31,7 +31,13 @@ function fenceAfter(open: Fence | undefined, line: string): { fence?: Fence; fen
   const mark = FENCE.exec(line)?.[1];
 
   if (open && !leaves(open.before, line)) {
-    const closes = mark !== undefined && mark.startsWith(open.mark) && line.trim().replace(/^>\s*/, "") === mark;
+    // Indented as code, inside its list item, it closes nothing.
+    const code = !open.before.includes(">") && /^[ \t]*/.exec(line)![0].replaceAll("\t", "    ").length >= open.before.length + 4;
+    const closes =
+      mark !== undefined &&
+      mark.startsWith(open.mark) &&
+      (open.before.includes(">") ? line.trim().replace(/^>\s*/, "") : line.trim()) === mark &&
+      !code;
 
     return closes ? { fenced: true } : { fence: open, fenced: true };
   }
@@ -48,7 +54,7 @@ function leaves(before: string, line: string): boolean {
 
 /** What ends a paragraph for a code span or a comment in it: a blank line, or one that starts any other block. */
 const PARAGRAPH_END = new RegExp(
-  String.raw`\n(?:[ \t]*\r?\n|[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])\s|#{1,6}\s|[-=*_]+[ \t]*(?:\r?\n|$)|\`{3}|~{3}|<[!?]|</?(?:${TAGS}|pre|script|style|textarea)(?=[\s/>]|$)|</?[a-z][^>\n]*>[ \t]*(?:\r?\n|$)))`,
+  String.raw`\n(?:[ \t]*\r?\n|[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])\s|#{1,6}\s|[-=*_]+[ \t]*(?:\r?\n|$)|\`{3}|~{3}|<[!?]|</?(?:${TAGS}|pre|script|style|textarea)(?=[\s/>]|$)|</?[a-z][a-z0-9-]*(?=[\s/>])[^>\n]*>[ \t]*(?:\r?\n|$)))`,
   "i",
 );
 
@@ -119,6 +125,8 @@ function commentsIn(text: string, strict = false): Comment[] {
   /** Strict only: the fence whose end depends on the list or quote it may be in. Any comment in or after it is in doubt. */
   let unsure: { from: number; before: string; more?: boolean } | undefined;
   let listed = false;
+  /** Where the paragraph that the line before may be of starts, which a tag alone on its line does not end. */
+  let paragraph: number | undefined;
 
   const until = (end: RegExp) => {
     const found = text.slice(at).search(end);
@@ -182,12 +190,28 @@ function commentsIn(text: string, strict = false): Comment[] {
     tail = false;
     longEnded = false;
 
-    // A line in no list or quote is out of the fence that was in one.
-    // Unless another fence may have opened meanwhile.
+    if (!strict && html && html.before !== "" && leaves(html.before, line)) {
+      html = undefined;
+      long = undefined;
+    }
+
+    const above = html || fence || unsure ? undefined : paragraph;
+    const alone = above !== undefined && !HTML_BLOCK.test(line) && TAG_ALONE.test(line);
+
+    paragraph = blank || html || HEADING.test(line) ? undefined : (paragraph ?? at);
+
+    // In a paragraph it is text, and else a block that takes no fence: where that matters, all after it is in doubt.
+    if (alone && strict && /`|~~~|<!--|\\/.test(text.slice(at, until(/\n[ \t]*\r?\n/)))) unsure = { from: above, before: "", more: true };
+
+    // A line in no list or quote is out of the fence that was in one, unless another fence may have opened meanwhile.
     if (unsure && !unsure.more && LIST_OR_QUOTE.test(unsure.before) && /^[^\s>*+\d-]/.test(line)) {
       unsure = undefined;
       fence = undefined;
     }
+
+    // The block may have ended with its list or quote, and this line be a fence.
+    if (strict && html && !unsure && !(html.sure && html.before === "") && FENCE.test(line))
+      unsure = { from: html.from, before: "", more: true };
 
     if (!html && !unsure) {
       const step = fenceAfter(fence, line);
@@ -196,7 +220,12 @@ function commentsIn(text: string, strict = false): Comment[] {
       else {
         fence = step.fence;
 
-        if (step.fenced) return true;
+        if (step.fenced) {
+          listed ||= fence !== undefined && LIST_OR_QUOTE.test(fence.before);
+          paragraph = undefined;
+
+          return true;
+        }
       }
     }
 
@@ -217,7 +246,7 @@ function commentsIn(text: string, strict = false): Comment[] {
     } else {
       longUnsure = html !== undefined;
 
-      if (!html && startsHtml(line)) html = { from: at, before: /^[^<]*/.exec(line)![0], sure: HTML_BLOCK.test(line) };
+      if (!html && !alone && startsHtml(line)) html = { from: at, before: /^[^<]*/.exec(line)![0], sure: HTML_BLOCK.test(line) };
 
       long = longHtml(line);
     }
@@ -248,7 +277,9 @@ function commentsIn(text: string, strict = false): Comment[] {
       at += run.length + (close ? close.index + run.length : 0);
     } else if (text.startsWith("<!--", at)) {
       const before = text.slice(at === 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1, at);
-      const starts: boolean = raw || MARKS_ONLY.test(before);
+      // Indented as code it is text, unless a list may hold it.
+      const code: boolean = !raw && /^(?: {4}| {0,3}\t)\s*$/.test(before) && !(strict && listed);
+      const starts: boolean = raw || (!code && MARKS_ONLY.test(before));
       // `<!-->` is a whole comment.
       const close = text.indexOf("-->", at + 2);
       const closed = close >= 0 && close < (starts ? blockEnd(before) : paragraphEnd(text, at));
@@ -327,6 +358,16 @@ export function hiddenFrom(text: string): number | undefined {
   return cut;
 }
 
+/** Whether a text put before line `n` may be in a comment, however the rest is read: between a `<!--` and its `-->`. */
+export function maybeInComment(lines: string[], n: number): boolean {
+  const before = lines.slice(0, n).join("\n");
+  const after = lines.slice(n).join("\n");
+  const close = after.indexOf("-->");
+  const open = after.indexOf("<!--");
+
+  return before.lastIndexOf("<!--") > before.lastIndexOf("-->") && close >= 0 && (open < 0 || close < open);
+}
+
 /** Whether each line is outside any fenced code block, the fences themselves left out. */
 export function outsideFences(lines: string[]): boolean[] {
   let fence: Fence | undefined;
@@ -354,6 +395,9 @@ const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 /** A line that starts a list item or a quote, whose text no underline makes a heading. */
 const BLOCK = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)])(?:\s|$)|>)/;
 
+/** The line under a table's first one, which makes it a table: no underline makes its rows a heading. */
+const TABLE = /^ {0,3}(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
 /** The headings a reader sees, in both forms: `#` ones, and a paragraph underlined with `=` (level 1) or `-` (level 2). */
 export function headingsIn(text: string): Heading[] {
   const lines = visibleLines(text);
@@ -380,7 +424,11 @@ export function headingsIn(text: string): Heading[] {
       paragraph = undefined;
     } else if (RULE.test(line)) paragraph = undefined;
     else if (BLOCK.test(line) || startsHtml(line)) paragraph = { start: i, text: [], plain: false };
-    else if (paragraph) paragraph.text.push(line);
+    else if (paragraph) {
+      if (TABLE.test(line) && paragraph.text.at(-1)?.includes("|")) paragraph.plain = false;
+
+      paragraph.text.push(line);
+    }
     // Indented as code, it starts no paragraph.
     else if (!/^(?: {4}| {0,3}\t)/.test(line)) paragraph = { start: i, text: [line], plain: true };
   });

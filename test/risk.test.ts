@@ -256,3 +256,22 @@ test("a Risk section with an underlined heading is the author's, and an underlin
 
   assert.equal(withRisk("Risk\n----\nLow.\n\nNotes\n=====\nx\n", part), `Risk\n----\nLow.\n\n${part}\n\nNotes\n=====\nx\n`);
 });
+
+test("a link or a tag alone on its line, over a fenced block, does not hide a comment below it (#248)", () => {
+  const part = "**Tier 1**: code changes.";
+  const rest = "```\na\n\nb\n```\n\n<!--\n## Risk\n## Notes\n-->";
+
+  for (const line of ["<https://ci.example.com/run/1>", "<me@example.com>", 'It ran.\n<img src="x.png">']) {
+    const got = withRisk(`${line}\n${rest}`, part);
+
+    // Never between the comment's opening and its end.
+    assert.ok(!got.slice(got.indexOf("<!--"), got.indexOf("-->")).includes(part), got);
+    assert.equal(got.split(part).length, 2);
+  }
+
+  // A link is a paragraph for sure: the part goes at the end, as after any other.
+  assert.equal(
+    withRisk(`<https://ci.example.com/run/1>\n${rest}`, part),
+    `<https://ci.example.com/run/1>\n${rest}\n\n## Risk\n\n${part}\n`,
+  );
+});

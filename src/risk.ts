@@ -4,7 +4,7 @@ import { isDoc } from "./docs.ts";
 import { getValue, readRepoConfig } from "./config.ts";
 import { git, gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
-import { headingsIn, hiddenFrom, outsideFences, visibleLines } from "./markdown.ts";
+import { headingsIn, hiddenFrom, maybeInComment, outsideFences, visibleLines } from "./markdown.ts";
 import { LthError } from "./output.ts";
 
 /** A change's risk, from its files alone: the tier, why, and the files grouped by area. */
@@ -209,13 +209,14 @@ export function withRisk(body: string, text: string): string {
   const rest = cut === undefined ? "" : `\n${full.split("\n").slice(cut).join("\n")}\n`;
   // Only the headings a reader sees count: one in a comment or a fenced sample is not the author's section.
   const headings = headingsIn(lines.join("\n")).filter((h) => h.level <= 2);
-  const at = headings.findIndex((h) => h.level === 2 && h.words.toLowerCase() === "risk");
+  const endOf = (i: number) => headings[i + 1]?.start ?? lines.length;
+  const at = headings.findIndex((h, i) => h.level === 2 && h.words.toLowerCase() === "risk" && !maybeInComment(lines, endOf(i)));
 
   if (at < 0) return `${lines.join("\n").replace(/\s+$/, "")}\n\n## Risk\n\n${text}\n${rest}`.replace(/^\n+/, "");
 
   const start = headings[at]!.end;
   // The author's section runs to the next heading of the same level or above.
-  const end = headings[at + 1]?.start ?? lines.length;
+  const end = endOf(at);
   const mine = withoutRiskText(lines.slice(start, end), outsideFences(visibleLines(lines.join("\n"))).slice(start, end))
     .join("\n")
     .replace(/\s+$/, "");
