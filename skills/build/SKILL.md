@@ -54,11 +54,11 @@ command and records the run on HEAD, outside the repo), fix what it finds, then 
 ## 3. The review
 
 `lth review <id>` gives the change's risk tier, why, and its lenses: none for documentation only, code
-for tier 1, code and security for tier 2. `lth review <id> --all` runs them at once (one alone: `--lens <lens>`)
-until all pass on one commit; each blocker comes verified apart, and one older than the change is a note.
+for tier 1, code and security for tier 2; and `ui`, on any tier, when the change touches `ui.paths`. That one reads the flows' records: before it, on the commit it will read (so again after a fix), `lth env up <id>`, `lth check <id> --flow <file>` for each flow, `lth env down <id>`; with none walked it raises a decision for the user.
+`lth review <id> --all` runs them at once (one alone: `--lens <lens>`) until all pass on one commit; each blocker comes verified apart, and one older than the change is a note.
 
 - A blocker: fix it with a test that fails without the fix, commit, then review the tier's lenses again.
-  A task has three rounds in all, every lens's together, never reset; none on an unchanged commit.
+  A task has three rounds in all, every lens's together, never reset; none on an unchanged commit, but `ui` on new flows.
 - Any other finding is a note, a decision the user's: the preview shows both; never fix them unasked.
   One you are sure is wrong: review again with `--declined "<id>=<why>"`; the user sees every decline.
 - Parked (a blocker left at round three): show the user what is open and the ways on its hint names; stop.
