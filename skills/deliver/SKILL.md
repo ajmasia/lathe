@@ -95,7 +95,7 @@ the checkout is on the base, clean, at `origin/<base>`, and `git log --first-par
 `lth doctor` says the hook runs) holds only pull requests the user merged; anything else, and with `all`, ask first.
 When the close names a note (`note.note` is a path, new or not), ingest it, section 5, before `lth work done`.
 Then `lth work done <id>` closes the task's window and background session and removes its worktree,
-if it has one; one lth itself runs in is left, and the answer says so.
+if it has one; one lth itself runs in is left, and the answer says so. An `external` one stays: tell the user its `next`.
 
 ## 5. Ingest the note into the wiki
 

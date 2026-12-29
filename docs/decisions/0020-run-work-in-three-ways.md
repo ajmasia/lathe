@@ -1,6 +1,6 @@
 # 0020. Three ways to run work: one task, a split feature, tasks in parallel
 
-- Status: accepted · 2026-12-18 · supersedes ADR 0019's tasks in parallel
+- Status: accepted · 2026-12-18 · supersedes ADR 0019's tasks in parallel · its launchers amended by ADR 0036
 
 ## Context
 ADR 0019 made subagents of the orchestrating session build whole tasks in parallel. It worked for small

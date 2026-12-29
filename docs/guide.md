@@ -48,6 +48,11 @@ with `lth work send`, and delivers each task once it is built. `lth status` show
 state, worktree, pull request, CI and whether it waits for you. At most `tasks.max` tasks run at once, three by
 default; two open tasks that share an `area/*` label are flagged, so you can stack or keep them apart.
 
+A tool that makes the worktrees and runs the agents itself (Orca, T3 Code, Herdr) keeps doing so: inside its worktree,
+on a branch of its own, `lth work start <n> --here` takes both for the task, and `lth work open <n>` gives the text to
+start the session with in the tool. lathe opens nothing there, and `lth work done <n>` leaves the worktree for you to
+remove in the tool.
+
 ## Day to day
 
 - `lth resume [<n>]`: where a task stands and what comes next.
