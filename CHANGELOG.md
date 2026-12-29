@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+### Added
+
+- `lth pr create` tests a branch behind its base merged with it before the preview, in a throwaway checkout outside the
+  repo, prepared with `worktree.setup` and removed afterwards. The preview says how far behind the branch is and that it
+  passes; a conflict, a failed setup or a red suite is refused with the next step. A green run on the same two commits
+  is reused, and a base that moved before the user's OK is tested again.
+- A `ui` review lens for a change that touches `ui.paths`, on any risk tier. It reads the diff, the criteria and the
+  records of the flows `lth check` walked, screenshots included, and its findings are sealed and gated as the other
+  lenses' are. When no flow was walked, the review raises it as a decision for you.
+- A project page, `docs/index.html`, in English and Spanish: what lathe is, guides for a new or an existing project and
+  every other case, the skills and how to ask for them, the `lth` commands, a FAQ, and four animated flows. `npm run
+  site` serves it on this machine; it loads nothing from other sites (#286).
+- Talk to the agent as usual: in a repo set up for lathe, a session is told which skill each kind of work goes through and
+  names the one it uses before it starts, and a message that asks for work on an issue ("start 42", "empieza la 42") gets
+  a reminder of its skill. `/<skill>` still forces one, and a task's own session is not routed (#287).
+
+### Changed
+
+- lathe's CI no longer runs on a push to `main`: the suite runs on each pull request, once a day on `main`, and by hand
+  with `gh workflow run ci.yml`. `npm run test:ci` runs 8 test files at a time (#281).
+
 ## [0.1.5] - 2026-12-29
 
 ### Added
