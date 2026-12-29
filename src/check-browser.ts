@@ -129,7 +129,13 @@ async function walk(plan: Plan, save: (walk: Walk) => void): Promise<void> {
       case "click":
         return page.locator(step.selector).click(within(STEP_MS));
       case "fill":
-        return page.locator(step.selector).fill(step.text, within(STEP_MS));
+        // Playwright's log of a fill repeats what it types, which is never recorded.
+        return page
+          .locator(step.selector)
+          .fill(step.text, within(STEP_MS))
+          .catch((e: unknown) => {
+            throw new Error(said(e).split("Call log:")[0]);
+          });
       case "expect":
         // Any place that shows it: the first that holds it may be hidden.
         return page.getByText(step.text).locator("visible=true").first().waitFor(within(STEP_MS));

@@ -157,6 +157,10 @@ test("a step that fails stops the flow, and what came before and after it is sai
   assert.match(a.evidence(), /failed, 3 of 5 steps/);
   assert.equal(a.calls().at(-1).call, "close");
 
+  a.check(FLOW, { fail: { "fill #name": 'Timeout 10000ms exceeded.\nCall log:\n  - fill("Ada $(id)")' } });
+  assert.match(a.record().steps[2].why, /^Timeout 10000ms exceeded/);
+  assert.doesNotMatch(readFileSync(a.work, "utf8") + JSON.stringify(a.record()), /Ada/, "nor is it kept when the fill fails");
+
   const picture = a.check(FLOW, { picture: "not a picture" });
 
   assert.equal(picture.data.result, "failed");
