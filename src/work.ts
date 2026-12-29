@@ -43,6 +43,7 @@ import { testChangedOf } from "./testrun.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { publications } from "./publications.ts";
 import { sensitiveOf } from "./risk.ts";
+import { uiChange } from "./ui.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -586,6 +587,8 @@ export function resumeTask(issue: string | undefined, cwd: string, options: { ma
     // The command for the tests the change touches, for the build skill to run while working; or why there is none to run.
     ...(changed.command ? { testChanged: changed.command } : {}),
     ...(changed.problem ? { testChangedUnusable: changed.problem } : {}),
+    // Whether what is committed touches the interface (ADR 0034), or why that cannot be told; a task done has nothing left to show.
+    ...(state.state === "done" ? {} : uiChange(cwd, state)),
     // The project wiki's index, for the build and grill skills to read before working.
     ...(wiki ? { wiki } : {}),
     // A vault setting lathe cannot use, and why: without it the wiki would just be missing.

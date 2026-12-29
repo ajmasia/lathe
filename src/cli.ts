@@ -19,6 +19,7 @@ import { commentFrom, issueCreateFrom } from "./publications.ts";
 import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { setupLabels } from "./labels.ts";
 import { detect } from "./setup.ts";
+import { uiSetProblem } from "./ui.ts";
 import { envCommand } from "./env.ts";
 import { envSetProblem, shownValue } from "./env-local.ts";
 import { subagent } from "./subagent.ts";
@@ -144,7 +145,8 @@ const commands: Command[] = [
           compactSetProblem(user, key, value) ??
           prSetProblem(user, key, value) ??
           languageSetProblem(user, key, value) ??
-          envSetProblem(user, key, value);
+          envSetProblem(user, key, value) ??
+          uiSetProblem(user, key);
 
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 
@@ -668,7 +670,7 @@ const commands: Command[] = [
   {
     name: "resume",
     usage: "lth resume [<issue>]",
-    summary: "a task's state, criteria, evidence and next step; the task of the current branch when no issue is given",
+    summary: "a task's state, criteria, evidence and next step, and whether its change touches the interface (ui.paths); the task of the current branch when no issue is given",
     positional: 1,
     run: ([issue]) => resumeTask(issue, process.cwd()),
   },
