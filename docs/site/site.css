@@ -108,6 +108,8 @@ header.top {
 
 header.top .brand {
   display: flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: 0.5rem;
   font-weight: 700;
@@ -411,6 +413,22 @@ svg [data-i="7"] {
 svg .lit {
   animation: lit var(--cycle, 9s) infinite;
   animation-delay: calc(var(--i, 0) * var(--cycle, 9s) / var(--n));
+}
+
+/* A step that waits for the reader keeps its accent outline between its turns. */
+svg .lit.you {
+  animation-name: lit-you;
+}
+
+@keyframes lit-you {
+  0%,
+  12% {
+    fill: var(--box-on);
+  }
+  16%,
+  100% {
+    fill: var(--box);
+  }
 }
 
 @keyframes lit {
