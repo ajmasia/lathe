@@ -129,7 +129,8 @@ function commentsIn(text: string): Comment[] {
     else if (text[at] === "`" && !raw) {
       const run = /^`+/.exec(text.slice(at))![0];
       const rest = text.slice(at + run.length, paragraphEnd());
-      const close = rest.matchAll(/`+/g).find((m) => m[0].length === run.length);
+      // As many backticks as opened it, no more on either side.
+      const close = new RegExp(`(?<!\`)${run}(?!\`)`).exec(rest);
 
       at += run.length + (close ? close.index + run.length : 0);
     } else if (text.startsWith("<!--", at)) {
