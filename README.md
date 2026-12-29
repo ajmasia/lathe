@@ -28,7 +28,7 @@ Claude Code first; built to be portable to other agents.
 Requires git, Node 24 or later and Claude Code.
 
 ```sh
-git clone --branch v0.1.4 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
+git clone --branch v0.1.5 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 ```
 

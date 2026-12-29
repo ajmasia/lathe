@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-29
+
+### Added
+
+- A prompt in a task's session, whoever opened it, tells the session when messages wait unread for its task. Run
+  `lth install` after updating.
+- `lth status --wait` reports the messages a session started from a printed command or by another tool leaves unread, and
+  the worktree it works in.
+- The text `lth work open` gives for another tool's session names the task's port, and `lth work done` says when an
+  environment is still recorded as up for an external worktree that is gone.
+- An opening with `print` or `external` takes the place of a session lathe opened only once that one is gone, and then
+  `lth work send` opens no background session beside it.
+- `lth check <issue> --flow <file>` walks a flow in the task's running app: a YAML list of `goto`, `click`, `fill`,
+  `expect` and `screenshot` steps, never a script, in a headless Chromium that reaches this machine only. It records the
+  steps, screenshots, console errors and failed requests in the task's folder and evidence. A task in a worktree needs
+  `{port}` in `env.url`; without an app of its own, `env.url` or Playwright, the check is `not run` with the reason.
+
+### Fixed
+
+- `lth pr create` and `lth pr edit` render the description with the forge's own Markdown before the preview, once the
+  scanner passed it, and the preview says when the Risk section or a heading of the repo's template does not show. A
+  template heading that lathe misread as missing no longer refuses the pull request when the forge shows it. Without a
+  rendering (an external adapter, a failed request or a failed scanner), lathe's own reading holds and the preview says so (#264).
+
 ## [0.1.4] - 2026-12-29
 
 ### Added
