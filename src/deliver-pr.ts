@@ -23,7 +23,8 @@ import {
   reviewerFlags,
   reviewersLeft,
 } from "./deliver-reviewers.ts";
-import { templateAt, templateProblems, withoutComments } from "./deliver-template.ts";
+import { templateAt, templateProblems } from "./deliver-template.ts";
+import { withoutComments } from "./markdown.ts";
 
 /** lathe's pull request shape: a Conventional Commits title and these sections, in its description. */
 const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([a-z0-9][a-z0-9/._-]*\))?!?: \S.*$/;

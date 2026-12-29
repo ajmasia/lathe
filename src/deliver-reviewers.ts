@@ -234,7 +234,10 @@ export const ownersAsked = (forge: Forge) =>
 /** The `--reviewer` flags as typed again in a command. */
 export const reviewerFlags = (reviewers: string[]) => reviewers.map((r) => ` --reviewer ${quoted(r)}`).join("");
 
-/** Asks the approved reviewers; one the forge refuses is a warning with the way to ask again, as the pull request stands already. */
+/**
+ * Asks the approved reviewers one by one, so one the forge refuses stops no other (#248). Those refused are a warning
+ * with each one's reason and the way to ask again, never tried again here, as the pull request stands already.
+ */
 export function requestApproved(
   forge: Forge,
   number: string,
@@ -243,24 +246,25 @@ export function requestApproved(
 ): { reviewers?: string[]; warning?: string } {
   if (reviewers.length === 0) return {};
 
-  let got: string[] = [];
-  let why = "";
+  const refused: { who: string; why: string }[] = [];
 
-  try {
-    got = forge.requestReviewers(number, reviewers);
-  } catch (e) {
-    if (!(e instanceof LthError)) throw e;
+  for (const who of reviewers) {
+    try {
+      if (!forge.requestReviewers(number, [who]).some((g) => same(g, who))) refused.push({ who, why: `${forge.name} gave no reason` });
+    } catch (e) {
+      if (!(e instanceof LthError)) throw e;
 
-    why = ` (${e.message})`;
+      refused.push({ who, why: e.message });
+    }
   }
 
-  const missing = reviewers.filter((r) => !got.some((g) => same(g, r)));
+  if (refused.length === 0) return { reviewers };
 
-  if (missing.length === 0) return { reviewers };
+  const names = refused.map((r) => r.who);
 
   return {
-    reviewers: reviewers.filter((r) => !missing.includes(r)),
-    warning: `${missing.join(", ")} could not be asked to review it${why}; to ask again: lth pr ready ${quoted(issue)}${reviewerFlags(missing)}`,
+    reviewers: reviewers.filter((r) => !names.includes(r)),
+    warning: `could not be asked to review it: ${refused.map((r) => `${r.who} (${r.why})`).join(", ")}; once the reason is fixed, to ask again: lth pr ready ${quoted(issue)}${reviewerFlags(names)}`,
   };
 }
 

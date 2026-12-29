@@ -1,8 +1,8 @@
 /** The repo's own pull request template: found on the base, and its headings held in lathe's pull requests (#226). */
 import type { Forge } from "./contract.ts";
 import { git, gitRaw } from "./git.ts";
+import { headingsIn } from "./markdown.ts";
 import { LthError } from "./output.ts";
-import { outsideFences } from "./risk.ts";
 
 /** Where a template lives, in the order a forge looks: a file here, or a folder of them. */
 const PLACES = [".github/", "", "docs/"];
@@ -80,80 +80,12 @@ export function templateAt(cwd: string, commit: string): RepoTemplate {
   return inFolders[0] ? read(inFolders[0]) : {};
 }
 
-/**
- * Text without its HTML comments, which a forge never shows. One opened in a code span or a fenced block, or escaped,
- * is text the reader sees, so it stays. An unclosed one that starts a line runs to the end, as a forge reads it.
- */
-export function withoutComments(text: string): string {
-  let out = "";
-  let at = 0;
-  let fence: string | undefined;
-
-  /** Where the paragraph `at` is in ends: neither a code span nor a comment inside a line goes past it. */
-  const paragraphEnd = () => {
-    const blank = text.slice(at).search(/\n[ \t]*\r?\n/);
-
-    return blank < 0 ? text.length : at + blank;
-  };
-
-  const keep = (to: number) => {
-    out += text.slice(at, to);
-    at = to;
-  };
-
-  while (at < text.length) {
-    if (at === 0 || text[at - 1] === "\n") {
-      const next = text.indexOf("\n", at);
-      const line = text.slice(at, next < 0 ? text.length : next + 1);
-      const mark = /^\s*(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1];
-
-      if (fence !== undefined || mark !== undefined) {
-        if (fence === undefined) fence = mark;
-        else if (mark?.startsWith(fence)) fence = undefined;
-
-        keep(at + line.length);
-        continue;
-      }
-    }
-
-    if (text[at] === "\\") keep(Math.min(at + 2, text.length));
-    else if (text[at] === "`") {
-      const run = /^`+/.exec(text.slice(at))![0];
-      const rest = text.slice(at + run.length, paragraphEnd());
-      const close = [...rest.matchAll(/`+/g)].find((m) => m[0].length === run.length);
-
-      keep(at + run.length + (close ? close.index + run.length : 0));
-    } else if (text.startsWith("<!--", at)) {
-      const startsLine = /(?:^|\n) {0,3}$/.test(text.slice(Math.max(0, at - 4), at));
-      const close = text.indexOf("-->", at + 4);
-
-      if (close >= 0 && (startsLine || close < paragraphEnd())) at = close + 3;
-      else if (close < 0 && startsLine) at = text.length;
-      else keep(at + 4);
-    } else keep(at + 1);
-  }
-
-  return out;
-}
-
 /** The headings a reader sees, each as written and as compared: its level and its words, whatever their case and spacing. */
 function headingsOf(text: string): { shown: string; same: string }[] {
-  const lines = withoutComments(text).split(/\r?\n/);
-  const outside = outsideFences(lines);
+  return headingsIn(text).flatMap(({ level, words }) => {
+    const shown = `${"#".repeat(level)} ${words}`;
 
-  return lines.flatMap((line, i) => {
-    const [, level, words] = /^ {0,3}(#{1,6})\s+(\S.*)$/.exec(outside[i] ? line.trimEnd() : "") ?? [];
-
-    if (!level || !words) return [];
-
-    // A closing run of # is no part of the heading.
-    const parts = words.split(/\s+/);
-
-    if (parts.length > 1 && /^#+$/.test(parts.at(-1)!)) parts.pop();
-
-    const shown = `${level} ${parts.join(" ")}`;
-
-    return [{ shown, same: shown.toLowerCase() }];
+    return words === "" ? [] : [{ shown, same: shown.toLowerCase() }];
   });
 }
 

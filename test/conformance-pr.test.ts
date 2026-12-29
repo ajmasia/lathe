@@ -59,7 +59,7 @@ test("github: a draft reads as one and turns ready; each reviewer is asked apart
   assert.deepEqual(forge.requestReviewers("100", ["no-access", "someone-else", "owner/web"]), ["someone-else", "owner/web"]);
   assert.deepEqual(pull().reviewers, ["someone-else", "team:web"]);
   // An enterprise's managed users have an underscore in theirs.
-  assert.deepEqual(forge.requestReviewers("100", ["ana_acme"]), [], "asked, and refused by GitHub");
+  assert.throws(() => forge.requestReviewers("100", ["ana_acme"]), /only be requested from collaborators/, "asked, and refused by GitHub");
   // A name that is no login or team of the owner is refused before anyone is asked.
   assert.throws(() => forge.requestReviewers("100", ["someone-else", "other/web"]), LthError);
   assert.throws(() => forge.requestReviewers("100", ["../x"]), LthError);

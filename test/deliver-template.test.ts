@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { cycle, prBody } from "./harness.ts";
 import { RISK, onBase } from "./harness-deliver.ts";
 import { bodyProblems } from "../src/deliver-pr.ts";
-import { templateProblems, withoutComments } from "../src/deliver-template.ts";
+import { templateProblems } from "../src/deliver-template.ts";
+import { withoutComments } from "../src/markdown.ts";
 
 const TEMPLATE = "## What <!-- one line -->\n\n<!--\n## Not a heading\n-->\n\n### Checklist\n- [ ] Tests\n\n```\n## A sample\n```\n";
 
@@ -85,6 +86,7 @@ test("a comment's opening shown as code hides nothing after it, and a real comme
     "```html\n<!-- open\n```",
     "~~~\n<!--\n~~~",
     "An escaped \\<!-- one.",
+    "Such as:\n\n    <!-- open",
   ])
     assert.deepEqual(bodyProblems(`## Problem\n${shown}${rest}`, "Closes #6"), [], shown);
 
@@ -92,4 +94,26 @@ test("a comment's opening shown as code hides nothing after it, and a real comme
   assert.equal(withoutComments("a\n<!--\n```\n\n## No\n--> b"), "a\n b");
   assert.equal(withoutComments("a\n<!-- never closed\n\nCloses #6"), "a\n", "one that starts a line runs to the end");
   assert.equal(withoutComments("one ` alone <!-- c -->\n"), "one ` alone \n");
+});
+
+test("a template's headings underlined with = or - are checked as # and ## ones, in either form (#248)", () => {
+  const template = "What <!-- one line -->\n===\n\nHow it\nwas tested\n---\n";
+
+  assert.deepEqual(templateProblems("x\n", template), ["no `# What` section", "no `## How it was tested` section"]);
+  assert.deepEqual(templateProblems("# What\nx\n\n## how it was tested\ny\n", template), []);
+  assert.deepEqual(templateProblems("What\n=\nx\n\nHow it was tested\n------\ny\n", "# What\n## How it was tested\n"), []);
+
+  // A line under anything but a paragraph is a rule, or text: no heading to ask for.
+  for (const rule of [
+    "text\n\n---\n",
+    "- item\n---\n",
+    "> quote\nmore\n---\n",
+    "```\ncode\n---\n```\n",
+    "<!--\nx\n---\n-->\n",
+    "  <!-- x -->\n---\n",
+    "# A\n---\n",
+    "***\n---\n",
+    "| Q | A |\n|---|---|\n| Bug fix? | |\n---\n",
+  ])
+    assert.deepEqual(templateProblems("# A\n", rule), [], rule);
 });

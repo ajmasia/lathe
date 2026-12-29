@@ -62,6 +62,13 @@ export function readyPr(
       `finish its build, then lth pr create ${quoted(task.issue)} takes it back to review`,
     );
 
+  // Another base makes it another change, which nobody approved (#248). Said, never moved back from here.
+  if (pr.base !== task.base)
+    return act(
+      `the pull request #${pr.number} goes into ${pr.base}, and its task into ${task.base}`,
+      `tell the user: they set its base back to ${task.base} on the forge; or, when ${task.base} is another task's branch, merged already, closing that task (lth work close) moves this one's base`,
+    );
+
   if (!/^[0-9a-f]{40,64}$/.test(pr.headSha))
     throw new LthError(`${forge.name} did not say which commit the pull request carries`, "this is a problem of the adapter");
 
