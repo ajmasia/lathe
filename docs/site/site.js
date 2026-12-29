@@ -31,6 +31,16 @@
       buttons[i].setAttribute("aria-pressed", String(buttons[i].getAttribute("data-lang") === lang));
 
     document.title = lang === "es" ? "lathe: un arnés para agentes de código" : "lathe: a harness for coding agents";
+
+    // Text that CSS cannot switch (a diagram's title, an aria-label) keeps both languages in data attributes.
+    var named = document.querySelectorAll("[data-en]");
+
+    for (var j = 0; j < named.length; j++) {
+      var text = named[j].getAttribute("data-" + lang);
+
+      if (named[j].hasAttribute("aria-label")) named[j].setAttribute("aria-label", text);
+      else named[j].textContent = text;
+    }
   }
 
   var first = saved() || ((navigator.language || "en").toLowerCase().indexOf("es") === 0 ? "es" : "en");

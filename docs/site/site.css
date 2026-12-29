@@ -63,7 +63,15 @@ a {
 code,
 pre {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 0.9em;
+}
+
+/* Code reads at 16 px at least, inline or in a block, never shrunk twice. */
+code {
+  font-size: max(16px, 0.9em);
+}
+
+pre {
+  font-size: max(16px, 0.9rem);
 }
 
 code {
@@ -83,6 +91,7 @@ pre {
 pre code {
   background: none;
   padding: 0;
+  font-size: inherit;
 }
 
 header.top {
@@ -140,6 +149,11 @@ header.top nav a:hover {
   font-size: 0.85rem;
   padding: 0.2rem 0.55rem;
   cursor: pointer;
+}
+
+.lang button:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: -3px;
 }
 
 .lang button[aria-pressed="true"] {
@@ -218,6 +232,7 @@ table {
 
 th,
 td {
+  overflow-wrap: normal;
   text-align: left;
   vertical-align: top;
   padding: 0.5rem 0.6rem;
@@ -290,6 +305,7 @@ details summary {
 
 /* The diagrams: a step lights up in turn, then the next; still with reduced motion. */
 figure.flow {
+  overflow-x: auto;
   margin: 1.5rem 0;
   background: var(--bg-soft);
   border: 1px solid var(--line);
@@ -324,7 +340,7 @@ svg .lbl {
 
 svg .sub {
   fill: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 svg .arrow {
@@ -444,19 +460,34 @@ footer {
     font-size: 16px;
   }
 
+  /* The sections stay reachable: a second row that scrolls sideways inside the header. */
+  header.top {
+    flex-wrap: wrap;
+  }
+
   header.top nav {
-    display: none;
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+    padding-bottom: 0.2rem;
   }
 
   .lang {
     margin-left: auto;
   }
 
+  /* A diagram keeps a readable size and scrolls inside its frame, never the page. */
+  figure.flow svg {
+    min-width: 760px;
+  }
+
+  /* A table keeps its words whole and scrolls inside its frame. */
+  .table table {
+    min-width: 640px;
+  }
+
   .hero h1 {
     font-size: 2rem;
   }
 
-  td:first-child {
-    white-space: normal;
-  }
 }
