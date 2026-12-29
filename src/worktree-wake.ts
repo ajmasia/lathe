@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { adapterFor } from "./agent/index.ts";
 import { repoIdentity } from "./identity.ts";
 import { unread } from "./orchestrate-send.ts";
+import { routeNote } from "./route.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { taskDir } from "./task.ts";
 import { alive, procStat } from "./worktree-proc.ts";
@@ -101,17 +102,17 @@ export function unreadNote(cwd: string): string | undefined {
 
 /**
  * `lth hook prompt-submit`: a turn of the session starts, so its last end no longer counts, and it is told of the
- * messages that wait for it; never stops the turn.
+ * messages that wait for it, or of the skill its message asks for (ADR 0041); never stops the turn.
  */
 export function runPromptSubmit(agent?: string): never {
   try {
     const adapter = adapterFor(agent);
-    const { cwd } = adapter.stopEvent(JSON.parse(readFileSync(0, "utf8")));
+    const { cwd, prompt } = adapter.promptEvent(JSON.parse(readFileSync(0, "utf8")));
     const pid = Number(adapter.agentSession());
 
     if (cwd && pid > 0) recordTurn(cwd, pid, false);
 
-    const note = cwd ? unreadNote(cwd) : undefined;
+    const note = cwd ? (unreadNote(cwd) ?? routeNote(cwd, prompt)) : undefined;
 
     if (note) process.stdout.write(adapter.promptAnswer(note));
   } catch {

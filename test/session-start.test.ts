@@ -134,20 +134,20 @@ test("the hook answers in the agent's format in a task, and with nothing, exit 0
   assert.equal(inTask.status, 0);
   assert.match(JSON.parse(inTask.stdout).hookSpecificOutput.additionalContext, /task #6/);
 
-  for (const input of [JSON.stringify({ cwd: o.repo }), JSON.stringify({ cwd: tempDir(t) }), "not json", "", JSON.stringify({})]) {
+  for (const input of [JSON.stringify({ cwd: tempDir(t) }), "not json", "", JSON.stringify({})]) {
     const r = hook(env, input);
 
     assert.equal(r.status, 0, input);
     assert.equal(r.stdout, "", input);
   }
 
-  // A task whose state cannot be read is a failing resume: nothing, exit 0.
+  // A task whose state cannot be read is a failing resume: nothing of it, exit 0.
   writeFileSync(join(o.home, "garbage"), "");
 
   const broken = hook({ ...env, XDG_STATE_HOME: join(o.home, "garbage") }, JSON.stringify({ cwd: o.wt("6") }));
 
   assert.equal(broken.status, 0);
-  assert.equal(broken.stdout, "");
+  assert.doesNotMatch(broken.stdout, /task #6/);
 });
 
 test("install adds the session-start hook, uninstall removes it, and doctor asks the installed hook", (t) => {

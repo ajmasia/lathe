@@ -2,13 +2,15 @@
  * The session-start hook (#221): when an agent session starts, resumes, is cleared or compacted in an open task's
  * checkout, the task's state, next step, inbox, open decisions and criteria go into its context, as `lth resume`
  * gives them. It fails open: it protects nothing, so on any error the session starts as before (unlike the read
- * hook, ADR 0003). It reads only lathe's local state and git, never the tracker.
+ * hook, ADR 0003). It reads only lathe's local state and git, never the tracker. Outside a task's own session it also
+ * says which skill each kind of work goes through (ADR 0041).
  */
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { adapterFor } from "./agent/index.ts";
 import { decisionsOf } from "./decisions.ts";
 import { markRead, type Message } from "./orchestrate-send.ts";
+import { routingFor } from "./route.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { resumeTask } from "./work.ts";
 import { clearHold } from "./compact-hold.ts";
@@ -46,13 +48,13 @@ function messageLine(m: Message): string {
   return `- ${m.kind}: ${[m.text.trim(), ...ci].filter(Boolean).join("; ")}`;
 }
 
-/** Cuts `text` to `CAP` bytes on a line, keeping the closing pointer to `lth resume`. */
-function capped(text: string, tail: string): string {
+/** Cuts `text` to `cap` bytes on a line, keeping the closing pointer to `lth resume`. */
+function capped(text: string, tail: string, cap: number): string {
   const whole = `${text}\n\n${tail}`;
 
-  if (bytes(whole) <= CAP) return whole;
+  if (bytes(whole) <= cap) return whole;
 
-  const room = CAP - bytes(`\n...(cut)\n\n${tail}`);
+  const room = cap - bytes(`\n...(cut)\n\n${tail}`);
   const cut = Buffer.from(text)
     .subarray(0, room)
     .toString("utf8")
@@ -63,9 +65,10 @@ function capped(text: string, tail: string): string {
 
 /**
  * What a session starting in `cwd` is told about its task, or undefined outside an open task. The inbox comes right
- * after the state, whole messages only; in the task's own session those are marked read, and only those.
+ * after the state, whole messages only; in the task's own session those are marked read, and only those. At most
+ * `cap` bytes.
  */
-export function sessionContext(cwd: string): string | undefined {
+export function sessionContext(cwd: string, cap = CAP): string | undefined {
   let result;
 
   try {
@@ -96,7 +99,7 @@ export function sessionContext(cwd: string): string | undefined {
   // Whole messages while they fit; the rest stay unread for lth resume.
   const own = taskSessionOf(cwd) === id;
   const inbox = r.inbox ?? [];
-  let room = CAP - bytes(`${head.join("\n")}\n\n\n${tail}`) - 200;
+  let room = cap - bytes(`${head.join("\n")}\n\n\n${tail}`) - 200;
   const shown: Message[] = [];
 
   for (const m of inbox) {
@@ -140,11 +143,19 @@ export function sessionContext(cwd: string): string | undefined {
     ...(r.criteria.length > 0 ? ["", "Criteria:", ...r.criteria.map((c) => `- [${c.met ? "x" : " "}] ${flat(c.text, 300)}`)] : []),
   ];
 
-  const context = capped(lines.join("\n"), tail);
+  const context = capped(lines.join("\n"), tail, cap);
 
   if (own && shown.length > 0) markRead(dirname(r.files.work), shown.at(-1)!.n);
 
   return context;
+}
+
+/** What a session starting in `cwd` is told: its task's context and, where it is routed, lathe's skills; undefined for neither. */
+export function startContext(cwd: string): string | undefined {
+  const routing = routingFor(cwd);
+  const task = sessionContext(cwd, routing ? CAP - bytes(`\n\n${routing}`) : CAP);
+
+  return [task, routing].filter(Boolean).join("\n\n") || undefined;
 }
 
 /** `lth hook session-start`: the agent's session-start event in, the task's context out; never fails the session. */
@@ -162,7 +173,7 @@ export function runSessionStart(agent?: string): never {
       }
     }
 
-    const context = cwd ? sessionContext(cwd) : undefined;
+    const context = cwd ? startContext(cwd) : undefined;
 
     if (context) process.stdout.write(adapter.sessionStartAnswer(context));
   } catch {
