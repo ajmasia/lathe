@@ -28,6 +28,7 @@ function uiTask(t: T) {
 
   c.config("ui.paths", "*.txt");
   c.ready();
+  c.review("ui");
 
   return { ...c, shoot: (name: string, picture?: string) => shoot(c.dir(), name, picture) };
 }
@@ -166,6 +167,7 @@ test("a later push that touches the interface needs its screenshots before the o
   const c = cycle(t);
 
   c.ready();
+  c.review("ui");
   assert.equal(c.pr({ approve: c.pr().data.hash }).code, 0);
   c.config("ui.paths", "*.txt");
   assert.deepEqual(c.pr().data.files, ["a.txt"]);

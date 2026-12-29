@@ -11,7 +11,6 @@ import { specHash, verdictGate } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { hashOf, quoted } from "./publish.ts";
 import { reviewGate } from "./review-gate.ts";
-import { LENSES } from "./review.ts";
 import { appendEvent, type TaskState } from "./task.ts";
 
 /**
@@ -24,10 +23,10 @@ function headProblem(
   dir: string,
   task: TaskState,
   head: string,
-  { files, lenses }: Pick<ReturnType<typeof prRisk>, "files" | "lenses">,
+  { lenses }: Pick<ReturnType<typeof prRisk>, "lenses">,
 ): string | undefined {
   const spec = specHash(tracker, task.issue);
-  const reviewed = reviewGate(dir, task.issue, head, spec, files ? lenses : LENSES);
+  const reviewed = reviewGate(dir, task.issue, head, spec, lenses);
 
   if (reviewed.problem) return reviewed.problem;
 

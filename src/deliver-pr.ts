@@ -1,5 +1,5 @@
 import { specHash, verdictGate } from "./judge.ts";
-import { type Lens, LENSES, TIER_LENSES } from "./review.ts";
+import { type Lens, lensesFor } from "./review-lenses.ts";
 import { reviewGate } from "./review-gate.ts";
 import { checkoutFor } from "./sessions.ts";
 import { changedFilesAt, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
@@ -174,7 +174,7 @@ function stackedOn(forge: Forge, cwd: string, base: string): { line?: string; ba
  * The change's risk for the pull request's gate and its Risk section (#137): from the files the forge says the
  * pull request changes, between its base and the pushed head, never from local history, which refs, replaces
  * and grafts can move; under the sensitive paths the task is held to. When the forge cannot say, the Risk
- * section estimates from this checkout, and the gate lowers no lens on it.
+ * section estimates from this checkout, and the gate lowers no lens on it: `lenses` are then every tier's.
  */
 export function prRisk(
   forge: Forge,
@@ -195,11 +195,12 @@ export function prRisk(
   if (files?.length === 0) files = undefined;
 
   const held = heldTier2(task, cwd);
-  const risk = riskOf(files ?? changedFilesAt(cwd, head, base, task.base), held.globs);
+  const known = files ?? changedFilesAt(cwd, head, base, task.base);
+  const risk = riskOf(known, held.globs);
 
   return {
     risk,
-    lenses: TIER_LENSES[risk.tier],
+    lenses: lensesFor(files ? risk.tier : undefined, known, cwd),
     ...(files ? { files } : {}),
     ...(held.changed ? { tier2Changed: held.changed } : {}),
   };
@@ -489,18 +490,16 @@ export function createPr(
     );
   }
 
-  // The tier lowers the lenses only when the forge also gave the files (#137): without them, both are required.
-  const required = files ? lenses : LENSES;
   // Said plainly in any preview: a risk.tier2 changed during the task, and files the forge did not give.
   const riskWarnings = [
     ...(tier2Changed ? [tier2Warning(tier2Changed)] : []),
     ...(files
       ? []
       : [
-          "WARNING: the forge did not give the files this pull request changes; every lens was needed, and the Risk section is this checkout's estimate.",
+          "WARNING: the forge did not give the files this pull request changes; the lenses of every tier were needed, and the Risk section is this checkout's estimate.",
         ]),
   ];
-  const reviewed = reviewGate(dir, task.issue, head, spec, required, point.commit);
+  const reviewed = reviewGate(dir, task.issue, head, spec, lenses, point.commit);
 
   if (reviewed.problem) return act(`the review does not allow it yet: ${reviewed.problem}`, back(reviewed.hint!));
 

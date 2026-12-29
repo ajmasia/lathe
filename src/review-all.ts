@@ -46,35 +46,34 @@ process.stdout.write(JSON.stringify(await Promise.all(runs.map(one))));
   return JSON.parse(child.stdout) as LensRun[];
 }
 
+/** The lenses' reviews sealed on the commit, in the lenses' order. */
+const sealedOn = (dir: string, head: string): SealedReview[] =>
+  LENSES.flatMap((l) => readReview(dir, l) ?? []).filter((r) => r.head === head);
+
+/** Each two of the lenses' reviews, the earlier lens's first. */
+const pairsOf = (reviews: SealedReview[]) => reviews.flatMap((a, i) => reviews.slice(i + 1).map((b) => [a, b] as const));
+
 /**
- * Lenses run at once never see each other's findings: once both are sealed on the commit, two blockers of one defect
- * are linked, each naming the other, and both stay open (ADR 0027); of a note or a decision and the other lens's
- * finding of the same defect, the less severe goes, naming the one kept; a tie keeps the carried one, then the code
- * lens's (C1-1, C2-2). The ids that went.
+ * Lenses run at once never see each other's findings: once they are sealed on the commit, two blockers of one defect
+ * are linked, each naming the other, and both stay open (ADR 0027); of a note or a decision and another lens's
+ * finding of the same defect, the less severe goes, naming the one kept; a tie keeps the carried one, then the
+ * earlier lens's (C1-1, C2-2). The ids that went.
  */
 export function mergeLenses(dir: string, head: string): string[] {
-  const code = readReview(dir, "code");
-  const security = readReview(dir, "security");
-
-  if (!code || !security || code.head !== head || security.head !== head) return [];
-
-  const carried = (r: SealedReview) => new Set(r.earlier.map((e) => e.id));
-  const old = { code: carried(code), security: carried(security) };
+  const reviews = sealedOn(dir, head);
+  const carried = new Set(reviews.flatMap((r) => r.earlier.map((e) => e.id)));
   const gone = new Set<string>();
-
-  const drop = (r: SealedReview, f: Finding, kept: Finding) => {
-    r.dropped.push({ title: f.title, why: `the same defect as ${kept.id}, which the other lens raised`, quote: f.quote });
-    gone.add(f.id);
-  };
 
   // One that goes: dropped when raised this round; settled as merged in its history when carried, so it is not
   // carried again (#190).
   const goes = (r: SealedReview, f: Finding, kept: Finding) => {
     const was = r.earlier.find((e) => e.id === f.id);
+    const why = `the same defect as ${kept.id}, which the other lens raised`;
 
-    if (was) was.status = `${MERGED}: the same defect as ${kept.id}, which the other lens raised`;
+    if (was) was.status = `${MERGED}: ${why}`;
 
-    drop(r, f, kept);
+    r.dropped.push({ title: f.title, why, quote: f.quote });
+    gone.add(f.id);
   };
 
   let linked = false;
@@ -87,61 +86,55 @@ export function mergeLenses(dir: string, head: string): string[] {
   };
 
   // Two blockers are linked, never merged (ADR 0027). Otherwise the less severe goes, whether raised this round or
-  // carried; a tie keeps the carried one, then the code lens's (C3-3, #190): a blocker always outranks a note.
-  const merge = (c: Finding, s: Finding) => {
-    if (blocks(c) && blocks(s)) {
-      link(c, s);
-      link(s, c);
+  // carried; a tie keeps the carried one, then the first lens's (C3-3, #190): a blocker always outranks a note.
+  const merge = ([first, a]: [SealedReview, Finding], [second, b]: [SealedReview, Finding]) => {
+    if (blocks(a) && blocks(b)) {
+      link(a, b);
+      link(b, a);
 
       return;
     }
 
-    const cOld = old.code.has(c.id);
-    const sOld = old.security.has(s.id);
-    const keepCode = rank(c) < rank(s) || (rank(c) === rank(s) && !(sOld && !cOld));
+    const keepFirst = rank(a) < rank(b) || (rank(a) === rank(b) && !(carried.has(b.id) && !carried.has(a.id)));
 
-    if (keepCode) goes(security, s, c);
-    else goes(code, c, s);
+    if (keepFirst) goes(second, b, a);
+    else goes(first, a, b);
   };
 
-  for (const s of security.findings) {
-    // Every code finding of the same defect, the most severe first, so a note listed first never hides the
-    // blocker after it (C4-1, #190).
-    const matches = code.findings
-      .filter((o) => !gone.has(o.id) && (sameDefect(o, s, blocks, rank) || sameDefect(s, o, blocks, rank)))
-      .sort((a, b) => rank(a) - rank(b));
+  for (const [first, second] of pairsOf(reviews)) {
+    for (const b of second.findings) {
+      // Every finding of the first lens of the same defect, the most severe first, so a note listed first never
+      // hides the blocker after it (C4-1, #190).
+      const matches = first.findings
+        .filter((o) => !gone.has(o.id) && (sameDefect(o, b, blocks, rank) || sameDefect(b, o, blocks, rank)))
+        .sort((x, y) => rank(x) - rank(y));
 
-    for (const c of matches) {
-      if (gone.has(s.id)) break;
+      for (const a of matches) {
+        if (gone.has(b.id)) break;
 
-      merge(c, s);
+        merge([first, a], [second, b]);
+      }
     }
   }
 
-  for (const [lens, r] of [
-    ["code", code],
-    ["security", security],
-  ] as const) {
+  for (const r of reviews) {
     const before = r.findings.length;
 
     r.findings = r.findings.filter((f) => !gone.has(f.id));
 
-    if (r.findings.length !== before || linked) writeFileSync(reviewFile(dir, lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
+    if (r.findings.length !== before || linked) writeFileSync(reviewFile(dir, r.lens), JSON.stringify(r, null, 2) + "\n", { mode: 0o600 });
   }
 
   return [...gone];
 }
 
-/** Each pair of linked blockers the two lenses hold on the commit, code first: "C1-1 with S1-1" (ADR 0027). */
+/** Each pair of linked blockers two lenses hold on the commit, the earlier lens's first: "C1-1 with S1-1" (ADR 0027). */
 export function linkedPairs(dir: string, head: string): string[] {
-  const [code, security] = LENSES.map((l) => readReview(dir, l));
-
-  if (!code || !security || code.head !== head || security.head !== head) return [];
-
   const pairs = new Set<string>();
 
-  for (const c of code.findings)
-    for (const s of security.findings) if (c.linked?.includes(s.id) || s.linked?.includes(c.id)) pairs.add(`${c.id} with ${s.id}`);
+  for (const [first, second] of pairsOf(sealedOn(dir, head)))
+    for (const a of first.findings)
+      for (const b of second.findings) if (a.linked?.includes(b.id) || b.linked?.includes(a.id)) pairs.add(`${a.id} with ${b.id}`);
 
   return [...pairs];
 }
@@ -157,7 +150,7 @@ function withoutMerged(waiting: string, merged: string[]): string {
   return left.length > 0 ? `; ${left.join(", ")} wait for the user's decision` : "";
 }
 
-/** The author's declines, each to the lens whose finding it is: C to code, S to security. */
+/** The author's declines, each to the lens whose finding it is: C to code, S to security, U to ui. */
 function declinedFor(lens: Lens, declined: string | undefined): string | undefined {
   const mine = (declined ?? "")
     .split(/;\s*(?=[A-Za-z]\d+-\d+\s*=)/)

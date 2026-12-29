@@ -43,11 +43,12 @@ import {
   sameCode,
   settled,
 } from "./review-filter.ts";
+import { flowsHash, flowsOf, noFlow } from "./review-ui.ts";
 import { addedLines, deletedLines, introduced, verify } from "./review-verify.ts";
 
 export { MAX_ROUNDS } from "./review-rounds.ts";
 export { reviewPrompt } from "./review-brief.ts";
-export { ESTIMATE, isLens, type Lens, lensPlan, LENSES, TIER_LENSES } from "./review-lenses.ts";
+export { ESTIMATE, isLens, type Lens, lensPlan, LENSES } from "./review-lenses.ts";
 
 /** How a review says its diff came from this checkout's base, not the forge's. */
 export const ESTIMATED_BASE = "this checkout's base: the forge could not say its base, so this diff is an estimate";
@@ -104,7 +105,12 @@ export interface SealedReview {
   files?: string[];
   /** The commit its diff came from, where the branch left it (the diff's start), and whether the forge named it or it is the local estimate. */
   base?: { commit: string; point?: string; from: string };
+  /** The flows' records the ui lens read, as a hash (ADR 0039). */
+  flows?: string;
 }
+
+/** Whether a flow was walked since the ui lens read their records; never for another lens. */
+export const flowsMoved = (dir: string, review: SealedReview) => review.lens === "ui" && review.flows !== flowsHash(dir);
 
 export const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
 
@@ -167,7 +173,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     if (!sealed) return "not run";
 
     // As the gate: another commit, or criteria and agreement changed since, ask for the lens again.
-    if (sealed.head !== head || sealed.spec !== spec) return "stale";
+    if (sealed.head !== head || sealed.spec !== spec || flowsMoved(dir, sealed)) return "stale";
 
     // Only a blocker is to fix: a should-fix, a nit or a question is a note, and the lens passed (ADR 0025, C1-1).
     const known = deliveredInTask(dir);
@@ -184,8 +190,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const caveat =
     (estimated.length > 0
       ? `; ${estimated.join(" and ")} read an estimated base: once pushed, run it again if lth pr create asks for it`
-      : "") +
-    (lenses.length < LENSES.length ? "; if the forge cannot list the pull request's files, lth pr create asks for every lens" : "");
+      : "") + (tier < 2 ? "; if the forge cannot list the pull request's files, lth pr create asks for the lenses of every tier" : "");
 
   return done({
     tier,
@@ -278,27 +283,29 @@ export function reviewTask(
   const from = reviewBase(forge, checkout, task);
   const shown = changedFilesFrom(checkout, from.commit);
 
-  // Nothing new since this lens looked at this commit: no decline, no answer, the same criteria
-  // and the same base (ADR 0025).
+  // Nothing new since this lens looked at this commit: no decline, no answer, the same criteria, the same base
+  // (ADR 0025) and, for the ui lens, the same flows (ADR 0039).
   const mark = markOf(dir);
   const declines = Object.keys(declined).length;
+  const newFlows = previous !== undefined && flowsMoved(dir, previous);
 
   if (
     previous &&
     previous.head === head &&
     previous.mark === mark &&
     declines === 0 &&
+    !newFlows &&
     previous.spec === hashOf(spec) &&
     previous.base?.commit === from.commit &&
     previous.base?.from === (from.forge ? "the forge" : ESTIMATED_BASE)
   ) {
     return act(
-      `the ${lens} lens already reviewed this commit, and nothing came since: no commit, decline or answer`,
+      `the ${lens} lens already reviewed this commit, and nothing came since: no commit, decline or answer${lens === "ui" ? ", nor a flow walked" : ""}`,
       `commit a fix, decline a finding with --declined "<id>=<why>", or wait for the user's answer`,
     );
   }
 
-  const round = roundOf(task, head, mark, declines);
+  const round = roundOf(task, head, mark, declines + (newFlows ? 1 : 0));
   // Past the third round a round only checks new commits (ADR 0025): each lens reads what changed since it last
   // looked, so no commit goes unseen by any lens (C1-2, S1-1); when git cannot say, the whole change.
   const since = round > MAX_ROUNDS && previous !== undefined ? previous.head : undefined;
@@ -319,10 +326,13 @@ export function reviewTask(
   const deliveredBefore = deliveredInTask(dir, earlier);
   // What the reviewer and each blocker's verifier both read (#176); a deleted line is checked against the same diff.
   const fix = since && fixDiff(checkout, since);
+  const flows = lens === "ui" ? flowsOf(dir, head) : undefined;
+  const flowsRead = flows && flowsHash(dir);
   const shared = {
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
     agreement: spec.agreement,
     diff: fix || diffOf(checkout, task.base, from.commit),
+    ...(flows ? { flows } : {}),
   };
 
   // An empty diff is nothing to review: the reviewer would pass a change it never saw (#180).
@@ -539,6 +549,11 @@ export function reviewTask(
     findings.push(other.link ? { ...f, linked: [other.link.id] } : f);
   }
 
+  // Said by lathe, not left to the reviewer: a user decides whether an interface nobody saw may go (ADR 0039).
+  const unseen = flows && noFlow(flows, earlier, `U${seq}-${findings.length + 1}`);
+
+  if (unseen) findings.push(unseen);
+
   // Each new blocker is verified apart, by a reviewer told to prove it false: only a confirmed one blocks, a
   // refuted one is listed with its reason, an unproven one is a question (#176). A verifier that cannot answer
   // fails the review: nothing is let through unverified.
@@ -611,6 +626,7 @@ export function reviewTask(
       point: git(checkout, "merge-base", "HEAD", from.commit).out,
       from: from.forge ? "the forge" : ESTIMATED_BASE,
     },
+    ...(flowsRead ? { flows: flowsRead } : {}),
   };
   // Only a blocker is to fix (ADR 0025); every other technical finding, and a question, is a note for the user.
   // A blocker the user chose to deliver, or its repeat, is a note now: it never parks the task again (#180).
@@ -661,7 +677,7 @@ export function reviewTask(
   if (technical.length > 0) {
     return act(
       `${technical.length} ${lens} blockers to fix (round ${round} of ${MAX_ROUNDS}): ${technical.map((f) => `${f.id} ${f.title}`).join("; ")}${andWaiting}`,
-      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lens stale too: review it again; once the lenses lth review ${issue} names pass, lth judge ${issue} on that commit`,
+      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lenses stale too: review them again; once the lenses lth review ${issue} names pass, lth judge ${issue} on that commit`,
       sealed,
     );
   }

@@ -5,9 +5,10 @@ import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
 import { changedFiles, heldTier2, riskOf } from "./risk.ts";
 import { taskOfBranch, type TaskState } from "./task.ts";
+import { uiFiles, uiPaths } from "./ui.ts";
 
-/** The review's lenses (ADR 0013): defects in the code, and in its security. */
-export const LENSES = ["code", "security"] as const;
+/** The review's lenses: defects in the code, in its security (ADR 0013), and in what the user sees (ADR 0039). */
+export const LENSES = ["code", "security", "ui"] as const;
 
 export type Lens = (typeof LENSES)[number];
 
@@ -20,19 +21,30 @@ export const isLens = (s: string): s is Lens => (LENSES as readonly string[]).in
 export const TIER_LENSES: Record<0 | 1 | 2, readonly Lens[]> = { 0: [], 1: ["code"], 2: ["code", "security"] };
 
 /**
- * The tier a task's change estimates from this checkout's history, why, and the lenses it asks for, under the
+ * The lenses a change asks for: its tier's, or every tier's when the tier is not to be trusted (`undefined`), and
+ * `ui` when it touches the repo's interface, whatever the tier (ADR 0039).
+ */
+export function lensesFor(tier: 0 | 1 | 2 | undefined, files: string[], cwd: string): readonly Lens[] {
+  const touched = uiFiles(files, uiPaths(cwd)).length > 0;
+
+  return [...TIER_LENSES[tier ?? 2], ...(touched ? (["ui"] as const) : [])];
+}
+
+/**
+ * The tier a task's change estimates from this checkout's history, why, and the files it changes, under the
  * sensitive paths the task is held to. Only an estimate to guide the build: `lth pr create` takes the tier from
  * the files the forge says the pull request changes.
  */
-export function tierOf(checkout: string, task: TaskState): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[] } {
-  const { tier, why } = riskOf(changedFiles(checkout, task.base), heldTier2(task, checkout).globs);
+function tierOf(checkout: string, task: TaskState): { tier: 0 | 1 | 2; why: string; files: string[] } {
+  const files = changedFiles(checkout, task.base);
+  const { tier, why } = riskOf(files, heldTier2(task, checkout).globs);
 
-  return { tier, why, lenses: TIER_LENSES[tier] };
+  return { tier, why, files };
 }
 
 /**
  * The lenses `lth review` and `lth work report` ask for, as the pull request's gate will (C10-1): the tier's when
- * the forge names its base, else both, since the gate lowers no lens without it. Whether the forge can list the
+ * the forge names its base, else every tier's, since the gate lowers no lens without it. Whether the forge can list the
  * files is known only once pushed.
  */
 export function lensPlan(
@@ -40,7 +52,8 @@ export function lensPlan(
   checkout: string,
   task: TaskState,
 ): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[]; fetch?: string } {
-  const estimate = tierOf(checkout, task);
+  const { files, ...risk } = tierOf(checkout, task);
+  const estimate = { ...risk, lenses: lensesFor(risk.tier, files, checkout) };
   let fetch: string | undefined;
   const named = (() => {
     try {
@@ -57,12 +70,12 @@ export function lensPlan(
 
   if (fetch) return { ...estimate, fetch };
 
-  if (estimate.lenses.length === LENSES.length) return estimate;
+  if (risk.tier === 2) return estimate;
 
   return {
     ...estimate,
-    why: `${estimate.why}; the forge did not say its base, so the pull request's gate asks for every lens`,
-    lenses: LENSES,
+    why: `${estimate.why}; the forge did not say its base, so the pull request's gate asks for the lenses of every tier`,
+    lenses: lensesFor(undefined, files, checkout),
   };
 }
 
@@ -72,7 +85,7 @@ export const ESTIMATE =
 
 /** How each lens a tier asks for is said in a hint: the commands, or that none is needed. */
 export const lensCommands = (issue: string, lenses: readonly Lens[]) =>
-  lenses.length > 0 ? lenses.map((l) => `lth review ${issue} --lens ${l}`).join(", ") : "no lens (documentation only)";
+  lenses.length > 0 ? lenses.map((l) => `lth review ${issue} --lens ${l}`).join(", ") : "no lens";
 
 /**
  * The base the pull request has, or will open against, as the gate takes it: its open pull request's, a merged
