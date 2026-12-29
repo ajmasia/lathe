@@ -67,8 +67,8 @@
 
 <section id="install">
 <h2><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span></h2>
-<p class="t" lang="en">lathe needs git, Node 24 or later with npm, and Claude Code. It never uses sudo and writes nothing outside your home.</p>
-<p class="t" lang="es">lathe necesita git, Node 24 o posterior con npm, y Claude Code. Nunca usa sudo y no escribe nada fuera de tu home.</p>
+<p class="t" lang="en">lathe needs git, Node 24 or later with npm, Claude Code, and <code>gh</code>, the GitHub CLI, signed in (<code>gh auth login</code>). It never uses sudo and writes nothing outside your home.</p>
+<p class="t" lang="es">lathe necesita git, Node 24 o posterior con npm, Claude Code y <code>gh</code>, la CLI de GitHub, con la sesión iniciada (<code>gh auth login</code>). Nunca usa sudo y no escribe nada fuera de tu home.</p>
 <pre><code>git clone --branch v0.1.5 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 lth doctor</code></pre>
@@ -227,7 +227,7 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
   <li>In the repo, ask the agent: <em>"set this repo up for lathe"</em>. The <code>lth-setup</code> skill runs <code>lth setup detect</code>, proposes the tracker, forge, base branch, commands and worktree setup, and saves what you confirm with <code>lth config set</code>, outside the repo. It then creates the labels lathe uses, on your OK.</li>
   <li>Add an <code>area/*</code> label per component of your project in the tracker, and set the sensitive paths: <code>lth config set risk.tier2 "src/auth/**, .github/**, package.json"</code>.</li>
   <li>Run <code>lth doctor</code> until the repo reads as ready.</li>
-  <li>Write the first issues with checkbox criteria (<code>- [ ] …</code>), or ask the agent to draft them: they go through <code>lth issue create</code> and its preview.</li>
+  <li>Write the first issues with their criteria as checkboxes (<code>- [ ] …</code>) under a <code>## Criteria</code> heading, or ask the agent to draft them: they go through <code>lth issue create</code> and its preview.</li>
   <li>Start the first one: <em>"start issue 1"</em>. From there, follow the one-task guide below.</li>
 </ol>
 <ol class="steps t" lang="es">
@@ -235,7 +235,7 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
   <li>En el repo, pídele al agente: <em>«prepara este repo para lathe»</em>. La skill <code>lth-setup</code> ejecuta <code>lth setup detect</code>, propone el tracker, el forge, la rama base, los comandos y el setup de los worktrees, y guarda lo que confirmes con <code>lth config set</code>, fuera del repo. Después crea las etiquetas que usa lathe, con tu OK.</li>
   <li>Añade en el tracker una etiqueta <code>area/*</code> por cada componente del proyecto, y define las rutas sensibles: <code>lth config set risk.tier2 "src/auth/**, .github/**, package.json"</code>.</li>
   <li>Ejecuta <code>lth doctor</code> hasta que el repo aparezca como listo.</li>
-  <li>Escribe las primeras issues con criterios en casillas (<code>- [ ] …</code>), o pídele al agente que las redacte: pasan por <code>lth issue create</code> y su vista previa.</li>
+  <li>Escribe las primeras issues con sus criterios en casillas (<code>- [ ] …</code>) bajo un título <code>## Criteria</code>, o pídele al agente que las redacte: pasan por <code>lth issue create</code> y su vista previa.</li>
   <li>Empieza la primera: <em>«empieza la issue 1»</em>. A partir de ahí, sigue la guía de una tarea.</li>
 </ol>
 </details>
@@ -418,7 +418,7 @@ steps:
 <tr data-cmd="review"><td><code>lth review 42 --lens code</code></td><td><span class="t" lang="en">The tier and its lenses, or one lens's review in a clean context.</span><span class="t" lang="es">El nivel y sus lentes, o la revisión de una lente en un contexto limpio.</span></td></tr>
 <tr data-cmd="judge"><td><code>lth judge 42</code></td><td><span class="t" lang="en">A verdict per criterion; <code>lth judge criteria 42</code> flags vague ones first.</span><span class="t" lang="es">Un veredicto por criterio; <code>lth judge criteria 42</code> marca antes los vagos.</span></td></tr>
 <tr><th colspan="2"><span class="t" lang="en">The app and the browser</span><span class="t" lang="es">La app y el navegador</span></th></tr>
-<tr data-cmd="env"><td><code>lth env up 42</code></td><td><span class="t" lang="en">Start, check, stop or reset the repo's app on this machine.</span><span class="t" lang="es">Arranca, comprueba, para o reinicia la app del repo en esta máquina.</span></td></tr>
+<tr data-cmd="env"><td><code>lth env up 42</code></td><td><span class="t" lang="en">Start, check or stop the repo's app on this machine, or put its test data back (<code>lth env reset</code>).</span><span class="t" lang="es">Arranca, comprueba o para la app del repo en esta máquina, o restaura sus datos de prueba (<code>lth env reset</code>).</span></td></tr>
 <tr data-cmd="capture"><td><code>lth capture 42 / --name home</code></td><td><span class="t" lang="en">A screenshot of a page of the running app.</span><span class="t" lang="es">Una captura de una página de la app en marcha.</span></td></tr>
 <tr data-cmd="check"><td><code>lth check 42 --flow login.yaml</code></td><td><span class="t" lang="en">Walk a flow in the running app and record it.</span><span class="t" lang="es">Recorre un flujo en la app en marcha y lo registra.</span></td></tr>
 <tr><th colspan="2"><span class="t" lang="en">Pull requests and knowledge</span><span class="t" lang="es">Pull requests y conocimiento</span></th></tr>
