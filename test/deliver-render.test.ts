@@ -142,20 +142,31 @@ test("a refusal once approved, or of an edit, says that the rendering failed whe
   assert.doesNotMatch(c.edit({ body: "## What\n\n## How\ny\n" }).error!, /rate limit/);
 });
 
-test("nothing goes to the forge's renderer when gitleaks failed, and the preview says why", (t) => {
-  const c = withTemplate(t);
-  const bin = tempDir(t);
-  const body = "## What\nCloses #6\n\n## How\ny\n";
+test("nothing goes to the forge's renderer when gitleaks failed, with a template or without, and the preview says why", (t) => {
+  const body = prBody() + "\n## What\nx\n\n## How\ny\n";
 
-  writeFileSync(join(bin, "gitleaks"), "#!/bin/sh\nexit 9\n", { mode: 0o755 });
-  process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+  const plain = () => {
+    const c = cycle(t);
 
-  const preview = c.pr({ body });
+    c.ready();
 
-  assert.match(preview.data.warning, /not rendered.*the scanner failed/);
-  assert.equal(c.pr({ body, approve: preview.data.hash }).code, 0);
-  assert.match(c.edit({ body: body.replace("y", "z") }).data.warning, /not rendered.*the scanner failed/);
-  assert.deepEqual(c.mem.rendering.asked, []);
+    return c;
+  };
+
+  for (const make of [() => withTemplate(t), plain]) {
+    const c = make();
+    const bin = tempDir(t);
+
+    writeFileSync(join(bin, "gitleaks"), "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+    process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+
+    const preview = c.pr({ body });
+
+    assert.match(preview.data.warning, /not rendered.*the scanner failed/);
+    assert.equal(c.pr({ body, approve: preview.data.hash }).code, 0);
+    assert.match(c.edit({ body: body.replace("y", "z") }).data.warning, /not rendered.*the scanner failed/);
+    assert.deepEqual(c.mem.rendering.asked, []);
+  }
 });
 
 test("nothing goes to the forge's renderer when the scanner finds something in the template, and the preview says why", (t) => {
