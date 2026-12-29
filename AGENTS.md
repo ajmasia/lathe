@@ -11,7 +11,8 @@ A personal harness for coding agents, run as `lth`. For what works today, see th
 ## Conventions
 
 - Everything in the repo is English; only the conversation with the user follows their language
-  (ADR 0011). Issues and pull requests are written as if the repo were public.
+  (ADR 0011), and the project page, `docs/index.html`, carries a Spanish translation of its English (ADR 0040). Issues
+  and pull requests are written as if the repo were public.
 - TypeScript run by Node 24 or later, no build step; a new runtime dependency needs an ADR (ADR 0008).
 - Git (ADR 0011): one branch per issue `<type>/<issue>-<slug>`, Conventional Commits with the
   component as scope and no attribution trailers, a GitHub pull request with `Closes #N`; CI runs on
