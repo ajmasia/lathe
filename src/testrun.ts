@@ -73,14 +73,16 @@ export function testChangedOf(cwd: string, base: string): { command?: string; pr
   return { command: command.replaceAll("{base}", ref) };
 }
 
-/** `lth test <issue>`: runs `commands.test` in the task's checkout and records the run in the task's folder. */
-export function testTask(issue: string, cwd: string, env: NodeJS.ProcessEnv = process.env): Result {
-  const { dir, task } = taskOf(cwd, issue);
-  const checkout = checkoutOf(cwd, task, "lth test");
-  const command = testCommandOf(checkout);
-
-  if (!command) return act("the repo has no test command", "set one: lth config set commands.test <command>");
-
+/**
+ * Runs the repo's whole test command in a clean checkout of a commit, within `test.timeout`: the run on its HEAD,
+ * or why it counts for nothing. `again` is the command that runs it again.
+ */
+export function runSuite(
+  checkout: string,
+  command: string,
+  again: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { run: TestRun; problem?: undefined; hint?: undefined } | { run?: undefined; problem: string; hint: string } {
   const head = git(checkout, "rev-parse", "HEAD").out;
   const limit = timeoutOf(checkout, env);
   // In a process group of its own, stopped whole when it exits or runs out of time: a hung test or a
@@ -102,40 +104,57 @@ export function testTask(issue: string, cwd: string, env: NodeJS.ProcessEnv = pr
   }
 
   if (ran.timedOut || (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
-    return act(
-      `the test command did not finish in time (test.timeout, ${limit / 1000}s): its run is not recorded`,
-      `raise it with lth config set test.timeout <seconds>, or fix the hang, then lth test ${issue}`,
-    );
+    return {
+      problem: `the test command did not finish in time (test.timeout, ${limit / 1000}s): its run is not recorded`,
+      hint: `raise it with lth config set test.timeout <seconds>, or fix the hang, then ${again}`,
+    };
   }
 
-  if (ran.error !== undefined) return act(`the test command could not run (${ran.error})`, `run it again: lth test ${issue}`);
+  if (ran.error !== undefined) return { problem: `the test command could not run (${ran.error})`, hint: `run it again: ${again}` };
 
   const after = git(checkout, "rev-parse", "HEAD").out;
 
   if (after !== head) {
-    return act(
-      `the test command moved HEAD from ${head.slice(0, 7)} to ${after.slice(0, 7)}: its run is not recorded`,
-      "look at what it committed (git log), put it back, then run it again",
-    );
+    return {
+      problem: `the test command moved HEAD from ${head.slice(0, 7)} to ${after.slice(0, 7)}: its run is not recorded`,
+      hint: "look at what it committed (git log), put it back, then run it again",
+    };
   }
 
   // A run that rewrote the commit's own files (a formatter, a snapshot update) did not test the commit.
   const rewritten = git(checkout, "diff", "--name-only", "HEAD").out;
 
   if (rewritten !== "") {
-    return act(
-      `the test command changed tracked files (${rewritten.split("\n").join(", ")}): its run is not recorded`,
-      "look at what it changed (git diff), commit it or put it back, then run it again",
-    );
+    return {
+      problem: `the test command changed tracked files (${rewritten.split("\n").join(", ")}): its run is not recorded`,
+      hint: "look at what it changed (git diff), commit it or put it back, then run it again",
+    };
   }
 
-  const run: TestRun = {
-    head,
-    command,
-    exit: ran.status ?? 1,
-    summary: (ran.stdout ?? "").trimEnd().split("\n").slice(-SUMMARY_LINES).join("\n"),
-    at: new Date().toISOString(),
+  return {
+    run: {
+      head,
+      command,
+      exit: ran.status ?? 1,
+      summary: (ran.stdout ?? "").trimEnd().split("\n").slice(-SUMMARY_LINES).join("\n"),
+      at: new Date().toISOString(),
+    },
   };
+}
+
+/** `lth test <issue>`: runs `commands.test` in the task's checkout and records the run in the task's folder. */
+export function testTask(issue: string, cwd: string, env: NodeJS.ProcessEnv = process.env): Result {
+  const { dir, task } = taskOf(cwd, issue);
+  const checkout = checkoutOf(cwd, task, "lth test");
+  const command = testCommandOf(checkout);
+
+  if (!command) return act("the repo has no test command", "set one: lth config set commands.test <command>");
+
+  const { run, problem, hint } = runSuite(checkout, command, `lth test ${issue}`, env);
+
+  if (!run) return act(problem, hint);
+
+  const { head } = run;
 
   writeFileSync(runFile(dir), JSON.stringify(run, null, 2) + "\n", { mode: 0o600 });
   appendEvent(dir, { event: "tested", head, exit: run.exit });
