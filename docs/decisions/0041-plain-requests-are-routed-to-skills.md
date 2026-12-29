@@ -17,6 +17,9 @@ user talk as usual and routes the request.
   closing after a merge. Without an issue, or for an answer, a question or a negation, it adds nothing.
 - **It matches text, never a model.** The patterns live in one module, `src/route.ts`; code, quoted lines and tagged
   blocks in the message are not read, and the reminder never repeats the message.
+- **What could be an answer or a count is not a request.** "start with 2" or "run 3 in parallel" needs two digits, `#` or
+  "issue" to count as one, and a bare "merged" gets nothing. Ids such as `PD-81175` are read only where the repo's tracker
+  is not GitHub, never a standard's name such as SHA-256.
 - **It is a hint.** It starts nothing and stops nothing, a skill already at work keeps leading, and on any failure the
   session or the turn starts as before. The gates (review, judge, previews, scanner) do not depend on it.
 - **A task's own session is not routed**: it is told its task already (ADR 0018). Nor is a repo without lathe's config.

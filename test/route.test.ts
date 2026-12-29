@@ -23,8 +23,16 @@ const ASKS: Record<string, string[]> = {
     "ok, let's grill issue 42",
     "Hi! Refine 42",
     "fix issue 42",
-    "start PD-81175",
-    "arregla la 86c1ab2cd",
+    "start with 42",
+    "start with issue 2",
+    "start 43 once 42 is merged",
+    "empieza con la 42",
+    "comienza con la 42",
+    "empieza por la 42",
+    "empieza a trabajar en la 42",
+    "vamos con la 42",
+    "aclara la 42",
+    "aclara la #2",
     "start 43 on top of 42",
     "once 41 is merged, start 42",
     "empieza la 42",
@@ -44,6 +52,9 @@ const ASKS: Record<string, string[]> = {
     "construye la 42",
     "implementa la tarea 42",
     "vamos a construir la 42",
+    "start building 42",
+    "start to build 42",
+    "empieza a construir la 42",
   ],
   "lth-split": ["split 40", "slice issue 40 into child issues", "divide la 40", "¿podrías dividir la 40?"],
   "lth-orchestrate": [
@@ -52,6 +63,10 @@ const ASKS: Record<string, string[]> = {
     "start 41, 42, and 43 in parallel",
     "in parallel, build 41 and 42",
     "start 43 in parallel",
+    "run #3 in parallel",
+    "can you run 41 and 42 in parallel?",
+    "¿puedes hacer la 41 y la 42 en paralelo?",
+    "empieza con la 41 y la 42",
     "la 41, la 42 y la 43 en paralelo",
     "arranca la 41 y la 42 a la vez",
     "lanza la 41, la 42 y la 43 en paralelo",
@@ -63,6 +78,10 @@ const ASKS: Record<string, string[]> = {
     "merged 42",
     "42 is merged",
     "I've merged #42",
+    "I just merged 42",
+    "I've just merged 42",
+    "42 was just merged",
+    "acabo de mergear la 42",
     "close 42",
     "entrega la 42",
     "abre la pull request de la 42",
@@ -86,6 +105,19 @@ const NOTHING = [
   "do 1 and 2",
   "haz la 1 y la 2",
   "build utf-8 support",
+  "implement SHA-256 for the checksums",
+  "fix UTF-16",
+  "start PD-81175",
+  "run 3 in parallel",
+  "start 3 in parallel",
+  "start with 2",
+  "start with 1 and 2",
+  "empieza con la 2",
+  "clarify 2",
+  "aclara la 2",
+  "aclara la 1 y la 2",
+  "vamos con la 2",
+  "can 41 and 42 run in parallel?",
   "merged",
   "start",
   "empieza",
@@ -131,6 +163,21 @@ test("a message that asks for more than one step names each skill, in order", ()
 
 test("a message that asks for no such work goes to no skill, and a skill typed by name is left alone", () => {
   for (const message of NOTHING) assert.deepEqual(skillsFor(message), [], message);
+});
+
+test("another tracker's ids are read as issues only where the repo has such a tracker", (t) => {
+  for (const message of ["start PD-81175", "arregla la 86c1ab2cd", "empieza con la PD-81175"]) {
+    assert.deepEqual(skillsFor(message, true), ["lth-grill"], message);
+    assert.deepEqual(skillsFor(message), [], message);
+  }
+
+  for (const message of ["implement SHA-256 for the checksums", "fix UTF-16"]) assert.deepEqual(skillsFor(message, true), [], message);
+
+  const o = orchestrator(t);
+
+  assert.equal(routeNote(o.repo, "start PD-81175"), undefined, "GitHub has no such ids");
+  o.config("tracker", "clickup");
+  assert.match(routeNote(o.repo, "start PD-81175") ?? "", /lth-grill/);
 });
 
 test("a very long message is judged fast", () => {
