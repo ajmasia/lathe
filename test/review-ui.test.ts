@@ -329,3 +329,25 @@ test("a task is not reported as built when a flow was walked after its ui review
   assert.equal(refused.code, 3);
   assert.match(refused.hint!, /lth review 6 --lens ui/);
 });
+
+test("a flow walked again to the same record, or with other pictures, makes the ui review stale (C3-1)", (t) => {
+  const c = changed(t);
+  const picture = join(c.dir(), "checks", "team", "home.png");
+  const standing = () => c.plan().data.reviews.at(-1).review;
+
+  c.walked({ at: "2026-01-01T00:00:00.000Z" });
+  writeFileSync(picture, "a list");
+  c.review("ui");
+  assert.equal(standing(), "passed");
+
+  writeFileSync(picture, "an error page");
+  assert.equal(standing(), "stale", "other pictures");
+
+  writeFileSync(picture, "a list");
+  assert.equal(standing(), "passed");
+
+  c.walked({ at: "2026-01-01T00:01:00.000Z" });
+  assert.equal(standing(), "stale", "walked later");
+  assert.equal(c.review("ui").code, 0, "and the lens reads it");
+  assert.equal(standing(), "passed");
+});

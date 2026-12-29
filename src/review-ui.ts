@@ -1,5 +1,6 @@
 /** What the `ui` lens has beside the others (ADR 0039): the records of the task's flows, and the finding when none was walked. */
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checksFolder, type FlowRecord, readRecords } from "./check-record.ts";
 import type { Finding } from "./review.ts";
@@ -16,11 +17,23 @@ export const flowsOf = (dir: string, head: string): ShownFlow[] =>
     screenshots: r.screenshots.map((s) => join(checksFolder(dir), r.flow, s)),
   }));
 
-/** The records as a hash, but for when each was walked: another one is something new for the lens to read. */
-export const flowsHash = (dir: string): string =>
-  createHash("sha256")
-    .update(JSON.stringify(readRecords(dir).map((r) => ({ ...r, at: undefined }))))
-    .digest("hex");
+/** The records as a hash, with when each was walked and its pictures: any later walk is something new for the lens to read (C3-1). */
+export function flowsHash(dir: string): string {
+  const hash = createHash("sha256");
+
+  for (const record of readRecords(dir)) {
+    hash.update(JSON.stringify(record));
+
+    for (const shot of record.screenshots) {
+      const file = join(checksFolder(dir), record.flow, shot);
+      const picture = existsSync(file) ? readFileSync(file) : "";
+
+      hash.update(`\n${createHash("sha256").update(picture).digest("hex")}\n`);
+    }
+  }
+
+  return hash.digest("hex");
+}
 
 /** The class of the finding lathe itself raises, which no reviewer's can be taken for: theirs always quote code. */
 const NO_FLOW = "no-flow-walked";
