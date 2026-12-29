@@ -71,6 +71,16 @@ export function eventsOf(dir: string): TaskEvent[] {
 }
 
 /**
+ * The task's session, as it was last opened. A command only printed may never be run: it counts when lathe knows no
+ * other session of the task, and never takes the place of one it opened itself.
+ */
+export function lastOpened(events: TaskEvent[]): TaskEvent | undefined {
+  const opened = events.filter((e) => e.event === "opened");
+
+  return opened.findLast((e) => e.launcher !== "print") ?? opened.at(-1);
+}
+
+/**
  * When a built task is ready to deliver: once its session reported on the branch's HEAD (the judge and
  * the review ran after the move to built). A task without its own worktree has no task session to hand
  * over from: it is delivered where it was built.
@@ -88,7 +98,7 @@ const digest = (text: string) => createHash("sha256").update(text, "utf8").diges
 
 /** The task's session, from the last time it was opened. */
 function whereOf(dir: string, issue: string): Where {
-  const opened = eventsOf(dir).findLast((e) => e.event === "opened");
+  const opened = lastOpened(eventsOf(dir));
 
   if (opened?.launcher === "tmux") return { window: `lth-${issue}` };
 
@@ -150,7 +160,7 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
   found.push(...reviewDecisions);
 
   // A background session that ended before it read what was sent: nothing reads it until it is opened again.
-  const opened = events.findLast((e) => e.event === "opened");
+  const opened = lastOpened(events);
   const ended = opened?.launcher === "background" && !(typeof opened.pid === "number" && alive(opened.pid));
   const pending = unread(dir);
 
@@ -224,7 +234,7 @@ function stalls(events: TaskEvent[], state: string): boolean {
   if (state !== "delivering" && state !== "in_review") return false;
 
   const moved = events.findLastIndex((e) => e.event === "moved" && e.to === state);
-  const opened = events.findLastIndex((e) => e.event === "opened");
+  const opened = events.lastIndexOf(lastOpened(events)!);
 
   return moved >= 0 && opened > moved;
 }

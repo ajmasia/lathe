@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { ciState } from "./deliver-ci.ts";
 import { taskDecisions } from "./decisions.ts";
-import { taskFiles, type TaskState } from "./task.ts";
+import { eventsOf, lastOpened } from "./orchestrate-wait.ts";
+import type { TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
 export interface Row {
@@ -21,23 +22,11 @@ export interface Row {
   blockers: string[] | null;
 }
 
-/** The launcher of the task's last `lth work open`, from its event log. */
+/** The launcher of the task's session, from its event log. */
 function launcherOf(dir: string): string | null {
-  const file = taskFiles(dir).events;
+  const launcher = lastOpened(eventsOf(dir))?.launcher;
 
-  if (!existsSync(file)) return null;
-
-  for (const line of readFileSync(file, "utf8").split("\n").reverse()) {
-    try {
-      const e = JSON.parse(line) as { event?: string; launcher?: unknown };
-
-      if (e.event === "opened" && typeof e.launcher === "string") return e.launcher;
-    } catch {
-      continue;
-    }
-  }
-
-  return null;
+  return typeof launcher === "string" ? launcher : null;
 }
 
 /** Whether the task's work file holds a decision that blocks it (a queued one with its proposal does not). */

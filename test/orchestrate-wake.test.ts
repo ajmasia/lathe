@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { waitingDir } from "../src/orchestrate-send.ts";
+import { inboxFile, waitingDir } from "../src/orchestrate-send.ts";
+import { done } from "../src/output.ts";
 import { appendEvent } from "../src/task.ts";
+import { removeWorktree } from "../src/worktree.ts";
 import { recordTurn } from "../src/worktree-wake.ts";
 import { startOf } from "../src/worktree-proc.ts";
+import { call, REPO_ID } from "./harness.ts";
 import { orchestrator } from "./harness-orchestrate.ts";
 
 const PANE = "%7";
@@ -154,4 +157,35 @@ test("a window session whose wait returned with a message works on it: nothing i
   assert.equal(o.inbox("6").code, 3, "nothing sent: its wait timed out");
   assert.equal(o.send("6", { text: "yes" }).data.delivered, true);
   assert.equal(o.typed().length, 2);
+});
+
+test("a command only printed does not take the place of the task's window: its idle session is still prompted", (t) => {
+  const o = windowed(t);
+
+  o.turn(true);
+  assert.equal(o.open("6", "print").data.launcher, "print");
+  assert.equal(o.send("6", { text: "yes" }).data.delivered, true);
+  assert.equal(o.typed().length, 2);
+});
+
+test("a command only printed does not take the place of a background session: ended, it is reported and opened again", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  // A session that ended: no process has this pid.
+  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
+  o.open("6", "print");
+
+  const reasons = () => o.waits().map((w: { reason: string }) => w.reason);
+
+  assert.deepEqual(reasons(), ["stalled"], "it ended with nothing handed over");
+
+  writeFileSync(inboxFile(o.dir("6")), JSON.stringify({ n: 1, at: new Date().toISOString(), kind: "answer", text: "yes" }) + "\n");
+  assert.deepEqual(reasons(), ["unread"]);
+
+  const r = o.send("6", { text: "no" });
+
+  assert.equal(r.data.delivered, true);
+  assert.match(r.data.detail, /opened again/);
+  call(() => done(removeWorktree(o.repo, REPO_ID, "6")));
 });

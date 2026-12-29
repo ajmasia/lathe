@@ -18,7 +18,7 @@ import { alive } from "./worktree-proc.ts";
 import { wakeWindow } from "./worktree-wake.ts";
 import { taskWindows } from "./worktree-window.ts";
 import { type Message, inboxFile, messages, taskOf, waiting } from "./orchestrate-send.ts";
-import { eventsOf } from "./orchestrate-wait.ts";
+import { eventsOf, lastOpened } from "./orchestrate-wait.ts";
 
 /**
  * A message for the task's session, queued in its inbox before anything else (`then` runs once it is
@@ -42,7 +42,7 @@ export function post(
   then();
 
   // The message is in the inbox from here: what follows only says whether a session reads it now, or makes sure one does.
-  const opened = eventsOf(dir).findLast((e) => e.event === "opened");
+  const opened = lastOpened(eventsOf(dir));
   const inbox = `left in the inbox: the task's session reads it with lth resume ${issue} or lth work wait ${issue}`;
   let delivered = false;
   let detail = inbox;
