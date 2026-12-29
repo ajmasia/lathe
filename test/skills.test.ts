@@ -244,6 +244,11 @@ test("the build skill runs the lenses the tier names until they pass, then the j
   assert.ok(at(build, "`--lens <lens>`") < at(build, "`lth judge <id>`"));
   assert.match(build.replace(/\s+/g, " "), /none for documentation only, code for tier 1, code and security for tier 2/);
 
+  // The ui lens reads the flows' records, so they are walked before any lens runs.
+  const review = build.slice(at(build, "## 3. The review"), at(build, "## 4. The judge"));
+
+  assert.ok(at(review, "`lth check <id> --flow <file>`") < at(review, "`lth review <id> --all`"));
+
   const judge = build.slice(at(build, "## 4. The judge"), at(build, "## 5."));
 
   assert.match(judge, /On every tier, once its lenses pass on the commit that goes to the pull request/);

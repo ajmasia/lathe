@@ -1,6 +1,6 @@
 # 0025. The review and the judge converge, after rsc's review
 
-- Status: accepted · 2026-12-22 · amends ADR 0012 and ADR 0013 · amended by ADR 0027
+- Status: accepted · 2026-12-22 · amends ADR 0012 and ADR 0013 · amended by ADR 0027 · amended by ADR 0039
 
 ## Context
 In #137 and #152, run in parallel, the first build met every criterion in minutes, and the review and the

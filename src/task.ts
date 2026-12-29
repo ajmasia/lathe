@@ -64,6 +64,8 @@ export interface TaskState {
   external?: true;
   /** The repo's `risk.tier2` when the task started: the gate holds the task to it and to the current one (#137). */
   tier2?: string[];
+  /** The repo's `ui.paths` when the task started, held to in the same way (ADR 0039). */
+  uiPaths?: string[];
   /** The issue's `area/*` labels when it started, to warn about overlapping tasks. */
   areas?: string[];
   updatedAt: string;

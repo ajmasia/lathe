@@ -5,10 +5,9 @@ import type { Forge, Tracker } from "./contract.ts";
 import { git } from "./git.ts";
 import { checkoutOf, diffOf, hashOf, quoteProblem, repoPath, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
-import { changedFiles, changedFilesFrom, heldTier2, riskOf } from "./risk.ts";
+import { changedFilesFrom } from "./risk.ts";
 import { answerObject, reason } from "./subagent.ts";
-import { appendEvent, moveTask, readState, taskOfBranch, writeState, type TaskState } from "./task.ts";
-import { repoIdentity } from "./identity.ts";
+import { appendEvent, moveTask, readState, writeState } from "./task.ts";
 import { answeredQueued } from "./decisions.ts";
 import {
   answeredDecisions,
@@ -26,6 +25,7 @@ import {
 } from "./review-rounds.ts";
 
 import { reviewPrompt } from "./review-brief.ts";
+import { ESTIMATE, type Lens, lensCommands, lensPlan, LENSES, reviewBase } from "./review-lenses.ts";
 import {
   ANSWERED,
   dropWhy,
@@ -43,78 +43,13 @@ import {
   sameCode,
   settled,
 } from "./review-filter.ts";
+import { heldUi, uiPathsWarning } from "./ui.ts";
+import { flowsHash, flowsOf, noFlow } from "./review-ui.ts";
 import { addedLines, deletedLines, introduced, verify } from "./review-verify.ts";
 
 export { MAX_ROUNDS } from "./review-rounds.ts";
 export { reviewPrompt } from "./review-brief.ts";
-
-/** The review's lenses (ADR 0013): defects in the code, and in its security. */
-export const LENSES = ["code", "security"] as const;
-
-export type Lens = (typeof LENSES)[number];
-
-export const isLens = (s: string): s is Lens => (LENSES as readonly string[]).includes(s);
-
-/**
- * The lenses each risk tier asks for (#137), computed and never chosen: none for documentation only,
- * code for tier 1, code and security for tier 2. The judge runs whatever the tier.
- */
-export const TIER_LENSES: Record<0 | 1 | 2, readonly Lens[]> = { 0: [], 1: ["code"], 2: ["code", "security"] };
-
-/**
- * The tier a task's change estimates from this checkout's history, why, and the lenses it asks for, under the
- * sensitive paths the task is held to. Only an estimate to guide the build: `lth pr create` takes the tier from
- * the files the forge says the pull request changes.
- */
-export function tierOf(checkout: string, task: TaskState): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[] } {
-  const { tier, why } = riskOf(changedFiles(checkout, task.base), heldTier2(task, checkout).globs);
-
-  return { tier, why, lenses: TIER_LENSES[tier] };
-}
-
-/**
- * The lenses `lth review` and `lth work report` ask for, as the pull request's gate will (C10-1): the tier's when
- * the forge names its base, else both, since the gate lowers no lens without it. Whether the forge can list the
- * files is known only once pushed.
- */
-export function lensPlan(
-  forge: Forge | undefined,
-  checkout: string,
-  task: TaskState,
-): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[]; fetch?: string } {
-  const estimate = tierOf(checkout, task);
-  let fetch: string | undefined;
-  const named = (() => {
-    try {
-      return reviewBase(forge, checkout, task).forge;
-    } catch (e) {
-      // The forge's base is not here: the lenses refuse until it is fetched (C14-1).
-      if (e instanceof LthError && e.hint.startsWith("fetch ")) fetch = e.hint.replace(/, then run it again$/, "");
-
-      return false;
-    }
-  })();
-
-  if (named) return estimate;
-
-  if (fetch) return { ...estimate, fetch };
-
-  if (estimate.lenses.length === LENSES.length) return estimate;
-
-  return {
-    ...estimate,
-    why: `${estimate.why}; the forge did not say its base, so the pull request's gate asks for every lens`,
-    lenses: LENSES,
-  };
-}
-
-/** What `lth review` and `lth work report` say of their tier: it guides the build, the pull request's gate decides. */
-export const ESTIMATE =
-  "an estimate from this checkout's history, to guide the build: lth pr create takes the tier from the files the forge says the pull request changes";
-
-/** How each lens a tier asks for is said in a hint: the commands, or that none is needed. */
-export const lensCommands = (issue: string, lenses: readonly Lens[]) =>
-  lenses.length > 0 ? lenses.map((l) => `lth review ${issue} --lens ${l}`).join(", ") : "no lens (documentation only)";
+export { ESTIMATE, isLens, type Lens, lensPlan, LENSES } from "./review-lenses.ts";
 
 /** How a review says its diff came from this checkout's base, not the forge's. */
 export const ESTIMATED_BASE = "this checkout's base: the forge could not say its base, so this diff is an estimate";
@@ -171,7 +106,12 @@ export interface SealedReview {
   files?: string[];
   /** The commit its diff came from, where the branch left it (the diff's start), and whether the forge named it or it is the local estimate. */
   base?: { commit: string; point?: string; from: string };
+  /** The flows' records the ui lens read, as a hash (ADR 0039). */
+  flows?: string;
 }
+
+/** Whether a flow was walked since the ui lens read their records; never for another lens. */
+export const flowsMoved = (dir: string, review: SealedReview) => review.lens === "ui" && review.flows !== flowsHash(dir);
 
 export const reviewFile = (dir: string, lens: Lens) => join(dir, `review-${lens}.json`);
 
@@ -225,6 +165,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const head = git(checkout, "rev-parse", "HEAD").out;
   const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
   const { tier, why, lenses, fetch } = lensPlan(forge, checkout, task);
+  const uiPathsChanged = heldUi(task, checkout).changed;
 
   // A blocker the user chose to deliver is a note here too, as at the gate.
 
@@ -234,7 +175,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     if (!sealed) return "not run";
 
     // As the gate: another commit, or criteria and agreement changed since, ask for the lens again.
-    if (sealed.head !== head || sealed.spec !== spec) return "stale";
+    if (sealed.head !== head || sealed.spec !== spec || flowsMoved(dir, sealed)) return "stale";
 
     // Only a blocker is to fix: a should-fix, a nit or a question is a note, and the lens passed (ADR 0025, C1-1).
     const known = deliveredInTask(dir);
@@ -251,8 +192,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const caveat =
     (estimated.length > 0
       ? `; ${estimated.join(" and ")} read an estimated base: once pushed, run it again if lth pr create asks for it`
-      : "") +
-    (lenses.length < LENSES.length ? "; if the forge cannot list the pull request's files, lth pr create asks for every lens" : "");
+      : "") + (tier < 2 ? "; if the forge cannot list the pull request's files, lth pr create asks for the lenses of every tier" : "");
 
   return done({
     tier,
@@ -261,64 +201,13 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     lenses,
     reviews,
     head,
+    ...(uiPathsChanged ? { uiPathsChanged, warning: uiPathsWarning(uiPathsChanged) } : {}),
     next: fetch
       ? `${fetch} first: the forge's base is not here, and the lenses read from it`
       : toRun.length > 0
         ? `${lensCommands(issue, toRun)}; once they pass on the same commit, lth judge ${issue}${caveat}`
         : `no lens to run: lth judge ${issue} on this commit${caveat}`,
   });
-}
-
-/**
- * The base the pull request has, or will open against, as the gate takes it: its open pull request's, a merged
- * parent task's own (only when the base is a task's branch, as `stackedOn`: C13-1), else the task's.
- */
-function prBaseOf(forge: Forge | undefined, checkout: string, task: TaskState): string {
-  try {
-    const pull = forge?.pullRequest(task.branch);
-
-    if (pull?.state === "open") return pull.base;
-
-    if (!taskOfBranch(repoIdentity(checkout).id, task.base)) return task.base;
-
-    const parent = forge?.pullRequest(task.base);
-
-    return parent?.state === "merged" ? parent.base : task.base;
-  } catch {
-    return task.base;
-  }
-}
-
-/**
- * The commit the lenses diff from, as the pull request's gate counts the change (S7-1): the base's last commit
- * as the forge has it, by its full id, asked with HEAD or, before a push, with the local base's commit, which
- * the forge knows only when it is its own. With no forge answer, or that commit not here, the local base: an
- * estimate, and said so.
- */
-export function reviewBase(forge: Forge | undefined, checkout: string, task: TaskState): { commit: string; forge: boolean } {
-  const head = git(checkout, "rev-parse", "HEAD").out;
-  const base = prBaseOf(forge, checkout, task);
-  let sha: string | undefined;
-
-  const local = [`origin/${base}`, base].find((b) => git(checkout, "rev-parse", "--verify", "--quiet", b).ok);
-  const localSha = local ? git(checkout, "rev-parse", `${local}^{commit}`).out : undefined;
-
-  try {
-    sha = forge?.compare(base, head)?.baseSha ?? (localSha ? forge?.compare(base, localSha)?.baseSha : undefined);
-  } catch {
-    sha = undefined;
-  }
-
-  if (sha && /^[0-9a-f]{40,64}$/.test(sha)) {
-    if (git(checkout, "cat-file", "-e", `${sha}^{commit}`).ok) return { commit: sha, forge: true };
-
-    // The forge named its base, and only a fetch is missing: no estimate the gate would refuse (C14-1).
-    throw new LthError(`the forge's ${base} is at ${sha.slice(0, 7)}, which is not here`, `fetch ${base}, then run it again`, 3);
-  }
-
-  if (!localSha) throw new LthError(`the base ${base} is not here`, "fetch it, then run it again");
-
-  return { commit: localSha, forge: false };
 }
 
 /** `lth review <issue> --lens <lens>`: one round of one lens, its findings sealed with HEAD in the task's folder. */
@@ -397,27 +286,30 @@ export function reviewTask(
   const from = reviewBase(forge, checkout, task);
   const shown = changedFilesFrom(checkout, from.commit);
 
-  // Nothing new since this lens looked at this commit: no decline, no answer, the same criteria
-  // and the same base (ADR 0025).
+  // Nothing new since this lens looked at this commit: no decline, no answer, the same criteria, the same base
+  // (ADR 0025) and, for the ui lens, the same flows (ADR 0039).
   const mark = markOf(dir);
   const declines = Object.keys(declined).length;
+  // On a commit it has not read, the flows walked there come with the commit: its round is the other lenses' (C1-1).
+  const newFlows = previous !== undefined && previous.head === head && flowsMoved(dir, previous);
 
   if (
     previous &&
     previous.head === head &&
     previous.mark === mark &&
     declines === 0 &&
+    !newFlows &&
     previous.spec === hashOf(spec) &&
     previous.base?.commit === from.commit &&
     previous.base?.from === (from.forge ? "the forge" : ESTIMATED_BASE)
   ) {
     return act(
-      `the ${lens} lens already reviewed this commit, and nothing came since: no commit, decline or answer`,
+      `the ${lens} lens already reviewed this commit, and nothing came since: no commit, decline or answer${lens === "ui" ? ", nor a flow walked" : ""}`,
       `commit a fix, decline a finding with --declined "<id>=<why>", or wait for the user's answer`,
     );
   }
 
-  const round = roundOf(task, head, mark, declines);
+  const round = roundOf(task, head, mark, declines + (newFlows ? 1 : 0));
   // Past the third round a round only checks new commits (ADR 0025): each lens reads what changed since it last
   // looked, so no commit goes unseen by any lens (C1-2, S1-1); when git cannot say, the whole change.
   const since = round > MAX_ROUNDS && previous !== undefined ? previous.head : undefined;
@@ -438,10 +330,13 @@ export function reviewTask(
   const deliveredBefore = deliveredInTask(dir, earlier);
   // What the reviewer and each blocker's verifier both read (#176); a deleted line is checked against the same diff.
   const fix = since && fixDiff(checkout, since);
+  const flows = lens === "ui" ? flowsOf(dir, head) : undefined;
+  const flowsRead = flows && flowsHash(dir);
   const shared = {
     criteria: spec.criteria.map((text, i) => ({ n: i + 1, text })),
     agreement: spec.agreement,
     diff: fix || diffOf(checkout, task.base, from.commit),
+    ...(flows ? { flows } : {}),
   };
 
   // An empty diff is nothing to review: the reviewer would pass a change it never saw (#180).
@@ -658,6 +553,11 @@ export function reviewTask(
     findings.push(other.link ? { ...f, linked: [other.link.id] } : f);
   }
 
+  // Said by lathe, not left to the reviewer: a user decides whether an interface nobody saw may go (ADR 0039).
+  const unseen = flows && noFlow(flows, earlier, `U${seq}-${findings.length + 1}`);
+
+  if (unseen) findings.push(unseen);
+
   // Each new blocker is verified apart, by a reviewer told to prove it false: only a confirmed one blocks, a
   // refuted one is listed with its reason, an unproven one is a question (#176). A verifier that cannot answer
   // fails the review: nothing is let through unverified.
@@ -730,6 +630,7 @@ export function reviewTask(
       point: git(checkout, "merge-base", "HEAD", from.commit).out,
       from: from.forge ? "the forge" : ESTIMATED_BASE,
     },
+    ...(flowsRead ? { flows: flowsRead } : {}),
   };
   // Only a blocker is to fix (ADR 0025); every other technical finding, and a question, is a note for the user.
   // A blocker the user chose to deliver, or its repeat, is a note now: it never parks the task again (#180).
@@ -780,7 +681,7 @@ export function reviewTask(
   if (technical.length > 0) {
     return act(
       `${technical.length} ${lens} blockers to fix (round ${round} of ${MAX_ROUNDS}): ${technical.map((f) => `${f.id} ${f.title}`).join("; ")}${andWaiting}`,
-      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lens stale too: review it again; once the lenses lth review ${issue} names pass, lth judge ${issue} on that commit`,
+      `fix each with a test, commit, then lth review ${issue} --lens ${lens}; one you disagree with: --declined "<id>=<why>"; a commit makes the other lenses stale too: review them again; once the lenses lth review ${issue} names pass, lth judge ${issue} on that commit`,
       sealed,
     );
   }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseDeclined } from "../src/review.ts";
+import { type Lens, parseDeclined } from "../src/review.ts";
 import { reviewAll, runLenses } from "../src/review-all.ts";
 import { call, cycle } from "./harness.ts";
 import { git, tempDir } from "./helpers.ts";
@@ -56,7 +56,7 @@ test("the lenses run at once, each in its own lth", (t) => {
 test("lth review --all runs the tier's lenses on one commit, in one round, each with its own declines", (t) => {
   const c = judged(t);
   const asked: { lens: string; declined?: string }[] = [];
-  const run = (_issue: string, _cwd: string, runs: { lens: "code" | "security"; declined?: string }[]) =>
+  const run = (_issue: string, _cwd: string, runs: { lens: Lens; declined?: string }[]) =>
     runs.map(({ lens, declined }) => {
       asked.push({ lens, ...(declined ? { declined } : {}) });
 

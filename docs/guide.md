@@ -26,8 +26,9 @@ whose changes get the security review.
 2. **Build.** `lth work start <n>` gives the task its branch and its work file, outside the repo. The `lth-build`
    skill builds it tests first, criterion by criterion, with evidence, and runs the suite with `lth test <n>`.
 3. **Review and judge.** `lth review <n>` gives the change's risk tier and the review lenses it needs: none for
-   documentation only, code for the rest, code and security for paths in `risk.tier2`. Each lens runs in a clean
-   context; its technical findings are fixed, and its decisions wait for you. Then `lth judge <n>` gives a verdict
+   documentation only, code for the rest, code and security for paths in `risk.tier2`; and `ui`, whatever the tier,
+   when the change touches the interface (`ui.paths`): it reads the flows `lth check` walked in the running app, and
+   says so to you when there is none. Each lens runs in a clean context; its technical findings are fixed, and its decisions wait for you. Then `lth judge <n>` gives a verdict
    per criterion, met, not met or unverifiable, backed by a quote from the code or a test it ran again.
 4. **Deliver.** The `lth-deliver` skill pushes through the scanner (`lth work push`), opens the pull request with
    `lth pr create` after you approve its exact title and description, and follows its CI with `lth pr checks`.

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { specHash } from "../src/judge.ts";
-import { LENSES, MAX_ROUNDS, parseDeclined, reviewPrompt } from "../src/review.ts";
+import { MAX_ROUNDS, parseDeclined, reviewPrompt } from "../src/review.ts";
 import { reviewGate } from "../src/review-gate.ts";
 import { git, lth } from "./helpers.ts";
 import { built } from "./cycle.ts";
@@ -32,7 +32,7 @@ function judged(t: T) {
   const sealed = (lens: string) => c.sealed(`review-${lens}.json`);
   const ids = (lens: string) => sealed(lens).findings.map((f: { id: string }) => f.id);
   const dropped = (lens: string) => sealed(lens).dropped.map((d: { why: string }) => d.why);
-  const gate = () => reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), LENSES);
+  const gate = () => reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), ["code", "security"]);
   // A lens run again on the commit it reviewed, with nothing declined, gets a commit of its own first: a lens is
   // not run again on a commit it already reviewed (ADR 0025).
   let n = 0;

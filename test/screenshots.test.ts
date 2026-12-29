@@ -28,6 +28,7 @@ function uiTask(t: T) {
 
   c.config("ui.paths", "*.txt");
   c.ready();
+  c.review("ui");
 
   return { ...c, shoot: (name: string, picture?: string) => shoot(c.dir(), name, picture) };
 }
@@ -166,11 +167,20 @@ test("a later push that touches the interface needs its screenshots before the o
   const c = cycle(t);
 
   c.ready();
+  c.review("ui");
   assert.equal(c.pr({ approve: c.pr().data.hash }).code, 0);
   c.config("ui.paths", "*.txt");
   assert.deepEqual(c.pr().data.files, ["a.txt"]);
 
   shoot(c.dir(), "home");
+
+  // The ui.paths changed since the task started: the user sees it once before it goes back to review (ADR 0039).
+  const changed = c.pr();
+
+  assert.equal(changed.code, 3);
+  assert.deepEqual(changed.data.uiPathsChanged.now, ["*.txt"]);
+  assert.equal(c.pr({ approve: changed.data.hash }).code, 0);
+
   assert.equal(c.pr().code, 0);
   assert.deepEqual(c.pr().data.textDiffers.parts, ["description"]);
 });

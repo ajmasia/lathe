@@ -20,7 +20,7 @@ consequences.
 | [0010](0010-scope-of-v0.1.md) | Scope of v0.1 and the direction towards a factory (first milestone superseded by 0016) |
 | [0011](0011-repository-conventions.md) | Repository conventions: git and language (changelog amended by 0022; the language of published text by 0033) |
 | [0012](0012-judge.md) | A judge decides whether each criterion is met (amended by 0021 and 0025) |
-| [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010; rounds amended by 0025, flows in the browser added by 0038) |
+| [0013](0013-judge-and-review-in-v0.1.md) | The judge and a minimal review enter v0.1 (amends 0010; rounds amended by 0025, flows in the browser added by 0038, the ui lens by 0039) |
 | [0014](0014-yaml-dependency.md) | `yaml` is the one runtime dependency |
 | [0015](0015-lint-and-format.md) | Lint and format with enforced spacing |
 | [0016](0016-v0.1-for-daily-work.md) | v0.1 is the harness for daily work (supersedes part of 0010, amends 0001) |
@@ -32,7 +32,7 @@ consequences.
 | [0022](0022-changelog-fragments.md) | Changelog entries are fragments, gathered at a release (amends 0011) |
 | [0023](0023-an-approval-policy.md) | An approval policy: the user approves what is new, lathe reports what derives from it (amends 0003; the retro joins it in 0024) |
 | [0024](0024-the-retro-joins-the-approval-policy.md) | The retro joins the approval policy with the closing summary (amends 0023) |
-| [0025](0025-the-review-converges.md) | The review and the judge converge, after rsc's review (amends 0012 and 0013) |
+| [0025](0025-the-review-converges.md) | The review and the judge converge, after rsc's review (amends 0012 and 0013; amended by 0027 and 0039) |
 | [0026](0026-one-verdict-per-change.md) | One verdict per change: the judge's holds while the task's change is the same (amends 0012 and 0021) |
 | [0027](0027-the-merge-never-takes-a-blocker-away.md) | The lenses' merge never takes a blocker away: look-alike blockers are linked (amends 0025) |
 | [0028](0028-work-done-ends-the-tasks-own-window-session.md) | `lth work done` ends the task's own window session (amends 0019) |
@@ -46,3 +46,4 @@ consequences.
 | [0036](0036-a-task-in-another-tools-worktree.md) | A task in a worktree and a session another tool made (amends 0017, 0018 and 0020) |
 | [0037](0037-a-session-lathe-did-not-open-is-told-by-the-hooks.md) | A session lathe did not open is told of its messages by the hooks (amends 0035 and 0036) |
 | [0038](0038-flows-walked-in-the-browser.md) | A change's flows are walked in the browser, as data (amends 0013) |
+| [0039](0039-a-ui-lens.md) | A change to the interface is reviewed through a lens of its own (amends 0013 and 0025) |

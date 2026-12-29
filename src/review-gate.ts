@@ -1,6 +1,6 @@
 /** The review's gate before a pull request opens: the lenses its tier asks for, and what goes to the user's preview. */
 import { blocks, isNote, severityOf, stillBlocks } from "./review-rounds.ts";
-import { deliveredInTask, type Finding, type Lens, LENSES, readReview, type SealedReview } from "./review.ts";
+import { deliveredInTask, type Finding, flowsMoved, type Lens, LENSES, readReview, type SealedReview } from "./review.ts";
 import { REFUTED } from "./review-filter.ts";
 
 /** A review's blockers its verifiers proved false, in any round, each with the reason (#187). */
@@ -88,6 +88,16 @@ export function reviewGate(
     if (review.spec !== spec)
       return {
         problem: `the criteria or agreement changed since the ${lens} review`,
+        hint: `review it again: ${again}`,
+        decisions: [],
+        declined: [],
+        unrequired: [],
+        summary,
+      };
+
+    if (flowsMoved(dir, review))
+      return {
+        problem: `a flow was walked since the ${lens} review, which did not read its record`,
         hint: `review it again: ${again}`,
         decisions: [],
         declined: [],

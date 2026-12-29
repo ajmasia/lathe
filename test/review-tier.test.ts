@@ -316,7 +316,7 @@ test("without the forge's file list, both lenses are required, and the preview s
   const preview = c.pr();
 
   assert.ok(preview.data?.hash, JSON.stringify(preview));
-  assert.match(preview.data.warning, /did not give the files this pull request changes; every lens was needed/);
+  assert.match(preview.data.warning, /did not give the files this pull request changes; the lenses of every tier were needed/);
 });
 
 test("with neither the forge's file list nor its base commit, nothing opens, even with both lenses (S12-2)", (t) => {
@@ -542,7 +542,7 @@ test("when the forge does not say its base, lth review and lth work report name 
   const plan = c.plan().data;
 
   assert.deepEqual(plan.lenses, ["code", "security"]);
-  assert.match(plan.why, /the forge did not say its base, so the pull request's gate asks for every lens/);
+  assert.match(plan.why, /the forge did not say its base, so the pull request's gate asks for the lenses of every tier/);
 
   c.review("code");
   assert.match(call(() => reportTask(c.cwd, undefined, c.mem.hub)).hint ?? "", /lth review 6 --lens security/);

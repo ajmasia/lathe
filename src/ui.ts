@@ -2,7 +2,7 @@
 import { getValue, readRepoConfig } from "./config.ts";
 import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
-import { changedFilesAt, globMatch, globsOf } from "./risk.ts";
+import { changedFilesAt, globMatch, globsOf, type GlobsChanged, heldGlobs } from "./risk.ts";
 import type { TaskState } from "./task.ts";
 
 /** The interface where the repo sets no `ui.paths`: components, markup, styles and templates. */
@@ -14,6 +14,13 @@ export function uiPaths(cwd: string): string[] {
 
   return own.length > 0 ? own : DEFAULT_PATHS;
 }
+
+/** The interface a task is held to (ADR 0039), as `heldTier2` holds the sensitive paths: narrowing it mid-task drops no lens. */
+export const heldUi = (task: { uiPaths?: string[] }, cwd: string) => heldGlobs(task.uiPaths, uiPaths(cwd));
+
+/** Said plainly in the review's plan and any preview: a ui.paths changed during the task. */
+export const uiPathsWarning = ({ atStart, now }: GlobsChanged) =>
+  `WARNING: ui.paths changed during this task, from "${atStart.join(", ")}" to "${now.join(", ")}"; the ui lens is held to both.`;
 
 /** The files among these that are interface. */
 export const uiFiles = (files: string[], paths = DEFAULT_PATHS): string[] => files.filter((f) => paths.some((g) => globMatch(f, g)));

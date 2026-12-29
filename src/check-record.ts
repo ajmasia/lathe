@@ -1,8 +1,9 @@
 /** What `lth check` leaves of a flow (ADR 0038): its record in the task's folder and its lines in the work file's evidence. */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Heard } from "./check-browser.ts";
+import { LthError } from "./output.ts";
 import { headingLines, taskFiles } from "./task.ts";
 
 export interface FlowRecord {
@@ -54,6 +55,26 @@ export function keepRecord(dir: string, record: FlowRecord, folder: string): str
   writeEvidence(dir, record);
 
   return kept;
+}
+
+/** The record of each flow of the task, by its name's order; a walk still under way (a folder with a dot) is none. */
+export function readRecords(dir: string): FlowRecord[] {
+  const folder = checksFolder(dir);
+
+  if (!existsSync(folder)) return [];
+
+  return readdirSync(folder)
+    .filter((name) => !name.startsWith(".") && existsSync(join(folder, name, "flow.json")))
+    .sort()
+    .map((name) => {
+      const file = join(folder, name, "flow.json");
+
+      try {
+        return JSON.parse(readFileSync(file, "utf8")) as FlowRecord;
+      } catch {
+        throw new LthError(`${file} is not valid JSON`, "only lth check writes it: walk the flow again");
+      }
+    });
 }
 
 const heardLine = (what: string, { count, first }: Heard) => {
