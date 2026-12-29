@@ -355,6 +355,9 @@ export function toolTracker(
       hint: "tell the user: open the pull request by hand and add the screenshots there",
     }),
 
+    /** The JSON contract has no operation to render a text. */
+    renderMarkdown: () => undefined,
+
     /** An adapter that does not know the operation answers its own error: the hint says what it lacks. */
     editPullRequest(number, { title, body }) {
       try {

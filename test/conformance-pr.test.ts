@@ -126,3 +126,21 @@ test("tool: a writable adapter asks reviewers and makes a draft ready, a read-on
   assert.throws(() => readOnly.requestReviewers("12", ["second"]), LthError);
   assert.throws(() => readOnly.markReady("12"), LthError);
 });
+
+test("github: a text is rendered as GitHub shows it in the repo, and one GitHub does not render is an error", (t) => {
+  const forge = (state: object) =>
+    githubTracker({
+      host: "github.com",
+      repo: "owner/repo",
+      env: withStandIns(isolatedEnv(tempDir(t)), standIns(t, { ...ghState(1), ...state })),
+    });
+
+  assert.equal(forge({}).renderMarkdown("## Risk\n\na < b\n"), '<h2 dir="auto">Risk</h2>\n<p dir="auto">a &lt; b</p>');
+  assert.throws(() => forge({ failRender: true }).renderMarkdown("x"), LthError);
+});
+
+test("tool: an adapter has no rendering API, and says so without being asked", (t) => {
+  const env = withStandIns(isolatedEnv(tempDir(t)), standIns(t, ghState(1)));
+
+  assert.equal(toolTracker("standin", env).renderMarkdown("## Risk\n"), undefined);
+});
