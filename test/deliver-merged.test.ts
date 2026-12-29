@@ -177,6 +177,24 @@ test("without a test command, a branch behind its base is previewed with a warni
   c.clean();
 });
 
+test("a warning of the merged test on the user's OK reaches the answer when the pull request opens", (t) => {
+  const c = behind(t);
+
+  c.config("commands.test", "");
+
+  // Up to date at the preview, so it warns of nothing.
+  const preview = c.pr();
+
+  assert.equal(preview.data.warning, undefined);
+  c.land("landed.txt", "x\n");
+
+  const opened = c.pr({ approve: preview.data.hash });
+
+  assert.equal(opened.code, 0, JSON.stringify(opened));
+  assert.equal(opened.data.created, true);
+  assert.match(opened.data.warning, /not tested merged/);
+});
+
 test("the checkout of a run that was stopped is removed by the next one of any task, and one still running is left alone", (t) => {
   const c = behind(t);
   // Over any process id the system gives.

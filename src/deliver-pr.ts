@@ -720,6 +720,7 @@ export function createPr(
 
   const notUploaded = recordUploads(forge, dir, task.branch, body, placed.shots, uploadProblem);
   const warnings = [
+    ...(merged.warning ? [merged.warning] : []),
     ...(notUploaded ? [notUploaded] : []),
     ...(opened.assigned ? [] : [`the pull request opened but could not be assigned to ${forge.viewer()}`]),
     ...(asking.warning ? [asking.warning] : []),
