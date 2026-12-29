@@ -1,6 +1,6 @@
 # 0036. A task in a worktree and a session another tool made
 
-- Status: accepted · 2026-12-29 · amends ADR 0017, 0018 and 0020
+- Status: accepted · 2026-12-29 · amends ADR 0017, 0018 and 0020 · amended by ADR 0037
 
 ## Context
 lathe makes each parallel task's worktree and opens its session: a tmux window, a background session, a subagent

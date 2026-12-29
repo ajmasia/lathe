@@ -44,3 +44,4 @@ consequences.
 | [0034](0034-screenshots-of-the-interface.md) | A change to the interface comes with screenshots, taken on this machine and checked by the user |
 | [0035](0035-an-idle-window-session-is-prompted.md) | An idle window session is prompted to read its inbox (amends 0018) |
 | [0036](0036-a-task-in-another-tools-worktree.md) | A task in a worktree and a session another tool made (amends 0017, 0018 and 0020) |
+| [0037](0037-a-session-lathe-did-not-open-is-told-by-the-hooks.md) | A session lathe did not open is told of its messages by the hooks (amends 0035 and 0036) |
