@@ -23,6 +23,7 @@ import {
   reviewerFlags,
   reviewersLeft,
 } from "./deliver-reviewers.ts";
+import { mergedAsk, testMerged } from "./deliver-merged.ts";
 import { keptBack, type Rendering, renderingOf, unsettled } from "./deliver-render.ts";
 import { templateAt, templateProblems } from "./deliver-template.ts";
 import { withoutComments } from "./markdown.ts";
@@ -613,6 +614,18 @@ export function createPr(
   );
   const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}${reviewerFlags(reviewers)}`;
 
+  if (opts.approve !== undefined && opts.approve !== hash)
+    return act(
+      "the title, description, screenshots, branch or base changed since its preview, so nothing was opened",
+      `preview it again: ${again}`,
+    );
+
+  // The CI tests the branch on top of what merged meanwhile: so does lth, before anyone reads the preview, and again
+  // on the user's OK when the base moved since.
+  const merged = testMerged(cwd, dir, task, { head, name: base, tip: point.tip! });
+
+  if (merged.refused) return merged.refused;
+
   if (opts.approve === undefined) {
     const review = secondReview(forge, text, cwd, ask);
     const files = risk.areas.flatMap((a) => a.files);
@@ -636,6 +649,7 @@ export function createPr(
       ...(review ? { review } : {}),
       ...(unverifiable.length > 0 ? { unverifiable } : {}),
       reviews: reviewed.summary,
+      ...(merged.tested ? { mergedWithBase: merged.tested } : {}),
       ...(decisions.length > 0 ? { decisions } : {}),
       ...(queued.length > 0 ? { queued } : {}),
       ...(answered.length > 0 ? { answered } : {}),
@@ -644,6 +658,7 @@ export function createPr(
     const warnings = [
       ...(scanWarning ? [scanWarning] : []),
       ...riskWarnings,
+      ...(merged.warning ? [merged.warning] : []),
       ...(hidden ? [hidden] : []),
       ...(review && !review.ran
         ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
@@ -661,6 +676,7 @@ export function createPr(
           : "") +
         (queued.length > 0 ? QUEUED_ASK : "") +
         (answered.length > 0 ? ANSWERED_SHOW : "") +
+        (merged.tested ? mergedAsk(merged.tested) : "") +
         (own.templatesNotUsed
           ? "; and say that the repo has several pull request templates (templatesNotUsed), so none was followed"
           : "") +
@@ -672,12 +688,6 @@ export function createPr(
       preview,
     );
   }
-
-  if (opts.approve !== hash)
-    return act(
-      "the title, description, screenshots, branch or base changed since its preview, so nothing was opened",
-      `preview it again: ${again}`,
-    );
 
   if (forge.readOnly) throw new LthError(`${forge.name} is read-only`, "open it through a forge that can write");
 
