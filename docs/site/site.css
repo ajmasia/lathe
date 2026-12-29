@@ -359,6 +359,11 @@ svg.n3 {
   --cycle: 9s;
 }
 
+svg.n4 {
+  --n: 4;
+  --cycle: 9s;
+}
+
 svg [data-i="1"] {
   --i: 1;
 }
@@ -388,9 +393,8 @@ svg [data-i="7"] {
 }
 
 svg .lit {
-  --i: 0;
   animation: lit var(--cycle, 9s) infinite;
-  animation-delay: calc(var(--i) * var(--cycle, 9s) / var(--n));
+  animation-delay: calc(var(--i, 0) * var(--cycle, 9s) / var(--n));
 }
 
 @keyframes lit {

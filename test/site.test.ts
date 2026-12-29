@@ -66,7 +66,8 @@ test("every block in one language has its pair in the other", () => {
 });
 
 test("the three flows are drawn, animated, and keep still with reduced motion", () => {
-  for (const id of ["flow-issue", "flow-preview", "flow-parallel"]) assert.match(page, new RegExp(`<figure class="flow" id="${id}">`));
+  for (const id of ["flow-issue", "flow-preview", "flow-parallel", "flow-stacked"])
+    assert.match(page, new RegExp(`<figure class="flow" id="${id}">`));
 
   assert.equal([...page.matchAll(/<animateMotion/g)].length >= 3, true);
   assert.match(assets[0]!, /@media \(prefers-reduced-motion: reduce\)[\s\S]*svg \.lit \{\s*animation: none;/);

@@ -142,11 +142,33 @@ lth doctor</code></pre>
   <g><rect class="box lit" data-i="1" x="340" y="215" width="200" height="80" rx="10"/><text class="lbl t" lang="en" x="440" y="245">Task 42</text><text class="lbl t" lang="es" x="440" y="245">Tarea 42</text><text class="lbl sub t" lang="en" x="440" y="265">building</text><text class="lbl sub t" lang="es" x="440" y="265">construyendo</text></g>
   <g><rect class="box lit" data-i="2" x="600" y="215" width="200" height="80" rx="10"/><text class="lbl t" lang="en" x="700" y="245">Task 43</text><text class="lbl t" lang="es" x="700" y="245">Tarea 43</text><text class="lbl sub t" lang="en" x="700" y="265">built: report</text><text class="lbl sub t" lang="es" x="700" y="265">construida: informe</text></g>
   <circle class="dot travel" r="6"><animateMotion dur="3s" repeatCount="indefinite" path="M180,215 L370,150"/></circle>
-  <circle class="dot travel" r="6"><animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M440,150 V215"/></circle>
-  <circle class="dot travel" r="6"><animateMotion dur="3s" begin="2s" repeatCount="indefinite" path="M700,215 L510,150"/></circle>
+  <circle class="dot travel" r="6" visibility="hidden"><set attributeName="visibility" to="visible" begin="1s"/><animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M440,150 V215"/></circle>
+  <circle class="dot travel" r="6" visibility="hidden"><set attributeName="visibility" to="visible" begin="2s"/><animateMotion dur="3s" begin="2s" repeatCount="indefinite" path="M700,215 L510,150"/></circle>
 </svg>
 <figcaption><span class="t" lang="en">You talk only to the orchestrating session. Each task builds in its own worktree and session; its questions, decisions and finished report come up to the orchestrator, which brings them to you and takes your answers back. Up to three tasks at once by default.</span><span class="t" lang="es">Solo hablas con la sesión orquestadora. Cada tarea construye en su propio worktree y sesión; sus preguntas, decisiones e informe final suben al orquestador, que te los trae y devuelve tus respuestas. Hasta tres tareas a la vez por defecto.</span></figcaption>
 </figure>
+
+<figure class="flow" id="flow-stacked">
+<svg viewBox="0 0 880 320" role="img" aria-labelledby="f4t" class="n4">
+  <title id="f4t">A split feature: children in order, each stacked on the one before</title>
+  <path class="arrow" d="M380,70 L160,118 M440,70 V118 M500,70 L720,118"/>
+  <path class="arrow" d="M260,155 H340 M540,155 H620"/>
+  <path class="arrow you" d="M160,190 V262 M440,190 V262 M720,190 V262"/>
+  <line class="arrow" x1="30" y1="280" x2="850" y2="280"/>
+  <text class="lbl sub" x="60" y="305">main</text>
+  <g><rect class="box lit" data-i="0" x="300" y="15" width="280" height="55" rx="10"/><text class="lbl t" lang="en" x="440" y="40">Parent #40 · the spec</text><text class="lbl t" lang="es" x="440" y="40">Padre #40 · la spec</text><text class="lbl sub t" lang="en" x="440" y="58">lth-split · lth run 40</text><text class="lbl sub t" lang="es" x="440" y="58">lth-split · lth run 40</text></g>
+  <g><rect class="box lit" data-i="1" x="60" y="120" width="200" height="70" rx="10"/><text class="lbl t" lang="en" x="160" y="150">Child #41</text><text class="lbl t" lang="es" x="160" y="150">Hija #41</text><text class="lbl sub t" lang="en" x="160" y="170">from main</text><text class="lbl sub t" lang="es" x="160" y="170">desde main</text></g>
+  <g><rect class="box lit" data-i="2" x="340" y="120" width="200" height="70" rx="10"/><text class="lbl t" lang="en" x="440" y="150">Child #42</text><text class="lbl t" lang="es" x="440" y="150">Hija #42</text><text class="lbl sub" x="440" y="170">--after 41</text></g>
+  <g><rect class="box lit" data-i="3" x="620" y="120" width="200" height="70" rx="10"/><text class="lbl t" lang="en" x="720" y="150">Child #43</text><text class="lbl t" lang="es" x="720" y="150">Hija #43</text><text class="lbl sub" x="720" y="170">--after 42</text></g>
+  <circle class="dot travel" r="7"><animateMotion dur="9s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.25;1" calcMode="linear" path="M160,190 V280"/></circle>
+  <circle class="dot travel" r="7"><animateMotion dur="9s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.33;0.58;1" calcMode="linear" path="M440,190 V280"/></circle>
+  <circle class="dot travel" r="7"><animateMotion dur="9s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.66;0.91;1" calcMode="linear" path="M720,190 V280"/></circle>
+  <text class="lbl sub t" lang="en" x="560" y="305">pull requests merge bottom to top, by you</text>
+  <text class="lbl sub t" lang="es" x="560" y="305">las pull requests se mergean de abajo arriba, por ti</text>
+</svg>
+<figcaption><span class="t" lang="en">A feature split into children: the spec on the parent is the agreement for all of them. They are built in order, in the same session, each branch stacked on the one before, so a child never waits for the previous merge. You merge their pull requests from the bottom up; after each merge the next one is updated onto the base with your OK.</span><span class="t" lang="es">Una funcionalidad dividida en hijas: la spec del padre es el acuerdo de todas. Se construyen en orden, en la misma sesión, cada rama apilada sobre la anterior, así que una hija nunca espera al merge de la anterior. Tú mergeas sus pull requests de abajo arriba; tras cada merge, la siguiente se actualiza sobre la base con tu OK.</span></figcaption>
+</figure>
+
 </section>
 
 <section id="guides">
@@ -211,14 +233,49 @@ lth doctor</code></pre>
 </ol>
 </details>
 
+<details><summary><span class="t" lang="en">Tasks one after another</span><span class="t" lang="es">Tareas una detrás de otra</span></summary>
+<p class="t" lang="en">lathe runs work in three ways (<a href="decisions/0020-run-work-in-three-ways.md">ADR 0020</a>): one task at a time, a split feature whose children go in order, and tasks in parallel. For work in sequence there are three ways to go:</p>
+<p class="t" lang="es">lathe trabaja de tres formas (<a href="decisions/0020-run-work-in-three-ways.md">ADR 0020</a>): una tarea cada vez, una funcionalidad dividida cuyas hijas van en orden, y tareas en paralelo. Para trabajar en secuencia hay tres maneras:</p>
+<ol class="steps t" lang="en">
+  <li><strong>One, then the next.</strong> One session, in the main checkout, no worktree: finish a task (merged and closed), then <em>"start issue 43"</em>. Simple, and right when each task needs what the one before merged.</li>
+  <li><strong>Stacked, without waiting for the merge.</strong> <code>lth work start 43 --after 42</code> starts 43's branch from 42's, while 42's pull request is still in review. lathe proposes it itself when two open tasks share an <code>area/*</code> label or an open issue blocks the new one; <code>--apart</code> keeps them independent instead. Merge 42 first; then 43 is updated onto the base, with your OK.</li>
+  <li><strong>A split feature.</strong> Its children carry their order and blockers, and <code>lth run &lt;parent&gt; --next</code> gives each one's start command already stacked: see the next guide.</li>
+</ol>
+<ol class="steps t" lang="es">
+  <li><strong>Una y después la siguiente.</strong> Una sesión, en el checkout principal, sin worktree: termina una tarea (mergeada y cerrada) y luego <em>«empieza la issue 43»</em>. Sencillo, y lo adecuado cuando cada tarea necesita lo que mergeó la anterior.</li>
+  <li><strong>Apiladas, sin esperar al merge.</strong> <code>lth work start 43 --after 42</code> arranca la rama de la 43 desde la de la 42, mientras la pull request de la 42 sigue en revisión. lathe lo propone solo cuando dos tareas abiertas comparten una etiqueta <code>area/*</code> o una issue abierta bloquea la nueva; <code>--apart</code> las mantiene independientes. Se mergea primero la 42; después la 43 se actualiza sobre la base, con tu OK.</li>
+  <li><strong>Una funcionalidad dividida.</strong> Sus hijas llevan su orden y sus bloqueos, y <code>lth run &lt;padre&gt; --next</code> da el comando de arranque de cada una ya apilado: mira la guía siguiente.</li>
+</ol>
+<p class="t" lang="en"><strong>Sequence or parallel?</strong> In sequence when tasks touch the same files, or one needs the other; in parallel (the guide below) when they are independent. Today the update after a merge is a rebase lathe proposes and you approve; doing it by itself is #229.</p>
+<p class="t" lang="es"><strong>¿En secuencia o en paralelo?</strong> En secuencia cuando las tareas tocan los mismos ficheros o una necesita a la otra; en paralelo (la guía de más abajo) cuando son independientes. Hoy la actualización tras un merge es un rebase que lathe propone y tú apruebas; hacerlo solo es la #229.</p>
+</details>
+
+<details><summary><span class="t" lang="en">A feature too large for one pull request: the split</span><span class="t" lang="es">Una funcionalidad demasiado grande para una pull request: el split</span></summary>
+<ol class="steps t" lang="en">
+  <li><strong>The grill proposes it.</strong> Bring the feature's issue as any other. When the grill finds several deliveries that could be reviewed apart, or unrelated areas, it proposes splitting it instead of agreeing on one task. Or ask for it yourself: <em>"split issue 40"</em>.</li>
+  <li><strong>The spec.</strong> On your yes, <code>lth-split</code> writes the spec on the parent issue, in product language: what you will see and be able to do, what stays out, and how it is split, the children in order and which needs which. It is published after its preview, and it is the agreement for every child.</li>
+  <li><strong>The children.</strong> It slices the spec into child issues, each one pull request that can be reviewed apart, each with its criteria, its parent and its blockers. You see the whole batch in one message, and one OK creates them all.</li>
+  <li><strong>The plan.</strong> <code>lth run 40</code> shows the open children in dependency order, each with the branch it stacks on and its state. Say <em>"run the split of 40"</em>.</li>
+  <li><strong>Child by child.</strong> <code>lth run 40 --next</code> names the next child and its start command, stacked with <code>--after</code> on the child it needs. The spec is its agreement, so there is no new round of questions: only the light pass on its criteria. Then it is built and delivered like any task; doubts that do not block wait as queued decisions for its pull request's preview.</li>
+  <li><strong>The merges.</strong> You merge the children's pull requests from the bottom up. After each merge, the next branch is updated onto the base with your OK. <code>--next</code> says when the run waits for you, or stops because a child is blocked.</li>
+  <li><strong>The close.</strong> Once every child is merged, the parent is closed with its summary, after its preview.</li>
+</ol>
+<ol class="steps t" lang="es">
+  <li><strong>Lo propone el grill.</strong> Trae la issue de la funcionalidad como cualquier otra. Cuando el grill encuentra varias entregas que se podrían revisar por separado, o áreas que no tienen que ver, propone dividirla en lugar de acordar una sola tarea. O pídelo tú: <em>«divide la issue 40»</em>.</li>
+  <li><strong>La spec.</strong> Con tu sí, <code>lth-split</code> escribe la spec en la issue padre, en lenguaje de producto: qué verás y podrás hacer, qué queda fuera, y cómo se divide, con las hijas en orden y cuál necesita a cuál. Se publica tras su vista previa, y es el acuerdo de todas las hijas.</li>
+  <li><strong>Las hijas.</strong> Divide la spec en issues hijas, cada una una pull request que se puede revisar por separado, con sus criterios, su padre y sus bloqueos. Ves el lote entero en un mensaje, y un solo OK las crea todas.</li>
+  <li><strong>El plan.</strong> <code>lth run 40</code> muestra las hijas abiertas en orden de dependencias, cada una con la rama sobre la que se apila y su estado. Di <em>«ejecuta el split de la 40»</em>.</li>
+  <li><strong>Hija a hija.</strong> <code>lth run 40 --next</code> nombra la siguiente hija y su comando de arranque, apilada con <code>--after</code> sobre la hija que necesita. La spec es su acuerdo, así que no hay otra ronda de preguntas: solo la pasada rápida de sus criterios. Después se construye y se entrega como cualquier tarea; las dudas que no bloquean esperan como decisiones en cola hasta la vista previa de su pull request.</li>
+  <li><strong>Los merges.</strong> Mergeas las pull requests de las hijas de abajo arriba. Tras cada merge, la siguiente rama se actualiza sobre la base con tu OK. <code>--next</code> dice cuándo el plan te espera o se para porque una hija está bloqueada.</li>
+  <li><strong>El cierre.</strong> Cuando todas las hijas están mergeadas, el padre se cierra con su resumen, tras su vista previa.</li>
+</ol>
+<p class="t" lang="en">The diagram <a href="#flow-stacked">a split feature</a> above draws it.</p>
+<p class="t" lang="es">El diagrama <a href="#flow-stacked">de la funcionalidad dividida</a>, más arriba, lo dibuja.</p>
+</details>
+
 <details><summary><span class="t" lang="en">Several tasks in parallel</span><span class="t" lang="es">Varias tareas en paralelo</span></summary>
 <p class="t" lang="en">Open one session in the repo's main checkout and ask for <code>/lth-orchestrate</code>, or say <em>"start 41, 42 and 43 in parallel"</em>. It grills each with you, then gives each its own worktree (<code>lth work start 41 --worktree</code>) and session (<code>lth work open 41</code>): a tmux window when you run inside tmux, with the focus kept on your session, or a background session outside. While they build, it waits on <code>lth status --wait</code> and brings you every question, preview and finished report; <code>lth work send</code> takes your answers back. <code>lth decisions</code> lists the decisions every task queued, to answer together. Two tasks that share an <code>area/*</code> label are flagged, so you stack them (<code>--after</code>) or keep them apart (<code>--apart</code>).</p>
 <p class="t" lang="es">Abre una sesión en el checkout principal del repo y pide <code>/lth-orchestrate</code>, o di <em>«empieza la 41, la 42 y la 43 en paralelo»</em>. Hace el grill de cada una contigo y después da a cada una su propio worktree (<code>lth work start 41 --worktree</code>) y su sesión (<code>lth work open 41</code>): una ventana de tmux si trabajas dentro de tmux, sin quitarle el foco a tu sesión, o una sesión en segundo plano fuera de tmux. Mientras construyen, espera con <code>lth status --wait</code> y te trae cada pregunta, vista previa e informe final; <code>lth work send</code> devuelve tus respuestas. <code>lth decisions</code> lista las decisiones que cada tarea dejó en cola, para responderlas juntas. Dos tareas con la misma etiqueta <code>area/*</code> se marcan, para apilarlas (<code>--after</code>) o mantenerlas aparte (<code>--apart</code>).</p>
-</details>
-
-<details><summary><span class="t" lang="en">A feature too large for one pull request</span><span class="t" lang="es">Una funcionalidad demasiado grande para una pull request</span></summary>
-<p class="t" lang="en">When the grill finds several deliveries that could be reviewed apart, it proposes splitting. On your yes, <code>lth-split</code> writes the spec as a comment on the parent issue and the child issues with their criteria and blockers, all through one preview. <code>lth run &lt;parent&gt;</code> shows the plan in dependency order, and <code>lth run &lt;parent&gt; --next</code> names the next child to start, stacked on the one it needs. Once every child is merged, the parent is closed with its summary.</p>
-<p class="t" lang="es">Cuando el grill encuentra varias entregas que se podrían revisar por separado, propone dividir. Con tu sí, <code>lth-split</code> escribe la spec como comentario en la issue padre y las issues hijas con sus criterios y bloqueos, todo en una vista previa. <code>lth run &lt;padre&gt;</code> muestra el plan en orden de dependencias, y <code>lth run &lt;padre&gt; --next</code> nombra la siguiente hija que arrancar, apilada sobre la que necesita. Cuando todas las hijas están mergeadas, el padre se cierra con su resumen.</p>
 </details>
 
 <details><summary><span class="t" lang="en">With Orca, T3 Code or Herdr</span><span class="t" lang="es">Con Orca, T3 Code o Herdr</span></summary>
