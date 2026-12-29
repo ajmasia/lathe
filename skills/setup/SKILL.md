@@ -25,6 +25,11 @@ Run `lth setup detect` from the repo. It answers JSON with a proposal per key an
   data back, from its package scripts or compose file. `lth env up` runs `env.up` in the background, so it stays in
   the foreground (`docker compose up`, with no `-d`).
 
+- `ui.paths`: which files are the interface. A change to one opens no pull request without its screenshots. Unset, lathe's
+  default set counts: components, markup, styles and templates. Look at the repo's tracked files and propose globs, split
+  by commas, when the default misses its views (another extension or folder) or takes in files that show nothing (tests,
+  stories, generated HTML); propose leaving it unset when the default fits.
+
 A key it could not propose comes as `null` with the reason.
 
 For a repo with an app to run, complete the local environment in the same round, from its README, its scripts and the
@@ -33,7 +38,8 @@ user: `env.url`, where the app answers; `env.status`, a command that succeeds on
 `lth env status` shows: name where a password is kept, never the password; and `env.timeout`, the seconds `lth env up`
 waits, 120 when unset. `{port}` in the URL and the commands is the port of the task's worktree, when the app can take
 one: it needs `worktree.port_base`. lathe refuses any host but this machine: never propose a remote environment. A repo
-with no app to run (a library, a CLI) leaves every `env.*` unset.
+with no app to run (a library, a CLI) leaves every `env.*` unset. One with an interface needs `env.url` and `env.up`: `lth capture` takes
+its screenshots from that app, with the Playwright on this machine (`lth doctor` says when it is missing).
 
 When the user says the repo's tasks live in ClickUp, propose `tracker: clickup` with `forge: github`,
 and ask in the same round for `clickup.workspace`, `clickup.list` and the list's status for each step

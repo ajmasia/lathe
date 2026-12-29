@@ -25,6 +25,18 @@ import {
 } from "./deliver-reviewers.ts";
 import { templateAt, templateProblems } from "./deliver-template.ts";
 import { withoutComments } from "./markdown.ts";
+import {
+  notAttachable,
+  placeScreenshots,
+  recordUploads,
+  screenshotsOf,
+  type Shot,
+  shotsHash,
+  SHOTS_ASK,
+  shownShots,
+  withAttachments,
+  withoutScreenshots,
+} from "./screenshots.ts";
 
 /** lathe's pull request shape: a Conventional Commits title and these sections, in its description. */
 const TITLE = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([a-z0-9][a-z0-9/._-]*\))?!?: \S.*$/;
@@ -223,9 +235,11 @@ export const tier2Warning = ({ atStart, now }: { atStart: string[]; now: string[
 function textDiffers(
   forge: Forge,
   cwd: string,
+  dir: string,
   task: TaskState,
   opts: { title: string; file: string },
   risk: string,
+  shots: Shot[],
 ): { textDiffers?: { parts: string[]; edit: string }; textNotCompared?: string } {
   try {
     const now = forge.pullRequestText(task.branch);
@@ -234,7 +248,7 @@ function textDiffers(
 
     const own = (body: string) => withRisk(unstacked(body), risk);
     const title = titleFor(cwd, task, opts.title).title !== now.title;
-    const body = own(readBody(opts.file)) !== own(now.body);
+    const body = own(placeScreenshots(dir, unstacked(readBody(opts.file)), shots).body) !== own(now.body);
 
     if (!title && !body) return {};
 
@@ -519,10 +533,16 @@ export function createPr(
     );
   }
 
+  // A change to the interface never goes without its screenshots (ADR 0034), nor does one pushed to an open pull request.
+  const shots = screenshotsOf(dir);
+  const without = withoutScreenshots(cwd, task.issue, files ?? changedFilesAt(cwd, head, stacked.base, task.base), shots);
+
+  if (without) return without;
+
   if (existing && adopting) {
     const gate = { ...(tier2Changed ? { tier2Changed } : {}), warnings: riskWarnings };
     const text = {
-      ...textDiffers(forge, cwd, task, opts, riskText(risk)),
+      ...textDiffers(forge, cwd, dir, task, opts, riskText(risk), shots),
       ...reviewersLeft(dir, existing.number, reviewers, task.issue),
     };
 
@@ -531,7 +551,8 @@ export function createPr(
 
   const base = stacked.base;
   // lth writes the Risk section from the change itself (#38), under the author's own when there is one.
-  const body = withRisk((stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file), riskText(risk));
+  const placed = placeScreenshots(dir, (stacked.line ? `${stacked.line}\n\n` : "") + readBody(opts.file), shots);
+  const body = withRisk(placed.body, riskText(risk));
   const { title, conventional } = titleFor(cwd, task, opts.title);
   // The repo's template as the base has it: the change's own edits to it count once merged.
   const own = templateAt(cwd, point.tip!);
@@ -546,6 +567,10 @@ export function createPr(
       { problems, ...own },
     );
   }
+
+  const refused = notAttachable(forge, placed.shots);
+
+  if (refused) return refused;
 
   const text = `${title}\n\n${body}`;
   const scans = [task.branch, title, body].map((t, i) => scan(t, cwd, home, ["the branch name", "the title", "the description"][i]));
@@ -564,6 +589,7 @@ export function createPr(
     (decisions.length > 0 ? `\n\ndecisions: ${decisions.map((d) => d.id).join(",")} @ ${head}` : "") +
     (queued.length > 0 ? `\n\nqueued: ${queued.map((q) => q.id).join(",")} @ ${head}` : "") +
     (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "") +
+    (shots.length > 0 ? `\n\nscreenshots: ${shotsHash(placed.shots)}` : "") +
     // So is it to a risk.tier2 changed during the task, which the preview names.
     (tier2Changed ? `\n\ntier2: ${tier2Changed.atStart.join(",")} -> ${tier2Changed.now.join(",")}` : "");
   const hash = hashOf(
@@ -591,6 +617,7 @@ export function createPr(
       title,
       body,
       hash,
+      ...shownShots(placed.shots),
       ...own,
       ...(review ? { review } : {}),
       ...(unverifiable.length > 0 ? { unverifiable } : {}),
@@ -612,6 +639,7 @@ export function createPr(
 
     return act(
       "preview: show this exact title, description and branch (and the second review, if any) to the user, and open it only after their OK" +
+        (shots.length > 0 ? SHOTS_ASK : "") +
         (unverifiable.length > 0 ? "; show them too the criteria the judge could not verify: their OK answers those" : "") +
         (decisions.length > 0
           ? "; and the review's findings that need their decision, the declined ones with the author's reason: their OK answers those"
@@ -631,18 +659,24 @@ export function createPr(
   }
 
   if (opts.approve !== hash)
-    return act("the title, description, branch or base changed since its preview, so nothing was opened", `preview it again: ${again}`);
+    return act(
+      "the title, description, screenshots, branch or base changed since its preview, so nothing was opened",
+      `preview it again: ${again}`,
+    );
 
   if (forge.readOnly) throw new LthError(`${forge.name} is read-only`, "open it through a forge that can write");
 
-  const opened = forge.createPullRequest({
-    title,
-    body,
-    head: task.branch,
-    base,
-    draft: opts.draft,
-    assignee: forge.viewer(),
-  });
+  const { uploadProblem, ...opened } = withAttachments(placed.shots, (attachments) =>
+    forge.createPullRequest({
+      title,
+      body,
+      head: task.branch,
+      base,
+      draft: opts.draft,
+      assignee: forge.viewer(),
+      ...(attachments ? { attachments } : {}),
+    }),
+  );
   const moved = advance(dir, task, ["built", "delivering", "in_review"]);
 
   writeState(dir, { ...moved, base, pr: opened.number });
@@ -659,7 +693,9 @@ export function createPr(
     answered: { ...answeredNow(unverifiable, decisions, queued, answered), warnings: riskWarnings },
   });
 
+  const notUploaded = recordUploads(forge, dir, task.branch, body, placed.shots, uploadProblem);
   const warnings = [
+    ...(notUploaded ? [notUploaded] : []),
     ...(opened.assigned ? [] : [`the pull request opened but could not be assigned to ${forge.viewer()}`]),
     ...(asking.warning ? [asking.warning] : []),
   ];

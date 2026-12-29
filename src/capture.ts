@@ -11,13 +11,11 @@ import { Environment, why } from "./env-settings.ts";
 import { act, done, fail, LthError, type Result } from "./output.ts";
 import { onPath } from "./paths.ts";
 import { quoted } from "./publish.ts";
+import { isPng, SHOT_NAME, shotsFolder } from "./screenshots.ts";
 import { appendEvent } from "./task.ts";
 
 const INSTALL_BROWSER = "playwright install chromium";
 const INSTALL = `npm install -g playwright && ${INSTALL_BROWSER}`;
-
-/** What a screenshot shows, as its file's name. */
-const NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
 
 /** How long the page has to load, how long it then has to draw itself, and how long the whole run may take. */
 const LOAD_MS = 30_000;
@@ -30,9 +28,7 @@ const RUN_MS = 60_000;
  */
 const ONLY_LOCAL = ["--proxy-server", "http://127.0.0.1:9", "--proxy-bypass", "<-loopback>,localhost,*.localhost,127.0.0.1,[::1]"];
 
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-const isPng = (file: string) => existsSync(file) && readFileSync(file).subarray(0, PNG.length).equals(PNG);
+const holdsPng = (file: string) => existsSync(file) && isPng(readFileSync(file));
 
 /** The page's whole URL: `path` under `env.url`, refused when it is not a local page of that same app. */
 export function pageUrl(envUrl: string, path: string): string {
@@ -53,7 +49,7 @@ export function pageUrl(envUrl: string, path: string): string {
 
 /** `lth capture <issue> <path> --name <what-it-shows>`: a name used before takes the new screenshot. */
 export function capture(issue: string, path: string, name: string | undefined, cwd: string): Result {
-  if (name === undefined || !NAME.test(name))
+  if (name === undefined || !SHOT_NAME.test(name))
     return fail(
       "--name says what the screenshot shows, in lowercase letters, digits and dashes",
       `lth capture ${issue} <path> --name team-settings`,
@@ -72,7 +68,7 @@ export function capture(issue: string, path: string, name: string | undefined, c
   if (playwright === undefined)
     return act("Playwright is not on PATH, and lth capture takes its screenshots with it", `install it: ${INSTALL}`);
 
-  const folder = join(dir, "screenshots");
+  const folder = shotsFolder(dir);
   const file = join(folder, `${name}.png`);
   // Taken apart, so a page that fails leaves the earlier screenshot as it was.
   const taken = join(folder, `.${name}.${process.pid}.png`);
@@ -81,7 +77,7 @@ export function capture(issue: string, path: string, name: string | undefined, c
 
   try {
     const ran = env.run(command(playwright, url, taken), RUN_MS);
-    const ok = ran.exit === 0 && isPng(taken);
+    const ok = ran.exit === 0 && holdsPng(taken);
     const replaced = existsSync(file);
 
     if (ok) renameSync(taken, file);

@@ -3,6 +3,7 @@ import type { CheckRun, Forge, IssueLine, Person, PullRequest, RawComment, RawIs
 import { LthError } from "../output.ts";
 import { withoutRelativeXdg } from "../paths.ts";
 import { linesToRead } from "../relations.ts";
+import { ghPrAttach, noGithubAttachments } from "./github-attach.ts";
 
 /** The last merged pull requests with their files and reviews, in one request: REST would take two for each. */
 const RECENT_REVIEWS = `query($owner: String!, $name: String!) {
@@ -499,18 +500,38 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       return newest ? { title: String(newest.title), body: String(newest.body ?? "") } : undefined;
     },
 
-    editPullRequest(number, { title, body }) {
+    noAttachments: () => noGithubAttachments(host, env),
+
+    editPullRequest(number, { title, body, attachments }) {
+      if (attachments) {
+        const args = ["edit", String(Number(number)), "-R", `${host}/${repo}`, `--title=${title}`];
+        const { problem } = ghPrAttach(env, args, body, attachments);
+
+        return problem === undefined ? {} : { uploadProblem: problem };
+      }
+
       gh(["-X", "PATCH", `repos/${repo}/pulls/${Number(number)}`, "--input", "-"], JSON.stringify({ title, body }));
+
+      return {};
     },
 
-    createPullRequest({ title, body, head, base, draft, assignee }) {
+    createPullRequest({ title, body, head, base, draft, assignee, attachments }) {
       let posted: { number: unknown; html_url: unknown };
+      let uploadProblem: string | undefined;
 
       try {
-        posted = gh(["-X", "POST", `repos/${repo}/pulls`, "--input", "-"], JSON.stringify({ title, body, head, base, draft })) as {
-          number: unknown;
-          html_url: unknown;
-        };
+        if (attachments) {
+          const flags = [`--head=${head}`, `--base=${base}`, `--title=${title}`, ...(draft ? ["--draft"] : [])];
+          const { url, problem } = ghPrAttach(env, ["create", "-R", `${host}/${repo}`, ...flags], body, attachments);
+
+          posted = { number: url.split("/").at(-1), html_url: url };
+          uploadProblem = problem;
+        } else {
+          posted = gh(["-X", "POST", `repos/${repo}/pulls`, "--input", "-"], JSON.stringify({ title, body, head, base, draft })) as {
+            number: unknown;
+            html_url: unknown;
+          };
+        }
       } catch (e) {
         if (!(e instanceof LthError) || !/^gh (did not answer|failed)/.test(e.message)) throw e;
 
@@ -526,7 +547,7 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
         assigned = false;
       }
 
-      return { number, url: String(posted.html_url), assigned };
+      return { number, url: String(posted.html_url), assigned, ...(uploadProblem === undefined ? {} : { uploadProblem }) };
     },
 
     /** Check runs (Actions and apps) and commit statuses (older integrations), as one list. */

@@ -60,6 +60,8 @@ remove in the tool.
   checkout, from its `env.*` settings ([Configuration](configuration.md)).
 - `lth capture <n> <path> --name <what-it-shows>`: a screenshot of a page of that running app, kept in the task's
   folder. It needs Playwright on this machine: `npm install -g playwright && playwright install chromium`.
+  `lth pr create` and `lth pr edit` show you each one in the preview, then upload them as attachments of the pull
+  request (`gh` 2.99 or later, not on an Enterprise Server). A change to the interface (`ui.paths`) opens none without them.
 - `lth decisions`: the decisions queued by every open task, to answer together.
 - `lth metrics [<n>]`: time in each state, review and judge rounds, CI waits and what became of each finding.
 - `lth doctor`: lathe's health on this machine, and whether this repo is ready.
