@@ -48,3 +48,4 @@ consequences.
 | [0038](0038-flows-walked-in-the-browser.md) | A change's flows are walked in the browser, as data (amends 0013) |
 | [0039](0039-a-ui-lens.md) | A change to the interface is reviewed through a lens of its own (amends 0013 and 0025) |
 | [0040](0040-a-bilingual-project-site.md) | The project site is in English and Spanish (amends 0011) |
+| [0041](0041-plain-requests-are-routed-to-skills.md) | Plain requests are routed to lathe's skills by the hooks |

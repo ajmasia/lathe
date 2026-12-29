@@ -4,6 +4,14 @@ lathe takes an issue to a merged pull request with a coding agent, through its s
 runs `lth` for everything that must not depend on its judgement. This page follows one issue, then several at once.
 It assumes lathe is installed ([Install](install.md)).
 
+## Talk as usual
+
+In a repo set up for lathe, ask in your own words, in English or Spanish: "start 42", "build 42", "split 40", "start 41, 42
+and 43 in parallel", "open the PR of 42", "42 is merged". lathe tells the agent which skill each kind of work goes through,
+and the agent names the skill before it starts ("→ lth-grill: aligning #42 with you"), so a wrong pick shows at once. To
+force a skill, type its name after `/`: `/lth-grill 42`. The gates are the same either way
+([ADR 0041](decisions/0041-plain-requests-are-routed-to-skills.md)).
+
 ## Set a repo up, once
 
 In the repo, ask the agent to set it up: the `lth-setup` skill runs `lth setup detect`, proposes the tracker, the

@@ -56,6 +56,20 @@ test("both languages name every skill and every command lth help lists", () => {
   for (const command of commands) assert.match(page, new RegExp(`data-cmd="${command}"`), `the command table lacks ${command}`);
 });
 
+test("a skill forced for several issues names them, as the plain request does", () => {
+  const row = (lang: "en" | "es", command: string) =>
+    inLanguage(page, lang)
+      .split("\n")
+      .find((l) => l.startsWith("<tr><td>") && l.includes(command))!
+      .match(/<code>(\/lth-.*?)<\/code>/)![1]!
+      .replace(/<[^>]+>/g, "");
+
+  for (const lang of ["en", "es"] as const) {
+    assert.match(row(lang, "lth work start 43 --after 42"), /^\/lth-grill 43 .*42$/);
+    assert.match(row(lang, "lth work start --worktree"), /^\/lth-orchestrate .*41.*42.*43$/);
+  }
+});
+
 test("every block in one language has its pair in the other", () => {
   const count = (lang: string) => [...page.matchAll(new RegExp(`class="[^"]*\\bt\\b[^"]*"[^>]*lang="${lang}"`, "g"))].length;
 

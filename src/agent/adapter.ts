@@ -77,7 +77,7 @@ export interface AgentAdapter {
   compactEvent(input: unknown): { cwd: string; auto: boolean; tokens?: number; session?: string };
   /** How the compaction hook holds a compaction, saying `message`. */
   holdAnswer(message: string): { code: number; stdout?: string; stderr?: string };
-  /** A turn about to end, or to start (then only where and the session count), and whether a stop hook already kept it going. */
+  /** A turn about to end, and whether a stop hook already kept it going. */
   stopEvent(input: unknown): { cwd?: string; session?: string; active: boolean };
   /** The stop hook's answer that keeps the turn going, telling the agent `reason`. */
   stopAnswer(reason: string): string;
@@ -85,6 +85,8 @@ export interface AgentAdapter {
   compactStatus(cwd?: string, window?: number): Status;
   /** The session-start hook's answer that adds `context` to the session's context. */
   sessionStartAnswer(context: string): string;
+  /** A turn about to start: where, and the message that starts it, empty when the agent gives none. */
+  promptEvent(input: unknown): { cwd?: string; prompt: string };
   /** The answer of the hook a prompt runs that adds `context` to the turn it starts. */
   promptAnswer(context: string): string;
   /** The hook's input for a harmless call that reads `file` in `cwd`: what checks a copy of lathe loads (#111). */

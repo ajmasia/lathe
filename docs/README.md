@@ -24,7 +24,7 @@ These pages describe the current release. `lth help` is always the exact referen
 | Layer | What |
 |---|---|
 | Skills | One per step of the work, installed for the agent: `lth-setup`, `lth-grill`, `lth-split`, `lth-build`, `lth-deliver`, `lth-orchestrate` and `lth-lint` |
-| Hooks | A read hook that guards credential files and git, a session-start hook that tells a session its task, and compaction hooks that hold a compaction while a task builds |
+| Hooks | A read hook that guards credential files and git, a session-start hook that tells a session its task and which skill each kind of work goes through, a prompt hook that reminds it of the skill a message asks for, and compaction hooks that hold a compaction while a task builds |
 | CLI `lth` | The parts that must not depend on the agent's judgement: state, the gates, the review and the judge, publishing through previews, and git |
 | Adapters | One per tracker (GitHub, ClickUp, or an external tool), per forge (GitHub) and per agent (Claude Code) |
 
