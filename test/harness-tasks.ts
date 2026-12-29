@@ -168,8 +168,8 @@ export function setup(t: T) {
   process.env.FAKE_AGENT_LOG = join(home, "agent.log");
   config("git.base", "main");
 
-  const start = (n: string, opts: { worktree?: boolean; after?: string; apart?: boolean } = {}) =>
-    call(() => startTask(mem.hub, n, repo, opts.after, opts.worktree === true, opts.apart === true));
+  const start = (n: string, opts: { worktree?: boolean; after?: string; apart?: boolean; here?: string } = {}) =>
+    call(() => startTask(mem.hub, n, opts.here ?? repo, opts.after, opts.worktree === true, opts.apart === true, opts.here !== undefined));
   const open = (n: string, launcher?: Launcher) => call(() => done(openTask(claude, REPO_ID, n, launcher)));
   const remove = (n: string, cwd = repo, stop = false) => call(() => done(removeWorktree(cwd, REPO_ID, n, claude, stop)));
   const status = (local = false) => call(() => done(board(local ? undefined : mem.hub, REPO_ID, local ? undefined : () => mem.hub)));

@@ -34,6 +34,7 @@ import {
   workTemplate,
   writeState,
 } from "./task.ts";
+import { hereOf, takeHere } from "./worktree-external.ts";
 import { addWorktree, checkLimit, overlaps, pickPort, removeWorktree } from "./worktree.ts";
 import { prepare } from "./worktree-setup.ts";
 import { vaultProblem, wikiIndex } from "./vault.ts";
@@ -148,7 +149,15 @@ function isParent(tracker: Tracker, cwd: string, repoId: string, issue: string):
   }
 }
 
-export function startTask(tracker: Tracker, issue: string, cwd: string, after?: string, inWorktree = false, apart = false): Result {
+export function startTask(
+  tracker: Tracker,
+  issue: string,
+  cwd: string,
+  after?: string,
+  inWorktree = false,
+  apart = false,
+  inHere = false,
+): Result {
   const { id } = repoIdentity(cwd);
   const dir = taskDir(id, issue);
   const files = taskFiles(dir);
@@ -158,13 +167,23 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     // A done task is not reopened: no branch to switch to, no worktree to build again.
     if (existing.state === "done") return act(`task ${issue} is done`, "start another issue, or look at it with lth resume " + issue);
 
+    const here = inHere ? hereOf(cwd, id, issue, existing, taskSessionOf(cwd)) : undefined;
     const wantsWorktree = inWorktree || existing.worktree !== undefined;
-    const needsNew = wantsWorktree && !(existing.worktree && existsSync(existing.worktree));
+    const has = existing.worktree !== undefined && existsSync(existing.worktree);
 
-    if (needsNew) checkLimit(id);
+    // The tool's worktree is gone: one of lathe's takes its place only when asked for.
+    if (existing.external && !has && !here && !inWorktree)
+      return act(
+        `the worktree of task ${issue} is gone (${existing.worktree}): another tool made it`,
+        `start it in the tool's new worktree with lth work start ${issue} --here, or in one of lathe's with --worktree`,
+      );
 
-    const prepared = wantsWorktree ? worktreeFor(cwd, id, dir, existing) : undefined;
-    const branch = wantsWorktree ? "worktree" : switchTo(cwd, existing.branch, existing.base);
+    if ((wantsWorktree || here) && !has) checkLimit(id);
+
+    if (here && here.path !== existing.worktree) takeHere(dir, existing, here.path, pickPort(id));
+
+    const prepared = wantsWorktree && !here ? worktreeFor(cwd, id, dir, existing) : undefined;
+    const branch = wantsWorktree || here ? "worktree" : switchTo(cwd, existing.branch, existing.base);
 
     appendEvent(dir, { event: "resumed-start", branch });
 
@@ -189,7 +208,11 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     });
   }
 
-  if (inWorktree) checkLimit(id);
+  const here = inHere ? hereOf(cwd, id, issue, undefined, taskSessionOf(cwd)) : undefined;
+  /** The start's own way, for the commands its refusals name. */
+  const how = here ? " --here" : inWorktree ? " --worktree" : "";
+
+  if (inWorktree || here) checkLimit(id);
 
   const raw = tracker.fetchIssue(issue);
 
@@ -206,7 +229,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     title: raw.title,
     url: raw.url,
     ticket: raw.id,
-    branch: branchName(cwd, id, raw.id, raw.title, raw.labels),
+    branch: here?.branch ?? branchName(cwd, id, raw.id, raw.title, raw.labels),
     base,
     state: "new" as const,
     updatedAt: now,
@@ -220,7 +243,7 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
   if (near.length > 0) {
     return act(
       `open tasks share an area with this one (${near.join(", ")}): they may touch the same code`,
-      `stack it on one: lth work start ${issue} --after <issue>; or start it apart: lth work start ${issue} --apart${inWorktree ? " --worktree" : ""}`,
+      `stack it on one: lth work start ${issue} --after <issue>; or start it apart: lth work start ${issue} --apart${how}`,
       { near },
     );
   }
@@ -244,17 +267,17 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
     const ways = blocking.blockers.map((b) =>
       b.branch === null || after !== undefined
         ? `finish ${b.id} first`
-        : `stack it on ${b.id}: lth work start ${issue} --after ${b.id}${inWorktree ? " --worktree" : ""}`,
+        : `stack it on ${b.id}: lth work start ${issue} --after ${b.id}${how}`,
     );
 
     return act(
       `open issues block this one (${blocking.blockers.map((b) => b.id).join(", ")})`,
-      `${ways.join("; ")}; or start it apart: lth work start ${issue}${after === undefined ? "" : ` --after ${after}`} --apart${inWorktree ? " --worktree" : ""}`,
+      `${ways.join("; ")}; or start it apart: lth work start ${issue}${after === undefined ? "" : ` --after ${after}`} --apart${how}`,
       { blockers: blocking.blockers },
     );
   }
 
-  const branch = inWorktree ? "worktree" : switchTo(cwd, state.branch, base);
+  const branch = inWorktree || here ? "worktree" : switchTo(cwd, state.branch, base);
 
   writeState(dir, state);
 
@@ -262,7 +285,9 @@ export function startTask(tracker: Tracker, issue: string, cwd: string, after?: 
 
   appendEvent(dir, { event: "started", branch: state.branch, base });
 
-  const prepared = inWorktree ? worktreeFor(cwd, id, dir, state) : undefined;
+  if (here) takeHere(dir, state, here.path, pickPort(id));
+
+  const prepared = inWorktree && !here ? worktreeFor(cwd, id, dir, state) : undefined;
 
   const warnings = [blocking.warning, moveIssue(tracker, dir, readState(dir)!), prepared?.warning].filter(Boolean);
   const task = readState(dir)!;
@@ -297,7 +322,11 @@ function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState):
   const port = pickPort(repoId);
   const path = addWorktree(cwd, repoId, task.branch, fromRef(cwd, task.base));
 
-  writeState(dir, { ...readState(dir)!, worktree: path, ...(port ? { port } : {}) });
+  const next: TaskState = { ...readState(dir)!, worktree: path, ...(port ? { port } : {}) };
+
+  // Lathe's own from here, whoever made the one before.
+  delete next.external;
+  writeState(dir, next);
   appendEvent(dir, { event: "worktree", path, ...(port ? { port } : {}) });
 
   return prepare(repoId, dir, path, port);
@@ -639,10 +668,11 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
       3,
     );
 
-  // A worktree with work not committed is never dropped from under it.
-  const hasWorktree = task.worktree !== undefined && existsSync(task.worktree);
+  const external = task.external === true && task.worktree !== undefined;
+  const hasWorktree = external || (task.worktree !== undefined && existsSync(task.worktree));
 
-  if (hasWorktree) {
+  // A worktree with work not committed is never dropped from under it; one another tool made stays as it is.
+  if (hasWorktree && !external) {
     const dirty = git(task.worktree!, "status", "--porcelain");
 
     if (!dirty.ok || dirty.out !== "")
@@ -697,9 +727,16 @@ export function dropTask(cwd: string, issue: string, reason: string, approve?: s
   recordOutcomes(dir);
 
   // Its own rule for the branch, from the repo's own checkout: only one with no commits of its own goes.
-  const branch = dropBranch(mainWorktree(cwd) ?? cwd, task.branch, task.base);
+  const branch = external ? "kept: the tool's" : dropBranch(mainWorktree(cwd) ?? cwd, task.branch, task.base);
 
-  return done({ issue, dropped: reason, worktree: removed?.removed ?? null, branch, issueLeft: "open: closing it is the user's" });
+  return done({
+    issue,
+    dropped: reason,
+    worktree: removed?.removed ?? null,
+    branch,
+    issueLeft: "open: closing it is the user's",
+    ...(removed && "next" in removed ? { next: removed.next } : {}),
+  });
 }
 
 /** Deletes a dropped task's branch when it holds no commit of its own and is not checked out; otherwise keeps it, and says why. */
