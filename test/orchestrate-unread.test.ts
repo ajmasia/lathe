@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { inboxFile, waitingDir } from "../src/orchestrate-send.ts";
 import { waitingOf } from "../src/orchestrate-wait.ts";
 import { appendEvent, taskFiles, writeState } from "../src/task.ts";
+import { board } from "../src/status.ts";
 import { resumeTask } from "../src/work.ts";
-import { call } from "./harness.ts";
+import { call, REPO_ID } from "./harness.ts";
 import { orchestrator } from "./harness-orchestrate.ts";
 
 type O = ReturnType<typeof orchestrator>;
@@ -183,4 +184,41 @@ test("a session started in a tool that lth work open never opened counts as exte
   assert.ok(r.data.detail.includes(o.wt("6")));
   age(o, 11);
   assert.equal(unreads(o)[0]?.where.worktree, o.wt("6"));
+  assert.equal(board(undefined, REPO_ID).tasks[0]?.launcher, "external", "lth status names the same session");
 });
+
+for (const launcher of ["print", "external", "background"] as const) {
+  test(`a session opened with ${launcher} in a worktree the task no longer has is not its session: lth work open is said`, (t) => {
+    const o = orchestrator(t);
+
+    o.start("6");
+    appendEvent(o.dir("6"), { event: "opened", launcher, ...(launcher === "background" ? { pid: process.pid } : {}) });
+    appendEvent(o.dir("6"), { event: "worktree", path: o.wt("6") });
+
+    const r = o.send("6", { text: "Ship it." });
+
+    assert.equal(r.data.delivered, false);
+    assert.match(r.data.detail, /lth work open 6/);
+    assert.doesNotMatch(r.data.detail, /give it a turn|still at work/);
+    assert.equal(board(undefined, REPO_ID).tasks[0]?.launcher, null);
+    age(o, 11);
+
+    const [w] = unreads(o);
+
+    assert.deepEqual(w?.where, {});
+    assert.match(w?.detail, /lth work open 6/);
+  });
+}
+
+for (const launcher of ["print", "external"] as const) {
+  test(`an opening with ${launcher} takes the place of a subagent's, and what it leaves unread is reported`, (t) => {
+    const o = orchestrator(t);
+
+    o.start("6");
+    o.open("6", "subagent");
+    o.open("6", launcher);
+    o.send("6", { text: "Ship it." });
+    age(o, 11);
+    assert.equal(unreads(o)[0]?.where.worktree, o.wt("6"));
+  });
+}

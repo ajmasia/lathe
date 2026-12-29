@@ -78,34 +78,32 @@ export function eventsOf(dir: string): TaskEvent[] {
 export const isHanded = (opened: TaskEvent | undefined): boolean => opened?.launcher === "print" || opened?.launcher === "external";
 
 /**
- * Whether a session lathe opened is known to be gone: its process ended, or its pid is another's now. One recorded
- * without a process counts as alive, until the task gets another worktree.
+ * Whether a session lathe opened is gone: its process ended, or its pid is another's now. A subagent has no process of
+ * its own, so an opening after it takes its place; any other recorded without one counts as alive.
  */
-function gone(opened: TaskEvent, events: TaskEvent[]): boolean {
-  const { pid, started } = opened;
-
-  if (typeof pid !== "number") return events.findLastIndex((e) => e.event === "worktree") > events.indexOf(opened);
+function gone({ launcher, pid, started }: TaskEvent): boolean {
+  if (typeof pid !== "number") return launcher === "subagent";
 
   return !alive(pid) || (typeof started === "string" && reused({ pid, started }));
 }
 
 /**
- * The task's session, as it was last opened. One lathe did not start (`print`, `external`) takes the place of one it
- * opened only once that one is gone (ADR 0037). With `external`, the task's worktree is another tool's: its session is
- * too, even when `lth work open` never gave its text.
+ * The task's session, as it was last opened in the worktree it has now. One lathe did not start (`print`, `external`)
+ * takes the place of one it opened only once that one is gone (ADR 0037). With `external`, the task's worktree is
+ * another tool's: its session is too, even when `lth work open` never gave its text.
  */
 export function lastOpened(events: TaskEvent[], external = false): TaskEvent | undefined {
-  const opened = events.filter((e) => e.event === "opened");
+  const opened = events.slice(events.findLastIndex((e) => e.event === "worktree") + 1).filter((e) => e.event === "opened");
   const own = opened.filter((e) => !isHanded(e));
   const last = opened.at(-1);
   const handed = isHanded(last) ? last : external ? { at: "", event: "opened", launcher: "external" } : undefined;
 
   if (!handed) return own.at(-1);
 
-  // Of several opened, any whose process still runs; without one, the last, unless it is known to be gone.
-  const running = own.findLast((e) => typeof e.pid === "number" && !gone(e, events));
+  // Of several opened, any whose process still runs; without one, the last, unless it is gone.
+  const running = own.findLast((e) => typeof e.pid === "number" && !gone(e));
 
-  return running ?? own.slice(-1).find((e) => !gone(e, events)) ?? handed;
+  return running ?? own.slice(-1).find((e) => !gone(e)) ?? handed;
 }
 
 /**
@@ -240,6 +238,14 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       reason: "unread",
       detail: `its session, ${handedTo(opened, task)}, has left ${overdue.length} message(s) unread for ${UNREAD_AFTER_MS / 60_000} minutes, with nothing new in its task: ${giveTurn(opened, task)}`,
       key: `unread:${overdue.at(-1)!.n}:handed`,
+    });
+
+  // Sent to a task whose worktree has no session: one of an earlier worktree reads nothing here.
+  if (!opened && task.worktree && overdue.length > 0 && !waiting(dir) && quiet(events.at(-1)?.at))
+    found.push({
+      reason: "unread",
+      detail: `${overdue.length} message(s) wait unread and no session was opened in its worktree: lth work open ${task.issue}`,
+      key: `unread:${overdue.at(-1)!.n}:none`,
     });
 
   const approved = new Set(events.filter((e) => e.event === "rounds-reset" || e.event === "way").map((e) => e.hash));

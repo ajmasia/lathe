@@ -201,7 +201,7 @@ test("opening with the external launcher starts nothing, gives the text to start
   start("6", { here: path });
   process.env.TMUX = "/tmp/fake,1,0";
   assert.equal(row().external, true, "external before it is opened");
-  assert.equal(row().launcher, null);
+  assert.equal(row().launcher, "external", "the tool runs its session");
 
   const r = open("6", "external");
 

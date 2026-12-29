@@ -59,6 +59,8 @@ export function post(
       task.worktree && taskWindows(issue, task.worktree).length > 0
         ? `${inbox}; its window lth-${issue} is open but not waiting`
         : `${inbox}; its window lth-${issue} is gone: open it again with lth work open ${issue}`;
+  } else if (!opened && task.worktree) {
+    detail = `${inbox}; no session was opened in its worktree: open one with lth work open ${issue}`;
   } else if (isHanded(opened)) {
     detail = `${inbox}; it is ${handedTo(opened, task)}: ${giveTurn(opened, task)}`;
   } else if (opened?.launcher === "background") {
