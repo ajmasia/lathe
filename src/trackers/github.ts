@@ -57,7 +57,8 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
 
   let viewer: string | undefined;
 
-  const gh = (args: string[], input?: string, timeout = 30_000): unknown => {
+  /** What `gh api` answers, as text. */
+  const ghText = (args: string[], input?: string, timeout = 30_000): string => {
     const r = spawnSync("gh", ["api", "--hostname", host, ...args], {
       env: withoutRelativeXdg(env),
       input,
@@ -82,8 +83,10 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       throw new LthError(`gh failed: ${firstLine(r.stderr)}`, "check gh auth status and the repo's remote, then run lth again");
     }
 
-    return JSON.parse(r.stdout);
+    return r.stdout;
   };
+
+  const gh = (args: string[], input?: string, timeout?: number): unknown => JSON.parse(ghText(args, input, timeout));
 
   const milestoneList = () =>
     (gh(["--paginate", "--slurp", `repos/${repo}/milestones?state=all&per_page=100`]) as { title: unknown; number: unknown }[][])
@@ -501,6 +504,9 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
     },
 
     noAttachments: () => noGithubAttachments(host, env),
+
+    /** GitHub Flavored Markdown in the repo's context, as it renders a description; the API answers HTML, not JSON. */
+    renderMarkdown: (text) => ghText(["-X", "POST", "markdown", "--input", "-"], JSON.stringify({ text, mode: "gfm", context: repo })),
 
     editPullRequest(number, { title, body, attachments }) {
       if (attachments) {

@@ -188,6 +188,11 @@ export interface Forge {
   editPullRequest(number: string, text: { title: string; body: string; attachments?: Attachments }): { uploadProblem?: string };
   /** Why the forge takes no attachments, and what to do then; undefined when it takes them. Asked before anything is published. */
   noAttachments(): { problem: string; hint: string } | undefined;
+  /**
+   * A Markdown text as the forge shows it in a pull request, as HTML: nothing is published. Undefined when the forge has
+   * no API for it; throws when it has one that failed. lathe calls it only with a text that passed the scanner.
+   */
+  renderMarkdown(text: string): string | undefined;
   /** Every check reported on a commit. */
   checks(sha: string): CheckRun[];
   /** The checks the base branch requires, or undefined when the forge does not say (no protection, or no right to read it). */

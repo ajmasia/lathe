@@ -17,6 +17,7 @@ import { blockedLines } from "../src/relations.ts";
 import { reviewTask, type Lens } from "../src/review.ts";
 import { taskDir } from "../src/task.ts";
 import { moveCommand, startTask } from "../src/work.ts";
+import { renderAsRead } from "./harness-render.ts";
 import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
 
 /**
@@ -90,6 +91,8 @@ export function memHub(
     return { body };
   };
 
+  /** The forge's renderer: `of` gives a text's HTML, undefined when the forge has no API; `asked` is each text it got. */
+  const rendering: { of: (text: string) => string | undefined; asked: string[] } = { of: renderAsRead, asked: [] };
   const checks: Record<string, CheckRun[]> = {};
   const required: Record<string, string[]> = {};
   /** Where each base stands, by its name: its last commit and how far a head is behind it. */
@@ -233,6 +236,11 @@ export function memHub(
       return pr ? { title: pr.title, body: pr.body } : undefined;
     },
     noAttachments: () => (uploads.none ? { problem: "this forge takes no attachments", hint: "open it by hand" } : undefined),
+    renderMarkdown(text) {
+      rendering.asked.push(text);
+
+      return rendering.of(text);
+    },
     editPullRequest(number, { title, body, attachments }) {
       const pull = pulls.find((p) => p.number === number);
 
@@ -298,6 +306,7 @@ export function memHub(
     closed,
     pulls,
     uploads,
+    rendering,
     checks,
     required,
     bases,

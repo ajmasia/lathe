@@ -613,6 +613,7 @@ export function clickupTracker({
     requestReviewers: notForge,
     markReady: notForge,
     noAttachments: notForge,
+    renderMarkdown: notForge,
 
     /** The list's statuses against the repo's map: a step mapped to a status the list lacks would fail later. */
     selfCheck() {

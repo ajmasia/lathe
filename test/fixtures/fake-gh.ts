@@ -5,6 +5,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { prAttach } from "./fake-gh-attach.ts";
+import { renderAsRead } from "../harness-render.ts";
 import { appendFileSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 
 export interface State {
@@ -63,6 +64,8 @@ export interface State {
   failReviewer?: string;
   /** Runs GitHub refuses to start again (HTTP 403). */
   refuseRerun?: number[];
+  /** GitHub fails to render a Markdown text (HTTP 403, a rate limit). */
+  failRender?: boolean;
   /** A `gh` from before `--attach`. */
   oldGh?: boolean;
   /** An attached file whose upload GitHub refuses; those after it are not tried. */
@@ -154,6 +157,18 @@ const linked = (key: string) => {
 };
 
 if (rest.length === 1 && rest[0] === "user") out({ login: state.login });
+
+if (rest.join(" ") === "-X POST markdown --input -") {
+  const { text, mode, context } = JSON.parse(readFileSync(0, "utf8")) as Record<string, unknown>;
+
+  if (state.failRender) die(1, "gh: API rate limit exceeded (HTTP 403)");
+
+  if (typeof text !== "string" || mode !== "gfm" || !/^[^/]+\/[^/]+$/.test(String(context))) die(1, "gh: Invalid request (HTTP 422)");
+
+  // HTML, not JSON, as GitHub answers it.
+  writeSync(1, renderAsRead(text));
+  process.exit(0);
+}
 
 {
   const save = () => writeFileSync(file, JSON.stringify(state));

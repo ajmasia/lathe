@@ -80,19 +80,27 @@ export function templateAt(cwd: string, commit: string): RepoTemplate {
   return inFolders[0] ? read(inFolders[0]) : {};
 }
 
-/** The headings a reader sees, each as written and as compared: its level and its words, whatever their case and spacing. */
-function headingsOf(text: string): { shown: string; same: string }[] {
-  return headingsIn(text).flatMap(({ level, words }) => {
-    const shown = `${"#".repeat(level)} ${words}`;
-
-    return words === "" ? [] : [{ shown, same: shown.toLowerCase() }];
-  });
+/** A heading as written and as compared: its level and its words, whatever their case and spacing. */
+interface ShownHeading {
+  shown: string;
+  same: string;
 }
 
-/** What a description misses of the template's headings: each of them, in its order; others may sit between. */
-export function templateProblems(body: string, template: string): string[] {
-  const wanted = headingsOf(template);
-  const have = headingsOf(body).map((h) => h.same);
+export function shownHeading({ level, words }: { level: number; words: string }): ShownHeading {
+  const shown = `${"#".repeat(level)} ${words}`;
+
+  return { shown, same: shown.toLowerCase() };
+}
+
+/** The headings a reader sees, as lathe reads the Markdown. */
+const headingsOf = (text: string) => headingsIn(text).flatMap((h) => (h.words === "" ? [] : [shownHeading(h)]));
+
+/** What a description misses of the template's headings, as lathe reads both. */
+export const templateProblems = (body: string, template: string) => headingProblems(headingsOf(template), headingsOf(body));
+
+/** What the headings a description has miss of those wanted: each of them, in its order; others may sit between. */
+export function headingProblems(wanted: ShownHeading[], had: ShownHeading[]): string[] {
+  const have = had.map((h) => h.same);
   const left = [...have];
 
   const missing = wanted.filter(({ same }) => {
