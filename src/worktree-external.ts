@@ -85,8 +85,12 @@ export interface Left {
 /** A done external task lets go of its worktree: nothing is removed or stopped, and what is left to do is said. */
 export function leaveExternal(dir: string, task: TaskState, path: string): Left {
   const there = existsSync(path);
+  const recorded = isRecorded(dir);
   const environment =
-    there && isRecorded(dir) ? `take down the environment lth env up started there (lth env down ${task.issue}, run in it), then ` : "";
+    there && recorded ? `take down the environment lth env up started there (lth env down ${task.issue}, run in it), then ` : "";
+  const orphan = recorded
+    ? `; the environment lth env up started there is still recorded as up: take it down with lth env down ${task.issue}, run in a checkout of ${task.branch}`
+    : "";
   const rest: TaskState = { ...task };
 
   delete rest.worktree;
@@ -99,6 +103,6 @@ export function leaveExternal(dir: string, task: TaskState, path: string): Left 
     branch: "kept",
     next: there
       ? `${environment}remove the worktree ${path} and end its session in the tool that made them: lathe stopped nothing there`
-      : `the worktree ${path} is gone already: end its session in the tool, if it is still open`,
+      : `the worktree ${path} is gone already: end its session in the tool, if it is still open${orphan}`,
   };
 }

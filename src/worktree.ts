@@ -223,7 +223,7 @@ export function openTask(
   if (launcher === "external") {
     appendEvent(dir, { event: "opened", launcher });
 
-    return { launcher, prompt: adapter.taskPrompt(issue), worktree: task.worktree };
+    return { launcher, prompt: adapter.taskPrompt(issue, task.port), worktree: task.worktree };
   }
 
   // Two sessions would work in one checkout, and lathe's would be left running there by lth work done.
