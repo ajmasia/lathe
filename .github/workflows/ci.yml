@@ -42,5 +42,5 @@ jobs:
         env:
           BRANCH: ${{ github.head_ref }}
         run: git diff --name-only --no-renames HEAD^1 HEAD | node scripts/changelog.ts check "$BRANCH"
-      # The runner has 2 CPUs, where node's default would run one test file at a time; most tests wait on processes.
+      # The runner has 2 CPUs, where node's default would run one test file at a time.
       - run: npm run test:ci
