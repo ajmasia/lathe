@@ -1,8 +1,6 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-    <img src="docs/assets/logo-light.svg" alt="lathe" width="120" height="120">
-  </picture>
+  <img src="docs/assets/logo-light.svg#gh-light-mode-only" alt="lathe" width="120" height="120">
+  <img src="docs/assets/logo-dark.svg#gh-dark-mode-only" alt="lathe" width="120" height="120">
 </p>
 
 <h1 align="center">lathe</h1>
