@@ -1,6 +1,6 @@
 # 0013. The judge and a minimal review enter v0.1
 
-- Status: accepted · 2026-12-14 · amends ADR 0010 · amended by ADR 0025 · amended by ADR 0038
+- Status: accepted · 2026-12-14 · amends ADR 0010 · amended by ADR 0025 · amended by ADR 0038 · amended by ADR 0039
 
 ## Context
 ADR 0010 left the clean-context reviewer out of v0.1, and ADR 0012 adds a judge whose cycle is build,
