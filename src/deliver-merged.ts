@@ -68,8 +68,8 @@ export function testMerged(cwd: string, dir: string, task: TaskState, on: { head
     return { tested: { base: on.name, behind, passed: true, summary: recorded.summary, reused: true } };
 
   const where = `${task.branch} is ${commits(behind)} behind ${on.name}`;
-  const root = mergedDir(repoIdentity(cwd).id, task.issue);
-  const path = join(root, String(process.pid));
+  const root = mergedDir(repoIdentity(cwd).id);
+  const path = join(root, `${task.issue}.${process.pid}`);
 
   removeStale(cwd, root);
 
@@ -202,7 +202,7 @@ function remove(cwd: string, path: string): string | undefined {
     rmSync(path, { recursive: true, force: true });
     rmdirSync(dirname(path));
   } catch {
-    // Said below when the checkout stays; the task's folder stays while another run uses it.
+    // Said below when the checkout stays; the folder they share stays while another run uses it.
   }
 
   git(cwd, "worktree", "prune");
@@ -210,11 +210,15 @@ function remove(cwd: string, path: string): string | undefined {
   return existsSync(path) ? `WARNING: the throwaway checkout ${path} could not be removed: delete it by hand.` : undefined;
 }
 
-/** Removes the checkouts of runs that were stopped before they could: each is named by its process, gone by now. */
+/** Removes the checkouts any task's stopped run left in this repo: each is named by its process, gone by now. */
 function removeStale(cwd: string, root: string): void {
   if (!existsSync(root)) return;
 
-  for (const name of readdirSync(root)) if (/^\d+$/.test(name) && !running(Number(name))) remove(cwd, join(root, name));
+  for (const name of readdirSync(root)) {
+    const pid = /\.(\d+)$/.exec(name)?.[1];
+
+    if (pid !== undefined && !running(Number(pid))) remove(cwd, join(root, name));
+  }
 }
 
 /** Whether another process has this id now. */

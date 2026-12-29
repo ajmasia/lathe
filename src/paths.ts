@@ -77,9 +77,12 @@ export function worktreeDir(id: string, branch: string, env?: NodeJS.ProcessEnv)
   return join(dataHome(env), "lth", "worktrees", ...id.split("/"), ...branch.split("/"));
 }
 
-/** Where a task's branch is tested merged with its base, each run in a folder of its own: outside the repo (ADR 0002). */
-export function mergedDir(id: string, issue: string, env?: NodeJS.ProcessEnv): string {
-  return join(dataHome(env), "lth", "merged", ...id.split("/"), issue);
+/**
+ * Where the repo's tasks are tested merged with their base, each run in a folder of its own, `<issue>.<process id>`:
+ * outside the repo (ADR 0002).
+ */
+export function mergedDir(id: string, env?: NodeJS.ProcessEnv): string {
+  return join(dataHome(env), "lth", "merged", ...id.split("/"), "checkouts");
 }
 
 /** This machine's own settings, apart from any repo (the vault folder). */

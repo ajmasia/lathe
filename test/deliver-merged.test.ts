@@ -16,7 +16,7 @@ function behind(t: T, tests = "true") {
   const c = cycle(t);
   const runs = join(c.home, "runs.txt");
   const setups = join(c.home, "setups.txt");
-  const checkouts = mergedDir(REPO_ID, "6");
+  const checkouts = mergedDir(REPO_ID);
 
   c.ready();
   c.config("commands.test", `pwd >> ${runs}; ls; ${tests}`);
@@ -177,18 +177,20 @@ test("without a test command, a branch behind its base is previewed with a warni
   c.clean();
 });
 
-test("the checkout of a run that was stopped is removed by the next one, and one still running is left alone", (t) => {
+test("the checkout of a run that was stopped is removed by the next one of any task, and one still running is left alone", (t) => {
   const c = behind(t);
   // Over any process id the system gives.
-  const dead = join(c.checkouts, "999999999");
-  const alive = join(c.checkouts, String(process.ppid));
+  const dead = join(c.checkouts, "6.999999999");
+  const others = join(c.checkouts, "ABC-7.999999999");
+  const alive = join(c.checkouts, `8.${process.ppid}`);
 
   c.land("landed.txt", "x\n");
   mkdirSync(c.checkouts, { recursive: true });
 
-  for (const path of [dead, alive]) git(c.repo, c.env, "worktree", "add", "-q", "--detach", path);
+  for (const path of [dead, others, alive]) git(c.repo, c.env, "worktree", "add", "-q", "--detach", path);
 
   assert.ok(c.pr().data.hash);
   assert.equal(existsSync(dead), false);
+  assert.equal(existsSync(others), false, "another task's too");
   assert.equal(existsSync(alive), true);
 });
