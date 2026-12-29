@@ -1,8 +1,9 @@
 import { specHash, verdictGate } from "./judge.ts";
 import { type Lens, lensesFor } from "./review-lenses.ts";
+import { heldUi, uiPathsWarning } from "./ui.ts";
 import { reviewGate } from "./review-gate.ts";
 import { checkoutFor } from "./sessions.ts";
-import { changedFilesAt, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
+import { type GlobsChanged, changedFilesAt, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { getValue, readRepoConfig } from "./config.ts";
@@ -182,7 +183,7 @@ export function prRisk(
   task: TaskState,
   base: string,
   head: string,
-): { risk: Risk; lenses: readonly Lens[]; files?: string[]; tier2Changed?: { atStart: string[]; now: string[] } } {
+): { risk: Risk; lenses: readonly Lens[]; files?: string[]; tier2Changed?: GlobsChanged; uiPathsChanged?: GlobsChanged } {
   let files: string[] | undefined;
 
   try {
@@ -195,14 +196,16 @@ export function prRisk(
   if (files?.length === 0) files = undefined;
 
   const held = heldTier2(task, cwd);
+  const heldInterface = heldUi(task, cwd);
   const known = files ?? changedFilesAt(cwd, head, base, task.base);
   const risk = riskOf(known, held.globs);
 
   return {
     risk,
-    lenses: lensesFor(files ? risk.tier : undefined, known, cwd),
+    lenses: lensesFor(files ? risk.tier : undefined, known, task, cwd),
     ...(files ? { files } : {}),
     ...(held.changed ? { tier2Changed: held.changed } : {}),
+    ...(heldInterface.changed ? { uiPathsChanged: heldInterface.changed } : {}),
   };
 }
 
@@ -233,7 +236,7 @@ function forgePoint(
 }
 
 /** Said plainly in any preview: a risk.tier2 changed during the task, which the task is held to both of. */
-export const tier2Warning = ({ atStart, now }: { atStart: string[]; now: string[] }) =>
+export const tier2Warning = ({ atStart, now }: GlobsChanged) =>
   `WARNING: risk.tier2 changed during this task, from "${atStart.join(", ")}" to "${now.join(", ")}"; the gate held it to both.`;
 
 /**
@@ -353,7 +356,7 @@ function adoptPr(
   answered: Answered[],
   approve: string | undefined,
   cwd: string,
-  gate: { tier2Changed?: { atStart: string[]; now: string[] }; warnings: string[] },
+  gate: { tier2Changed?: GlobsChanged; uiPathsChanged?: GlobsChanged; warnings: string[] },
   text: ReturnType<typeof textDiffers> & ReturnType<typeof reviewersLeft>,
 ): Result {
   const before = answeredBefore(dir, pr.number);
@@ -379,6 +382,7 @@ function adoptPr(
       ...(queued.length > 0 ? { queued: queued.map((q) => q.id) } : {}),
       ...(newAnswered.length > 0 ? { answered: newAnswered.map((a) => `${a.id}:${a.by}:${a.at}`) } : {}),
       ...(gate.tier2Changed ? { tier2: gate.tier2Changed } : {}),
+      ...(gate.uiPathsChanged ? { uiPaths: gate.uiPathsChanged } : {}),
       ...(newWarnings.length > 0 ? { warnings: newWarnings } : {}),
     }),
   );
@@ -398,6 +402,7 @@ function adoptPr(
         ...(queued.length > 0 ? { queued } : {}),
         ...(newAnswered.length > 0 ? { answered: newAnswered } : {}),
         ...(gate.tier2Changed ? { tier2Changed: gate.tier2Changed } : {}),
+        ...(gate.uiPathsChanged ? { uiPathsChanged: gate.uiPathsChanged } : {}),
         ...(newWarnings.length > 0 ? { warning: newWarnings.join(" ") } : {}),
         ...text,
       },
@@ -475,7 +480,7 @@ export function createPr(
   // the same files as the Risk section: against the pull request's base, or the one it will open against.
   const spec = specHash(tracker, task.issue);
   const stacked: { line?: string; base: string } = adopting ? { base: existing.base } : stackedOn(forge, cwd, task.base);
-  const { risk, lenses, files, tier2Changed } = prRisk(forge, cwd, task, stacked.base, head);
+  const { risk, lenses, files, tier2Changed, uiPathsChanged } = prRisk(forge, cwd, task, stacked.base, head);
   const point = forgePoint(forge, cwd, stacked.base, head);
 
   // Nothing about the build is wrong: a fetch is all it takes (C11-1).
@@ -490,9 +495,10 @@ export function createPr(
     );
   }
 
-  // Said plainly in any preview: a risk.tier2 changed during the task, and files the forge did not give.
+  // Said plainly in any preview: a risk.tier2 or ui.paths changed during the task, and files the forge did not give.
   const riskWarnings = [
     ...(tier2Changed ? [tier2Warning(tier2Changed)] : []),
+    ...(uiPathsChanged ? [uiPathsWarning(uiPathsChanged)] : []),
     ...(files
       ? []
       : [
@@ -547,7 +553,7 @@ export function createPr(
   if (without) return without;
 
   if (existing && adopting) {
-    const gate = { ...(tier2Changed ? { tier2Changed } : {}), warnings: riskWarnings };
+    const gate = { ...(tier2Changed ? { tier2Changed } : {}), ...(uiPathsChanged ? { uiPathsChanged } : {}), warnings: riskWarnings };
     const text = {
       ...textDiffers(forge, cwd, dir, task, opts, riskText(risk), shots),
       ...reviewersLeft(dir, existing.number, reviewers, task.issue),
@@ -602,8 +608,9 @@ export function createPr(
     (queued.length > 0 ? `\n\nqueued: ${queued.map((q) => q.id).join(",")} @ ${head}` : "") +
     (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "") +
     (shots.length > 0 ? `\n\nscreenshots: ${shotsHash(placed.shots)}` : "") +
-    // So is it to a risk.tier2 changed during the task, which the preview names.
-    (tier2Changed ? `\n\ntier2: ${tier2Changed.atStart.join(",")} -> ${tier2Changed.now.join(",")}` : "");
+    // So is it to a risk.tier2 or ui.paths changed during the task, which the preview names.
+    (tier2Changed ? `\n\ntier2: ${tier2Changed.atStart.join(",")} -> ${tier2Changed.now.join(",")}` : "") +
+    (uiPathsChanged ? `\n\nui.paths: ${uiPathsChanged.atStart.join(",")} -> ${uiPathsChanged.now.join(",")}` : "");
   const hash = hashOf(
     forge.name,
     repo,
@@ -639,6 +646,7 @@ export function createPr(
       ...(queued.length > 0 ? { queued } : {}),
       ...(answered.length > 0 ? { answered } : {}),
       ...(tier2Changed ? { tier2Changed } : {}),
+      ...(uiPathsChanged ? { uiPathsChanged } : {}),
     };
     const warnings = [
       ...(scanWarning ? [scanWarning] : []),

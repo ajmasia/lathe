@@ -60,14 +60,14 @@ export function sensitiveOf(cwd: string): string[] {
   return globsOf(getValue(readRepoConfig(repoIdentity(cwd).id), "risk.tier2"));
 }
 
+/** A setting's globs when the task started and now, when they differ. */
+export type GlobsChanged = { atStart: string[]; now: string[] };
+
 /**
- * The sensitive paths a task is held to (#137): those set when it started and those set now, the stricter
+ * The globs of a setting a task is held to (#137): those set when it started and those set now, the stricter
  * union of both; and both, when they differ. A task started before lathe kept them is held to the current ones.
  */
-export function heldTier2(task: { tier2?: string[] }, cwd: string): { globs: string[]; changed?: { atStart: string[]; now: string[] } } {
-  const now = sensitiveOf(cwd);
-  const atStart = task.tier2;
-
+export function heldGlobs(atStart: string[] | undefined, now: string[]): { globs: string[]; changed?: GlobsChanged } {
   if (!atStart) return { globs: now };
 
   const globs = [...new Set([...atStart, ...now])];
@@ -75,6 +75,9 @@ export function heldTier2(task: { tier2?: string[] }, cwd: string): { globs: str
 
   return same ? { globs } : { globs, changed: { atStart, now } };
 }
+
+/** The sensitive paths a task is held to. */
+export const heldTier2 = (task: { tier2?: string[] }, cwd: string) => heldGlobs(task.tier2, sensitiveOf(cwd));
 
 /**
  * The files the branch changes against the pull request's base (where it left it), as the pull request

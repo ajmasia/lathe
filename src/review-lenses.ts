@@ -5,7 +5,7 @@ import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
 import { changedFiles, heldTier2, riskOf } from "./risk.ts";
 import { taskOfBranch, type TaskState } from "./task.ts";
-import { uiFiles, uiPaths } from "./ui.ts";
+import { heldUi, uiFiles } from "./ui.ts";
 
 /** The review's lenses: defects in the code, in its security (ADR 0013), and in what the user sees (ADR 0039). */
 export const LENSES = ["code", "security", "ui"] as const;
@@ -22,10 +22,10 @@ export const TIER_LENSES: Record<0 | 1 | 2, readonly Lens[]> = { 0: [], 1: ["cod
 
 /**
  * The lenses a change asks for: its tier's, or every tier's when the tier is not to be trusted (`undefined`), and
- * `ui` when it touches the repo's interface, whatever the tier (ADR 0039).
+ * `ui` when it touches the interface the task is held to, whatever the tier (ADR 0039).
  */
-export function lensesFor(tier: 0 | 1 | 2 | undefined, files: string[], cwd: string): readonly Lens[] {
-  const touched = uiFiles(files, uiPaths(cwd)).length > 0;
+export function lensesFor(tier: 0 | 1 | 2 | undefined, files: string[], task: TaskState, cwd: string): readonly Lens[] {
+  const touched = uiFiles(files, heldUi(task, cwd).globs).length > 0;
 
   return [...TIER_LENSES[tier ?? 2], ...(touched ? (["ui"] as const) : [])];
 }
@@ -53,7 +53,7 @@ export function lensPlan(
   task: TaskState,
 ): { tier: 0 | 1 | 2; why: string; lenses: readonly Lens[]; fetch?: string } {
   const { files, ...risk } = tierOf(checkout, task);
-  const estimate = { ...risk, lenses: lensesFor(risk.tier, files, checkout) };
+  const estimate = { ...risk, lenses: lensesFor(risk.tier, files, task, checkout) };
   let fetch: string | undefined;
   const named = (() => {
     try {
@@ -75,7 +75,7 @@ export function lensPlan(
   return {
     ...estimate,
     why: `${estimate.why}; the forge did not say its base, so the pull request's gate asks for the lenses of every tier`,
-    lenses: lensesFor(undefined, files, checkout),
+    lenses: lensesFor(undefined, files, task, checkout),
   };
 }
 

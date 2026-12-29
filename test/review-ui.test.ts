@@ -6,9 +6,10 @@ import type { FlowRecord } from "../src/check-record.ts";
 import { mergeLenses, reviewAll } from "../src/review-all.ts";
 import { reviewPrompt } from "../src/review-brief.ts";
 import { lensPlan, type Lens, reviewPlan } from "../src/review.ts";
+import { reportTask } from "../src/sessions.ts";
 import { readState } from "../src/task.ts";
 import { call, cycle } from "./harness.ts";
-import { tempDir } from "./helpers.ts";
+import { git, tempDir } from "./helpers.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -51,6 +52,12 @@ function changed(t: T, file = "web/page.txt") {
   const ui = () => c.sealed("review-ui.json");
 
   return { ...c, walked, plan, read, ui };
+}
+
+/** A screenshot in the task's folder, as lth capture leaves it. */
+function shoot(dir: string) {
+  mkdirSync(join(dir, "screenshots"), { recursive: true });
+  writeFileSync(join(dir, "screenshots", "home.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 }
 
 const finding = (extra: Record<string, unknown> = {}) => ({
@@ -133,8 +140,7 @@ test("the pull request opens only once the ui lens passed on its commit, and sho
   const c = changed(t);
 
   c.config("env.url", "http://localhost:3000");
-  mkdirSync(join(c.dir(), "screenshots"), { recursive: true });
-  writeFileSync(join(c.dir(), "screenshots", "home.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  shoot(c.dir());
   c.walked();
   c.review("code");
   c.push();
@@ -259,4 +265,67 @@ test("a note two lenses raised goes into the first, whichever two they are", (t)
   seal("code", "C1-1");
   seal("ui", "U1-1");
   assert.deepEqual(mergeLenses(dir, "h").sort(), ["S1-1", "U1-1"]);
+});
+
+test("ui.paths narrowed during the task drops neither the ui lens nor its open blocker, and the plan and the preview say so (S2-1)", (t) => {
+  const c = changed(t);
+  const both = { atStart: ["web/**"], now: ["design/**"] };
+
+  shoot(c.dir());
+  c.walked();
+  c.review("code");
+  c.config("ui.paths", "design/**");
+  assert.deepEqual(c.plan().data.lenses, ["code", "ui"]);
+  assert.deepEqual(c.plan().data.uiPathsChanged, both);
+  c.push();
+  assert.equal(c.pr().data?.hash, undefined, "no ui review");
+
+  c.review("ui", [finding()]);
+  assert.equal(c.pr().data?.hash, undefined, "its blocker still blocks");
+
+  c.review("ui", [], {}, { "U1-1": "the greeting is right" });
+
+  const preview = c.pr();
+
+  assert.ok(preview.data?.hash, JSON.stringify(preview));
+  assert.deepEqual(preview.data.uiPathsChanged, both);
+  assert.match(preview.data.warning, /ui\.paths changed during this task/);
+
+  // Set back as it was, nothing is said, and the approval of the other preview is void.
+  c.config("ui.paths", "web/**");
+  assert.equal(c.pr().data.uiPathsChanged, undefined);
+  assert.equal(c.plan().data.uiPathsChanged, undefined);
+  assert.equal(c.pr({ approve: preview.data.hash }).code, 3);
+  assert.equal(c.mem.pulls.length, 0);
+});
+
+test("ui.paths widened during the task adds the ui lens", (t) => {
+  const c = changed(t, "lib/a.txt");
+
+  c.config("ui.paths", "web/**, lib/**");
+  assert.deepEqual(c.plan().data.lenses, ["code", "ui"]);
+});
+
+test("a task is not reported as built when a flow was walked after its ui review (C1-2)", (t) => {
+  const c = changed(t);
+
+  writeFileSync(
+    join(c.dir(), "work.md"),
+    "# 6\n\n## Criteria\n\n- [x] It works.\n\n## Summary\n\nIt ships.\n\n## Pull request\n\nfeat(forge): ship it\n",
+  );
+  git(c.repo, c.env, "checkout", "-q", c.state().branch);
+
+  const report = () => call(() => reportTask(c.repo, "6", c.mem.hub));
+
+  c.walked();
+  c.review("code");
+  c.review("ui");
+  assert.equal(report().code, 0, JSON.stringify(report()));
+
+  c.walked({ result: "failed" });
+
+  const refused = report();
+
+  assert.equal(refused.code, 3);
+  assert.match(refused.hint!, /lth review 6 --lens ui/);
 });

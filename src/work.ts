@@ -44,7 +44,7 @@ import { testChangedOf } from "./testrun.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { publications } from "./publications.ts";
 import { sensitiveOf } from "./risk.ts";
-import { uiChange } from "./ui.ts";
+import { uiChange, uiPaths } from "./ui.ts";
 
 /** The states in which the issue may still be moved to in progress. */
 const EARLY: State[] = ["new", "aligned", "building"];
@@ -235,6 +235,7 @@ export function startTask(
     updatedAt: now,
     areas: areasOf(raw.labels),
     tier2: sensitiveOf(cwd),
+    uiPaths: uiPaths(cwd),
   };
   // Asked before anything is made: once the task exists, stacking it is no longer a start option.
   // A split parent is never built, its children are: its task shares no code with a start (#165).

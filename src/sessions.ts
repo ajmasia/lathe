@@ -11,7 +11,7 @@ import { git, mainWorktree } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { carried, readVerdict } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
-import { ESTIMATE, lensPlan, readReview } from "./review.ts";
+import { ESTIMATE, flowsMoved, lensPlan, readReview } from "./review.ts";
 import { appendEvent, headingLines, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
@@ -218,6 +218,15 @@ export function reportTask(cwd: string, issue?: string, forge?: Forge): Result {
 
   if (stale)
     return act(`the ${stale.lens} review has not looked at this commit`, `review it first: lth review ${name} --lens ${stale.lens}`);
+
+  // As the pull request's gate: a flow walked since is one the ui review never read (C1-2).
+  const unread = review.find((r) => flowsMoved(dir, r.sealed!));
+
+  if (unread)
+    return act(
+      `a flow was walked since the ${unread.lens} review, which did not read its record`,
+      `review it again: lth review ${name} --lens ${unread.lens}`,
+    );
 
   if (!verdict)
     return act("the judge has not judged this commit", `once the lenses lth review ${name} names pass on it, judge it: lth judge ${name}`);

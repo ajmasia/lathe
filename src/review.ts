@@ -43,6 +43,7 @@ import {
   sameCode,
   settled,
 } from "./review-filter.ts";
+import { heldUi, uiPathsWarning } from "./ui.ts";
 import { flowsHash, flowsOf, noFlow } from "./review-ui.ts";
 import { addedLines, deletedLines, introduced, verify } from "./review-verify.ts";
 
@@ -164,6 +165,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const head = git(checkout, "rev-parse", "HEAD").out;
   const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
   const { tier, why, lenses, fetch } = lensPlan(forge, checkout, task);
+  const uiPathsChanged = heldUi(task, checkout).changed;
 
   // A blocker the user chose to deliver is a note here too, as at the gate.
 
@@ -199,6 +201,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
     lenses,
     reviews,
     head,
+    ...(uiPathsChanged ? { uiPathsChanged, warning: uiPathsWarning(uiPathsChanged) } : {}),
     next: fetch
       ? `${fetch} first: the forge's base is not here, and the lenses read from it`
       : toRun.length > 0
