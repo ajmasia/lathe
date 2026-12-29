@@ -305,7 +305,7 @@ figure.flow svg {
 
 figure.flow figcaption {
   color: var(--muted);
-  font-size: 0.95rem;
+  font-size: max(16px, 0.95rem);
   margin-top: 0.5rem;
 }
 
@@ -436,7 +436,7 @@ footer {
   color: var(--muted);
   text-align: center;
   padding: 1.5rem;
-  font-size: 0.95rem;
+  font-size: max(16px, 0.95rem);
 }
 
 @media (max-width: 640px) {
