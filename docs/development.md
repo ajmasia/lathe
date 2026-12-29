@@ -40,6 +40,16 @@ What deserves a test, and at which level, is in [Testing](testing.md).
 - No file over 800 lines; the lint fails on one that is.
 - Everything in the repo is in English.
 
+## The CI
+
+One workflow, `.github/workflows/ci.yml`, with one job, `test`, the check branch protection requires. It runs on each
+pull request, on its merge with the base; a push to `main` does not run it again. Once a day it runs on `main`, to
+catch what two merges break together. Start that run by hand, for example before a release, with
+`gh workflow run ci.yml`.
+
+`lth pr checks` calls a failure `red-on-base` only when `main`'s last commit has a run of its own. If a pull request
+fails in something it did not touch, start one on `main` and compare.
+
 ## The changelog
 
 Each change writes its entry as `changes/<issue>.md`: its first line is its section (`Added`, `Changed`, `Fixed`,

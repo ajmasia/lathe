@@ -1,15 +1,19 @@
 name: ci
 
+# A pull request runs on its merge with the base, so a push to main runs nothing. Once a day the suite runs on main,
+# to catch what two merges break together; `gh workflow run ci.yml` starts that run by hand.
 on:
-  push:
-    branches: [main]
   pull_request:
+  schedule:
+    # Every day, in UTC, off the hour: GitHub delays or drops the schedules of a busy one.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run it replaces. Any other run has a group of its own, so runs on main
-# are never cancelled or queued behind each other.
+# A new push to a pull request cancels the run it replaces. Any other run has a group of its own, so a daily run and
+# one started by hand are never cancelled or queued behind each other.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

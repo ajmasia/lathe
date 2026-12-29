@@ -6,7 +6,7 @@ import { parse } from "yaml";
 
 const root = join(import.meta.dirname, "..");
 const ci = parse(readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8")) as {
-  on: { pull_request: unknown; push: { branches: string[] } };
+  on: { pull_request: unknown; schedule: { cron: string }[]; workflow_dispatch: unknown };
   jobs: Record<
     string,
     {
@@ -38,6 +38,12 @@ test("CI is one job named test, the check branch protection requires, run on eve
   );
 });
 
+test("CI runs once a day on main and by hand, never on a push", () => {
+  assert.deepEqual(Object.keys(ci.on).sort(), ["pull_request", "schedule", "workflow_dispatch"]);
+  assert.equal(ci.on.schedule.length, 1);
+  assert.match(ci.on.schedule[0]!.cron, /^\d+ \d+ \* \* \*$/, "one fixed time, every day");
+});
+
 test("CI fails a pull request that changes CHANGELOG.md off a release branch", () => {
   const steps = ci.jobs.test!.steps;
   const check = steps.find((s) => s.run?.includes("scripts/changelog.ts check"))!;
@@ -52,6 +58,6 @@ test("CI fails a pull request that changes CHANGELOG.md off a release branch", (
 test("CI runs the same files as npm test, at an explicit level for the runner's 2 CPUs", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
 
-  assert.equal(pkg.scripts["test:ci"]!.replace(/ --test-concurrency=\d+/, ""), pkg.scripts.test);
+  assert.equal(pkg.scripts["test:ci"]!.replace(" --test-concurrency=8", ""), pkg.scripts.test);
   assert.doesNotMatch(pkg.scripts.test!, /--test-concurrency/, "a machine with more CPUs keeps them");
 });
