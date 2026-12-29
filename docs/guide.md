@@ -53,6 +53,8 @@ default; two open tasks that share an `area/*` label are flagged, so you can sta
 - `lth resume [<n>]`: where a task stands and what comes next.
 - `lth env up`, `lth env status`, `lth env down` and `lth env reset`: the repo's app on this machine, in the task's
   checkout, from its `env.*` settings ([Configuration](configuration.md)).
+- `lth capture <n> <path> --name <what-it-shows>`: a screenshot of a page of that running app, kept in the task's
+  folder. It needs Playwright on this machine: `npm install -g playwright && playwright install chromium`.
 - `lth decisions`: the decisions queued by every open task, to answer together.
 - `lth metrics [<n>]`: time in each state, review and judge rounds, CI waits and what became of each finding.
 - `lth doctor`: lathe's health on this machine, and whether this repo is ready.

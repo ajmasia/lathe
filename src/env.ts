@@ -15,7 +15,7 @@ const isAction = (action: string | undefined): action is Action => action !== un
 const POLL_MS = 500;
 
 /** The task's checkout: its worktree when it has one, else this one while the task's branch is checked out here. */
-function checkoutOf(cwd: string, task: TaskState): string {
+export function checkoutOf(cwd: string, task: TaskState): string {
   const dir = task.worktree && existsSync(task.worktree) ? task.worktree : cwd;
 
   if (git(dir, "symbolic-ref", "--quiet", "--short", "HEAD").out !== task.branch)

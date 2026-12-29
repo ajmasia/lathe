@@ -30,6 +30,11 @@ refuses a URL whose host is not `localhost`, `127.0.0.1`, `[::1]` or a `*.localh
 such a URL (or a database URL that names such a host in its query), runs `ssh`, `kubectl` or `helm`, or copies to or from another host with `scp` or `rsync`. It reads the
 command as plain text: a script that reaches another host by itself is not seen.
 
+`lth capture` opens only a page of `env.url`, in a headless Chromium with none of your sessions. That browser reaches
+this machine only: a redirect to another host fails, and what a page asks of one does not load. The scanner cannot read
+an image, so your review of a screenshot is its only check
+([ADR 0034](decisions/0034-screenshots-of-the-interface.md)).
+
 ## What leaves is scanned
 
 Every commit and push lathe makes (their content, messages and branch names) and every comment, pull request,

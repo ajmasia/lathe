@@ -19,6 +19,7 @@ import { commentFrom, issueCreateFrom } from "./publications.ts";
 import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { setupLabels } from "./labels.ts";
 import { detect } from "./setup.ts";
+import { capture } from "./capture.ts";
 import { uiSetProblem } from "./ui.ts";
 import { envCommand } from "./env.ts";
 import { envSetProblem, shownValue } from "./env-local.ts";
@@ -507,6 +508,18 @@ const commands: Command[] = [
     run: ([action, issue]) => envCommand(action, issue, process.cwd()),
   },
   {
+    name: "capture",
+    usage: "lth capture <issue> <path> --name <what-it-shows>",
+    summary:
+      "a screenshot of a page of the task's running app (env.url, bring it up first with lth env up), taken with this machine's Playwright in a headless Chromium that reaches this machine only, and kept in the task's folder; the same name takes it again",
+    values: ["name"],
+    positional: 2,
+    run: ([issue, path], options) =>
+      issue === undefined || path === undefined
+        ? fail("which issue, and which page?", "lth capture <issue> <path> --name <what-it-shows>")
+        : capture(issue, path, options.values.name, process.cwd()),
+  },
+  {
     name: "review",
     usage: 'lth review <issue> [--all | --lens code|security] [--declined "<id>=<why>; ..."]',
     summary:
@@ -670,7 +683,8 @@ const commands: Command[] = [
   {
     name: "resume",
     usage: "lth resume [<issue>]",
-    summary: "a task's state, criteria, evidence and next step, and whether its change touches the interface (ui.paths); the task of the current branch when no issue is given",
+    summary:
+      "a task's state, criteria, evidence and next step, and whether its change touches the interface (ui.paths); the task of the current branch when no issue is given",
     positional: 1,
     run: ([issue]) => resumeTask(issue, process.cwd()),
   },
