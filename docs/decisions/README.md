@@ -43,3 +43,4 @@ consequences.
 | [0033](0033-published-text-in-the-repos-language.md) | Published text is written in the repo's language (amends 0011) |
 | [0034](0034-screenshots-of-the-interface.md) | A change to the interface comes with screenshots, taken on this machine and checked by the user |
 | [0035](0035-an-idle-window-session-is-prompted.md) | An idle window session is prompted to read its inbox (amends 0018) |
+| [0036](0036-a-task-in-another-tools-worktree.md) | A task in a worktree and a session another tool made (amends 0017, 0018 and 0020) |

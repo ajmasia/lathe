@@ -28,7 +28,7 @@ Only on the user's word: never start one they did not name.
    3. `lth work open <id>` starts it in a session of its own: a tmux window inside tmux, a background session outside
       (`session.launcher` or `--launcher` choose another). Tell the user where it runs. While tasks run in
       parallel this session builds nothing itself: it aligns, starts, waits (section 2) and publishes.
-      With `--launcher subagent` it starts nothing and gives `brief`: start a background subagent with it.
+      With `--launcher subagent` it starts nothing and gives `brief`: start a background subagent with it. A worktree another tool made: `lth work start <id> --here` run inside it, then `lth work open <id>` gives `prompt`, for the user to start its session with in the tool.
 
 ## 1b. A subagent's hand-back
 

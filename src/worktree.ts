@@ -10,6 +10,7 @@ import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
 import { appendEvent, readState, taskDir, taskFiles, writeState, type TaskState } from "./task.ts";
 import { alive, inFolder, isLthOrAncestor, membersIn, procStat, runsInside, signal, startOf, waitEnded } from "./worktree-proc.ts";
+import { type Left, leaveExternal } from "./worktree-external.ts";
 import { closeWindow, UNKNOWN_PANES, waitSessions, windowSessions, type WindowSessions } from "./worktree-window.ts";
 
 /** At most this many tasks with a worktree at once, unless the repo's config says otherwise (ADR 0007). */
@@ -37,6 +38,10 @@ const config = (repoId: string, key: string): unknown => getValue(readRepoConfig
 /** The open tasks that hold a worktree. */
 const withWorktree = (repoId: string) =>
   listTasks(repoId).filter(({ task }) => task.state !== "done" && task.worktree && existsSync(task.worktree));
+
+/** The other task, done or not, that still has recorded the worktree `cwd` is in: a done one holds it until `lth work done`. */
+export const holderOf = (repoId: string, issue: string, cwd: string): TaskState | undefined =>
+  listTasks(repoId).find(({ task }) => task.issue !== issue && task.worktree !== undefined && inFolder(cwd, task.worktree))?.task;
 
 /** Refuses a new worktree past the repo's limit, naming the tasks that hold one. */
 export function checkLimit(repoId: string): void {
@@ -103,9 +108,13 @@ export function addWorktree(cwd: string, repoId: string, branch: string, from: s
 
 const shellWord = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
-export type Launcher = "subagent" | "tmux" | "print" | "background";
+/** What `session.launcher` may be. */
+const LAUNCHERS = ["subagent", "tmux", "print", "background"] as const;
 
-const LAUNCHERS: Launcher[] = ["subagent", "tmux", "print", "background"];
+/** `external`: another tool runs the session, and lathe only gives it the text to start with (ADR 0036). */
+export type Launcher = (typeof LAUNCHERS)[number] | "external";
+
+export const isLauncher = (name: string): name is Launcher => name === "external" || (LAUNCHERS as readonly string[]).includes(name);
 
 /** Whether lth runs inside tmux, with a tmux that answers. */
 function insideTmux(): boolean {
@@ -119,7 +128,7 @@ function insideTmux(): boolean {
 function settingLauncher(): Launcher {
   const raw = getValue(readUserConfig(), "session.launcher") ?? (insideTmux() ? "tmux" : "background");
 
-  if (typeof raw !== "string" || !(LAUNCHERS as string[]).includes(raw))
+  if (typeof raw !== "string" || !(LAUNCHERS as readonly string[]).includes(raw))
     throw new LthError(
       `session.launcher is ${String(raw)}, not a launcher`,
       "set it to subagent, tmux, background or print: lth config --user set session.launcher <launcher>",
@@ -199,7 +208,7 @@ export function openTask(
   repoId: string,
   issue: string,
   chosen?: Launcher,
-): { launcher: Launcher; command?: string; log?: string; brief?: string; worktree?: string } {
+): { launcher: Launcher; command?: string; log?: string; brief?: string; prompt?: string; worktree?: string } {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
 
@@ -209,7 +218,21 @@ export function openTask(
     throw new LthError(`task ${issue} has no worktree`, `start it in one: lth work start ${issue} --worktree`, 3);
   }
 
-  const launcher: Launcher = chosen ?? defaultLauncher();
+  const launcher: Launcher = chosen ?? (task.external ? "external" : defaultLauncher());
+
+  if (launcher === "external") {
+    appendEvent(dir, { event: "opened", launcher });
+
+    return { launcher, prompt: adapter.taskPrompt(issue), worktree: task.worktree };
+  }
+
+  // Two sessions would work in one checkout, and lathe's would be left running there by lth work done.
+  if (task.external)
+    throw new LthError(
+      `another tool made the worktree of task ${issue} and runs its session: lathe opens none there`,
+      `lth work open ${issue} --launcher external gives the text to start it with in the tool`,
+      3,
+    );
 
   // A subagent is started by the orchestrating session itself, as only the agent's own session can: lth
   // gives it its brief and records the opening (ADR 0019).
@@ -298,7 +321,7 @@ export function openTask(
   return { launcher, command: background.map(shellWord).join(" "), log };
 }
 
-/** Removes a done task's worktree; one with changes not committed is left, and said so. */
+/** Removes a done task's worktree; one with changes not committed is left, and said so. One another tool made is only let go. */
 export function removeWorktree(
   cwd: string,
   repoId: string,
@@ -306,7 +329,7 @@ export function removeWorktree(
   agent: AgentAdapter = adapterFor(),
   stop = false,
   deleteBranch = true,
-): { removed: string; branch: "deleted" | "kept"; session: string; window: string; processes: string } {
+): { removed: string; branch: "deleted" | "kept"; session: string; window: string; processes: string } | Left {
   const dir = taskDir(repoId, issue);
   const task = readState(dir);
 
@@ -314,7 +337,23 @@ export function removeWorktree(
 
   if (task.state !== "done") throw new LthError(`task ${issue} is ${task.state}, not done`, `close it first: lth work close ${issue}`, 3);
 
+  // Even with --stop, and whether or not the tool removed it already.
+  if (task.external && task.worktree) return leaveExternal(dir, task, task.worktree);
+
   if (!task.worktree || !existsSync(task.worktree)) throw new LthError(`task ${issue} has no worktree`, "nothing to remove", 3);
+
+  const path = task.worktree;
+  const guest = listTasks(repoId).find(
+    (o) => o.task.issue !== issue && o.task.external && o.task.worktree && inFolder(o.task.worktree, path),
+  );
+
+  // Checked before anything is stopped: another task works there as in a worktree lathe never removes (ADR 0036).
+  if (guest)
+    throw new LthError(
+      `task ${guest.task.issue} holds the worktree of ${issue} as external, so it is not removed: ${path}`,
+      `finish task ${guest.task.issue} and let go of it with lth work done ${guest.task.issue}, then lth work done ${issue}`,
+      3,
+    );
 
   const dirty = git(task.worktree, "status", "--porcelain");
 

@@ -60,6 +60,8 @@ export interface TaskState {
   /** The task's own worktree, outside the repo, and the port it was given. */
   worktree?: string;
   port?: number;
+  /** Another tool made the worktree and runs the session (ADR 0036): lathe never removes it nor stops anything there. */
+  external?: true;
   /** The repo's `risk.tier2` when the task started: the gate holds the task to it and to the current one (#137). */
   tier2?: string[];
   /** The issue's `area/*` labels when it started, to warn about overlapping tasks. */
