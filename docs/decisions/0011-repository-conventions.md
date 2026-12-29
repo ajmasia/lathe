@@ -1,6 +1,6 @@
 # 0011. Repository conventions: git and language
 
-- Status: accepted · 2026-12-14 · changelog amended by ADR 0022 · the language of published text amended by ADR 0033
+- Status: accepted · 2026-12-14 · changelog amended by ADR 0022 · the language of published text amended by ADR 0033 · the project site's languages amended by ADR 0040
 
 ## Context
 lathe is developed the way it will make agents work elsewhere, with the conventions ai-rig settled
