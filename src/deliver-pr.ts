@@ -24,6 +24,7 @@ import {
   reviewerFlags,
   reviewersLeft,
 } from "./deliver-reviewers.ts";
+import { mergedAsk, testMerged } from "./deliver-merged.ts";
 import { keptBack, type Rendering, renderingOf, unsettled } from "./deliver-render.ts";
 import { templateAt, templateProblems } from "./deliver-template.ts";
 import { withoutComments } from "./markdown.ts";
@@ -430,6 +431,17 @@ function adoptPr(
   return done({ task: readState(dir), pr, created: false, ...text });
 }
 
+/** What moved since the gates read it: the checkout's HEAD, the branch as pushed, or the task's state. */
+function movedSince(cwd: string, dir: string, task: TaskState, head: string): string[] {
+  const at = (ref: string) => git(cwd, "rev-parse", "--verify", "--quiet", ref).out;
+
+  return [
+    ...(at("HEAD") === head ? [] : ["HEAD"]),
+    ...(at(`refs/remotes/origin/${task.branch}`) === head ? [] : ["the pushed branch"]),
+    ...(readState(dir)?.state === task.state ? [] : ["the task's state"]),
+  ];
+}
+
 /**
  * `lth pr create --title <t> --body-file <f> [--draft] [--reviewer <login>]... [--approve <hash>]`: the task's pull request in
  * lathe's pull request shape, against the task's base (a stacked task's parent branch). Without `approve`: the shape,
@@ -619,6 +631,28 @@ export function createPr(
   );
   const again = `lth pr create ${quoted(task.issue)} --title ${quoted(opts.title)} --body-file ${quoted(opts.file)}${opts.draft ? " --draft" : ""}${reviewerFlags(reviewers)}`;
 
+  if (opts.approve !== undefined && opts.approve !== hash)
+    return act(
+      "the title, description, screenshots, branch or base changed since its preview, so nothing was opened",
+      `preview it again: ${again}`,
+    );
+
+  // The CI tests the branch on top of what merged meanwhile: so does lth, before anyone reads the preview, and again
+  // on the user's OK when the base moved since.
+  const merged = testMerged(cwd, dir, task, { head, name: base, tip: point.tip! });
+
+  if (merged.refused) return merged.refused;
+
+  // The suite may have taken minutes since the gates read them: what opens is what they passed and the user saw.
+  const moved = opts.approve === undefined ? [] : movedSince(cwd, dir, task, head);
+
+  if (moved.length > 0) {
+    return act(
+      `${moved.join(" and ")} changed while the tests ran on ${task.branch} merged with ${base}, so nothing was opened`,
+      `look at what changed; once the task is built, reviewed, judged and pushed on its last commit, preview it again: ${again}`,
+    );
+  }
+
   if (opts.approve === undefined) {
     const review = secondReview(forge, text, cwd, ask);
     const files = risk.areas.flatMap((a) => a.files);
@@ -642,6 +676,7 @@ export function createPr(
       ...(review ? { review } : {}),
       ...(unverifiable.length > 0 ? { unverifiable } : {}),
       reviews: reviewed.summary,
+      ...(merged.tested ? { mergedWithBase: merged.tested } : {}),
       ...(decisions.length > 0 ? { decisions } : {}),
       ...(queued.length > 0 ? { queued } : {}),
       ...(answered.length > 0 ? { answered } : {}),
@@ -651,6 +686,7 @@ export function createPr(
     const warnings = [
       ...(scanWarning ? [scanWarning] : []),
       ...riskWarnings,
+      ...(merged.warning ? [merged.warning] : []),
       ...(hidden ? [hidden] : []),
       ...(review && !review.ran
         ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked this text.`]
@@ -668,6 +704,7 @@ export function createPr(
           : "") +
         (queued.length > 0 ? QUEUED_ASK : "") +
         (answered.length > 0 ? ANSWERED_SHOW : "") +
+        (merged.tested ? mergedAsk(merged.tested) : "") +
         (own.templatesNotUsed
           ? "; and say that the repo has several pull request templates (templatesNotUsed), so none was followed"
           : "") +
@@ -679,12 +716,6 @@ export function createPr(
       preview,
     );
   }
-
-  if (opts.approve !== hash)
-    return act(
-      "the title, description, screenshots, branch or base changed since its preview, so nothing was opened",
-      `preview it again: ${again}`,
-    );
 
   if (forge.readOnly) throw new LthError(`${forge.name} is read-only`, "open it through a forge that can write");
 
@@ -699,9 +730,9 @@ export function createPr(
       ...(attachments ? { attachments } : {}),
     }),
   );
-  const moved = advance(dir, task, ["built", "delivering", "in_review"]);
+  const next = advance(dir, task, ["built", "delivering", "in_review"]);
 
-  writeState(dir, { ...moved, base, pr: opened.number });
+  writeState(dir, { ...next, base, pr: opened.number });
   acceptQueued(dir, queued);
 
   const asking = requestApproved(forge, opened.number, reviewers, task.issue);
@@ -717,6 +748,7 @@ export function createPr(
 
   const notUploaded = recordUploads(forge, dir, task.branch, body, placed.shots, uploadProblem);
   const warnings = [
+    ...(merged.warning ? [merged.warning] : []),
     ...(notUploaded ? [notUploaded] : []),
     ...(opened.assigned ? [] : [`the pull request opened but could not be assigned to ${forge.viewer()}`]),
     ...(asking.warning ? [asking.warning] : []),

@@ -22,16 +22,15 @@ const DEFAULT_TIMEOUT_S = 600;
 const GROUP_RUN = join(import.meta.dirname, "group-run.ts");
 
 /**
- * Runs the repo's `worktree.setup` in a new worktree, within `worktree.setup_timeout` seconds, its output
- * kept in the task's `setup.log`. A failure or a timeout is a warning, and the worktree stays. Without the
- * setting nothing runs.
+ * Runs the repo's `worktree.setup` in the checkout at `path`, within `worktree.setup_timeout` seconds, its output
+ * kept in `log`; `why` says how it failed. Without the setting nothing runs.
  */
-export function prepare(
+export function runSetup(
   repoId: string,
-  dir: string,
   path: string,
+  log: string,
   port: number | undefined,
-): { setup: SetupRun; warning?: string } | undefined {
+): { setup: SetupRun; why?: string } | undefined {
   const repo = readRepoConfig(repoId);
   const command = getValue(repo, "worktree.setup");
 
@@ -39,7 +38,6 @@ export function prepare(
 
   const raw = getValue(repo, "worktree.setup_timeout");
   const seconds = typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : DEFAULT_TIMEOUT_S;
-  const log = join(dir, "setup.log");
 
   writeFileSync(log, "", { mode: 0o600 });
 
@@ -65,13 +63,38 @@ export function prepare(
   const exit = timedOut ? null : (ran.status ?? null);
   const setup: SetupRun = { command, ok: exit === 0, exit, timedOut, log };
 
-  appendEvent(dir, { event: "setup", ...setup });
-
   if (setup.ok) return { setup };
 
   const why = timedOut
     ? `did not finish in time (worktree.setup_timeout, ${seconds}s)`
     : `failed (${ran.error ?? (exit === null ? "stopped by a signal" : `exit ${exit}`)})`;
 
-  return { setup, warning: `the worktree was created, but its setup ${why}: read ${log}, then run it there by hand (${command})` };
+  return { setup, why };
+}
+
+/**
+ * Prepares a task's new worktree with the repo's `worktree.setup`, its output kept in the task's `setup.log`. A
+ * failure or a timeout is a warning, and the worktree stays.
+ */
+export function prepare(
+  repoId: string,
+  dir: string,
+  path: string,
+  port: number | undefined,
+): { setup: SetupRun; warning?: string } | undefined {
+  const log = join(dir, "setup.log");
+  const ran = runSetup(repoId, path, log, port);
+
+  if (!ran) return undefined;
+
+  const { setup, why } = ran;
+
+  appendEvent(dir, { event: "setup", ...setup });
+
+  if (why === undefined) return { setup };
+
+  return {
+    setup,
+    warning: `the worktree was created, but its setup ${why}: read ${log}, then run it there by hand (${setup.command})`,
+  };
 }

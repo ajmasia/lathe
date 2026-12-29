@@ -21,7 +21,7 @@ Titles (issue and pull request), which end up in a branch's name or a commit's s
 - A finding stops it (in a delivery prepared without the user's word, bring it to them first): take the text out of the commit that added it (amend it, or rewrite the unpushed
   commits; a new commit on top is scanned with the old one and still refused), then push again. HEAD changed: run the tier's lenses (`lth review <id>` names them), then the
   judge, first; in a task's worktree its session does, ending with its report again. Never add to the scanner's allow list yourself.
-- Behind its base: test it merged with the base first, in a throwaway checkout outside the repo (dependencies installed, the suite run): a conflict or a red suite goes to the user instead of a preview; a rebase only with their yes.
+- Behind its base: `lth pr create` tests it merged with the base in a throwaway checkout outside the repo, the setup and the whole suite, so run it in the background: green, tell the user what the preview's `mergedWithBase` says; a conflict or a red suite goes to the user instead of a preview, with its `conflicts` or `summary` and the hint; a rebase only with their yes.
 - A rewritten branch needs `--force`, and only with the user's yes: it stops the preparation of a delivery and asks the user.
 
 ## 2. The pull request

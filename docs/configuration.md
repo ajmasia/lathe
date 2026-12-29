@@ -21,11 +21,11 @@ checkout. Where a key is read from both files, the repo's wins.
 | `git.branch` | The branch name pattern, from `{type}`, `{ticket}` and `{slug}` |
 | `git.pr_title` | The pull request title pattern, from `{summary}` and `{ticket}`; Conventional Commits when unset |
 | `git.subject_max`, `git.body_max_lines` | A commit message's limits: 72 characters and 10 lines by default |
-| `commands.test` | The repo's test command, which `lth test` runs |
+| `commands.test` | The repo's test command, which `lth test` runs, and `lth pr create` on a branch behind its base merged with it |
 | `commands.test_changed` | A command for the tests a change touches, with `{base}` where the task's base goes (`npx jest --changedSince {base}`); the build skill runs it while working, and the judge may run it as well |
-| `test.timeout` | How long `lth test` lets the suite run, in seconds |
+| `test.timeout` | How long the suite may run, in seconds |
 | `<what>.model`, `<what>.timeout` | The model and the limit in seconds (600 by default) of the judge, the review lenses and the verifier of a blocker: `judge`, `review` and `verify` in place of `<what>` |
-| `worktree.setup`, `worktree.setup_timeout` | The command that prepares a task's new worktree (`npm ci`, say), and its limit in seconds, 600 by default |
+| `worktree.setup`, `worktree.setup_timeout` | The command that prepares a task's new worktree (`npm ci`, say), and the throwaway checkout a branch is tested merged with its base in, and its limit in seconds, 600 by default |
 | `worktree.port_base` | Where the ports for tasks' worktrees start: each new worktree gets the next free port after it, for a dev server |
 | `env.url` | Where the repo's app answers on this machine: `localhost`, `127.0.0.1`, `[::1]` or a `*.localhost` host |
 | `env.up`, `env.status`, `env.down`, `env.reset` | The commands `lth env` runs in the task's checkout: start the app (in the foreground; lathe puts it in the background), succeed once it answers, stop it, and put its test data back |
