@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-29
+
+### Added
+
+- `lth pr create` and `lth pr edit` upload the task's screenshots as the pull request's own attachments, with
+  `gh --attach`, and never into the repo. The preview lists each with its path and what it shows, and a changed one needs a
+  new preview. An edit uploads only the new and changed ones.
+- A change to the interface (`ui.paths`) opens no pull request without screenshots: lathe says how to take them, or which
+  `env.*` settings the repo lacks. A description that names a picture the task does not have is refused too. On a forge that takes no attachments, it says so and publishes nothing.
+- The build and deliver skills take and show the screenshots, and the setup skill proposes `ui.paths`.
+- `npm run release-notes -- <version>` prints a version's section of `CHANGELOG.md`, and cutting a release now ends by
+  publishing its GitHub Release with that section as its notes (#266).
+- `lth work start <id> --here` takes the worktree and branch another tool made for the task, and `lth work open` then
+  gives the text to start its session with in that tool (`--launcher external`). `lth status` shows the task as
+  external, and `lth work done` leaves its worktree and session to the tool.
+
 ## [0.1.3] - 2026-12-29
 
 ### Added
