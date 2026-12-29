@@ -89,10 +89,10 @@ which delivers it; nothing is published from here (a comment or an issue is left
    headings, code, commits, branches, changelog fragments and lathe's files (this work file's other sections) stay in English.
 2. `lth work report <id>`: the report the orchestrating session delivers from; it carries both.
 3. Hand over, by the task's `launcher` in `lth status`:
-   - `background`: end your turn. The session ends, and
-     `lth work send` opens it again, continuing this conversation, when something comes back.
-   - `tmux`, a window: while the task is not done, a turn ends only with `lth work wait <id>` running in the background: start it
-     again each time it returns (up to 30 minutes, `--timeout <s>`; exit 3 is nothing yet). Say nothing: no one answers there.
+   - `background`: end your turn. The session ends, and `lth work send` opens it again, continuing this conversation, when something comes back.
+   - `tmux` (a window) or `print` (a terminal of the user's): while the task is not done, a turn ends only with
+     `lth work wait <id>` running in the background: start it again each time it returns (up to 30 minutes, `--timeout <s>`; exit 3
+     is nothing yet). Say nothing: no one answers there.
 
 What comes back, from `lth resume <id>` under `inbox` (it marks it read) or from `lth work wait <id>`:
 

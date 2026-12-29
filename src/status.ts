@@ -15,7 +15,7 @@ export interface Row {
   ci: string | null;
   /** Why the task waits for the user, or null when it does not. */
   waits: string | null;
-  /** How its session was last opened (subagent, background, tmux), or null when it never was (ADR 0019). */
+  /** How its session was last opened (subagent, background, tmux, print), or null when it never was (ADR 0019). */
   launcher: string | null;
   /** The issues still open that block it, or null when they were not read (a done task, --local, a tracker that did not answer). */
   blockers: string[] | null;

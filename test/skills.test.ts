@@ -176,8 +176,9 @@ test("the orchestrating session keeps waiting while a task is open, and a task s
     orchestrate,
     /`unread`[^\n]*\n[^\n]*A window open, its task quiet 10 minutes: tell the user, naming the task and its window/,
   );
-  assert.match(build, /a turn ends only with `lth work wait <id>` running in the background/);
+  assert.match(build, /a turn ends only with\s+`lth work wait <id>` running in the background/);
   assert.match(build, /`launcher` in `lth status`/, "a window session does not take itself for a background one (#237)");
+  assert.match(build, /`tmux`[^\n]*`print`/, "one the user runs waits as a window's does");
 });
 
 test("the build and orchestrate skills, and the task session's prompt, say when a doubt is queued and when it blocks", () => {
