@@ -7,6 +7,7 @@ import { stateHome } from "../paths.ts";
 import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, JudgeRun, Status } from "./adapter.ts";
 import type { ReadRequest } from "../guard.ts";
 import { installSkills, uninstallSkills } from "./claude-skills.ts";
+import { startOf } from "../worktree-proc.ts";
 import { compactEventOf, withWindow } from "./claude-compact.ts";
 
 type Json = Record<string, unknown>;
@@ -703,6 +704,21 @@ export const claude: AgentAdapter = {
         .find((e) => e.startsWith("CLAUDE_PID="));
 
       return entry ? entry.slice("CLAUDE_PID=".length) || undefined : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+
+  sessionIdle(pid) {
+    // Claude Code keeps each running session's state in a file named by its pid: its `status` is `idle` at the prompt,
+    // `busy` in a turn, `shell` with a command in the background. The format is not documented: anything else is not idle.
+    try {
+      const { status, procStart } = JSON.parse(readFileSync(join(configDir(), "sessions", `${pid}.json`), "utf8")) as Json;
+
+      // One left by an earlier process with the same pid; where the system has no /proc, its start is written another way.
+      if (typeof procStart === "string" && /^\d+$/.test(procStart) && procStart !== startOf(pid)) return undefined;
+
+      return typeof status === "string" ? status === "idle" : undefined;
     } catch {
       return undefined;
     }

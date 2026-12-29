@@ -123,6 +123,11 @@ export interface AgentAdapter {
    * carries it, even once orphaned (ADR 0019). Nothing for a process no agent session started.
    */
   agentSession(pid?: number): string | undefined;
+  /**
+   * Whether the interactive session `pid` runs sits idle at its prompt, ready for a message typed there; false while it
+   * works, runs something in the background or asks something. Nothing when the agent does not say (ADR 0034).
+   */
+  sessionIdle(pid: number): boolean | undefined;
   /** The command that starts an interactive session with a first message, and a permission mode for a task's session. */
   sessionCommand(spec: { prompt: string; permissions?: string }): string[];
   /** Whether a session left a conversation in `folder` that a new one can continue (ADR 0018). */

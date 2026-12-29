@@ -126,9 +126,9 @@ function ciFailure(forge: Forge, cwd: string, task: TaskState): { failing: strin
 /**
  * `lth work send <issue> --file <f> | --ci [--file <f>]`: from the orchestrating session to the task's
  * own session: the user's answer, or a CI failure caused by the change (the task goes back to building).
- * It is delivered when the session waits for it in `lth work wait`, or when a background session that
- * has ended is opened again, continuing its conversation, to read it; otherwise it is left in the inbox
- * (ADR 0018).
+ * It is delivered when the session waits for it in `lth work wait`, when a window session idle without
+ * waiting is prompted to read it (ADR 0034), or when a background session that has ended is opened again,
+ * continuing its conversation, to read it; otherwise it is left in the inbox (ADR 0018).
  */
 export function sendTo(
   forge: () => Forge,

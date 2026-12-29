@@ -83,7 +83,8 @@ export function windowsOf(issue: string, worktree: string): string[] | undefined
   return panes && [...new Set(panes.filter((p) => paneIn(p, worktree)).map((p) => p.window))];
 }
 
-type Pane = { window: string; path: string; pane: string; pid: number };
+/** `inMode`: the user scrolls or copies in it, and tmux takes the keys. */
+type Pane = { window: string; path: string; pane: string; pid: number; inMode: boolean };
 
 /** Whether a pane's folder is in the worktree; one tmux cannot say (another user's process) is not. */
 const paneIn = (p: Pane, worktree: string) => p.path !== "" && inFolder(p.path, worktree);
@@ -92,7 +93,7 @@ const paneIn = (p: Pane, worktree: string) => p.path !== "" && inFolder(p.path, 
 function panesOf(issue: string): Pane[] | undefined {
   const list = spawnSync(
     "tmux",
-    ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}\t#{pane_id}\t#{pane_pid}"],
+    ["list-panes", "-a", "-F", "#{window_id}\t#{window_name}\t#{pane_current_path}\t#{pane_id}\t#{pane_pid}\t#{pane_in_mode}"],
     {
       encoding: "utf8",
     },
@@ -107,7 +108,46 @@ function panesOf(issue: string): Pane[] | undefined {
     .split("\n")
     .map((l) => l.split("\t"))
     .filter(([id, name]) => id && name === `lth-${issue}`)
-    .map(([id, , path, pane, pid]) => ({ window: id!, path: path ?? "", pane: pane ?? "", pid: Number(pid) }));
+    .map(([id, , path, pane, pid, mode]) => ({
+      window: id!,
+      path: path ?? "",
+      pane: pane ?? "",
+      pid: Number(pid),
+      inMode: Number(mode) > 0,
+    }));
+}
+
+/** Between the text and its Enter: sent at once, the agent's prompt may take both as a paste and submit nothing. */
+const ENTER_MS = 300;
+
+/**
+ * Types the instruction to read the inbox into the task's session, idle at its prompt (ADR 0034): only into the pane
+ * of the process `lth work open` started last, and only when the agent says every session in it is idle. The line is
+ * the same every time, never the message's text. Whether it was typed.
+ */
+export function wakeWindow(issue: string, worktree: string, dir: string, agent: AgentAdapter): boolean {
+  const opened = openedInWindow(dir).at(-1);
+
+  if (!opened || !alive(opened.pid) || reused(opened)) return false;
+
+  const pane = panesOf(issue)?.find((p) => p.pid === opened.pid && p.pane !== "");
+
+  if (!pane || pane.inMode) return false;
+
+  // The agent may be the pane's process or, under a shell that stays, one of its session's.
+  const said = [opened.pid, ...membersIn(undefined, worktree).filter((pid) => pid !== opened.pid && sidOf(pid) === opened.pid)]
+    .map((pid) => agent.sessionIdle(pid))
+    .filter((idle) => idle !== undefined);
+
+  if (said.length === 0 || said.includes(false)) return false;
+
+  const line = `A message for this task waits in its inbox: run lth resume ${issue} and go on with it.`;
+
+  if (spawnSync("tmux", ["send-keys", "-t", pane.pane, "-l", "--", line]).status !== 0) return false;
+
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ENTER_MS);
+
+  return spawnSync("tmux", ["send-keys", "-t", pane.pane, "Enter"]).status === 0;
 }
 
 /**
