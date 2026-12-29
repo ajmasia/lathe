@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inboxFile, waitingDir } from "../src/orchestrate-send.ts";
 import { waitingOf } from "../src/orchestrate-wait.ts";
-import { appendEvent, taskFiles } from "../src/task.ts";
+import { appendEvent, taskFiles, writeState } from "../src/task.ts";
 import { resumeTask } from "../src/work.ts";
 import { call } from "./harness.ts";
 import { orchestrator } from "./harness-orchestrate.ts";
@@ -148,4 +148,39 @@ test("an answer read through lth resume or lth work wait is no longer reported",
   age(o, 11);
   assert.match(o.inbox("6").data.messages[0].text, /everyone/);
   assert.deepEqual(unreads(o), [], "read through lth work wait");
+});
+
+for (const launcher of ["print", "external"] as const) {
+  test(`an answer a session opened with ${launcher} leaves unread is reported once its task is quiet, with its worktree`, (t) => {
+    const o = orchestrator(t);
+
+    o.start("6");
+    o.open("6", launcher);
+    o.send("6", { text: "Ship it." });
+    assert.deepEqual(unreads(o), [], "too soon: it may be at work");
+    age(o, 11);
+
+    const r = unreads(o);
+
+    assert.equal(r.length, 1, JSON.stringify(o.waits()));
+    assert.equal(r[0].where.worktree, o.wt("6"));
+    assert.match(r[0].detail, /1 message/);
+    assert.ok(o.notes().includes(o.wt("6")), "the notification says where");
+    assert.deepEqual(unreads(o), [], "said once");
+  });
+}
+
+test("a session started in a tool that lth work open never opened counts as external, also after one of lathe's that is gone", (t) => {
+  const o = orchestrator(t);
+
+  o.start("6");
+  appendEvent(o.dir("6"), { event: "opened", launcher: "background", pid: 2 ** 22 + 7 });
+  writeState(o.dir("6"), { ...o.state("6"), external: true });
+
+  const r = o.send("6", { text: "Ship it." });
+
+  assert.equal(r.data.warning, undefined, "it does not try to open one");
+  assert.ok(r.data.detail.includes(o.wt("6")));
+  age(o, 11);
+  assert.equal(unreads(o)[0]?.where.worktree, o.wt("6"));
 });

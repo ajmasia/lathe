@@ -85,6 +85,8 @@ export interface AgentAdapter {
   compactStatus(cwd?: string, window?: number): Status;
   /** The session-start hook's answer that adds `context` to the session's context. */
   sessionStartAnswer(context: string): string;
+  /** The answer of the hook a prompt runs that adds `context` to the turn it starts. */
+  promptAnswer(context: string): string;
   /** The hook's input for a harmless call that reads `file` in `cwd`: what checks a copy of lathe loads (#111). */
   hookProbe(cwd: string, file: string): string;
   /** Whether a network sandbox contains the agent (in the repo of `cwd`, when given). */

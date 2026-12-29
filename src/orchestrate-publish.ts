@@ -18,13 +18,13 @@ import { alive } from "./worktree-proc.ts";
 import { wakeWindow } from "./worktree-wake.ts";
 import { taskWindows } from "./worktree-window.ts";
 import { type Message, inboxFile, messages, taskOf, waiting } from "./orchestrate-send.ts";
-import { eventsOf, lastOpened } from "./orchestrate-wait.ts";
+import { eventsOf, giveTurn, handedTo, isHanded, lastOpened } from "./orchestrate-wait.ts";
 
 /**
  * A message for the task's session, queued in its inbox before anything else (`then` runs once it is
  * there), then delivered: at once to a session waiting for it, by prompting a window session idle without
  * waiting (ADR 0035), by opening again a background session that has ended, or left in the inbox, saying
- * where it stands.
+ * where it stands. Nothing is opened beside a session lathe did not start (ADR 0037).
  */
 export function post(
   agent: AgentAdapter,
@@ -42,7 +42,7 @@ export function post(
   then();
 
   // The message is in the inbox from here: what follows only says whether a session reads it now, or makes sure one does.
-  const opened = lastOpened(eventsOf(dir));
+  const opened = lastOpened(eventsOf(dir), task.external);
   const inbox = `left in the inbox: the task's session reads it with lth resume ${issue} or lth work wait ${issue}`;
   let delivered = false;
   let detail = inbox;
@@ -59,6 +59,8 @@ export function post(
       task.worktree && taskWindows(issue, task.worktree).length > 0
         ? `${inbox}; its window lth-${issue} is open but not waiting`
         : `${inbox}; its window lth-${issue} is gone: open it again with lth work open ${issue}`;
+  } else if (isHanded(opened)) {
+    detail = `${inbox}; it is ${handedTo(opened, task)}: ${giveTurn(opened, task)}`;
   } else if (opened?.launcher === "background") {
     if (typeof opened.pid === "number" && alive(opened.pid))
       detail = `${inbox}; its session is still at work, and lth status --wait says so if it ends without reading it`;

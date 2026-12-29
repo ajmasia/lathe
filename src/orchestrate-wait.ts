@@ -19,7 +19,7 @@ import { readReport } from "./sessions.ts";
 import { taskFiles, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 import { alive } from "./worktree-proc.ts";
-import { windowsOf } from "./worktree-window.ts";
+import { reused, windowsOf } from "./worktree-window.ts";
 import { unread, waiting } from "./orchestrate-send.ts";
 
 /** How long a window session may leave a message unread, its task quiet, before the user hears of it (#210). */
@@ -27,11 +27,15 @@ export const UNREAD_AFTER_MS = 10 * 60_000;
 
 type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled" | PullWait["reason"];
 
-/** Where the user finds a task's session: its tmux window, its background session and log, or neither. */
+/**
+ * Where the user finds a task's session: its tmux window, its background session and log, or the worktree one lathe
+ * did not open works in; nothing when none was opened.
+ */
 interface Where {
   window?: string;
   session?: number;
   log?: string;
+  worktree?: string;
 }
 
 export interface Waiting {
@@ -70,14 +74,38 @@ export function eventsOf(dir: string): TaskEvent[] {
     });
 }
 
-/**
- * The task's session, as it was last opened. A command only printed may never be run: it counts when lathe knows no
- * other session of the task, and never takes the place of one it opened itself.
- */
-export function lastOpened(events: TaskEvent[]): TaskEvent | undefined {
-  const opened = events.filter((e) => e.event === "opened");
+/** Whether lathe only gave what to start the session with, and someone else runs it: the user, or another tool. */
+export const isHanded = (opened: TaskEvent | undefined): boolean => opened?.launcher === "print" || opened?.launcher === "external";
 
-  return opened.findLast((e) => e.launcher !== "print") ?? opened.at(-1);
+/**
+ * Whether a session lathe opened is known to be gone: its process ended, or its pid is another's now. One recorded
+ * without a process counts as alive, until the task gets another worktree.
+ */
+function gone(opened: TaskEvent, events: TaskEvent[]): boolean {
+  const { pid, started } = opened;
+
+  if (typeof pid !== "number") return events.findLastIndex((e) => e.event === "worktree") > events.indexOf(opened);
+
+  return !alive(pid) || (typeof started === "string" && reused({ pid, started }));
+}
+
+/**
+ * The task's session, as it was last opened. One lathe did not start (`print`, `external`) takes the place of one it
+ * opened only once that one is gone (ADR 0037). With `external`, the task's worktree is another tool's: its session is
+ * too, even when `lth work open` never gave its text.
+ */
+export function lastOpened(events: TaskEvent[], external = false): TaskEvent | undefined {
+  const opened = events.filter((e) => e.event === "opened");
+  const own = opened.filter((e) => !isHanded(e));
+  const last = opened.at(-1);
+  const handed = isHanded(last) ? last : external ? { at: "", event: "opened", launcher: "external" } : undefined;
+
+  if (!handed) return own.at(-1);
+
+  // Of several opened, any whose process still runs; without one, the last, unless it is known to be gone.
+  const running = own.findLast((e) => typeof e.pid === "number" && !gone(e, events));
+
+  return running ?? own.slice(-1).find((e) => !gone(e, events)) ?? handed;
 }
 
 /**
@@ -97,16 +125,28 @@ function builtKey(dir: string, task: TaskState): string | undefined {
 const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 
 /** The task's session, from the last time it was opened. */
-function whereOf(dir: string, issue: string): Where {
-  const opened = lastOpened(eventsOf(dir));
+function whereOf(dir: string, task: TaskState): Where {
+  const opened = lastOpened(eventsOf(dir), task.external);
 
-  if (opened?.launcher === "tmux") return { window: `lth-${issue}` };
+  if (opened?.launcher === "tmux") return { window: `lth-${task.issue}` };
+
+  if (isHanded(opened) && task.worktree) return { worktree: task.worktree };
 
   if (opened?.launcher === "background")
     return { ...(typeof opened.pid === "number" ? { session: opened.pid } : {}), log: join(dir, "session.log") };
 
   return {};
 }
+
+/** Where a session lathe did not open runs, in words. */
+export const handedTo = (opened: TaskEvent | undefined, task: TaskState): string =>
+  `${opened?.launcher === "external" ? "run by another tool" : "run by the user from the printed command"} in ${task.worktree ?? "its worktree"}`;
+
+/** What the user does for that session to read its inbox: the prompt hook tells it, once a turn starts. */
+export const giveTurn = (opened: TaskEvent | undefined, task: TaskState): string =>
+  opened?.launcher === "external"
+    ? "give it a turn in the tool, with any prompt, and it is told to read them"
+    : `give it a turn, with any prompt, and it is told to read them; if none runs, lth work open ${task.issue}`;
 
 type Shown = Omit<Publication, "hash" | "preview">;
 
@@ -160,7 +200,7 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
   found.push(...reviewDecisions);
 
   // A background session that ended before it read what was sent: nothing reads it until it is opened again.
-  const opened = lastOpened(events);
+  const opened = lastOpened(events, task.external);
   const ended = opened?.launcher === "background" && !(typeof opened.pid === "number" && alive(opened.pid));
   const pending = unread(dir);
 
@@ -194,6 +234,14 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       key: `unread:${overdue.at(-1)!.n}:window`,
     });
 
+  // A session lathe did not open: nothing says whether it runs, and only a turn started there tells it (ADR 0037).
+  if (isHanded(opened) && overdue.length > 0 && !waiting(dir) && quiet(events.at(-1)?.at))
+    found.push({
+      reason: "unread",
+      detail: `its session, ${handedTo(opened, task)}, has left ${overdue.length} message(s) unread for ${UNREAD_AFTER_MS / 60_000} minutes, with nothing new in its task: ${giveTurn(opened, task)}`,
+      key: `unread:${overdue.at(-1)!.n}:handed`,
+    });
+
   const approved = new Set(events.filter((e) => e.event === "rounds-reset" || e.event === "way").map((e) => e.hash));
 
   for (const e of events) {
@@ -211,7 +259,7 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
 
   // A background session that ended handing nothing over (no fresh report, no block, nothing to answer
   // or read): nothing goes on until the user decides (#121). Said once per session.
-  if (ended && found.length === reviewDecisions.length && stalls(events, task.state))
+  if (ended && found.length === reviewDecisions.length && stalls(events, opened, task.state))
     found.push({
       reason: "stalled",
       detail: `its session ended with the task ${task.state} and nothing handed over: read its log ${join(dir, "session.log")}`,
@@ -228,13 +276,13 @@ const STALLS = ["new", "aligned", "building", "built"];
  * Whether a session that ended in this state stalled. Once delivered, only a session opened again after
  * the task moved into its state (`lth work send` after delivery) counts: the first one ended long ago.
  */
-function stalls(events: TaskEvent[], state: string): boolean {
+function stalls(events: TaskEvent[], session: TaskEvent, state: string): boolean {
   if (STALLS.includes(state)) return true;
 
   if (state !== "delivering" && state !== "in_review") return false;
 
   const moved = events.findLastIndex((e) => e.event === "moved" && e.to === state);
-  const opened = events.lastIndexOf(lastOpened(events)!);
+  const opened = events.lastIndexOf(session);
 
   return moved >= 0 && opened > moved;
 }
@@ -273,7 +321,7 @@ const unsaid = (dir: string, task: TaskState, found: Found[], seen: Set<string>)
   found
     .map((w) => ({ ...w, key: `${task.issue}:${w.key}` }))
     .filter((w) => !seen.has(w.key))
-    .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task.issue), dir, ...w }));
+    .map((w) => ({ issue: task.issue, title: task.title, where: whereOf(dir, task), dir, ...w }));
 
 /** What waits now that was not said before, every open task in order. */
 const newWaits = (repoId: string, seen: Set<string>): NewWait[] =>
@@ -406,8 +454,13 @@ export function notify(title: string, body: string): { notified: boolean; reason
   };
 }
 
-const whereText = (w: Where) =>
-  w.window ? `window ${w.window}` : w.log ? `background session${w.session ? ` ${w.session}` : ""}, log ${w.log}` : "no session opened";
+function whereText(w: Where): string {
+  if (w.window) return `window ${w.window}`;
+
+  if (w.log) return `background session${w.session ? ` ${w.session}` : ""}, log ${w.log}`;
+
+  return w.worktree ? `its session in ${w.worktree}` : "no session opened";
+}
 
 export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 

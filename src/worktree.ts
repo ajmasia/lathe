@@ -316,7 +316,7 @@ export function openTask(
     throw new LthError(`${background[0]} could not be started`, `check that ${background[0]} is on PATH, then open the task again`);
 
   child.unref();
-  appendEvent(dir, { event: "opened", launcher, pid: child.pid });
+  appendEvent(dir, { event: "opened", launcher, pid: child.pid, started: startOf(child.pid) });
 
   return { launcher, command: background.map(shellWord).join(" "), log };
 }

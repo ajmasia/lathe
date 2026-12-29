@@ -453,6 +453,10 @@ export const claude: AgentAdapter = {
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } });
   },
 
+  promptAnswer(context: string): string {
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: context } });
+  },
+
   hookProbe(cwd: string, file: string): string {
     return JSON.stringify({ hook_event_name: "PreToolUse", cwd, tool_name: "Read", tool_input: { file_path: file } });
   },
