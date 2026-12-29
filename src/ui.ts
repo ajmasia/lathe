@@ -28,7 +28,7 @@ export const uiFiles = (files: string[], paths = DEFAULT_PATHS): string[] => fil
 /** Whether the task's committed change touches the interface, and with which files; or why that cannot be told. */
 export function uiChange(cwd: string, task: TaskState): { ui: { touched: boolean; files: string[] } } | { uiProblem: string } {
   try {
-    const files = uiFiles(changedFilesAt(cwd, task.branch, task.base), heldUi(task, cwd).globs);
+    const files = uiFiles(changedFilesAt(cwd, task.branch, task.base), uiPaths(cwd));
 
     return { ui: { touched: files.length > 0, files } };
   } catch (e) {
