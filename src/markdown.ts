@@ -4,10 +4,18 @@
 const MARKS = String.raw`[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]?)*[ \t]*`;
 
 const TAGS =
-  "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr|track|ul";
+  "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
 
-/** A line that starts an HTML block, which runs to a blank line and takes no Markdown: a block's tag, or a tag alone. */
-const HTML = new RegExp(String.raw`^${MARKS}(?:</?(?:${TAGS})(?=[\s/>]|$)|</?[a-z][^>]*>\s*$|<[?!][^-])`, "i");
+/** A line that starts an HTML block whatever the line before it: a block's tag, or one that goes on past blank lines. */
+const HTML_BLOCK = new RegExp(
+  String.raw`^${MARKS}(?:</?(?:${TAGS})(?=[\s/>]|$)|<(?:pre|script|style|textarea)(?=[\s>]|$)|<\?|<![a-z]|<!\[CDATA\[)`,
+  "i",
+);
+
+/** A tag alone on its line: an HTML block too, but not in a paragraph. */
+const TAG_ALONE = new RegExp(String.raw`^${MARKS}</?[a-z][^>]*>\s*$`, "i");
+
+const startsHtml = (line: string) => HTML_BLOCK.test(line) || TAG_ALONE.test(line);
 
 /** A fence's marks. Backticks again on the same line make it a code span, which opens and closes no fence. */
 const FENCE = new RegExp(String.raw`^${MARKS}(\`{3,}(?!.*\`)|~{3,})`);
@@ -38,8 +46,43 @@ function leaves(before: string, line: string): boolean {
   return /\S/.test(before) && line.trim() !== "" && /^ */.exec(line)![0].length < before.length;
 }
 
-/** What ends a paragraph for a code span or a comment in it: a blank line, or a line that starts an HTML block. */
-const PARAGRAPH_END = new RegExp(String.raw`\n(?:[ \t]*\r?\n|${MARKS}(?:<!--|</?(?:${TAGS})(?=[\s/>]|$)))`, "i");
+/** What ends a paragraph for a code span or a comment in it: a blank line, or one that starts any other block. */
+const PARAGRAPH_END = new RegExp(
+  String.raw`\n(?:[ \t]*\r?\n|[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])\s|#{1,6}\s|[-=*_]+[ \t]*(?:\r?\n|$)|\`{3}|~{3}|<[!?]|</?(?:${TAGS}|pre|script|style|textarea)(?=[\s/>]|$)|</?[a-z][^>\n]*>[ \t]*(?:\r?\n|$)))`,
+  "i",
+);
+
+/** An HTML block that goes on past blank lines, and what ends each. */
+const LONG_HTML = new RegExp(String.raw`^${MARKS}<(?:(pre|script|style|textarea)(?=[\s>]|$)|(\?)|(![a-z])|(!\[CDATA\[))`, "i");
+
+const LONG_ENDS = [/<\/(?:pre|script|style|textarea)>/i, /\?>/, />/, /\]\]>/];
+
+/** The end of the HTML block a line starts and leaves open past blank lines, if it does. */
+function longHtml(line: string): RegExp | undefined {
+  const start = LONG_HTML.exec(line);
+  const end = start && LONG_ENDS[start.slice(1).findIndex((g) => g !== undefined)];
+
+  return end && !end.test(line.slice(start[0].length)) ? end : undefined;
+}
+
+const LIST_OR_QUOTE = /^[ \t]*(?:[-*+]|\d{1,9}[.)]|>)/;
+
+/** How far a line must be indented to be, for sure, in the list item whose marks are `before`; no indent is, in a quote. */
+const width = (before: string) => (/[>\t]/.test(before) ? Infinity : /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*/.exec(before)![0].length);
+
+const HEADING = new RegExp(String.raw`^${MARKS}#{1,6}\s`);
+
+/** Where the paragraph `at` is in ends: neither a code span nor a comment inside a line goes past it. */
+function paragraphEnd(text: string, at: number): number {
+  const heading = HEADING.test(text.slice(text.lastIndexOf("\n", at - 1) + 1, at));
+  const end = text.slice(at).search(heading ? /\n/ : PARAGRAPH_END);
+
+  return end < 0 ? text.length : at + end;
+}
+
+const indent = (line: string) => /^ */.exec(line)![0].length;
+
+const LEADING_MARKS = new RegExp(`^${MARKS}`);
 
 const MARKS_ONLY = new RegExp(`^${MARKS}$`);
 
@@ -47,24 +90,35 @@ interface Comment {
   from: number;
   to: number;
   closed: boolean;
-  /** Where the HTML block it is in starts, or the comment itself. */
+  /** Where the block it is in starts, or the comment itself. */
   block: number;
 }
 
 /**
  * The HTML comments of a text, which a forge never shows. One opened in a code span or a fenced block, or escaped,
- * is text the reader sees, so it is none. One whose HTML block may end before its `-->` runs to the end, not `closed`:
- * a forge escapes that `-->`, as the text it then is, and the comment stays open (#248).
+ * is text the reader sees, so it is none. An unclosed one that starts a line runs to the end, as a forge reads it.
+ *
+ * A forge ends an HTML block by rules of its own (at a blank line, with its list item...) and escapes a `-->` after
+ * that, so the comment stays open and hides all that follows (#248). With `strict`, a comment that may be so is not
+ * `closed`: to place a text that must show, where a doubt costs nothing. Without it, any `-->` closes one: to read what
+ * a description says, where a doubt must not refuse it.
  */
-function commentsIn(text: string): Comment[] {
+function commentsIn(text: string, strict = false): Comment[] {
   const out: Comment[] = [];
   let at = 0;
   let fence: Fence | undefined;
-  /** Inside an HTML block, where backticks, backslashes and fences mean nothing. */
-  let html = false;
-  let htmlFrom = 0;
-  /** After a comment that started this line, whose HTML block ends with the line. */
+  /** The HTML block `at` is in, where backticks, backslashes and fences mean nothing. */
+  let html: { from: number; before: string; sure: boolean } | undefined;
+  /** What ends that block, when it goes on past blank lines. */
+  let long: RegExp | undefined;
+  /** After a comment that started this line, or the end of a long block: the HTML block ends with the line. */
   let tail = false;
+  let longEnded = false;
+  /** Strict only: another block may hold the long one's end, as the long one may be over or never have started. */
+  let longUnsure = false;
+  /** Strict only: the fence whose end depends on the list or quote it may be in. Any comment in or after it is in doubt. */
+  let unsure: { from: number; before: string; more?: boolean } | undefined;
+  let listed = false;
 
   const until = (end: RegExp) => {
     const found = text.slice(at).search(end);
@@ -72,28 +126,15 @@ function commentsIn(text: string): Comment[] {
     return found < 0 ? text.length : at + found;
   };
 
-  /** Where the paragraph `at` is in ends, an HTML block included: no code span or comment inside a line goes past it. */
-  const paragraphEnd = () => until(PARAGRAPH_END);
-
-  /** Where the HTML block of the comment at `at` surely still goes on, given what its line has before it. */
-  const blockEnd = (before: string): number => {
-    if (tail) return until(/\n/);
-
-    if (html) return Math.min(until(/\n[ \t]*\r?\n/), before.trim() === "" ? text.length : outdent(before));
-
-    return before === "" ? text.length : outdent(before);
-  };
-
-  /** The first line less indented than the comment, which may end the list item it is in; any line ends a quote's. */
-  const outdent = (before: string) => {
-    const width = before.includes(">") ? Infinity : /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*/.exec(before)![0].length;
+  /** The first line after `at` less indented than `least`, which may end the list item `at` is in. */
+  const outdent = (least: number) => {
     let end = text.indexOf("\n", at);
 
     while (end >= 0) {
       const next = text.indexOf("\n", end + 1);
       const line = text.slice(end + 1, next < 0 ? text.length : next);
 
-      if (line.trim() !== "" && /^ */.exec(line)![0].length < width) return end;
+      if (line.trim() !== "" && indent(line) < least) return end;
 
       end = next;
     }
@@ -101,34 +142,106 @@ function commentsIn(text: string): Comment[] {
     return text.length;
   };
 
+  /** Where the HTML block of the comment at `at` surely still goes on, given what its line has before it. */
+  const blockEnd = (before: string): number => {
+    if (!strict) return text.length;
+
+    if (tail || long || unsure) return until(/\n/);
+
+    if (!html) return outdent(width(before));
+
+    const blank = until(/\n[ \t]*\r?\n/);
+
+    return html.sure && html.before === "" ? blank : Math.min(blank, outdent(Math.max(width(html.before), width(before))));
+  };
+
+  /** Whether the fence that `at` opens closes with no line out of the list item it may be in: read alike in or out of it. */
+  const closesWithin = (opened: Fence): boolean => {
+    if (opened.before === "") return true;
+
+    if (!listed && /^ +$/.test(opened.before) && opened.before.length < 4) return true;
+
+    const least = width(opened.before);
+    const lines = text.slice(at).split("\n").slice(1);
+    const end = lines.findIndex((l) => fenceAfter({ ...opened, before: "" }, l).fence === undefined);
+
+    const quote = /^> ?$/.test(opened.before);
+
+    return (
+      end >= 0 &&
+      lines.slice(0, end + 1).every((l) => (quote ? /^> ?(?! {0,3}(?:>|[-*+]|\d))/.test(l) : l.trim() === "" || indent(l) >= least))
+    );
+  };
+
+  /** Reads what the line at `at` starts or ends; whether it is of a fenced block, passed over whole. */
+  const startLine = (line: string): boolean => {
+    const blank = line.trim() === "";
+
+    if (longEnded || (blank && !long)) html = undefined;
+
+    tail = false;
+    longEnded = false;
+
+    // A line in no list or quote is out of the fence that was in one.
+    // Unless another fence may have opened meanwhile.
+    if (unsure && !unsure.more && LIST_OR_QUOTE.test(unsure.before) && /^[^\s>*+\d-]/.test(line)) {
+      unsure = undefined;
+      fence = undefined;
+    }
+
+    if (!html && !unsure) {
+      const step = fenceAfter(fence, line);
+
+      if (strict && !fence && step.fence && !closesWithin(step.fence)) unsure = { from: at, before: step.fence.before };
+      else {
+        fence = step.fence;
+
+        if (step.fenced) return true;
+      }
+    }
+
+    if (unsure && unsure.from !== at && FENCE.test(line)) unsure.more = true;
+
+    listed ||= LIST_OR_QUOTE.test(line);
+
+    if (long) {
+      longUnsure ||= startsHtml(line);
+      // A quote's mark is not the end of a `<!`.
+      tail = long.test(line.replace(LEADING_MARKS, ""));
+
+      // Strict, one whose end is in doubt goes on to the end of the text.
+      if (tail && !(strict && longUnsure)) {
+        long = undefined;
+        longEnded = true;
+      }
+    } else {
+      longUnsure = html !== undefined;
+
+      if (!html && startsHtml(line)) html = { from: at, before: /^[^<]*/.exec(line)![0], sure: HTML_BLOCK.test(line) };
+
+      long = longHtml(line);
+    }
+
+    return false;
+  };
+
   while (at < text.length) {
     if (at === 0 || text[at - 1] === "\n") {
       const next = text.indexOf("\n", at);
       const line = text.slice(at, next < 0 ? text.length : next + 1);
-      const step = html && line.trim() !== "" ? { fenced: false } : fenceAfter(fence, line);
 
-      tail = false;
-      fence = step.fence;
-
-      if (step.fenced) {
-        html = false;
+      if (startLine(line)) {
         at += line.length;
         continue;
       }
-
-      const inHtml: boolean = line.trim() !== "" && (html || HTML.test(line));
-
-      if (inHtml && !html) htmlFrom = at;
-
-      html = inHtml;
     }
 
-    const raw: boolean = html || tail;
+    const raw: boolean = tail || html !== undefined || unsure !== undefined;
 
     if (text[at] === "\\" && !raw) at = Math.min(at + 2, text.length);
     else if (text[at] === "`" && !raw) {
       const run = /^`+/.exec(text.slice(at))![0];
-      const rest = text.slice(at + run.length, paragraphEnd());
+      const rest = text.slice(at + run.length, paragraphEnd(text, at));
       // As many backticks as opened it, no more on either side.
       const close = new RegExp(`(?<!\`)${run}(?!\`)`).exec(rest);
 
@@ -138,12 +251,12 @@ function commentsIn(text: string): Comment[] {
       const starts: boolean = raw || MARKS_ONLY.test(before);
       // `<!-->` is a whole comment.
       const close = text.indexOf("-->", at + 2);
-      const closed = close >= 0 && close < (starts ? blockEnd(before) : paragraphEnd());
+      const closed = close >= 0 && close < (starts ? blockEnd(before) : paragraphEnd(text, at));
 
       if (closed || starts) {
         const to = closed ? close + 3 : text.length;
 
-        out.push({ from: at, to, closed, block: html ? htmlFrom : at });
+        out.push({ from: at, to, closed, block: unsure?.from ?? html?.from ?? at });
         at = to;
         tail = starts;
       } else at += 4;
@@ -187,7 +300,7 @@ export function visibleLines(text: string): string[] {
  * closed; undefined when all is closed.
  */
 export function hiddenFrom(text: string): number | undefined {
-  const comments = commentsIn(text);
+  const comments = commentsIn(text, true);
   const lines = visibleLines(text);
   const lineOf = (i: number) => text.slice(0, i).split("\n").length - 1;
   const open = comments.find((c) => !c.closed);
@@ -266,7 +379,7 @@ export function headingsIn(text: string): Heading[] {
       out.push({ level: under[1]!.startsWith("=") ? 1 : 2, words: wordsOf(paragraph.text.join(" ")), start: paragraph.start, end: i + 1 });
       paragraph = undefined;
     } else if (RULE.test(line)) paragraph = undefined;
-    else if (BLOCK.test(line) || HTML.test(line)) paragraph = { start: i, text: [], plain: false };
+    else if (BLOCK.test(line) || startsHtml(line)) paragraph = { start: i, text: [], plain: false };
     else if (paragraph) paragraph.text.push(line);
     // Indented as code, it starts no paragraph.
     else if (!/^(?: {4}| {0,3}\t)/.test(line)) paragraph = { start: i, text: [line], plain: true };

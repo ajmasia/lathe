@@ -208,6 +208,7 @@ test("the Risk part is never inside an HTML comment, whatever comments the descr
     "<details>\n<!-- a\nb -->\n</details>",
     // A stray backtick opens no code span that reaches into a comment.
     "## What\nA ` tick\n<!--\n`x`\n## Risk\n-->",
+    "A ` tick\n```sh\necho `date\n```\n\n<!--\n## Risk\n## Notes\n-->",
     // A fence opened in a comment is no fence.
     "<!--\n```\n-->\n\n## What\nx",
   ])
@@ -233,12 +234,14 @@ test("the Risk part is never inside an HTML comment, whatever comments the descr
     "<details><!-- a\n\nb -->\n</details>",
     "<details>\n<!-- a\n\nb -->\n</details>",
     "<details>\nThe `<!--` mark\n</details>",
+    "- <details>\n  <!-- a\nb -->",
+    "<pre>\n\n`<!--` mark\n</pre>",
     // A fence in a list ends with its item.
     "- ```\n  x\n\n<!-- open",
   ]) {
     const got = withRisk(`## What\nx\n\n${open}\n`, part);
     // An HTML block stays whole: the part goes before it.
-    const hides = open.split("\n").findIndex((l) => /<details>|<!--(?!.*-->)/.test(l));
+    const hides = open.split("\n").findIndex((l) => /<details>|<pre>|<!--(?!.*-->)/.test(l));
     const before = ["## What", "x", "", ...open.split("\n").slice(0, hides)].join("\n").trimEnd();
 
     assert.ok(got.startsWith(before + end), got);
