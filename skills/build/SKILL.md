@@ -49,7 +49,7 @@ go on with the proposal; lathe records the user's answer, so never mark a `[queu
 proposal is costly to undo, or that stops the work, blocks: a `[blocking]` line, and ask the user.
 
 When every criterion has its evidence: run the whole suite with `lth test <id>` (it runs the repo's test
-command and records the run on HEAD, outside the repo), fix what it finds, then `lth work move <id> built`.
+command and records the run on HEAD, outside the repo), fix what it finds, then `lth work move <id> built`. When `lth resume` gives `ui.touched`, take its screenshots first, and again after any later change to those views: `lth env up <id>`, `lth capture <id> <path> --name <what-it-shows>` for each view the change adds or alters, look at each picture (the right view, test data only: nothing else checks an image), then `lth env down <id>`. The pull request is refused without them; with no `env.*` set, or no Playwright, tell the user which.
 
 ## 3. The review
 
@@ -84,7 +84,7 @@ In a task's own worktree (ADR 0017, ADR 0018), the build stops at built and hand
 which delivers it; nothing is published from here (a comment or an issue is left pending), and the user never asked.
 
 1. In the work file, `## Summary`: what was done, in a few lines. `## Pull request`: its draft, the title (`<type>(<scope>): <summary>`) on the first line, then
-   `## Problem` with `Closes #<id>`, `## Solution`, `## Testing` and `## How to revert`, as the deliver skill writes them. Write the pull request's description, a comment, an
+   `## Problem` with `Closes #<id>`, `## Solution`, `## Testing` and `## How to revert`, as the deliver skill writes them, each screenshot where it helps as `![what it shows](<name>.png)`. Write the pull request's description, a comment, an
    issue's body in the repo's `language` (`lth resume <id>` gives it; English without one; a `languageProblem` goes in the summary). Titles (issue and pull request),
    headings, code, commits, branches, changelog fragments and lathe's files (this work file's other sections) stay in English.
 2. `lth work report <id>`: the report the orchestrating session delivers from; it carries both.

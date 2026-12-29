@@ -33,7 +33,8 @@ command as plain text: a script that reaches another host by itself is not seen.
 `lth capture` opens only a page of `env.url`, in a headless Chromium with none of your sessions. That browser reaches
 this machine only: a redirect to another host fails, and what a page asks of one does not load. The scanner cannot read
 an image, so your review of a screenshot is its only check
-([ADR 0034](decisions/0034-screenshots-of-the-interface.md)).
+([ADR 0034](decisions/0034-screenshots-of-the-interface.md)): the pull request's preview lists each one, and what is
+uploaded is exactly the bytes you approved. An attachment uploaded to GitHub cannot be deleted from here.
 
 ## What leaves is scanned
 
