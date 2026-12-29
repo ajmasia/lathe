@@ -14,8 +14,8 @@ import { quoted } from "./publish.ts";
 import { isPng, SHOT_NAME, shotsFolder } from "./screenshots.ts";
 import { appendEvent } from "./task.ts";
 
-const INSTALL_BROWSER = "playwright install chromium";
-const INSTALL = `npm install -g playwright && ${INSTALL_BROWSER}`;
+export const INSTALL_BROWSER = "playwright install chromium";
+export const INSTALL = `npm install -g playwright && ${INSTALL_BROWSER}`;
 
 /** How long the page has to load, how long it then has to draw itself, and how long the whole run may take. */
 const LOAD_MS = 30_000;
@@ -26,7 +26,10 @@ const RUN_MS = 60_000;
  * What keeps the browser on this machine, wherever a page redirects to or asks for: everything goes through a proxy
  * nothing listens on, but these hosts. `<-loopback>` comes first, or Playwright adds it last and it undoes them.
  */
-const ONLY_LOCAL = ["--proxy-server", "http://127.0.0.1:9", "--proxy-bypass", "<-loopback>,localhost,*.localhost,127.0.0.1,[::1]"];
+export const LOCAL_PROXY = { server: "http://127.0.0.1:9", bypass: "<-loopback>,localhost,*.localhost,127.0.0.1,[::1]" };
+
+/** What Playwright says when its own Chromium was never installed. */
+export const NO_CHROMIUM = /Executable doesn't exist/i;
 
 const holdsPng = (file: string) => existsSync(file) && isPng(readFileSync(file));
 
@@ -42,7 +45,7 @@ export function pageUrl(envUrl: string, path: string): string {
   const page = URL.canParse(path, base) ? new URL(path, base) : undefined;
 
   if (!page || page.origin !== base.origin || urlProblem(page.href))
-    throw new LthError("only a local page of env.url is captured", "give the page's path, such as /settings", 3);
+    throw new LthError("only a local page of env.url is opened", "give the page's path, such as /settings", 3);
 
   return page.href;
 }
@@ -88,8 +91,7 @@ export function capture(issue: string, path: string, name: string | undefined, c
 
     const data = { url, exit: ran.exit, output: ran.output };
 
-    if (/Executable doesn't exist/i.test(ran.output))
-      return act("Playwright has no Chromium on this machine", `install it: ${INSTALL_BROWSER}`, data);
+    if (NO_CHROMIUM.test(ran.output)) return act("Playwright has no Chromium on this machine", `install it: ${INSTALL_BROWSER}`, data);
 
     return act(
       ran.exit === 0 ? "Playwright saved no picture" : `the screenshot ${why(ran)}`,
@@ -108,7 +110,7 @@ const command = (playwright: string, url: string, file: string) =>
     "screenshot",
     ...["--browser", "chromium", "--full-page", "--ignore-https-errors"],
     ...["--viewport-size", "1280, 800", "--timeout", String(LOAD_MS), "--wait-for-timeout", String(DRAW_MS)],
-    ...ONLY_LOCAL,
+    ...["--proxy-server", LOCAL_PROXY.server, "--proxy-bypass", LOCAL_PROXY.bypass],
     url,
     file,
   ]
@@ -122,6 +124,8 @@ export function captureNote(): { name: string; ok: boolean; detail: string } {
   return {
     name: "screenshots",
     ok: found !== undefined,
-    detail: found ? `lth capture runs ${found}` : `Playwright is not on PATH, so lth capture takes no screenshot: ${INSTALL}`,
+    detail: found
+      ? `lth capture and lth check run ${found}`
+      : `Playwright is not on PATH, so lth capture takes no screenshot and lth check walks no flow: ${INSTALL}`,
   };
 }
