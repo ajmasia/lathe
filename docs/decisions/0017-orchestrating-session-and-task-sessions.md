@@ -1,6 +1,6 @@
 # 0017. The orchestrating session and the task sessions
 
-- Status: accepted · 2026-12-16 · amends ADR 0007 · where the user answers amended by ADR 0018 · a worktree another tool made: ADR 0036
+- Status: accepted · 2026-12-16 · amends ADR 0007 · where the user answers amended by ADR 0018 · a worktree another tool made amended by ADR 0036
 
 ## Context
 ADR 0016 brings a minimal orchestrator into v0.1: one session starts tasks, each built in its own
