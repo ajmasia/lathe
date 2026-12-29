@@ -1,0 +1,131 @@
+/**
+ * `lth capture` (ADR 0034): a screenshot of a page of the task's running app, taken by the Playwright on this machine
+ * in a headless Chromium of its own, and kept in the task's folder. Only this machine is ever opened.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { currentTask } from "./deliver-push.ts";
+import { checkoutOf } from "./env.ts";
+import { urlProblem } from "./env-local.ts";
+import { Environment, why } from "./env-settings.ts";
+import { act, done, fail, LthError, type Result } from "./output.ts";
+import { onPath } from "./paths.ts";
+import { quoted } from "./publish.ts";
+import { appendEvent } from "./task.ts";
+
+const INSTALL_BROWSER = "playwright install chromium";
+const INSTALL = `npm install -g playwright && ${INSTALL_BROWSER}`;
+
+/** What a screenshot shows, as its file's name. */
+const NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
+
+/** How long the page has to load, how long it then has to draw itself, and how long the whole run may take. */
+const LOAD_MS = 30_000;
+const DRAW_MS = 1000;
+const RUN_MS = 60_000;
+
+/**
+ * What keeps the browser on this machine, wherever a page redirects to or asks for: everything goes through a proxy
+ * nothing listens on, but these hosts. `<-loopback>` comes first, or Playwright adds it last and it undoes them.
+ */
+const ONLY_LOCAL = ["--proxy-server", "http://127.0.0.1:9", "--proxy-bypass", "<-loopback>,localhost,*.localhost,127.0.0.1,[::1]"];
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const isPng = (file: string) => existsSync(file) && readFileSync(file).subarray(0, PNG.length).equals(PNG);
+
+/** The page's whole URL: `path` under `env.url`, refused when it is not a local page of that same app. */
+export function pageUrl(envUrl: string, path: string): string {
+  if (!URL.canParse(envUrl))
+    throw new LthError("env.url is not a whole URL", "set one with its port, or {port}: lth config set env.url <url>", 3);
+
+  const base = new URL(envUrl);
+
+  if (!base.pathname.endsWith("/")) base.pathname += "/";
+
+  const page = URL.canParse(path, base) ? new URL(path, base) : undefined;
+
+  if (!page || page.origin !== base.origin || urlProblem(page.href))
+    throw new LthError("only a local page of env.url is captured", "give the page's path, such as /settings", 3);
+
+  return page.href;
+}
+
+/** `lth capture <issue> <path> --name <what-it-shows>`: a name used before takes the new screenshot. */
+export function capture(issue: string, path: string, name: string | undefined, cwd: string): Result {
+  if (name === undefined || !NAME.test(name))
+    return fail(
+      "--name says what the screenshot shows, in lowercase letters, digits and dashes",
+      `lth capture ${issue} <path> --name team-settings`,
+    );
+
+  const { dir, task } = currentTask(cwd, issue);
+  const env = new Environment(dir, checkoutOf(cwd, task), task);
+  const envUrl = env.url().url;
+
+  if (envUrl === undefined)
+    return act("the repo has no env.url, so there is no app to capture", "set it from the main checkout: lth config set env.url <url>");
+
+  const url = pageUrl(envUrl, path);
+  const playwright = onPath("playwright");
+
+  if (playwright === undefined)
+    return act("Playwright is not on PATH, and lth capture takes its screenshots with it", `install it: ${INSTALL}`);
+
+  const folder = join(dir, "screenshots");
+  const file = join(folder, `${name}.png`);
+  // Taken apart, so a page that fails leaves the earlier screenshot as it was.
+  const taken = join(folder, `.${name}.${process.pid}.png`);
+
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+
+  try {
+    const ran = env.run(command(playwright, url, taken), RUN_MS);
+    const ok = ran.exit === 0 && isPng(taken);
+    const replaced = existsSync(file);
+
+    if (ok) renameSync(taken, file);
+
+    appendEvent(dir, { event: "capture", name, ok });
+
+    if (ok) return done({ file, name, url, replaced });
+
+    const data = { url, exit: ran.exit, output: ran.output };
+
+    if (/Executable doesn't exist/i.test(ran.output))
+      return act("Playwright has no Chromium on this machine", `install it: ${INSTALL_BROWSER}`, data);
+
+    return act(
+      ran.exit === 0 ? "Playwright saved no picture" : `the screenshot ${why(ran)}`,
+      "read its output; the app must be up (lth env up) and the page must stay on this machine",
+      data,
+    );
+  } finally {
+    rmSync(taken, { force: true });
+  }
+}
+
+/** Playwright's own command for a full-page screenshot; a local app's certificate is its own, so it is not checked. */
+const command = (playwright: string, url: string, file: string) =>
+  [
+    playwright,
+    "screenshot",
+    ...["--browser", "chromium", "--full-page", "--ignore-https-errors"],
+    ...["--viewport-size", "1280, 800", "--timeout", String(LOAD_MS), "--wait-for-timeout", String(DRAW_MS)],
+    ...ONLY_LOCAL,
+    url,
+    file,
+  ]
+    .map(quoted)
+    .join(" ");
+
+/** For lth doctor: whether Playwright is here to take screenshots with. */
+export function captureNote(): { name: string; ok: boolean; detail: string } {
+  const found = onPath("playwright");
+
+  return {
+    name: "screenshots",
+    ok: found !== undefined,
+    detail: found ? `lth capture runs ${found}` : `Playwright is not on PATH, so lth capture takes no screenshot: ${INSTALL}`,
+  };
+}

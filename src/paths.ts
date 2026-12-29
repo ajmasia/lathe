@@ -1,5 +1,6 @@
+import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { LthError } from "./output.ts";
 
 /** An XDG variable's value, ignored when relative as the XDG spec says: it would resolve inside the repo. */
@@ -52,6 +53,23 @@ export function runtimesDir(env?: NodeJS.ProcessEnv): string {
 /** Where the user's own commands go, on PATH in most distributions; the XDG spec gives it no variable. */
 export function binHome(env: NodeJS.ProcessEnv = process.env): string {
   return join(home(env), ".local", "bin");
+}
+
+/** The first program of this name the shell would run, as PATH names it. */
+export function onPath(program: string): string | undefined {
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    const file = resolve(dir, program);
+
+    try {
+      accessSync(file, constants.X_OK);
+
+      if (statSync(file).isFile()) return file;
+    } catch {
+      // Not here, or not one the shell would run.
+    }
+  }
+
+  return undefined;
 }
 
 /** Where a task's worktree lives: outside the repo, keyed by the repo and the branch (ADR 0007). */

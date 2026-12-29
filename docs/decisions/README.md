@@ -41,3 +41,4 @@ consequences.
 | [0031](0031-installing-and-updating-lathe.md) | Installing and updating lathe: a clone, its releases and a previewed update |
 | [0032](0032-lathe-sets-the-compaction.md) | lathe sets the agent's compaction window, and may hold a compaction mid-task (amends 0009) |
 | [0033](0033-published-text-in-the-repos-language.md) | Published text is written in the repo's language (amends 0011) |
+| [0034](0034-screenshots-of-the-interface.md) | A change to the interface comes with screenshots, taken on this machine and checked by the user |

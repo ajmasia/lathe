@@ -12,11 +12,10 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
-import { binHome, runtimesDir } from "./paths.ts";
+import { basename, dirname, join } from "node:path";
+import { binHome, onPath, runtimesDir } from "./paths.ts";
 import { quoted } from "./publish.ts";
 
 /** What became of the launcher, and whether `lth` now runs it. */
@@ -78,23 +77,6 @@ function executable(file: string): boolean {
   }
 }
 
-/** The first `lth` the shell would run, as PATH names it. */
-function onPath(): string | undefined {
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    const file = resolve(dir, "lth");
-
-    try {
-      accessSync(file, constants.X_OK);
-
-      if (statSync(file).isFile()) return file;
-    } catch {
-      // Not here, or not one the shell would run.
-    }
-  }
-
-  return undefined;
-}
-
 const sameFile = (a: string, b: string) => {
   try {
     return realpathSync(a) === realpathSync(b);
@@ -107,7 +89,7 @@ const sameFile = (a: string, b: string) => {
 function status(): { ok: boolean; detail: string } {
   const file = launcherFile();
   const ours = launcherAt(file);
-  const found = onPath();
+  const found = onPath("lth");
 
   if (!ours && taken(file)) {
     const runs = found && !sameFile(found, file) ? `; lth on PATH is ${found}` : "";

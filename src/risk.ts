@@ -47,12 +47,16 @@ export function splitGlobs(text: string): string[] {
   return [...out, current];
 }
 
-/** The repo's sensitive paths, `risk.tier2`: a list of globs, or one glob per line or comma. */
-export function sensitiveOf(cwd: string): string[] {
-  const raw = getValue(readRepoConfig(repoIdentity(cwd).id), "risk.tier2");
+/** A setting that is globs: a list of them, or one per line or comma; none for anything else. */
+export function globsOf(raw: unknown): string[] {
   const list = Array.isArray(raw) ? raw : typeof raw === "string" ? splitGlobs(raw) : [];
 
   return list.map((g) => String(g).trim()).filter(Boolean);
+}
+
+/** The repo's sensitive paths, `risk.tier2`: a list of globs, or one glob per line or comma. */
+export function sensitiveOf(cwd: string): string[] {
+  return globsOf(getValue(readRepoConfig(repoIdentity(cwd).id), "risk.tier2"));
 }
 
 /**
@@ -109,7 +113,7 @@ export function changedFilesFrom(cwd: string, from: string, head = "HEAD"): stri
  * so the file is also tried with the leading dots of its parts dropped. It can only add a match, never lose
  * one, and a sensitive path left out would lose its security lens.
  */
-const globMatch = (file: string, glob: string) => matchesGlob(file, glob) || matchesGlob(file.replace(/(^|\/)\.+/g, "$1"), glob);
+export const globMatch = (file: string, glob: string) => matchesGlob(file, glob) || matchesGlob(file.replace(/(^|\/)\.+/g, "$1"), glob);
 
 /**
  * Never documentation, whatever their extension, in any repo: the instructions every agent reads, and CI's

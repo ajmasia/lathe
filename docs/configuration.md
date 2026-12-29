@@ -31,6 +31,7 @@ checkout. Where a key is read from both files, the repo's wins.
 | `env.up`, `env.status`, `env.down`, `env.reset` | The commands `lth env` runs in the task's checkout: start the app (in the foreground; lathe puts it in the background), succeed once it answers, stop it, and put its test data back |
 | `env.timeout` | How long `lth env up` waits for `env.status`, and any other of these commands may take, in seconds, 120 by default; one run of `env.status` has 10 at most, and is then asked again |
 | `env.test_data` | What test data there is and where, as free text; only `lth env status` shows it |
+| `ui.paths` | The files that are the interface, as globs; unset, `**/components/**`, `**/templates/**` and any `tsx`, `jsx`, `vue`, `svelte`, `css`, `scss` or `html` file. `lth resume` says whether a task's change touches one ([ADR 0034](decisions/0034-screenshots-of-the-interface.md)) |
 | `tasks.max` | How many tasks may have a worktree at once, three by default |
 | `risk.tier2` | The sensitive paths, as globs: a change to one gets the security lens too |
 | `forge.required_checks` | The checks the base requires, when the forge does not say |
