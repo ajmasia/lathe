@@ -204,8 +204,8 @@ test("the Risk part is never inside an HTML comment, whatever comments the descr
 
   for (const hidden of [
     "## What\nx\n\n<!--\n## Risk\nSay what could break.\n-->",
-    "<!-- a --> <!-- b\n\n## Risk\n-->",
-    "- <!-- a\n\n## Risk\n-->",
+    "- <!-- a\n  b -->\n- c",
+    "<details>\n<!-- a\nb -->\n</details>",
     // A stray backtick opens no code span that reaches into a comment.
     "## What\nA ` tick\n<!--\n`x`\n## Risk\n-->",
     // A fence opened in a comment is no fence.
@@ -223,6 +223,26 @@ test("the Risk part is never inside an HTML comment, whatever comments the descr
   assert.equal(withRisk("## What\nx\n<!-- open\n\n## Risk\n", part), `## What\nx${end}\n<!-- open\n\n## Risk\n`);
   assert.equal(withRisk("## Risk\nLow.\n\n<!-- open\n", part), `## Risk\nLow.\n\n${part}\n\n<!-- open\n`);
   assert.equal(withRisk("## What\n<!-- a\n--> <!-- open\n", part), `## What${end}\n<!-- a\n--> <!-- open\n`);
+
+  // Nor does a --> past the end of the comment's HTML block close it: the forge shows that one as text.
+  for (const open of [
+    "<!-- a --> <!-- b\n\n## Risk\n-->",
+    "- <!-- a\nb -->",
+    "> <!-- a\n\nb -->",
+    "- a\n\n  <!-- a\nb -->",
+    "<details><!-- a\n\nb -->\n</details>",
+    "<details>\n<!-- a\n\nb -->\n</details>",
+    "<details>\nThe `<!--` mark\n</details>",
+    // A fence in a list ends with its item.
+    "- ```\n  x\n\n<!-- open",
+  ]) {
+    const got = withRisk(`## What\nx\n\n${open}\n`, part);
+    // An HTML block stays whole: the part goes before it.
+    const hides = open.split("\n").findIndex((l) => /<details>|<!--(?!.*-->)/.test(l));
+    const before = ["## What", "x", "", ...open.split("\n").slice(0, hides)].join("\n").trimEnd();
+
+    assert.ok(got.startsWith(before + end), got);
+  }
 
   for (const body of ["x\n<!-- open\n", "## Risk\nLow.\n<!-- open\n", "<!--\n## Risk\n-->\n", "Risk\n---\nLow.\n\nNotes\n---\nx\n"])
     assert.equal(withRisk(withRisk(body, "**Tier 0**: documentation only."), part), withRisk(body, part), body);
