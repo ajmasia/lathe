@@ -550,7 +550,7 @@ test("cards lift and light their border around the pointer, never on a touch scr
   assert.match(cards, /\.card::before \{[^}]*radial-gradient\(circle 9rem at var\(--cx, 50%\) var\(--cy, 50%\), var\(--accent\)/);
   assert.match(cards, /mask-composite: exclude;/);
   assert.match(cards, /\.card:hover \{\s*transform: translateY\(-3px\);/);
-  assert.match(cards, /\.card::after \{[^}]*bottom: -4px;\s*height: 4px;/, "the lifted card keeps the strip under the pointer");
+  assert.match(cards, /\.card:hover::after \{[^}]*bottom: -4px;\s*height: 4px;/, "only the lifted card keeps the strip under the pointer");
   assert.match(assets[1]!, /card\.style\.setProperty\("--cx", event\.clientX - box\.left \+ "px"\);/);
 });
 
@@ -594,8 +594,14 @@ test("guides open one at a time, each with its own link, and a jump flashes wher
     /openFromHash\(\);\s*flash\(document\.getElementById\(location\.hash\.slice\(1\)\)\);/,
     "the same link again reopens and flashes",
   );
-  assert.match(assets[0]!, /h2\.landed,\s*summary\.landed \{\s*animation: landed 1\.6s ease-out;/);
-  assert.match(assets[0]!, /figure:target,\s*figure\.landed \{\s*animation: landed-frame 1\.6s ease-out;/);
+  assert.match(
+    assets[0]!,
+    /main section > h2\.landed,\s*main details > summary\.landed \{\s*animation: landed-again 1\.6s ease-out;/,
+    "a copy, which restarts",
+  );
+  assert.match(assets[0]!, /main figure\.landed \{\s*animation: landed-frame-again 1\.6s ease-out;/);
+  assert.match(assets[0]!, /scroll-padding-top: calc\(var\(--header-h, 3\.6rem\) \+ 1rem\);/, "a jump lands below the header");
+  assert.match(assets[0]!, /figure:target \{\s*animation: landed-frame 1\.6s ease-out;/);
   assert.match(assets[1]!, /if \(!target \|\| target\.tagName !== "DETAILS"\) return;\s*target\.open = true;/);
-  assert.match(assets[0]!, /@media \(prefers-reduced-motion: no-preference\) \{\s*section:target > h2,\s*details:target > summary,/);
+  assert.match(assets[0]!, /@media \(prefers-reduced-motion: no-preference\) \{\s*section:target > h2,\s*details:target > summary \{/);
 });

@@ -83,7 +83,8 @@
 html {
   font-size: 17px;
   scroll-behavior: smooth;
-  scroll-padding-top: 4.5rem;
+  /* A jump lands below the sticky header, whatever its height (two rows on a phone). */
+  scroll-padding-top: calc(var(--header-h, 3.6rem) + 1rem);
 }
 
 body {
@@ -1043,7 +1044,7 @@ html.paused .spot {
   }
 
   /* The lifted card keeps the strip it left under the pointer, so a pointer on its bottom edge does not shake it. */
-  .card::after {
+  .card:hover::after {
     content: "";
     position: absolute;
     left: 0;
@@ -1069,15 +1070,23 @@ html.paused .spot {
 /* Where a jump landed: the target's heading flashes mauve for a moment. */
 @media (prefers-reduced-motion: no-preference) {
   section:target > h2,
-  details:target > summary,
-  h2.landed,
-  summary.landed {
+  details:target > summary {
     animation: landed 1.6s ease-out;
   }
 
-  figure:target,
-  figure.landed {
+  figure:target {
     animation: landed-frame 1.6s ease-out;
+  }
+
+  /* The same link again: :target already holds its animation and would not restart it, so the class runs a copy,
+     and outranks the :target rules. */
+  main section > h2.landed,
+  main details > summary.landed {
+    animation: landed-again 1.6s ease-out;
+  }
+
+  main figure.landed {
+    animation: landed-frame-again 1.6s ease-out;
   }
 }
 
@@ -1093,7 +1102,31 @@ html.paused .spot {
   }
 }
 
+@keyframes landed-frame-again {
+  0%,
+  30% {
+    border-color: var(--accent);
+    box-shadow: 0 0 1.5rem var(--glow);
+  }
+  100% {
+    border-color: var(--line);
+    box-shadow: none;
+  }
+}
+
 @keyframes landed {
+  0%,
+  30% {
+    color: var(--link);
+    text-shadow: 0 0 1.2rem var(--glow);
+  }
+  100% {
+    color: inherit;
+    text-shadow: none;
+  }
+}
+
+@keyframes landed-again {
   0%,
   30% {
     color: var(--link);
