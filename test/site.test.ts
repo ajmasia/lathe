@@ -619,6 +619,11 @@ test("guides open one at a time, each with its own link, and a jump flashes wher
     /var last = document\.querySelector\("\.landed"\);\s*if \(last\) last\.classList\.remove\("landed"\);/,
     "the class stays until the next flash",
   );
+  assert.match(
+    assets[1]!,
+    /addEventListener\("hashchange", function \(\) \{[\s\S]*?if \(last\) last\.classList\.remove\("landed"\);\s*openFromHash\(\);/,
+    "a jump that changes the address clears it, so :target flashes again",
+  );
   assert.match(assets[0]!, /scroll-padding-top: calc\(var\(--header-h, 3\.6rem\) \+ 1rem\);/, "a jump lands below the header");
   assert.match(assets[0]!, /figure:target \{\s*animation: landed-frame 1\.6s ease-out;/);
   assert.match(assets[1]!, /if \(!target \|\| target\.tagName !== "DETAILS"\) return;\s*target\.open = true;/);

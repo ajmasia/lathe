@@ -253,7 +253,14 @@
     });
 
     openFromHash();
-    window.addEventListener("hashchange", openFromHash);
+    window.addEventListener("hashchange", function () {
+      // A jump that changes the address flashes by :target: a class left by a repeated jump would outrank it.
+      var last = document.querySelector(".landed");
+
+      if (last) last.classList.remove("landed");
+
+      openFromHash();
+    });
   }
 
   // The landing flash again, by a class: what :target cannot restart.
