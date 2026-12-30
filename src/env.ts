@@ -4,6 +4,7 @@ import { exitOf, isRunning, logOf, startGroup } from "./env-group.ts";
 import { ENV_COMMANDS } from "./env-local.ts";
 import { Environment, missing, tail, takeDown, why, type Action } from "./env-settings.ts";
 import { git } from "./git.ts";
+import { config } from "./inspect.ts";
 import { act, done, fail, LthError, type Result } from "./output.ts";
 import { repoIdentity } from "./identity.ts";
 import { appendEvent, writeState, type TaskState } from "./task.ts";
@@ -36,8 +37,8 @@ export function envCommand(action: string | undefined, issue: string | undefined
   const found = currentTask(cwd, issue);
   const { dir } = found;
   const checkout = checkoutOf(cwd, found.task);
-  // Only up gives one, as it starts the app: what holds no port yet gets one when it first needs it (#288).
-  const task = action === "up" && found.task.port === undefined ? withPort(cwd, dir, found.task) : found.task;
+  // Only up gives one, as it starts the app, and only to an app its settings put on one (#288).
+  const task = action === "up" && found.task.port === undefined && usesPort(checkout) ? withPort(cwd, dir, found.task) : found.task;
   const env = new Environment(dir, checkout, task);
   const result = { up, status, down, reset }[action](env);
 
@@ -45,6 +46,14 @@ export function envCommand(action: string | undefined, issue: string | undefined
 
   return result;
 }
+
+/** Whether `env.url` or one of the `env.*` commands puts the app on the task's port. */
+const usesPort = (checkout: string) =>
+  ["env.url", ...Object.values(ENV_COMMANDS)].some((key) => {
+    const value = config(checkout, key);
+
+    return typeof value === "string" && value.includes("{port}");
+  });
 
 /** The task with the next free port after `worktree.port_base`, recorded; as it was when the repo sets none. */
 function withPort(cwd: string, dir: string, task: TaskState): TaskState {

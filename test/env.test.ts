@@ -269,6 +269,26 @@ test("a port something listens on at IPv6's loopback is not given either", async
   e.run("down");
 });
 
+test("a port where something answers is not given, and an app whose settings use no {port} is given none", async (t) => {
+  // Listening on every address: on macOS a bind on the loopback alone may share it.
+  const busy = createServer();
+
+  await new Promise<void>((resolve) => busy.listen(47321, resolve));
+  t.after(() => busy.close());
+
+  const fixed = env(t, { url: "http://localhost:3000/", up: "sleep 60", status: "true", down: "true" });
+
+  fixed.config("worktree.port_base", "47320");
+  fixed.run("up");
+  assert.equal(fixed.state().port, undefined, "no setting uses {port}, so the app gets no PORT");
+  fixed.run("down");
+
+  fixed.config("env.url", "http://localhost:{port}/");
+  fixed.run("up");
+  assert.equal(fixed.state().port, 47322);
+  fixed.run("down");
+});
+
 test("without worktree.port_base, lth env up gives no port, and a setting with {port} is refused", (t) => {
   const e = env(t, { up: "sleep 60", status: "echo {port}" });
   const up = e.run("up");

@@ -67,17 +67,27 @@ export function overlaps(repoId: string, issue: string, areas: string[]): string
 
 /**
  * Asks a process of its own whether something on this machine already listens on the port, on IPv4's loopback or
- * IPv6's (a dev server on `localhost` may take either): it exits 1 only when one of them is in use.
+ * IPv6's (a dev server on `localhost` may take either): it exits 1 only when one of them is in use, because it cannot be
+ * bound there, or because something answers there (a server on every address, which macOS lets a loopback bind share).
  */
 const LISTENS = `const net = require("node:net");
 const port = Number(process.argv[1]);
-const inUse = (host) =>
+const bound = (host) =>
   new Promise((done) => {
     const s = net.createServer();
     s.once("error", (e) => done(e.code === "EADDRINUSE"));
     s.listen(port, host, () => s.close(() => done(false)));
   });
-Promise.all(["127.0.0.1", "::1"].map(inUse)).then((used) => process.exit(used.some(Boolean) ? 1 : 0));`;
+const answers = (host) =>
+  new Promise((done) => {
+    const c = net.connect({ port, host, timeout: 500 });
+    const end = (yes) => { c.destroy(); done(yes); };
+    c.once("connect", () => end(true));
+    c.once("error", () => end(false));
+    c.once("timeout", () => end(false));
+  });
+const hosts = ["127.0.0.1", "::1"];
+Promise.all([...hosts.map(answers), ...hosts.map(bound)]).then((used) => process.exit(used.some(Boolean) ? 1 : 0));`;
 
 /** Only a port seen in use counts: one that cannot be tried here (no IPv6, no right to bind, a probe that fails) does not. */
 const listens = (port: number) => spawnSync(process.execPath, ["-e", LISTENS, String(port)], { timeout: 5000 }).status === 1;
