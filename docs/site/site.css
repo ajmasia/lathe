@@ -15,7 +15,8 @@
   --code-bg: #dce0e8;
   --box: #e6e9ef;
   --box-on: #e3dbf4;
-  --glow: #8839ef2e;
+  /* Muted text keeps 4.5:1 over the glow's centre (4.66:1). */
+  --glow: #8839ef1f;
   --dot: #ccd0da;
   --shade: #4c4f6940;
 }
@@ -627,6 +628,16 @@ summary:focus-visible {
   outline: 3px solid var(--link);
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* Read by a screen reader, not shown. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .skip {

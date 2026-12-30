@@ -310,6 +310,24 @@ test("a glow behind the hero and a dot grid, both still with reduced motion", ()
   assert.match(css, /\.hero::before \{[^}]*var\(--glow\)[^}]*animation: drift 30s/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.hero::before \{\s*animation: none;/);
   assert.match(css, /main \{\s*overflow-x: clip;/, "the glow never makes the page scroll sideways");
+
+  // The hero's muted text keeps 4.5:1 over the glow's centre, where it is strongest, in both themes.
+  const glows = [...css.matchAll(/--glow: (#[0-9a-f]{8});/g)].map((m) => m[1]!);
+  const { light, dark } = themes(css);
+
+  assert.equal(glows.length, 3, "one glow for light, the system's dark and the chosen dark");
+
+  for (const [theme, glow] of [
+    [light, glows[0]!],
+    [dark, glows[1]!],
+  ] as const) {
+    const alpha = parseInt(glow.slice(7, 9), 16) / 255;
+    const over = (i: number) =>
+      Math.round(parseInt(theme.bg!.slice(i, i + 2), 16) * (1 - alpha) + parseInt(glow.slice(i, i + 2), 16) * alpha);
+    const mixed = "#" + [1, 3, 5].map((i) => over(i).toString(16).padStart(2, "0")).join("");
+
+    assert.ok(contrast(theme.muted!, mixed) >= 4.5, `muted on the glow over ${theme.bg}: ${contrast(theme.muted!, mixed).toFixed(2)}`);
+  }
 });
 
 test("a way around the page: contents, the current section, back to top, and a link on each heading", () => {
@@ -331,7 +349,12 @@ test("a way around the page: contents, the current section, back to top, and a l
   assert.match(page, /<a class="to-top" href="#top" aria-label="Back to top" data-en="Back to top" data-es="Volver arriba">/);
   assert.match(page, /<main id="top">/);
   assert.match(assets[1]!, /setAttribute\("aria-current", "true"\)/);
-  assert.match(assets[1]!, /var id = end \? sections\[sections\.length - 1\]\.id : null;/, "the last section is marked at the page's end");
+  assert.match(
+    assets[1]!,
+    /var id = reached\(\) \|\| \(end \? sections\[sections\.length - 1\]\.id : null\);/,
+    "the section reached by a link, else the last at the page's end",
+  );
+  assert.match(assets[1]!, /function showInRow\(link\)/, "on a phone the header's row shows the marked link");
   assert.match(assets[0]!, /@media \(min-width: 1200px\)[\s\S]*?\.toc \{\s*display: block;/);
 });
 
@@ -348,6 +371,11 @@ test("copy buttons, the install line in the hero, tables on a phone, the skip li
   assert.match(assets[1]!, /"Copy"[\s\S]*"Copiar"[\s\S]*"Copied"[\s\S]*"Copiado"/);
   assert.match(assets[1]!, /if \(!navigator\.clipboard \|\| !window\.isSecureContext\) return;/);
   assert.match(assets[1]!, /selectNodeContents\(pre\)/, "a refused copy selects the code instead");
+  assert.match(assets[1]!, /region\.setAttribute\("aria-live", "polite"\)/, "what a copy did is told to a screen reader");
+  assert.match(
+    assets[1]!,
+    /"Code selected: copy it with the keyboard"[\s\S]*?"Código seleccionado: cópialo con el teclado"|"Código seleccionado: cópialo con el teclado"[\s\S]*?"Code selected: copy it with the keyboard"/,
+  );
   assert.match(page, /<div class="table glossary">/);
   assert.match(assets[0]!, /@media \(max-width: 600px\)[\s\S]*?\.glossary td \{\s*display: block;/);
   assert.match(assets[0]!, /no-repeat scroll/, "a shade at a scrolling table's edge");

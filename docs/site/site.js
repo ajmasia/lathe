@@ -132,28 +132,57 @@
     if (still.addEventListener) still.addEventListener("change", settle);
   });
 
-  // The header's links and the table of contents mark the section being read: the last one whose top has passed a
-  // quarter of the window, the last section once the page's end is reached, and none above the first.
+  // The header's links and the table of contents mark the section being read: the one just reached through a link
+  // while its heading stays in the window's top half; else the last whose top has passed a quarter of the window, the
+  // last section once the page's end is reached, and none above the first.
   function markSection() {
     var sections = document.querySelectorAll("main section[id]");
     var links = document.querySelectorAll("header.top nav a, nav.toc a");
+    var row = document.querySelector("header.top nav");
     var queued = false;
+    var shown = null;
 
     if (sections.length === 0) return;
+
+    function reached() {
+      var target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+
+      if (!target || target.tagName !== "SECTION") return null;
+
+      var top = target.getBoundingClientRect().top;
+
+      return top >= -10 && top <= window.innerHeight / 2 ? target.id : null;
+    }
 
     function mark() {
       queued = false;
 
       var line = window.innerHeight / 4;
       var end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
-      var id = end ? sections[sections.length - 1].id : null;
+      var id = reached() || (end ? sections[sections.length - 1].id : null);
 
-      if (!end) for (var i = 0; i < sections.length; i++) if (sections[i].getBoundingClientRect().top <= line) id = sections[i].id;
+      if (!id) for (var i = 0; i < sections.length; i++) if (sections[i].getBoundingClientRect().top <= line) id = sections[i].id;
+
+      if (id === shown) return;
+
+      shown = id;
 
       for (var j = 0; j < links.length; j++) {
         if (id && links[j].getAttribute("href") === "#" + id) links[j].setAttribute("aria-current", "true");
         else links[j].removeAttribute("aria-current");
       }
+
+      showInRow(row && id ? row.querySelector('a[href="#' + id + '"]') : null);
+    }
+
+    // On a phone the header's links scroll sideways: the marked one is brought into the row's view.
+    function showInRow(link) {
+      if (!link || row.scrollWidth <= row.clientWidth) return;
+
+      var box = row.getBoundingClientRect();
+      var at = link.getBoundingClientRect();
+
+      row.scrollLeft += at.left - box.left - (box.width - at.width) / 2;
     }
 
     function queue() {
@@ -166,6 +195,7 @@
     mark();
     window.addEventListener("scroll", queue, { passive: true });
     window.addEventListener("resize", queue);
+    window.addEventListener("hashchange", queue);
   }
 
   // Back to top shows once the first screen is passed.
@@ -206,6 +236,24 @@
     }
   }
 
+  // What a copy did, told to a screen reader through a polite live region.
+  function say(text) {
+    var region = document.getElementById("copy-status");
+
+    if (!region) {
+      region = document.createElement("p");
+      region.id = "copy-status";
+      region.className = "sr";
+      region.setAttribute("aria-live", "polite");
+      document.body.appendChild(region);
+    }
+
+    region.textContent = "";
+    setTimeout(function () {
+      region.textContent = text;
+    }, 50);
+  }
+
   function copyButton(pre) {
     var button = document.createElement("button");
 
@@ -232,6 +280,7 @@
       navigator.clipboard.writeText(pre.innerText.trim()).then(
         function () {
           button.classList.add("done");
+          say(root.lang === "es" ? "Copiado" : "Copied");
           setTimeout(function () {
             button.classList.remove("done");
           }, 2000);
@@ -243,6 +292,7 @@
           range.selectNodeContents(pre);
           window.getSelection().removeAllRanges();
           window.getSelection().addRange(range);
+          say(root.lang === "es" ? "Código seleccionado: cópialo con el teclado" : "Code selected: copy it with the keyboard");
         },
       );
     });
