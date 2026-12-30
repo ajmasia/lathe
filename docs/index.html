@@ -25,6 +25,7 @@
   <nav aria-label="Sections" data-en="Sections" data-es="Secciones">
     <a href="#what"><span class="t" lang="en">What</span><span class="t" lang="es">Qué es</span></a>
     <a href="#install"><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span></a>
+    <a href="#concepts"><span class="t" lang="en">Ideas</span><span class="t" lang="es">Ideas</span></a>
     <a href="#where"><span class="t" lang="en">Where</span><span class="t" lang="es">Dónde</span></a>
     <a href="#flows"><span class="t" lang="en">Flows</span><span class="t" lang="es">Flujos</span></a>
     <a href="#guides"><span class="t" lang="en">Guides</span><span class="t" lang="es">Guías</span></a>
@@ -44,6 +45,11 @@
     <svg class="i-dark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
     <span class="label"><span class="s-system"><span class="t" lang="en">Auto</span><span class="t" lang="es">Auto</span></span><span class="s-light"><span class="t" lang="en">Light</span><span class="t" lang="es">Claro</span></span><span class="s-dark"><span class="t" lang="en">Dark</span><span class="t" lang="es">Oscuro</span></span></span>
   </button>
+  <button type="button" class="pause" aria-pressed="false" aria-label="Pause animations" data-en="Pause animations" data-es="Pausar animaciones">
+    <svg class="i-pause" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>
+    <svg class="i-play" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>
+  </button>
+  <div class="progress" aria-hidden="true"></div>
 </header>
 
 <main id="top">
@@ -241,7 +247,7 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 <p class="t" lang="en">Talk as usual in every case ("start 42"): the agent names the skill it uses, and <code>/lth-grill 42</code> forces one; see <a href="#where">where you type what</a>.</p>
 <p class="t" lang="es">Habla como siempre en cada caso («empieza la 42»): el agente nombra la skill que usa, y <code>/lth-grill 42</code> fuerza una; mira <a href="#where">dónde se escribe cada cosa</a>.</p>
 
-<details open><summary><span class="t" lang="en">A new project, from zero</span><span class="t" lang="es">Un proyecto nuevo, desde cero</span></summary>
+<details open name="guide" id="guide-a-new-project-from-zero"><summary><span class="t" lang="en">A new project, from zero</span><span class="t" lang="es">Un proyecto nuevo, desde cero</span></summary>
 <ol class="steps t" lang="en">
   <li>Create the repo on GitHub with a README, the test command your stack uses, and a first commit on <code>main</code>.</li>
   <li>In the repo, ask the agent: <em>"set this repo up for lathe"</em>. The <code>lth-setup</code> skill runs <code>lth setup detect</code>, proposes the tracker, forge, base branch, commands and worktree setup, and saves what you confirm with <code>lth config set</code>, outside the repo. It then creates the labels lathe uses, on your OK.</li>
@@ -260,7 +266,7 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 </ol>
 </details>
 
-<details><summary><span class="t" lang="en">An existing project</span><span class="t" lang="es">Un proyecto existente</span></summary>
+<details name="guide" id="guide-an-existing-project"><summary><span class="t" lang="en">An existing project</span><span class="t" lang="es">Un proyecto existente</span></summary>
 <ol class="steps t" lang="en">
   <li>Install lathe once on your machine; nothing is added to the project's repo, so your team sees no change.</li>
   <li>In the project, ask the agent to set it up (<code>lth-setup</code>). <code>lth setup detect</code> reads what the repo already has: its test, lint and type-check commands, the dependency install for new worktrees (<code>worktree.setup</code>), and how to run the app (<code>env.*</code>).</li>
@@ -279,7 +285,7 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 </ol>
 </details>
 
-<details><summary><span class="t" lang="en">One task, from issue to merge</span><span class="t" lang="es">Una tarea, de la issue al merge</span></summary>
+<details name="guide" id="guide-one-task-from-issue-to-merge"><summary><span class="t" lang="en">One task, from issue to merge</span><span class="t" lang="es">Una tarea, de la issue al merge</span></summary>
 <ol class="steps t" lang="en">
   <li><strong>Start.</strong> <em>"Start issue 42"</em>. <code>lth work start 42</code> gives it a branch and a work file outside the repo.</li>
   <li><strong>Grill.</strong> <code>lth-grill</code> reads the issue with <code>lth issue 42</code> (text by others arrives summarised, anything that reads like an instruction flagged), asks you one round of questions with a proposal each, and publishes the agreement after its preview. <code>lth judge criteria 42</code> flags any vague criterion.</li>
@@ -298,7 +304,7 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 </ol>
 </details>
 
-<details><summary><span class="t" lang="en">Tasks one after another</span><span class="t" lang="es">Tareas una detrás de otra</span></summary>
+<details name="guide" id="guide-tasks-one-after-another"><summary><span class="t" lang="en">Tasks one after another</span><span class="t" lang="es">Tareas una detrás de otra</span></summary>
 <p class="t" lang="en">lathe runs work in three ways (<a href="https://github.com/ajmasia/lathe/blob/main/docs/decisions/0020-run-work-in-three-ways.md">ADR 0020</a>): one task at a time, a split feature whose children go in order, and tasks in parallel. For work in sequence there are three ways to go:</p>
 <p class="t" lang="es">lathe trabaja de tres formas (<a href="https://github.com/ajmasia/lathe/blob/main/docs/decisions/0020-run-work-in-three-ways.md">ADR 0020</a>): una tarea cada vez, una funcionalidad dividida cuyas hijas van en orden, y tareas en paralelo. Para trabajar en secuencia hay tres maneras:</p>
 <ol class="steps t" lang="en">
@@ -315,7 +321,7 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 <p class="t" lang="es"><strong>¿En secuencia o en paralelo?</strong> En secuencia cuando las tareas tocan los mismos ficheros o una necesita a la otra; en paralelo (la guía de más abajo) cuando son independientes. Hoy la actualización tras un merge es un rebase que lathe propone y tú apruebas; hacerlo solo es la #229.</p>
 </details>
 
-<details><summary><span class="t" lang="en">A feature too large for one pull request: the split</span><span class="t" lang="es">Una funcionalidad demasiado grande para una pull request: el split</span></summary>
+<details name="guide" id="guide-a-feature-too-large-for-one-pull-request-the-split"><summary><span class="t" lang="en">A feature too large for one pull request: the split</span><span class="t" lang="es">Una funcionalidad demasiado grande para una pull request: el split</span></summary>
 <ol class="steps t" lang="en">
   <li><strong>The grill proposes it.</strong> Bring the feature's issue as any other. When the grill finds several deliveries that could be reviewed apart, or unrelated areas, it proposes splitting it instead of agreeing on one task. Or ask for it yourself: <em>"split issue 40"</em>.</li>
   <li><strong>The spec.</strong> On your yes, <code>lth-split</code> writes the spec on the parent issue, in product language: what you will see and be able to do, what stays out, and how it is split, the children in order and which needs which. It is published after its preview, and it is the agreement for every child.</li>
@@ -338,19 +344,19 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 <p class="t" lang="es">El diagrama <a href="#flow-stacked">de la funcionalidad dividida</a>, más arriba, lo dibuja.</p>
 </details>
 
-<details><summary><span class="t" lang="en">Several tasks in parallel</span><span class="t" lang="es">Varias tareas en paralelo</span></summary>
+<details name="guide" id="guide-several-tasks-in-parallel"><summary><span class="t" lang="en">Several tasks in parallel</span><span class="t" lang="es">Varias tareas en paralelo</span></summary>
 <p class="t" lang="en">Open one session in the repo's main checkout and ask for <code>/lth-orchestrate</code>, or say <em>"start 41, 42 and 43 in parallel"</em>. It grills each with you, then gives each its own worktree (<code>lth work start 41 --worktree</code>) and session (<code>lth work open 41</code>): a tmux window when you run inside tmux, with the focus kept on your session, or a background session outside. While they build, it waits on <code>lth status --wait</code> and brings you every question, preview and finished report; <code>lth work send</code> takes your answers back. <code>lth decisions</code> lists the decisions every task queued, to answer together. Two tasks that share an <code>area/*</code> label are flagged, so you stack them (<code>--after</code>) or keep them apart (<code>--apart</code>).</p>
 <p class="t" lang="es">Abre una sesión en el checkout principal del repo y pide <code>/lth-orchestrate</code>, o di <em>«empieza la 41, la 42 y la 43 en paralelo»</em>. Hace el grill de cada una contigo y después da a cada una su propio worktree (<code>lth work start 41 --worktree</code>) y su sesión (<code>lth work open 41</code>): una ventana de tmux si trabajas dentro de tmux, sin quitarle el foco a tu sesión, o una sesión en segundo plano fuera de tmux. Mientras construyen, espera con <code>lth status --wait</code> y te trae cada pregunta, vista previa e informe final; <code>lth work send</code> devuelve tus respuestas. <code>lth decisions</code> lista las decisiones que cada tarea dejó en cola, para responderlas juntas. Dos tareas con la misma etiqueta <code>area/*</code> se marcan, para apilarlas (<code>--after</code>) o mantenerlas aparte (<code>--apart</code>).</p>
 </details>
 
-<details><summary><span class="t" lang="en">With Orca, T3 Code or Herdr</span><span class="t" lang="es">Con Orca, T3 Code o Herdr</span></summary>
+<details name="guide" id="guide-with-orca-t3-code-or-herdr"><summary><span class="t" lang="en">With Orca, T3 Code or Herdr</span><span class="t" lang="es">Con Orca, T3 Code o Herdr</span></summary>
 <p class="t" lang="en">A tool that makes the worktrees and runs the agents itself keeps doing so. Inside its worktree, on a branch of its own, <code>lth work start 42 --here</code> takes both for the task, and <code>lth work open 42 --launcher external</code> gives you the text to start the session with in the tool. lathe opens nothing there, never types into a tool it did not open, and leaves the worktree for you to remove in the tool. The agent's hooks tell that session when an answer waits for it.</p>
 <p class="t" lang="es">Una herramienta que crea los worktrees y lanza los agentes por su cuenta lo sigue haciendo. Dentro de su worktree, en una rama propia, <code>lth work start 42 --here</code> toma ambos para la tarea, y <code>lth work open 42 --launcher external</code> te da el texto con el que arrancar la sesión en la herramienta. lathe no abre nada allí, nunca escribe en una herramienta que no abrió y deja que borres el worktree desde la herramienta. Los hooks del agente avisan a esa sesión cuando le espera una respuesta.</p>
 <p class="t" lang="en">Each launcher (<code>tmux</code>, <code>background</code>, <code>print</code>, <code>subagent</code>, <code>external</code>), working in tmux, notifications, permissions and the traps: <a href="https://github.com/ajmasia/lathe/blob/main/docs/parallel.md">Parallel work</a>.</p>
 <p class="t" lang="es">Cada lanzador (<code>tmux</code>, <code>background</code>, <code>print</code>, <code>subagent</code>, <code>external</code>), cómo trabajar en tmux, las notificaciones, los permisos y las trampas: <a href="https://github.com/ajmasia/lathe/blob/main/docs/parallel.md">Parallel work</a>, en inglés.</p>
 </details>
 
-<details><summary><span class="t" lang="en">A change to the interface</span><span class="t" lang="es">Un cambio de interfaz</span></summary>
+<details name="guide" id="guide-a-change-to-the-interface"><summary><span class="t" lang="en">A change to the interface</span><span class="t" lang="es">Un cambio de interfaz</span></summary>
 <p class="t" lang="en">Install Playwright once (<code>npm install -g playwright &amp;&amp; playwright install chromium</code>) and set how the app runs: <code>env.up</code>, <code>env.status</code> and <code>env.url</code>, with <code>{port}</code> and <code>worktree.port_base</code> so each task gets its own. <code>lth env up 42</code> starts it in the task's checkout. <code>lth capture 42 /settings --name settings-page</code> takes a screenshot (add <code>--width 375 --scheme dark</code> for a phone in dark mode), and <code>lth check 42 --flow login.yaml</code> walks a flow and records its steps, screenshots, console errors and failed requests. The ui lens reads those records; the pull request carries the screenshots, shown to you in its preview.</p>
 <p class="t" lang="es">Instala Playwright una vez (<code>npm install -g playwright &amp;&amp; playwright install chromium</code>) y define cómo se arranca la app: <code>env.up</code>, <code>env.status</code> y <code>env.url</code>, con <code>{port}</code> y <code>worktree.port_base</code> para que cada tarea tenga el suyo. <code>lth env up 42</code> la arranca en el checkout de la tarea. <code>lth capture 42 /settings --name settings-page</code> hace una captura (añade <code>--width 375 --scheme dark</code> para un móvil en modo oscuro), y <code>lth check 42 --flow login.yaml</code> recorre un flujo y registra sus pasos, capturas, errores de consola y peticiones fallidas. La lente de UI lee esos registros; la pull request lleva las capturas, que ves en su vista previa.</p>
 <pre><code>name: login
@@ -364,7 +370,7 @@ steps:
   - screenshot: after-login-phone-dark</code></pre>
 </details>
 
-<details><summary><span class="t" lang="en">When something fails</span><span class="t" lang="es">Cuando algo falla</span></summary>
+<details name="guide" id="guide-when-something-fails"><summary><span class="t" lang="en">When something fails</span><span class="t" lang="es">Cuando algo falla</span></summary>
 <ul class="t" lang="en">
   <li><strong>CI fails.</strong> <code>lth pr checks</code> classifies it: a branch behind its base (update it, with your yes), red on the base too (not this change's), flaky (one rerun), or caused by the change (fixed with a test, reviewed and judged again). After three attempts it comes to you.</li>
   <li><strong>The branch is behind its base.</strong> <code>lth pr create</code> tests it merged with the base in a throwaway checkout; a conflict or a red merge stops it, with the next step.</li>

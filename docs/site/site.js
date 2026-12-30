@@ -6,6 +6,7 @@
   var root = document.documentElement;
   var key = "lathe-site-lang";
   var themeKey = "lathe-site-theme";
+  var motionKey = "lathe-site-motion";
   var themes = ["system", "light", "dark"];
   // The accessible name holds the word the button shows.
   var themeNames = {
@@ -115,22 +116,236 @@
     markSection();
     backToTop();
     copyButtons();
+    headerOnScroll();
+    guideLinks();
 
-    // SMIL animations ignore the CSS media query: pause them when the reader asks for reduced motion.
+    // SMIL animations ignore the CSS media query: pause them when the reader asks for reduced motion or pauses the page.
     var still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    var pause = document.querySelector("button.pause");
+    var paused = saved(motionKey) === "paused";
 
     function settle() {
+      var stop = still.matches || paused;
       var svgs = document.querySelectorAll("figure.flow svg");
 
+      root.classList.toggle("paused", paused);
+
+      if (pause) pause.setAttribute("aria-pressed", paused ? "true" : "false");
+
       for (var j = 0; j < svgs.length; j++)
-        if (still.matches) svgs[j].pauseAnimations();
+        if (stop) svgs[j].pauseAnimations();
         else svgs[j].unpauseAnimations();
     }
 
     settle();
 
     if (still.addEventListener) still.addEventListener("change", settle);
+
+    if (pause)
+      pause.addEventListener("click", function () {
+        paused = !paused;
+        keep(paused ? "paused" : "moving", motionKey);
+        settle();
+      });
+
+    spotlight(still);
+    cardLights();
   });
+
+  // Once the page scrolls the header blurs what passes under it and shows its line, filled with the share read.
+  function headerOnScroll() {
+    var queued = false;
+
+    function place() {
+      queued = false;
+
+      var room = document.documentElement.scrollHeight - window.innerHeight;
+
+      root.classList.toggle("scrolled", window.scrollY > 4);
+      root.style.setProperty("--read", room > 0 ? String(Math.min(1, window.scrollY / room)) : "0");
+    }
+
+    function queue() {
+      if (queued) return;
+
+      queued = true;
+      window.requestAnimationFrame(place);
+    }
+
+    place();
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue);
+
+    // The page's height changes with a guide opened, a language switched or a resize: the share read follows it.
+    if ("ResizeObserver" in window) new ResizeObserver(queue).observe(document.body);
+
+    // The glow starts under the header, whatever its height: links at the top are drawn on the grid alone.
+    var header = document.querySelector("header.top");
+
+    if (header && "ResizeObserver" in window)
+      new ResizeObserver(function () {
+        root.style.setProperty("--header-h", header.offsetHeight + "px");
+      }).observe(header);
+  }
+
+  // A guide has its own link: opening one puts its # in the address, and a link with it opens that guide. Only a
+  // guide the reader opens changes the address, never the one open when the page loads.
+  function guideLinks() {
+    var guides = document.querySelectorAll("details[name='guide'][id]");
+    var chosen = null;
+
+    // A guide below the reader's view is brought to it: under the sticky header counts as out of view.
+    function bringIntoView(guide) {
+      var header = document.querySelector("header.top");
+      var top = guide.getBoundingClientRect().top;
+
+      if (top < (header ? header.offsetHeight : 0)) guide.scrollIntoView({ block: "start" });
+    }
+
+    // Opened from its #: the guide open above it closes after the jump has started, so the guide is placed again.
+    function openFromHash() {
+      var target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+
+      if (!target || target.tagName !== "DETAILS") return;
+
+      target.open = true;
+      window.requestAnimationFrame(function () {
+        target.scrollIntoView({ block: "start" });
+      });
+    }
+
+    for (var i = 0; i < guides.length; i++) {
+      guides[i].querySelector("summary").addEventListener("click", function (event) {
+        chosen = event.currentTarget.parentNode;
+      });
+
+      guides[i].addEventListener("toggle", function (event) {
+        var guide = event.currentTarget;
+
+        if (guide !== chosen || !guide.open) return;
+
+        chosen = null;
+
+        if (location.hash !== "#" + guide.id) history.replaceState(null, "", "#" + guide.id);
+
+        // The guide open before closes above it and the page moves up: its title is brought back into view.
+        window.requestAnimationFrame(function () {
+          bringIntoView(guide);
+        });
+      });
+    }
+
+    // A link to where the address already is brings no hashchange and no :target flash: it opens the guide again
+    // and flashes the place it lands on.
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest ? event.target.closest('a[href^="#"]') : null;
+
+      if (!link || link.getAttribute("href") !== location.hash) return;
+
+      openFromHash();
+      flash(document.getElementById(location.hash.slice(1)));
+    });
+
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+  }
+
+  // The landing flash again, by a class: what :target cannot restart.
+  function flash(target) {
+    if (!target) return;
+
+    var mark =
+      target.tagName === "SECTION" ? target.querySelector("h2") : target.tagName === "DETAILS" ? target.querySelector("summary") : target;
+
+    if (!mark) return;
+
+    mark.classList.remove("landed");
+    void mark.offsetWidth;
+    mark.classList.add("landed");
+    setTimeout(function () {
+      mark.classList.remove("landed");
+    }, 1700);
+  }
+
+  // The spotlight follows a fine pointer with a little inertia; none on a touch screen, with reduced motion or paused.
+  function spotlight(still) {
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+
+    var spot = document.createElement("div");
+    var at = { x: 0, y: 0 };
+    var to = { x: 0, y: 0 };
+    var running = false;
+
+    spot.className = "spot";
+    spot.setAttribute("aria-hidden", "true");
+    document.body.appendChild(spot);
+
+    function step() {
+      at.x += (to.x - at.x) * 0.15;
+      at.y += (to.y - at.y) * 0.15;
+      spot.style.setProperty("--mx", at.x + "px");
+      spot.style.setProperty("--my", at.y + "px");
+      spot.style.setProperty("--sy", -(window.scrollY % 22) + "px");
+      running = Math.abs(to.x - at.x) + Math.abs(to.y - at.y) > 0.5;
+
+      if (running) window.requestAnimationFrame(step);
+    }
+
+    document.addEventListener("pointermove", function (event) {
+      if (event.pointerType !== "mouse" || still.matches || root.classList.contains("paused")) return;
+
+      to.x = event.clientX;
+      to.y = event.clientY;
+
+      if (!spot.classList.contains("on")) {
+        at.x = to.x;
+        at.y = to.y;
+        spot.classList.add("on");
+      }
+
+      if (!running) {
+        running = true;
+        window.requestAnimationFrame(step);
+      }
+    });
+
+    document.documentElement.addEventListener("pointerleave", function () {
+      spot.classList.remove("on");
+    });
+
+    // Reduced motion turned on, or the page paused, while it shows: it goes, rather than freeze away from the pointer.
+    function off() {
+      if (still.matches || root.classList.contains("paused")) spot.classList.remove("on");
+    }
+
+    if (still.addEventListener) still.addEventListener("change", off);
+
+    document.addEventListener("click", function (event) {
+      if (event.target.closest && event.target.closest("button.pause")) off();
+    });
+
+    window.addEventListener(
+      "scroll",
+      function () {
+        spot.style.setProperty("--sy", -(window.scrollY % 22) + "px");
+      },
+      { passive: true },
+    );
+  }
+
+  // A card's border lights around the pointer: where it is, set on the card the pointer is over.
+  function cardLights() {
+    var cards = document.querySelectorAll(".card");
+
+    for (var i = 0; i < cards.length; i++)
+      cards[i].addEventListener("pointermove", function (event) {
+        var card = event.currentTarget;
+        var box = card.getBoundingClientRect();
+
+        card.style.setProperty("--cx", event.clientX - box.left + "px");
+        card.style.setProperty("--cy", event.clientY - box.top + "px");
+      });
+  }
 
   // The header's links and the table of contents mark the section being read: the one just reached through a link
   // while its heading stays in the window's top half; else the last whose top has passed the marking line, a quarter
