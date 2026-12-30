@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve, sep } from "node:path";
 
 export interface Where {
@@ -184,6 +184,33 @@ export function expandBraces(text: string): string[] {
 }
 
 /**
+ * A key name only code writes (#335), ending in `.key`: a keyboard event's receiver, alone or at the end of a
+ * chain (`event.key`, `this.nativeEvent.key`, `event?.key`, `event!.key`), or a simple index right before the
+ * ending (`items[0].key`, `rows[i].key`). A leading `!`, `(`, `{` or `[` is code too (`!e.key`,
+ * `[event.key, event.code]`), and so is a template's whole `${…}` (judged before its braces expand), but never
+ * a shell variable (`$e.key`, `${e}.key`). Still a key when a file of that name, with or without its leading
+ * code, or that the word matches as a glob, is there.
+ */
+const CODE_KEY = /^[!({[]*(?:[A-Za-z_]\w*\??\.)*(?:(?:event|e|evt|ev|nativeEvent|keyEvent)[?!]?|[A-Za-z_]\w*\[\w+\])\.key$/;
+
+/** Whether a file in the folder has the name, or matches it read as a glob of `?` and a simple `[…]`. */
+function named(name: string, dir: string): boolean {
+  if (existsSync(resolve(dir, name))) return true;
+
+  const pattern = name.replace(/\[[\w$]+\]|\?|[\\^$.|+(){}[\]*]/g, (part) => {
+    if (part === "?") return ".";
+
+    return part.length > 1 ? part : "\\" + part;
+  });
+
+  try {
+    return readdirSync(dir).some((file) => new RegExp(`^${pattern}$`).test(file));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The credential a shell command names as plain text, or undefined. Words are split on spaces, quotes
  * and shell punctuation, their braces expanded, and each judged as a path, whole and split on `@`, `:`
  * and `,` (`curl -d @file`, `-v src:dst`); `--opt=path` counts. A bare name is judged from the cwd and
@@ -196,18 +223,37 @@ export function commandCredential(command: string, where: Where): string | undef
     .split(/[\s`;|&()<>]+/)
     .filter(Boolean);
   const dirs = [where.cwd];
+  // Where a chain of cds may lead, each from every folder so far; past the cap, no code-shaped word is excused.
+  const reach = new Set([where.cwd]);
+  let capped = false;
 
   for (let i = 0; i < words.length - 1; i++) {
-    if (/^(cd|pushd|chdir|Set-Location|sl)$/i.test(words[i]!)) dirs.push(absolute(words[i + 1]!, where));
+    if (!/^(cd|pushd|chdir|Set-Location|sl)$/i.test(words[i]!)) continue;
+
+    dirs.push(absolute(words[i + 1]!, where));
+
+    for (const dir of [...reach]) {
+      if (reach.size >= 64) capped = true;
+      else reach.add(absolute(words[i + 1]!, { ...where, cwd: dir }));
+    }
   }
+
+  const excuse = (name: string) =>
+    !capped && CODE_KEY.test(name) && ![...reach].some((dir) => named(name, dir) || named(name.replace(/^[!({[]+/, ""), dir));
 
   for (const word of words) {
     const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
     const values = new Set([value, ...value.split(/[@:,]/)]);
 
     for (const part of values) {
+      const template = /^\$\{([^{}$]+)\}$/.exec(part)?.[1];
+
+      if (template && excuse(template)) continue;
+
       for (const name of expandBraces(part)) {
         if (name === "") continue;
+
+        if (excuse(name)) continue;
 
         for (const cwd of dirs) {
           const here = { ...where, cwd };
