@@ -474,8 +474,14 @@ test("the header links every section, blends with the page, and once scrolled bl
   for (const id of sectionIds) assert.match(header, new RegExp(`href="#${id}"`), `the header lacks #${id}`);
 
   assert.match(header, /<a href="#concepts"><span class="t" lang="en">Ideas<\/span><span class="t" lang="es">Ideas<\/span><\/a>/);
-  assert.match(css, /background: color-mix\(in srgb, var\(--bg\) 80%, transparent\);\s*border-bottom: 1px solid transparent;/);
-  assert.match(css, /html\.scrolled header\.top \{\s*border-bottom-color: var\(--line\);\s*backdrop-filter: blur\(12px\)/);
+  assert.match(css, /background: transparent;\s*border-bottom: 1px solid transparent;/, "clear and lineless at the top");
+  assert.match(
+    css,
+    /html\.scrolled header\.top \{\s*background: color-mix\(in srgb, var\(--bg\) 80%, transparent\);\s*border-bottom-color: var\(--line\);\s*backdrop-filter: blur\(12px\)/,
+  );
+  assert.match(css, /body::before \{[^}]*top: var\(--header-h, 3\.6rem\);/, "the glow starts under the header");
+  assert.match(script, /root\.style\.setProperty\("--header-h", header\.offsetHeight \+ "px"\);/);
+  assert.match(script, /new ResizeObserver\(queue\)\.observe\(document\.body\);/, "the share read follows the page's height");
   assert.match(header, /<div class="progress" aria-hidden="true"><\/div>/);
   assert.match(css, /header\.top \.progress \{[^}]*transform: scaleX\(var\(--read, 0\)\);/);
   assert.match(script, /root\.classList\.toggle\("scrolled", window\.scrollY > 4\);/);
@@ -510,6 +516,11 @@ test("a spotlight follows the mouse with inertia, brightens the dots under it, a
   assert.match(script, /if \(event\.pointerType !== "mouse" \|\| still\.matches \|\| root\.classList\.contains\("paused"\)\) return;/);
   assert.match(script, /at\.x \+= \(to\.x - at\.x\) \* 0\.15;/);
   assert.match(script, /addEventListener\("pointerleave", function \(\) \{\s*spot\.classList\.remove\("on"\);/);
+  assert.match(
+    script,
+    /if \(still\.matches \|\| root\.classList\.contains\("paused"\)\) spot\.classList\.remove\("on"\);/,
+    "it goes when motion stops",
+  );
 
   // Over the spotlight, alone or on the hero's glow, and under the header's veil: 4.5:1 in both themes.
   const { light, dark } = themes(css);
@@ -524,6 +535,7 @@ test("a spotlight follows the mouse with inertia, brightens the dots under it, a
     const onBoth = over(over(theme.bg!, glows[name]), spots[name]);
     const veil = over(onBoth, theme.bg! + "cc");
 
+    // At the top the header is clear over the grid and the spotlight alone; scrolled, its veil lies over the glow.
     assert.ok(contrast(theme.link!, onSpot) >= 4.5, `${name}: link on the spotlight ${contrast(theme.link!, onSpot).toFixed(2)}`);
     assert.ok(contrast(theme.muted!, onBoth) >= 4.5, `${name}: muted on glow and spotlight ${contrast(theme.muted!, onBoth).toFixed(2)}`);
     assert.ok(contrast(theme.link!, veil) >= 4.5, `${name}: a header link ${contrast(theme.link!, veil).toFixed(2)}`);
@@ -564,6 +576,10 @@ test("guides open one at a time, each with its own link, and a jump flashes wher
   assert.equal(new Set(guides).size, 9, "every guide has an id of its own");
   assert.doesNotMatch(section, /<details>/, "every guide is in the group");
   assert.match(assets[1]!, /history\.replaceState\(null, "", "#" \+ guide\.id\)/);
+  assert.match(assets[1]!, /if \(guide !== chosen \|\| !guide\.open\) return;/, "only a guide the reader opens changes the address");
+  assert.match(assets[1]!, /if \(guide\.getBoundingClientRect\(\)\.top < 0\) guide\.scrollIntoView\(\{ block: "start" \}\);/);
+  assert.match(assets[1]!, /if \(link && link\.getAttribute\("href"\) === location\.hash\) openFromHash\(\);/);
+  assert.match(assets[0]!, /figure:target \{\s*animation: landed-frame 1\.6s ease-out;/);
   assert.match(assets[1]!, /if \(target && target\.tagName === "DETAILS"\) target\.open = true;/);
   assert.match(
     assets[0]!,

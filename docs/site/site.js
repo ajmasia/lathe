@@ -165,22 +165,33 @@
       root.style.setProperty("--read", room > 0 ? String(Math.min(1, window.scrollY / room)) : "0");
     }
 
-    place();
-    window.addEventListener(
-      "scroll",
-      function () {
-        if (queued) return;
+    function queue() {
+      if (queued) return;
 
-        queued = true;
-        window.requestAnimationFrame(place);
-      },
-      { passive: true },
-    );
+      queued = true;
+      window.requestAnimationFrame(place);
+    }
+
+    place();
+    window.addEventListener("scroll", queue, { passive: true });
+
+    // The page's height changes with a guide opened, a language switched or a resize: the share read follows it.
+    if ("ResizeObserver" in window) new ResizeObserver(queue).observe(document.body);
+
+    // The glow starts under the header, whatever its height: links at the top are drawn on the grid alone.
+    var header = document.querySelector("header.top");
+
+    if (header && "ResizeObserver" in window)
+      new ResizeObserver(function () {
+        root.style.setProperty("--header-h", header.offsetHeight + "px");
+      }).observe(header);
   }
 
-  // A guide has its own link: opening one puts its # in the address, and a link with it opens that guide.
+  // A guide has its own link: opening one puts its # in the address, and a link with it opens that guide. Only a
+  // guide the reader opens changes the address, never the one open when the page loads.
   function guideLinks() {
     var guides = document.querySelectorAll("details[name='guide'][id]");
+    var chosen = null;
 
     function openFromHash() {
       var target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
@@ -188,12 +199,33 @@
       if (target && target.tagName === "DETAILS") target.open = true;
     }
 
-    for (var i = 0; i < guides.length; i++)
+    for (var i = 0; i < guides.length; i++) {
+      guides[i].querySelector("summary").addEventListener("click", function (event) {
+        chosen = event.currentTarget.parentNode;
+      });
+
       guides[i].addEventListener("toggle", function (event) {
         var guide = event.currentTarget;
 
-        if (guide.open && location.hash !== "#" + guide.id) history.replaceState(null, "", "#" + guide.id);
+        if (guide !== chosen || !guide.open) return;
+
+        chosen = null;
+
+        if (location.hash !== "#" + guide.id) history.replaceState(null, "", "#" + guide.id);
+
+        // The guide open before closes above it and the page moves up: its title is brought back into view.
+        window.requestAnimationFrame(function () {
+          if (guide.getBoundingClientRect().top < 0) guide.scrollIntoView({ block: "start" });
+        });
       });
+    }
+
+    // A link to a guide already in the address opens it again: no hashchange comes for it.
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest ? event.target.closest('a[href^="#guide-"]') : null;
+
+      if (link && link.getAttribute("href") === location.hash) openFromHash();
+    });
 
     openFromHash();
     window.addEventListener("hashchange", openFromHash);
@@ -243,6 +275,17 @@
 
     document.documentElement.addEventListener("pointerleave", function () {
       spot.classList.remove("on");
+    });
+
+    // Reduced motion turned on, or the page paused, while it shows: it goes, rather than freeze away from the pointer.
+    function off() {
+      if (still.matches || root.classList.contains("paused")) spot.classList.remove("on");
+    }
+
+    if (still.addEventListener) still.addEventListener("change", off);
+
+    document.addEventListener("click", function (event) {
+      if (event.target.closest && event.target.closest("button.pause")) off();
     });
 
     window.addEventListener(
