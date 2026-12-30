@@ -7,10 +7,12 @@
   var key = "lathe-site-lang";
   var themeKey = "lathe-site-theme";
   var themes = ["system", "light", "dark"];
+  // The accessible name holds the word the button shows.
   var themeNames = {
-    en: { system: "Theme: system", light: "Theme: light", dark: "Theme: dark" },
-    es: { system: "Tema: el del sistema", light: "Tema: claro", dark: "Tema: oscuro" },
+    en: { system: "Theme: Auto", light: "Theme: Light", dark: "Theme: Dark" },
+    es: { system: "Tema: Auto", light: "Tema: Claro", dark: "Tema: Oscuro" },
   };
+  var current;
 
   function saved(name) {
     try {
@@ -28,21 +30,23 @@
     }
   }
 
+  // The theme in use, read once from the browser and then kept here, so a browser that keeps nothing still cycles.
   function chosenTheme() {
-    var theme = saved(themeKey);
+    if (current === undefined) {
+      var theme = saved(themeKey);
 
-    return themes.indexOf(theme) >= 0 ? theme : "system";
+      current = themes.indexOf(theme) >= 0 ? theme : "system";
+    }
+
+    return current;
   }
 
-  // The theme the reader chose wins over the system's; the logos' dark source follows it.
+  // The theme the reader chose wins over the system's; the stylesheet picks the logos from it.
   function applyTheme(theme) {
+    current = theme;
+
     if (theme === "system") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", theme);
-
-    var sources = document.querySelectorAll("picture source[data-dark]");
-
-    for (var i = 0; i < sources.length; i++)
-      sources[i].media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
 
     var button = document.querySelector("button.theme");
 
@@ -128,30 +132,40 @@
     if (still.addEventListener) still.addEventListener("change", settle);
   });
 
-  // The header's links and the table of contents mark the section being read.
+  // The header's links and the table of contents mark the section being read: the last one whose top has passed a
+  // quarter of the window, the last section once the page's end is reached, and none above the first.
   function markSection() {
     var sections = document.querySelectorAll("main section[id]");
+    var links = document.querySelectorAll("header.top nav a, nav.toc a");
+    var queued = false;
 
-    if (!("IntersectionObserver" in window) || sections.length === 0) return;
+    if (sections.length === 0) return;
 
-    var observer = new IntersectionObserver(
-      function (entries) {
-        for (var i = 0; i < entries.length; i++) {
-          if (!entries[i].isIntersecting) continue;
+    function mark() {
+      queued = false;
 
-          var id = entries[i].target.id;
-          var links = document.querySelectorAll("header.top nav a, nav.toc a");
+      var line = window.innerHeight / 4;
+      var end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      var id = end ? sections[sections.length - 1].id : null;
 
-          for (var j = 0; j < links.length; j++) {
-            if (links[j].getAttribute("href") === "#" + id) links[j].setAttribute("aria-current", "true");
-            else links[j].removeAttribute("aria-current");
-          }
-        }
-      },
-      { rootMargin: "-20% 0px -70% 0px" },
-    );
+      if (!end) for (var i = 0; i < sections.length; i++) if (sections[i].getBoundingClientRect().top <= line) id = sections[i].id;
 
-    for (var k = 0; k < sections.length; k++) observer.observe(sections[k]);
+      for (var j = 0; j < links.length; j++) {
+        if (id && links[j].getAttribute("href") === "#" + id) links[j].setAttribute("aria-current", "true");
+        else links[j].removeAttribute("aria-current");
+      }
+    }
+
+    function queue() {
+      if (queued) return;
+
+      queued = true;
+      window.requestAnimationFrame(mark);
+    }
+
+    mark();
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue);
   }
 
   // Back to top shows once the first screen is passed.

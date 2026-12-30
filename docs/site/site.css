@@ -557,6 +557,34 @@ footer {
 
 /* #306: the background, a way around the page, and the rough edges. */
 
+/* The logo for the theme in use, light unless the system's or the chosen theme is dark. */
+.logo-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-dark {
+    display: inline;
+  }
+
+  :root:not([data-theme="light"]) .logo-light {
+    display: none;
+  }
+}
+
+:root[data-theme="dark"] .logo-dark {
+  display: inline;
+}
+
+:root[data-theme="dark"] .logo-light {
+  display: none;
+}
+
+/* The header's links scroll in their row, which would clip a ring outside them. */
+header.top nav a:focus-visible {
+  outline-offset: -3px;
+}
+
 /* A faint dot grid across the page, and a soft mauve glow behind the hero that drifts slowly. */
 body {
   background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);

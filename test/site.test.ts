@@ -297,7 +297,10 @@ test("the reader picks a theme: a button beside the language, a choice that wins
   assert.match(script, /lathe-site-theme/);
   assert.match(script, /\["system", "light", "dark"\]/);
   assert.ok(script.indexOf("applyTheme(chosenTheme());") < script.indexOf("DOMContentLoaded"), "set before the page paints");
-  assert.equal([...page.matchAll(/<source [^>]*data-dark>/g)].length, 2, "both logos follow the theme");
+  assert.equal([...page.matchAll(/<img class="logo-dark" src="assets\/logo-dark\.svg"/g)].length, 2, "both logos have a dark one");
+  assert.match(css, /:root\[data-theme="dark"\] \.logo-light \{\s*display: none;/, "the stylesheet picks the logo, before any script");
+  assert.match(script, /"Theme: Auto"/, "the button's name holds the word it shows");
+  assert.match(script, /if \(current === undefined\)/, "a browser that keeps nothing still cycles through the themes");
 });
 
 test("a glow behind the hero and a dot grid, both still with reduced motion", () => {
@@ -328,6 +331,7 @@ test("a way around the page: contents, the current section, back to top, and a l
   assert.match(page, /<a class="to-top" href="#top" aria-label="Back to top" data-en="Back to top" data-es="Volver arriba">/);
   assert.match(page, /<main id="top">/);
   assert.match(assets[1]!, /setAttribute\("aria-current", "true"\)/);
+  assert.match(assets[1]!, /var id = end \? sections\[sections\.length - 1\]\.id : null;/, "the last section is marked at the page's end");
   assert.match(assets[0]!, /@media \(min-width: 1200px\)[\s\S]*?\.toc \{\s*display: block;/);
 });
 
