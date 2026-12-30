@@ -1,6 +1,6 @@
 # 0038. A change's flows are walked in the browser, as data
 
-- Status: accepted · 2026-12-29 · amends ADR 0013
+- Status: accepted · 2026-12-29 · amends ADR 0013 · the `view` step added by #288
 
 ## Context
 The judge and the review (ADR 0013) read the code and run its tests. Neither sees what the user will see: a change to the
@@ -11,7 +11,7 @@ new code outside the tests and the review.
 ## Decision
 - **`lth check <issue> --flow <file>` walks a flow in the task's app** and records what happened. It is evidence beside
   the tests, for the judge and the review to read; it is no gate of its own (amends ADR 0013).
-- **A flow is data, never a script.** It is a YAML file with a `name` and its `steps`, 50 at most, each one of five:
+- **A flow is data, never a script.** It is a YAML file with a `name` and its `steps`, 50 at most, each one of six:
 
   ```yaml
   name: team-settings
@@ -21,10 +21,14 @@ new code outside the tests and the review.
     - fill: { selector: "#name", text: Ada }
     - expect: Saved
     - screenshot: team-saved
+    - view: { width: 375, scheme: dark }
+    - screenshot: team-saved-phone-dark
   ```
 
   `goto` takes a path under `env.url`, and comes first. `click` and `fill` take a Playwright selector that finds one
-  element. `expect` waits for a text to be visible anywhere in the page, whatever its case. Every value is text. A new
+  element. `expect` waits for a text to be visible anywhere in the page, whatever its case. `view` sets the
+  page's width (320 to 3840 px) and colour scheme (`light` or `dark`) from that step on, so one flow takes a page on a
+  phone and in dark mode too; a flow starts at 1280 px in the light scheme. Every value is text. A new
   step needs a change to this record, so none comes in that runs code.
 - **It is refused whole before anything runs**: an unknown step, key or option, or a page that is not one of `env.url`
   on this machine. Nothing is recorded then.

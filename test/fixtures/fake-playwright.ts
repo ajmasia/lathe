@@ -57,6 +57,8 @@ function newPage() {
     }),
     getByText: (text: string) => ({ locator: () => ({ first: () => ({ waitFor: () => did("expect", text) }) }) }),
     waitForTimeout: async () => {},
+    setViewportSize: ({ width, height }: { width: number; height: number }) => did("viewport", `${width}x${height}`),
+    emulateMedia: ({ colorScheme }: { colorScheme: string }) => did("scheme", colorScheme),
     async screenshot({ path }: { path: string }) {
       await did("screenshot");
       writeFileSync(path, script.picture ?? PNG);

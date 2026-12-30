@@ -1,5 +1,5 @@
 /**
- * A flow (ADR 0038): what a user does in the app, as data. A name and a list of steps, each one of five; anything else
+ * A flow (ADR 0038): what a user does in the app, as data. A name and a list of steps, each one of six; anything else
  * is refused whole, before a browser starts. It never holds code, and nothing of it is run as any.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -9,13 +9,15 @@ import { pageUrl } from "./capture.ts";
 import { urlProblem } from "./env-local.ts";
 import { LthError } from "./output.ts";
 import { SHOT_NAME } from "./screenshots.ts";
+import { isScheme, type View, widthOf } from "./view.ts";
 
 export type Step =
   | { kind: "goto"; path: string }
   | { kind: "click"; selector: string }
   | { kind: "fill"; selector: string; text: string }
   | { kind: "expect"; text: string }
-  | { kind: "screenshot"; name: string };
+  | { kind: "screenshot"; name: string }
+  | ({ kind: "view" } & Partial<View>);
 
 export interface Flow {
   name: string;
@@ -26,7 +28,7 @@ const MAX_BYTES = 64 * 1024;
 const MAX_STEPS = 50;
 
 const SHAPE =
-  "a flow is YAML with a name and its steps, from: goto: <path>, click: <selector>, fill: { selector: <selector>, text: <text> }, expect: <text>, screenshot: <name>";
+  "a flow is YAML with a name and its steps, from: goto: <path>, click: <selector>, fill: { selector: <selector>, text: <text> }, expect: <text>, screenshot: <name>, view: { width: <320 to 3840>, scheme: light|dark }";
 
 const refuse = (problem: string) => new LthError(`the flow was not run: ${problem}`, SHAPE);
 
@@ -48,6 +50,18 @@ const STEPS: Record<Step["kind"], (value: unknown) => Step | undefined> = {
       : undefined,
   expect: (text) => (isWords(text) ? { kind: "expect", text } : undefined),
   screenshot: (name) => (typeof name === "string" && SHOT_NAME.test(name) ? { kind: "screenshot", name } : undefined),
+  // From this step on, the page's width, its colour scheme, or both.
+  view: (value) => {
+    if (!isMap(value) || Object.keys(value).length === 0 || !Object.keys(value).every((k) => k === "width" || k === "scheme"))
+      return undefined;
+
+    const { width, scheme } = value;
+    const px = widthOf(width);
+
+    if ((width !== undefined && px === undefined) || (scheme !== undefined && !isScheme(scheme))) return undefined;
+
+    return { kind: "view", ...(px === undefined ? {} : { width: px }), ...(scheme === undefined ? {} : { scheme }) };
+  },
 };
 
 const isKind = (key: string): key is Step["kind"] => Object.hasOwn(STEPS, key);
@@ -135,5 +149,7 @@ export function inWords(step: Step): string {
       return `expect ${JSON.stringify(step.text)}`;
     case "screenshot":
       return `screenshot ${step.name}`;
+    case "view":
+      return ["view", step.width === undefined ? "" : `${step.width} px`, step.scheme ?? ""].filter(Boolean).join(" ");
   }
 }

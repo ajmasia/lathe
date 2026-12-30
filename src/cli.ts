@@ -531,7 +531,7 @@ const commands: Command[] = [
     name: "check",
     usage: "lth check <issue> --flow <file>",
     summary:
-      "walks a flow (a YAML file: its name and its steps, from goto, click, fill, expect and screenshot) in the task's running app, with this machine's Playwright in a headless Chromium that reaches this machine only, and records its steps, screenshots, console errors and failed requests in the task's folder and evidence (ADR 0038)",
+      "walks a flow (a YAML file: its name and its steps, from goto, click, fill, expect, screenshot and view, which sets the width and colour scheme) in the task's running app, with this machine's Playwright in a headless Chromium that reaches this machine only, and records its steps, screenshots, console errors and failed requests in the task's folder and evidence (ADR 0038)",
     values: ["flow"],
     positional: 1,
     run: ([issue], { values: { flow } }) =>

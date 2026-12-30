@@ -13,6 +13,9 @@ import { act, LthError, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
 import { appendEvent, taskFiles } from "./task.ts";
 import { uiFiles, uiPaths } from "./ui.ts";
+import { DEFAULT_VIEW, isScheme, MAX_WIDTH, MIN_WIDTH, type View, widthOf } from "./view.ts";
+
+export type { View } from "./view.ts";
 
 /** What a screenshot shows, as its file's name. */
 export const SHOT_NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -27,29 +30,17 @@ export const isPng = (bytes: Buffer) => bytes.subarray(0, PNG.length).equals(PNG
 
 export const shotsFolder = (dir: string) => join(dir, "screenshots");
 
-/** The width and colour scheme a page is taken at: 1280 px and light unless asked otherwise. */
-export interface View {
-  width: number;
-  scheme: "light" | "dark";
-}
-
-export const DEFAULT_VIEW: View = { width: 1280, scheme: "light" };
-
-const MIN_WIDTH = 320;
-const MAX_WIDTH = 3840;
-
 /** The view a width and a scheme ask for, as the user gave them, over the default; refused when one is not one lathe takes. */
 export function viewOf(asked: { width?: unknown; scheme?: unknown }, over: View = DEFAULT_VIEW): View {
   const { width, scheme } = asked;
-  const px = typeof width === "string" && /^\d{1,5}$/.test(width) ? Number(width) : typeof width === "number" ? width : NaN;
+  const px = widthOf(width);
 
-  if (width !== undefined && !(Number.isInteger(px) && px >= MIN_WIDTH && px <= MAX_WIDTH))
+  if (width !== undefined && px === undefined)
     throw new LthError(`the width is a number of pixels from ${MIN_WIDTH} to ${MAX_WIDTH}`, "such as --width 375", 1);
 
-  if (scheme !== undefined && scheme !== "light" && scheme !== "dark")
-    throw new LthError("the colour scheme is light or dark", "such as --scheme dark", 1);
+  if (scheme !== undefined && !isScheme(scheme)) throw new LthError("the colour scheme is light or dark", "such as --scheme dark", 1);
 
-  return { width: width === undefined ? over.width : px, scheme: (scheme as View["scheme"] | undefined) ?? over.scheme };
+  return { width: px ?? over.width, scheme: scheme ?? over.scheme };
 }
 
 /** Where the view each screenshot was taken at is kept: a dot file, never taken for a screenshot. */

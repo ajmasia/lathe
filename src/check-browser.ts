@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Step } from "./check-flow.ts";
 import { oneLine } from "./check-record.ts";
+import { DEFAULT_VIEW, type View, VIEW_HEIGHT } from "./view.ts";
 
 export interface Plan {
   /** The folder of the Playwright package. */
@@ -66,6 +67,8 @@ interface Page {
   getByText(text: string): Locator;
   waitForTimeout(ms: number): Promise<void>;
   screenshot(options: object): Promise<unknown>;
+  setViewportSize(size: { width: number; height: number }): Promise<void>;
+  emulateMedia(options: { colorScheme: "light" | "dark" }): Promise<void>;
 }
 
 interface Playwright {
@@ -161,6 +164,9 @@ async function walk(plan: Plan, save: (walk: Walk) => void): Promise<void> {
     });
   };
 
+  // What a view step leaves out stays as it was.
+  const view: View = { ...DEFAULT_VIEW };
+
   const act = async (page: Page, step: Step): Promise<void> => {
     switch (step.kind) {
       case "goto":
@@ -177,6 +183,13 @@ async function walk(plan: Plan, save: (walk: Walk) => void): Promise<void> {
       case "screenshot":
         await page.waitForTimeout(SETTLE_MS);
         await page.screenshot({ path: join(plan.folder, `${step.name}.png`), fullPage: true, ...within(STEP_MS) });
+
+        return;
+      case "view":
+        view.width = step.width ?? view.width;
+        view.scheme = step.scheme ?? view.scheme;
+        await page.setViewportSize({ width: view.width, height: VIEW_HEIGHT });
+        await page.emulateMedia({ colorScheme: view.scheme });
     }
   };
 
@@ -189,7 +202,12 @@ async function walk(plan: Plan, save: (walk: Walk) => void): Promise<void> {
     browser = await chromium.launch({ headless: true, proxy: plan.proxy, ...within(LOAD_MS) });
 
     // As in lth capture: a local app's certificate is its own, so it is not checked.
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, acceptDownloads: false, viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      acceptDownloads: false,
+      viewport: { width: DEFAULT_VIEW.width, height: VIEW_HEIGHT },
+      colorScheme: DEFAULT_VIEW.scheme,
+    });
 
     // Every page, one the app opens in a tab of its own too.
     context.on("page", listen);

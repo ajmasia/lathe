@@ -11,8 +11,9 @@ import { Environment, why } from "./env-settings.ts";
 import { act, done, fail, LthError, type Result } from "./output.ts";
 import { onPath } from "./paths.ts";
 import { quoted } from "./publish.ts";
-import { isPng, keepView, SHOT_NAME, shotsFolder, type View, viewOf } from "./screenshots.ts";
+import { isPng, keepView, SHOT_NAME, shotsFolder, viewOf } from "./screenshots.ts";
 import { appendEvent } from "./task.ts";
+import { type View, VIEW_HEIGHT } from "./view.ts";
 
 export const INSTALL_BROWSER = "playwright install chromium";
 export const INSTALL = `npm install -g playwright && ${INSTALL_BROWSER}`;
@@ -21,9 +22,6 @@ export const INSTALL = `npm install -g playwright && ${INSTALL_BROWSER}`;
 const LOAD_MS = 30_000;
 const DRAW_MS = 1000;
 const RUN_MS = 60_000;
-
-/** The window's height: the screenshot is of the whole page, whatever it is. */
-export const VIEW_HEIGHT = 800;
 
 /**
  * What keeps the browser on this machine, wherever a page redirects to or asks for: everything goes through a proxy
