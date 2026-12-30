@@ -27,9 +27,64 @@ export const isPng = (bytes: Buffer) => bytes.subarray(0, PNG.length).equals(PNG
 
 export const shotsFolder = (dir: string) => join(dir, "screenshots");
 
+/** The width and colour scheme a page is taken at: 1280 px and light unless asked otherwise. */
+export interface View {
+  width: number;
+  scheme: "light" | "dark";
+}
+
+export const DEFAULT_VIEW: View = { width: 1280, scheme: "light" };
+
+const MIN_WIDTH = 320;
+const MAX_WIDTH = 3840;
+
+/** The view a width and a scheme ask for, as the user gave them, over the default; refused when one is not one lathe takes. */
+export function viewOf(asked: { width?: unknown; scheme?: unknown }, over: View = DEFAULT_VIEW): View {
+  const { width, scheme } = asked;
+  const px = typeof width === "string" && /^\d{1,5}$/.test(width) ? Number(width) : typeof width === "number" ? width : NaN;
+
+  if (width !== undefined && !(Number.isInteger(px) && px >= MIN_WIDTH && px <= MAX_WIDTH))
+    throw new LthError(`the width is a number of pixels from ${MIN_WIDTH} to ${MAX_WIDTH}`, "such as --width 375", 1);
+
+  if (scheme !== undefined && scheme !== "light" && scheme !== "dark")
+    throw new LthError("the colour scheme is light or dark", "such as --scheme dark", 1);
+
+  return { width: width === undefined ? over.width : px, scheme: (scheme as View["scheme"] | undefined) ?? over.scheme };
+}
+
+/** Where the view each screenshot was taken at is kept: a dot file, never taken for a screenshot. */
+const viewsFile = (dir: string) => join(shotsFolder(dir), ".views.json");
+
+/** The view of each screenshot, by name; one taken before lathe kept them was taken at the default. */
+function viewsOf(dir: string): Record<string, View> {
+  try {
+    const read = JSON.parse(readFileSync(viewsFile(dir), "utf8")) as unknown;
+
+    return read !== null && typeof read === "object" && !Array.isArray(read) ? (read as Record<string, View>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Keeps the view a screenshot was taken at, beside it. */
+export function keepView(dir: string, name: string, view: View): void {
+  writeFileSync(viewsFile(dir), JSON.stringify({ ...viewsOf(dir), [name]: view }), { mode: 0o600 });
+}
+
+const viewFor = (views: Record<string, View>, name: string): View => {
+  const kept = views[name];
+
+  try {
+    return kept === undefined ? DEFAULT_VIEW : viewOf(kept);
+  } catch {
+    return DEFAULT_VIEW;
+  }
+};
+
 export interface Shot {
   name: string;
   path: string;
+  view: View;
   /** Read once: what the approved hash covers is what is uploaded. */
   bytes: Buffer;
   sha: string;
@@ -58,6 +113,8 @@ export function screenshotsOf(dir: string): Shot[] {
       3,
     );
 
+  const views = viewsOf(dir);
+
   return files.map((f) => {
     const path = join(folder, f);
     const name = f.replace(/\.png$/, "");
@@ -71,7 +128,7 @@ export function screenshotsOf(dir: string): Shot[] {
         3,
       );
 
-    return { name, path, bytes, sha: createHash("sha256").update(bytes).digest("hex") };
+    return { name, path, view: viewFor(views, name), bytes, sha: createHash("sha256").update(bytes).digest("hex") };
   });
 }
 
@@ -219,10 +276,19 @@ export function placeScreenshots(dir: string, given: string, shots: Shot[]): { b
 export const shownShots = (shots: PlacedShot[]) =>
   shots.length === 0
     ? {}
-    : { screenshots: shots.map(({ name, path, shows, url }) => ({ name, path, shows, ...(url ? { url } : { upload: true }) })) };
+    : {
+        screenshots: shots.map(({ name, path, shows, view, url }) => ({
+          name,
+          path,
+          shows,
+          width: view.width,
+          scheme: view.scheme,
+          ...(url ? { url } : { upload: true }),
+        })),
+      };
 
 export const SHOTS_ASK =
-  "; and every screenshot (screenshots): open each path so they see the picture itself, with what it shows, as nothing else checks an image";
+  "; and every screenshot (screenshots): open each path so they see the picture itself, with what it shows and its width and colour scheme, as nothing else checks an image";
 
 /** The images' part of what an approval covers: a changed one needs a new preview. */
 export const shotsHash = (shots: PlacedShot[]) => shots.map((s) => `${s.name}:${s.sha}`).join(",");

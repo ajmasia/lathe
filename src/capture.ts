@@ -11,7 +11,7 @@ import { Environment, why } from "./env-settings.ts";
 import { act, done, fail, LthError, type Result } from "./output.ts";
 import { onPath } from "./paths.ts";
 import { quoted } from "./publish.ts";
-import { isPng, SHOT_NAME, shotsFolder } from "./screenshots.ts";
+import { isPng, keepView, SHOT_NAME, shotsFolder, type View, viewOf } from "./screenshots.ts";
 import { appendEvent } from "./task.ts";
 
 export const INSTALL_BROWSER = "playwright install chromium";
@@ -21,6 +21,9 @@ export const INSTALL = `npm install -g playwright && ${INSTALL_BROWSER}`;
 const LOAD_MS = 30_000;
 const DRAW_MS = 1000;
 const RUN_MS = 60_000;
+
+/** The window's height: the screenshot is of the whole page, whatever it is. */
+export const VIEW_HEIGHT = 800;
 
 /**
  * What keeps the browser on this machine, wherever a page redirects to or asks for: everything goes through a proxy
@@ -50,14 +53,24 @@ export function pageUrl(envUrl: string, path: string): string {
   return page.href;
 }
 
-/** `lth capture <issue> <path> --name <what-it-shows>`: a name used before takes the new screenshot. */
-export function capture(issue: string, path: string, name: string | undefined, cwd: string): Result {
+/**
+ * `lth capture <issue> <path> --name <what-it-shows> [--width <px>] [--scheme light|dark]`: a name used before takes the
+ * new screenshot.
+ */
+export function capture(
+  issue: string,
+  path: string,
+  name: string | undefined,
+  cwd: string,
+  asked: { width?: string; scheme?: string } = {},
+): Result {
   if (name === undefined || !SHOT_NAME.test(name))
     return fail(
       "--name says what the screenshot shows, in lowercase letters, digits and dashes",
       `lth capture ${issue} <path> --name team-settings`,
     );
 
+  const view = viewOf(asked);
   const { dir, task } = currentTask(cwd, issue);
   const env = new Environment(dir, checkoutOf(cwd, task), task);
   const envUrl = env.url().url;
@@ -79,15 +92,18 @@ export function capture(issue: string, path: string, name: string | undefined, c
   mkdirSync(folder, { recursive: true, mode: 0o700 });
 
   try {
-    const ran = env.run(command(playwright, url, taken), RUN_MS);
+    const ran = env.run(command(playwright, url, taken, view), RUN_MS);
     const ok = ran.exit === 0 && holdsPng(taken);
     const replaced = existsSync(file);
 
-    if (ok) renameSync(taken, file);
+    if (ok) {
+      renameSync(taken, file);
+      keepView(dir, name, view);
+    }
 
-    appendEvent(dir, { event: "capture", name, ok });
+    appendEvent(dir, { event: "capture", name, ...view, ok });
 
-    if (ok) return done({ file, name, url, replaced });
+    if (ok) return done({ file, name, url, ...view, replaced });
 
     const data = { url, exit: ran.exit, output: ran.output };
 
@@ -104,12 +120,13 @@ export function capture(issue: string, path: string, name: string | undefined, c
 }
 
 /** Playwright's own command for a full-page screenshot; a local app's certificate is its own, so it is not checked. */
-const command = (playwright: string, url: string, file: string) =>
+const command = (playwright: string, url: string, file: string, view: View) =>
   [
     playwright,
     "screenshot",
     ...["--browser", "chromium", "--full-page", "--ignore-https-errors"],
-    ...["--viewport-size", "1280, 800", "--timeout", String(LOAD_MS), "--wait-for-timeout", String(DRAW_MS)],
+    ...["--viewport-size", `${view.width}, ${VIEW_HEIGHT}`, "--color-scheme", view.scheme],
+    ...["--timeout", String(LOAD_MS), "--wait-for-timeout", String(DRAW_MS)],
     ...["--proxy-server", LOCAL_PROXY.server, "--proxy-bypass", LOCAL_PROXY.bypass],
     url,
     file,

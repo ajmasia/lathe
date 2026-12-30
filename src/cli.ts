@@ -517,15 +517,15 @@ const commands: Command[] = [
   },
   {
     name: "capture",
-    usage: "lth capture <issue> <path> --name <what-it-shows>",
+    usage: "lth capture <issue> <path> --name <what-it-shows> [--width <px>] [--scheme light|dark]",
     summary:
-      "a screenshot of a page of the task's running app (env.url, bring it up first with lth env up), taken with this machine's Playwright in a headless Chromium that reaches this machine only, and kept in the task's folder; the same name takes it again",
-    values: ["name"],
+      "a screenshot of a page of the task's running app (env.url, bring it up first with lth env up), taken with this machine's Playwright in a headless Chromium that reaches this machine only, 1280 px wide and light unless --width (320 to 3840) and --scheme say otherwise, and kept in the task's folder; the same name takes it again",
+    values: ["name", "width", "scheme"],
     positional: 2,
     run: ([issue, path], options) =>
       issue === undefined || path === undefined
         ? fail("which issue, and which page?", "lth capture <issue> <path> --name <what-it-shows>")
-        : capture(issue, path, options.values.name, process.cwd()),
+        : capture(issue, path, options.values.name, process.cwd(), options.values),
   },
   {
     name: "check",
