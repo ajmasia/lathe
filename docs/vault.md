@@ -25,7 +25,9 @@ lth config set vault.project my-repo        # this repo's folder in it, one fold
 ```
 
 With either unset, lathe reads and writes nothing there: `lth work close` closes the task without a note, and every
-`lth vault` command answers that it was skipped. To turn the vault off, unset either key. A value lathe cannot use (a
+`lth vault` command answers that it was skipped. To turn the vault off, remove either key: `lth config` sets a key
+but never removes one, so delete its line by hand, `vault` from `~/.config/lth/config.yaml` or `vault.project` from
+the repo's config file, whose path `lth repo` gives (`config`). A value lathe cannot use (a
 relative path, a project that is a path) is refused with why, and a vault folder that does not exist is an error:
 lathe never creates it, so a typo or a disk not mounted gets no folder made up for it.
 
