@@ -191,7 +191,7 @@ export function expandBraces(text: string): string[] {
  * a shell variable (`$e.key`, `${e}.key`). Still a key when a file of that name, with or without its leading
  * code, or that the word matches as a glob, is there.
  */
-const CODE_KEY = /^[!({[]*(?:[A-Za-z_][\w$]*\??\.)*(?:(?:event|e|evt|ev|nativeEvent|keyEvent)[?!]?|[A-Za-z_][\w$]*\[\w+\])\.key$/;
+const CODE_KEY = /^[!({[]*(?:[A-Za-z_]\w*\??\.)*(?:(?:event|e|evt|ev|nativeEvent|keyEvent)[?!]?|[A-Za-z_]\w*\[\w+\])\.key$/;
 
 /** Whether a file in the folder has the name, or matches it read as a glob of `?` and a simple `[…]`. */
 function named(name: string, dir: string): boolean {

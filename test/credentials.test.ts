@@ -279,6 +279,9 @@ test("shell commands: any other key name is refused as before, there or not", (t
     "cat ${e}.key",
     "cat ${hosts[0]}.key",
     "cat $names[i].key",
+    "ids=(1 2); cat server${ids[0]}.key",
+    "cat tls${hosts[i]}.key",
+    "cat server_$ids[0].key",
   ]) {
     assert.ok(commandTouchesCredential(command, { home, cwd: dir }), command);
   }
