@@ -41,7 +41,7 @@ checkout. Where a key is read from both files, the repo's wins.
 | `pr.reviewers` | Reviewers to propose in a pull request's preview, beside CODEOWNERS and recent reviewers |
 | `compact.mid_task`, `compact.hold_max` | What happens to an automatic compaction while a task builds: `ask`, `defer` or `auto`, up to a ceiling in tokens |
 | `clickup.workspace`, `clickup.list`, `clickup.statuses.<step>` | For ClickUp: the workspace, the list and the list's status for each step (`in-progress`, `done`) |
-| `vault.project` | The repo's folder in your knowledge vault |
+| `vault.project` | The repo's folder in your knowledge vault; with `vault`, it turns the vault on ([The knowledge vault](vault.md)) |
 
 `env.url` and the `env.*` commands may use `{port}`, the task's port (`worktree.port_base`), which the commands also
 get as `PORT`. A free port is one no other open task holds and nothing on this machine listens on. lathe refuses one aimed at a host that is not local ([Security](security.md)).
@@ -50,7 +50,7 @@ get as `PORT`. A free port is one no other open task holds and nothing on this m
 
 | Key | What it sets |
 |---|---|
-| `vault` | The knowledge vault's folder, an absolute path |
+| `vault` | The knowledge vault's folder, an absolute path; off until it and the repo's `vault.project` are set ([The knowledge vault](vault.md)) |
 | `session.launcher` | How `lth work open` starts a task's session: `tmux`, `background`, `print` or `subagent` |
 | `session.permissions` | The permission mode a task's session runs with, in a tmux window or in the background |
 | `notify.command` | The command that notifies you when a task waits for you; `none` for no notification, the system's own when unset |
