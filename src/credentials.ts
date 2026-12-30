@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve, sep } from "node:path";
 
 export interface Where {
@@ -183,6 +183,45 @@ export function expandBraces(text: string): string[] {
   return out;
 }
 
+const KEY_END = /\.(pem|key|p12|pfx|jks|keystore)$/i;
+
+/**
+ * A key name only code writes (#335): a keyboard event's receiver (`event.key`, `e.key`), or `?.`, an index
+ * or a call before the ending (`event?.key`, `items[0].key`, `getEvent().key`, whose `)` the split leaves
+ * as `.key`). Still a key when a file of that name, or that the word matches as a glob, is there.
+ */
+function codeShaped(name: string): boolean {
+  if (!KEY_END.test(name) || /[/\\~$*]/.test(name)) return false;
+
+  const stem = name.replace(KEY_END, "");
+  const receiver = /^(event|e|evt|ev|nativeEvent|keyEvent)\??$/.test(stem.split(".").pop() ?? "");
+
+  return receiver || stem === "" || /[?[\]]/.test(stem);
+}
+
+/** Whether a file in the folder has the name, or matches it read as a glob of `?` and `[…]`. */
+function named(name: string, dir: string): boolean {
+  if (existsSync(resolve(dir, name))) return true;
+
+  if (!/[?[]/.test(name)) return false;
+
+  const pattern = name.replace(/\[!?[^\]]*\]|\?|[\\^$.|+(){}[\]]/g, (part) => {
+    if (part === "?") return ".";
+
+    if (part.length > 1) return "[" + part.slice(1, -1).replace(/^!/, "^").replaceAll("\\", "\\\\") + "]";
+
+    return "\\" + part;
+  });
+
+  try {
+    const re = new RegExp(`^${pattern}$`);
+
+    return readdirSync(dir).some((file) => re.test(file));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The credential a shell command names as plain text, or undefined. Words are split on spaces, quotes
  * and shell punctuation, their braces expanded, and each judged as a path, whole and split on `@`, `:`
@@ -208,6 +247,8 @@ export function commandCredential(command: string, where: Where): string | undef
     for (const part of values) {
       for (const name of expandBraces(part)) {
         if (name === "") continue;
+
+        if (codeShaped(name) && !dirs.some((dir) => named(name, dir))) continue;
 
         for (const cwd of dirs) {
           const here = { ...where, cwd };
