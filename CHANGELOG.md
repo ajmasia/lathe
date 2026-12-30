@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-30
+
+### Added
+
+- The project page comes to life: a mauve spotlight follows the mouse and brightens the dot grid under it, cards lift and light their border around the pointer, the header blends with the page and, once scrolled, blurs what passes under it and fills its line with the reading progress, a pause button stops every animation, each guide has its own link and opens one at a time, and a jump flashes where it landed; the header links Ideas, and the hero shows the install command whole (#316).
+
+### Fixed
+
+- The project page: a repeated jump through the same link flashes its target once, not twice, and the header is measured as soon as the page loads, so a guide opened from its link always lands below it (#327).
+
 ## [0.3.2] - 2026-12-30
 
 ### Fixed
