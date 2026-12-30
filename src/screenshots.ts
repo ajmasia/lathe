@@ -13,6 +13,9 @@ import { act, LthError, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
 import { appendEvent, taskFiles } from "./task.ts";
 import { uiFiles, uiPaths } from "./ui.ts";
+import { DEFAULT_VIEW, isScheme, MAX_WIDTH, MIN_WIDTH, type View, widthOf } from "./view.ts";
+
+export type { View } from "./view.ts";
 
 /** What a screenshot shows, as its file's name. */
 export const SHOT_NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -27,9 +30,52 @@ export const isPng = (bytes: Buffer) => bytes.subarray(0, PNG.length).equals(PNG
 
 export const shotsFolder = (dir: string) => join(dir, "screenshots");
 
+/** The view a width and a scheme ask for, as the user gave them, over the default; refused when one is not one lathe takes. */
+export function viewOf(asked: { width?: unknown; scheme?: unknown }, over: View = DEFAULT_VIEW): View {
+  const { width, scheme } = asked;
+  const px = widthOf(width);
+
+  if (width !== undefined && px === undefined)
+    throw new LthError(`the width is a number of pixels from ${MIN_WIDTH} to ${MAX_WIDTH}`, "such as --width 375", 1);
+
+  if (scheme !== undefined && !isScheme(scheme)) throw new LthError("the colour scheme is light or dark", "such as --scheme dark", 1);
+
+  return { width: px ?? over.width, scheme: scheme ?? over.scheme };
+}
+
+/** Where the view each screenshot was taken at is kept: a dot file, never taken for a screenshot. */
+const viewsFile = (dir: string) => join(shotsFolder(dir), ".views.json");
+
+/** The view of each screenshot, by name; one taken before lathe kept them was taken at the default. */
+function viewsOf(dir: string): Record<string, View> {
+  try {
+    const read = JSON.parse(readFileSync(viewsFile(dir), "utf8")) as unknown;
+
+    return read !== null && typeof read === "object" && !Array.isArray(read) ? (read as Record<string, View>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Keeps the view a screenshot was taken at, beside it. */
+export function keepView(dir: string, name: string, view: View): void {
+  writeFileSync(viewsFile(dir), JSON.stringify({ ...viewsOf(dir), [name]: view }), { mode: 0o600 });
+}
+
+const viewFor = (views: Record<string, View>, name: string): View => {
+  const kept = views[name];
+
+  try {
+    return kept === undefined ? DEFAULT_VIEW : viewOf(kept);
+  } catch {
+    return DEFAULT_VIEW;
+  }
+};
+
 export interface Shot {
   name: string;
   path: string;
+  view: View;
   /** Read once: what the approved hash covers is what is uploaded. */
   bytes: Buffer;
   sha: string;
@@ -58,6 +104,8 @@ export function screenshotsOf(dir: string): Shot[] {
       3,
     );
 
+  const views = viewsOf(dir);
+
   return files.map((f) => {
     const path = join(folder, f);
     const name = f.replace(/\.png$/, "");
@@ -71,7 +119,7 @@ export function screenshotsOf(dir: string): Shot[] {
         3,
       );
 
-    return { name, path, bytes, sha: createHash("sha256").update(bytes).digest("hex") };
+    return { name, path, view: viewFor(views, name), bytes, sha: createHash("sha256").update(bytes).digest("hex") };
   });
 }
 
@@ -219,10 +267,19 @@ export function placeScreenshots(dir: string, given: string, shots: Shot[]): { b
 export const shownShots = (shots: PlacedShot[]) =>
   shots.length === 0
     ? {}
-    : { screenshots: shots.map(({ name, path, shows, url }) => ({ name, path, shows, ...(url ? { url } : { upload: true }) })) };
+    : {
+        screenshots: shots.map(({ name, path, shows, view, url }) => ({
+          name,
+          path,
+          shows,
+          width: view.width,
+          scheme: view.scheme,
+          ...(url ? { url } : { upload: true }),
+        })),
+      };
 
 export const SHOTS_ASK =
-  "; and every screenshot (screenshots): open each path so they see the picture itself, with what it shows, as nothing else checks an image";
+  "; and every screenshot (screenshots): open each path so they see the picture itself, with what it shows and its width and colour scheme, as nothing else checks an image";
 
 /** The images' part of what an approval covers: a changed one needs a new preview. */
 export const shotsHash = (shots: PlacedShot[]) => shots.map((s) => `${s.name}:${s.sha}`).join(",");

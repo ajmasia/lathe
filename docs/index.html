@@ -329,15 +329,17 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 </details>
 
 <details><summary><span class="t" lang="en">A change to the interface</span><span class="t" lang="es">Un cambio de interfaz</span></summary>
-<p class="t" lang="en">Install Playwright once (<code>npm install -g playwright &amp;&amp; playwright install chromium</code>) and set how the app runs: <code>env.up</code>, <code>env.status</code> and <code>env.url</code>, with <code>{port}</code> so each worktree gets its own. <code>lth env up 42</code> starts it in the task's checkout. <code>lth capture 42 /settings --name settings-page</code> takes a screenshot, and <code>lth check 42 --flow login.yaml</code> walks a flow and records its steps, screenshots, console errors and failed requests. The ui lens reads those records; the pull request carries the screenshots, shown to you in its preview.</p>
-<p class="t" lang="es">Instala Playwright una vez (<code>npm install -g playwright &amp;&amp; playwright install chromium</code>) y define cómo se arranca la app: <code>env.up</code>, <code>env.status</code> y <code>env.url</code>, con <code>{port}</code> para que cada worktree tenga el suyo. <code>lth env up 42</code> la arranca en el checkout de la tarea. <code>lth capture 42 /settings --name settings-page</code> hace una captura, y <code>lth check 42 --flow login.yaml</code> recorre un flujo y registra sus pasos, capturas, errores de consola y peticiones fallidas. La lente de UI lee esos registros; la pull request lleva las capturas, que ves en su vista previa.</p>
+<p class="t" lang="en">Install Playwright once (<code>npm install -g playwright &amp;&amp; playwright install chromium</code>) and set how the app runs: <code>env.up</code>, <code>env.status</code> and <code>env.url</code>, with <code>{port}</code> and <code>worktree.port_base</code> so each task gets its own. <code>lth env up 42</code> starts it in the task's checkout. <code>lth capture 42 /settings --name settings-page</code> takes a screenshot (add <code>--width 375 --scheme dark</code> for a phone in dark mode), and <code>lth check 42 --flow login.yaml</code> walks a flow and records its steps, screenshots, console errors and failed requests. The ui lens reads those records; the pull request carries the screenshots, shown to you in its preview.</p>
+<p class="t" lang="es">Instala Playwright una vez (<code>npm install -g playwright &amp;&amp; playwright install chromium</code>) y define cómo se arranca la app: <code>env.up</code>, <code>env.status</code> y <code>env.url</code>, con <code>{port}</code> y <code>worktree.port_base</code> para que cada tarea tenga el suyo. <code>lth env up 42</code> la arranca en el checkout de la tarea. <code>lth capture 42 /settings --name settings-page</code> hace una captura (añade <code>--width 375 --scheme dark</code> para un móvil en modo oscuro), y <code>lth check 42 --flow login.yaml</code> recorre un flujo y registra sus pasos, capturas, errores de consola y peticiones fallidas. La lente de UI lee esos registros; la pull request lleva las capturas, que ves en su vista previa.</p>
 <pre><code>name: login
 steps:
   - goto: /login
   - fill: { selector: "#email", text: test@example.com }
   - click: "button[type=submit]"
   - expect: Welcome
-  - screenshot: after-login</code></pre>
+  - screenshot: after-login
+  - view: { width: 375, scheme: dark }
+  - screenshot: after-login-phone-dark</code></pre>
 </details>
 
 <details><summary><span class="t" lang="en">When something fails</span><span class="t" lang="es">Cuando algo falla</span></summary>

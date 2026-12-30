@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { placeScreenshots, screenshotsOf } from "../src/screenshots.ts";
+import { keepView, placeScreenshots, screenshotsOf } from "../src/screenshots.ts";
 import { githubTracker } from "../src/trackers/github.ts";
 import { toolTracker } from "../src/trackers/tool.ts";
 import { appendEvent } from "../src/task.ts";
@@ -40,13 +40,22 @@ test("lth pr create shows each screenshot with its path and what it shows, then 
 
   c.shoot("home");
   c.shoot("team-settings");
+  // As lth capture keeps it: the view a screenshot was taken at.
+  keepView(c.dir(), "home", { width: 375, scheme: "dark" });
 
   const preview = c.pr({ body: withHome });
 
   assert.equal(preview.code, 3, JSON.stringify(preview));
   assert.deepEqual(preview.data.screenshots, [
-    { name: "home", path: join(c.dir(), "screenshots", "home.png"), shows: "The new home page", upload: true },
-    { name: "team-settings", path: join(c.dir(), "screenshots", "team-settings.png"), shows: "team settings", upload: true },
+    { name: "home", path: join(c.dir(), "screenshots", "home.png"), shows: "The new home page", width: 375, scheme: "dark", upload: true },
+    {
+      name: "team-settings",
+      path: join(c.dir(), "screenshots", "team-settings.png"),
+      shows: "team settings",
+      width: 1280,
+      scheme: "light",
+      upload: true,
+    },
   ]);
   assert.match(preview.data.body, /## Screenshots\n\n!\[team settings\]\(team-settings\.png\)\n\n## Risk/);
   assert.equal(preview.data.body.match(/home\.png/g).length, 1, "one the author placed is not added again");

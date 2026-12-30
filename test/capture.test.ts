@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { capture, pageUrl } from "../src/capture.ts";
+import { screenshotsOf } from "../src/screenshots.ts";
 import { notes } from "../src/doctor.ts";
 import { onPath } from "../src/paths.ts";
 import { call, cycle } from "./harness.ts";
@@ -38,9 +39,10 @@ function app(t: T, script?: string) {
     ...c,
     bin,
     shots,
-    take: (path = "/", name: string | undefined = "home") => call(() => capture("6", path, name, c.repo)),
+    take: (path = "/", name: string | undefined = "home", view: { width?: string; scheme?: string } = {}) =>
+      call(() => capture("6", path, name, c.repo, view)),
     asked: () => (existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : undefined),
-    saved: () => (existsSync(shots) ? readdirSync(shots) : []),
+    saved: () => (existsSync(shots) ? readdirSync(shots).filter((f) => !f.startsWith(".")) : []),
   };
 }
 
@@ -50,10 +52,21 @@ test("lth capture saves a page of env.url in the task's folder, in a browser tha
   const file = join(a.shots, "team-settings.png");
 
   assert.equal(r.code, 0, JSON.stringify(r));
-  assert.deepEqual(r.data, { file, name: "team-settings", url: "http://localhost:3000/settings?tab=team", replaced: false });
+  assert.deepEqual(r.data, {
+    file,
+    name: "team-settings",
+    url: "http://localhost:3000/settings?tab=team",
+    width: 1280,
+    scheme: "light",
+    replaced: false,
+  });
   assert.match(readFileSync(file, "utf8"), /http:\/\/localhost:3000\/settings\?tab=team$/);
   assert.equal(statSync(a.shots).mode & 0o777, 0o700);
-  assert.deepEqual(a.saved(), ["team-settings.png"], "nothing else is left");
+  assert.deepEqual(
+    a.saved().filter((f) => !f.startsWith(".")),
+    ["team-settings.png"],
+    "nothing else is left",
+  );
 
   // Everything but this machine goes through a proxy nothing listens on, whatever the page asks for or redirects to.
   const asked = a.asked()!;
@@ -62,7 +75,7 @@ test("lth capture saves a page of env.url in the task's folder, in a browser tha
   assert.equal(asked[asked.indexOf("--proxy-server") + 1], "http://127.0.0.1:9");
   assert.equal(asked[asked.indexOf("--proxy-bypass") + 1], "<-loopback>,localhost,*.localhost,127.0.0.1,[::1]");
 
-  assert.match(a.events(), /"event":"capture","name":"team-settings","ok":true/);
+  assert.match(a.events(), /"event":"capture","name":"team-settings","width":1280,"scheme":"light","ok":true/);
   assert.doesNotMatch(a.events(), /tab=team/, "the page's address is not logged");
   assert.equal(a.take("/", "team-settings").data.replaced, true);
 });
@@ -165,4 +178,44 @@ test("lth capture needs the issue, the page and the name", (t) => {
   mkdirSync(join(dir, "x"));
 
   for (const args of [[], ["6"], ["6", "/"]]) assert.equal(lth(dir, process.env, "capture", ...args).code, 1);
+});
+
+test("lth capture takes a page at the width and colour scheme asked for, and keeps them with the screenshot", (t) => {
+  const a = app(t, SAVES);
+  const arg = (flag: string) => a.asked()![a.asked()!.indexOf(flag) + 1];
+
+  a.take("/", "home");
+  assert.equal(arg("--viewport-size"), "1280, 800");
+  assert.equal(arg("--color-scheme"), "light");
+
+  const r = a.take("/", "home-phone-dark", { width: "375", scheme: "dark" });
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(r.data.width, 375);
+  assert.equal(r.data.scheme, "dark");
+  assert.equal(arg("--viewport-size"), "375, 800");
+  assert.equal(arg("--color-scheme"), "dark");
+  assert.match(a.events(), /"event":"capture","name":"home-phone-dark","width":375,"scheme":"dark","ok":true/);
+
+  const views = Object.fromEntries(screenshotsOf(a.dir()).map((s) => [s.name, s.view]));
+
+  assert.deepEqual(views, { home: { width: 1280, scheme: "light" }, "home-phone-dark": { width: 375, scheme: "dark" } });
+
+  // The same name taken again keeps the new view.
+  a.take("/", "home-phone-dark", { scheme: "dark" });
+  assert.deepEqual(screenshotsOf(a.dir()).find((s) => s.name === "home-phone-dark")!.view, { width: 1280, scheme: "dark" });
+});
+
+test("lth capture refuses a width or a scheme it does not take, before any browser starts", (t) => {
+  const a = app(t, SAVES);
+
+  for (const view of [{ width: "319" }, { width: "3841" }, { width: "375px" }, { width: "" }, { scheme: "sepia" }, { scheme: "" }]) {
+    const r = a.take("/", "home", view);
+
+    assert.equal(r.code, 1, JSON.stringify(view));
+    assert.match(r.hint!, /--width 375|--scheme dark/);
+  }
+
+  assert.equal(a.asked(), undefined);
+  assert.deepEqual(a.saved(), []);
 });

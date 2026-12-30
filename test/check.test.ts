@@ -232,6 +232,50 @@ test("a flow walked again takes the place of its own record only, and the agent'
   assert.match(readFileSync(a.work, "utf8"), /\n\n## Next\n/);
 });
 
+test("a view step sets the width and the colour scheme from there on, and the record says it", (t) => {
+  const a = app(t);
+  const r = a.check(`
+name: home
+steps:
+  - goto: /
+  - screenshot: home-wide-light
+  - view: { width: 375, scheme: dark }
+  - expect: Lathe
+  - screenshot: home-phone-dark
+  - view: { scheme: light }
+  - screenshot: home-phone-light
+`);
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+
+  const calls = a.calls();
+
+  assert.deepEqual(calls[1].options.viewport, { width: 1280, height: 800 }, "it starts at 1280 px");
+  assert.equal(calls[1].options.colorScheme, "light");
+  assert.deepEqual(
+    calls.filter((c) => c.call === "viewport" || c.call === "scheme").map((c) => [c.call, c.argument]),
+    [
+      ["viewport", "375x800"],
+      ["scheme", "dark"],
+      ["viewport", "375x800"],
+      ["scheme", "light"],
+    ],
+    "what a view leaves out stays as it was",
+  );
+  assert.deepEqual(
+    a.record("home").steps.map((s: { step: string }) => s.step),
+    [
+      "goto /",
+      "screenshot home-wide-light",
+      "view 375 px dark",
+      'expect "Lathe"',
+      "screenshot home-phone-dark",
+      "view light",
+      "screenshot home-phone-light",
+    ],
+  );
+});
+
 test("a flow with anything but its steps, or a page that is not the app's, is refused before a browser starts", (t) => {
   const a = app(t);
   const steps = (text: string) => `name: x\nsteps:\n  - goto: /\n${text}`;
@@ -256,6 +300,12 @@ test("a flow with anything but its steps, or a page that is not the app's, is re
     "another local app": steps("  - goto: http://localhost:4000/"),
     "a script": steps("  - goto: javascript:alert(1)"),
     "a file": steps("  - goto: file:///etc/passwd"),
+    "a view with nothing in it": steps("  - view: {}"),
+    "a view too narrow": steps("  - view: { width: 319 }"),
+    "a view too wide": steps("  - view: { width: 3841 }"),
+    "a view's width with a unit": steps("  - view: { width: 375px }"),
+    "a scheme that is not one": steps("  - view: { scheme: sepia }"),
+    "a view with another key": steps("  - view: { width: 375, height: 600 }"),
   };
 
   const before = readFileSync(a.work, "utf8");
@@ -292,8 +342,15 @@ test("a task in a worktree walks its own app when env.url has {port}, and is not
   assert.equal(a.check().code, 0);
   assert.equal(a.calls().find((c) => c.call === "goto").argument, "http://localhost:4107/settings?tab=team");
 
-  writeState(a.dir(), { ...task, worktree: a.repo });
-  assert.equal(a.check().data.reason, "worktree", "it was given no port, so it has no app of its own");
+  // A worktree made before worktree.port_base was set, or a task with no worktree: lth env up gives it one.
+  for (const state of [{ ...task, worktree: a.repo }, task]) {
+    writeState(a.dir(), state);
+
+    const none = a.check();
+
+    assert.equal(none.data.reason, "env.url uses {port}, and the task has none yet");
+    assert.match(none.hint!, /lth env up 6 gives it a port/);
+  }
 });
 
 test("without env.url, Playwright or its Chromium, the check is not run and the evidence says why", (t) => {

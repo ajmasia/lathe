@@ -57,7 +57,7 @@ export class Environment {
     if (value.includes("{port}") && this.port === undefined) {
       throw new LthError(
         `${key} uses {port}, and the task has none`,
-        "a worktree gets one when it is created with worktree.port_base set (lth config set worktree.port_base <port>); or set it without {port}",
+        "lth env up gives the task one when worktree.port_base is set (lth config set worktree.port_base <port>); or set it without {port}",
         3,
       );
     }

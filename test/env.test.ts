@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { envCommand } from "../src/env.ts";
 import { commandProblem, envSetProblem, urlProblem } from "../src/env-local.ts";
@@ -211,6 +212,104 @@ test("{port} is the port of the task's worktree, where the command runs from any
 
   assert.equal(none.code, 3);
   assert.match(String(none.hint), /worktree\.port_base/);
+});
+
+test("lth env up gives a task with no port the next free one, and every env command then uses it", async (t) => {
+  const busy = createServer();
+
+  await new Promise<void>((resolve) => busy.listen(47302, "127.0.0.1", resolve));
+  t.after(() => busy.close());
+
+  const e = env(t, { url: "http://localhost:{port}/", up: "sleep 60", status: "echo {port} $PORT", down: "echo down {port}" });
+
+  // Before up, nothing has given it one.
+  const early = e.run("status");
+
+  assert.equal(early.code, 3);
+  assert.match(String(early.hint), /lth env up gives the task one when worktree\.port_base is set/);
+
+  e.config("worktree.port_base", "47300");
+  // Another open task holds the first port, and something on this machine listens on the next.
+  writeState(taskDir(REPO_ID, "7"), { ...e.state(), issue: "7", branch: "feat/7-other", port: 47301 });
+
+  const up = e.run("up");
+
+  assert.equal(up.code, 0, JSON.stringify(up));
+  assert.equal(up.data.url, "http://localhost:47303/");
+  assert.equal(e.state().port, 47303, "it is recorded");
+  assert.match(e.events(), /"event":"port","port":47303/);
+
+  const status = e.run("status");
+
+  assert.equal(status.data.output, "47303 47303");
+  assert.equal(e.run("down").data.output, "down 47303");
+
+  // Taken again, it keeps the one it has.
+  e.run("up");
+  assert.equal(e.state().port, 47303);
+  e.run("down");
+});
+
+test("a port something listens on at IPv6's loopback is not given either", async (t) => {
+  const busy = createServer();
+  const listening = await new Promise<boolean>((resolve) => {
+    busy.once("error", () => resolve(false));
+    busy.listen(47311, "::1", () => resolve(true));
+  });
+
+  if (!listening) return t.skip("this machine has no IPv6 loopback");
+
+  t.after(() => busy.close());
+
+  const e = env(t, { url: "http://localhost:{port}/", up: "sleep 60", status: "true", down: "true" });
+
+  e.config("worktree.port_base", "47310");
+  e.run("up");
+  assert.equal(e.state().port, 47312);
+  e.run("down");
+});
+
+test("a port where something answers is not given, and an app whose settings use no {port} is given none", async (t) => {
+  // Listening on every address: on macOS a bind on the loopback alone may share it.
+  const busy = createServer();
+
+  await new Promise<void>((resolve) => busy.listen(47321, resolve));
+  t.after(() => busy.close());
+
+  const fixed = env(t, { url: "http://localhost:3000/", up: "sleep 60", status: "true", down: "true" });
+
+  fixed.config("worktree.port_base", "47320");
+  fixed.run("up");
+  assert.equal(fixed.state().port, undefined, "no setting uses {port}, so the app gets no PORT");
+  fixed.run("down");
+
+  fixed.config("env.up", "PORT=${PORT:-3000} sleep 60");
+  fixed.run("up");
+  assert.equal(fixed.state().port, undefined, "a command that reads PORT with a default stays where env.url looks");
+  fixed.run("down");
+
+  fixed.config("env.url", "http://localhost:{port}/");
+  fixed.run("up");
+  assert.equal(fixed.state().port, 47322);
+  fixed.run("down");
+});
+
+test("a free port is not taken for one in use by the probe's own listener", (t) => {
+  const e = env(t, { url: "http://localhost:{port}/", up: "sleep 60", status: "true", down: "true" });
+
+  e.config("worktree.port_base", "47330");
+  e.run("up");
+  assert.equal(e.state().port, 47331);
+  e.run("down");
+});
+
+test("without worktree.port_base, lth env up gives no port, and a setting with {port} is refused", (t) => {
+  const e = env(t, { up: "sleep 60", status: "echo {port}" });
+  const up = e.run("up");
+
+  assert.equal(up.code, 3);
+  assert.match(String(up.hint), /worktree\.port_base/);
+  assert.equal(e.state().port, undefined);
 });
 
 test("lth env refuses to run from a checkout that is not the task's", (t) => {

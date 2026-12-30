@@ -180,7 +180,8 @@ export function startTask(
 
     if ((wantsWorktree || here) && !has) checkLimit(id);
 
-    if (here && here.path !== existing.worktree) takeHere(dir, existing, here.path, pickPort(id));
+    // A port the task holds already, given by lth env up, stays its own: its app may run on it.
+    if (here && here.path !== existing.worktree) takeHere(dir, existing, here.path, existing.port ?? pickPort(id));
 
     const prepared = wantsWorktree && !here ? worktreeFor(cwd, id, dir, existing) : undefined;
     const branch = wantsWorktree || here ? "worktree" : switchTo(cwd, existing.branch, existing.base);
@@ -327,7 +328,7 @@ function branchName(cwd: string, repoId: string, ticket: string, title: string, 
 function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState): ReturnType<typeof prepare> {
   if (task.worktree && existsSync(task.worktree)) return undefined;
 
-  const port = pickPort(repoId);
+  const port = task.port ?? pickPort(repoId);
   const path = addWorktree(cwd, repoId, task.branch, fromRef(cwd, task.base));
 
   const next: TaskState = { ...readState(dir)!, worktree: path, ...(port ? { port } : {}) };

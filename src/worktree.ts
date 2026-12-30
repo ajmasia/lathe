@@ -65,15 +65,59 @@ export function overlaps(repoId: string, issue: string, areas: string[]): string
     .map(({ task }) => task.issue);
 }
 
-/** The first free port from `worktree.port_base`, or undefined when the repo sets none. */
+/**
+ * Asks a process of its own whether something on this machine already listens on the port, on IPv4's loopback or
+ * IPv6's (a dev server on `localhost` may take either): it exits 1 only when one of them is in use, because it cannot be
+ * bound there, or because something answers there (a server on every address, which macOS lets a loopback bind share).
+ */
+const LISTENS = `const net = require("node:net");
+const port = Number(process.argv[1]);
+const bound = (host) =>
+  new Promise((done) => {
+    const s = net.createServer();
+    s.once("error", (e) => done(e.code === "EADDRINUSE"));
+    s.listen(port, host, () => s.close(() => done(false)));
+  });
+const answers = (host) =>
+  new Promise((done) => {
+    const c = net.connect({ port, host, timeout: 500 });
+    const end = (yes) => { c.destroy(); done(yes); };
+    c.once("connect", () => end(true));
+    c.once("error", () => end(false));
+    c.once("timeout", () => end(false));
+  });
+const hosts = ["127.0.0.1", "::1"];
+// One after the other: a connection made while the probe's own listener is up would reach it.
+(async () => {
+  for (const ask of [answers, bound]) for (const host of hosts) if (await ask(host)) process.exit(1);
+  process.exit(0);
+})();`;
+
+/** Only a port seen in use counts: one that cannot be tried here (no IPv6, no right to bind, a probe that fails) does not. */
+const listens = (port: number) => spawnSync(process.execPath, ["-e", LISTENS, String(port)], { timeout: 5000 }).status === 1;
+
+/** How many ports after `worktree.port_base` are tried at most. */
+const PORTS_TRIED = 1000;
+
+/**
+ * The first free port after `worktree.port_base` (#288): one no other open task holds, with a worktree or not, and
+ * nothing on this machine listens on; undefined when the repo sets none.
+ */
 export function pickPort(repoId: string): number | undefined {
   const raw = config(repoId, "worktree.port_base");
 
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) return undefined;
 
-  const taken = new Set(withWorktree(repoId).map(({ task }) => task.port));
+  const taken = new Set(
+    listTasks(repoId)
+      .filter(({ task }) => task.state !== "done")
+      .map(({ task }) => task.port),
+  );
 
-  for (let port = Number(raw) + 1; ; port++) if (!taken.has(port)) return port;
+  for (let port = Number(raw) + 1; port <= Math.min(65535, Number(raw) + PORTS_TRIED); port++)
+    if (!taken.has(port) && !listens(port)) return port;
+
+  return undefined;
 }
 
 /** The task's worktree, created outside the repo on its branch: from the base the first time, as it is after. */
