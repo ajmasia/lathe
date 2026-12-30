@@ -65,12 +65,25 @@ export function overlaps(repoId: string, issue: string, areas: string[]): string
     .map(({ task }) => task.issue);
 }
 
-/** Asks a process of its own whether something on this machine already listens on the port. */
-const LISTENS = `const s = require("node:net").createServer();
-s.once("error", () => process.exit(1));
-s.listen(Number(process.argv[1]), "127.0.0.1", () => s.close(() => process.exit(0)));`;
+/**
+ * Asks a process of its own whether something on this machine already listens on the port, on IPv4's loopback or
+ * IPv6's (a dev server on `localhost` may take either): it exits 1 only when one of them is in use.
+ */
+const LISTENS = `const net = require("node:net");
+const port = Number(process.argv[1]);
+const inUse = (host) =>
+  new Promise((done) => {
+    const s = net.createServer();
+    s.once("error", (e) => done(e.code === "EADDRINUSE"));
+    s.listen(port, host, () => s.close(() => done(false)));
+  });
+Promise.all(["127.0.0.1", "::1"].map(inUse)).then((used) => process.exit(used.some(Boolean) ? 1 : 0));`;
 
-const listens = (port: number) => spawnSync(process.execPath, ["-e", LISTENS, String(port)], { timeout: 5000 }).status !== 0;
+/** Only a port seen in use counts: one that cannot be tried here (no IPv6, no right to bind, a probe that fails) does not. */
+const listens = (port: number) => spawnSync(process.execPath, ["-e", LISTENS, String(port)], { timeout: 5000 }).status === 1;
+
+/** How many ports after `worktree.port_base` are tried at most. */
+const PORTS_TRIED = 1000;
 
 /**
  * The first free port after `worktree.port_base` (#288): one no other open task holds, with a worktree or not, and
@@ -87,7 +100,8 @@ export function pickPort(repoId: string): number | undefined {
       .map(({ task }) => task.port),
   );
 
-  for (let port = Number(raw) + 1; port < 65536; port++) if (!taken.has(port) && !listens(port)) return port;
+  for (let port = Number(raw) + 1; port <= Math.min(65535, Number(raw) + PORTS_TRIED); port++)
+    if (!taken.has(port) && !listens(port)) return port;
 
   return undefined;
 }

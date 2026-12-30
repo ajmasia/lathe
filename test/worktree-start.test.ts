@@ -326,6 +326,20 @@ test("a worktree deleted by hand is built again", (t) => {
   assert.ok(existsSync(path));
 });
 
+test("a task that holds a port keeps it when its worktree is made again", (t) => {
+  const { config, start } = setup(t);
+
+  config("worktree.port_base", "4000");
+  start("6", { worktree: true });
+
+  // As lth env up gives it to a task with none.
+  writeState(taskDir(REPO_ID, "6"), { ...readState(taskDir(REPO_ID, "6"))!, port: 4005 });
+  rmSync(readState(taskDir(REPO_ID, "6"))!.worktree!, { recursive: true, force: true });
+
+  assert.equal(start("6").code, 0);
+  assert.equal(readState(taskDir(REPO_ID, "6"))!.port, 4005);
+});
+
 test("a task whose branch is checked out in the main checkout is told how to move it into a worktree", (t) => {
   const { start } = setup(t);
 

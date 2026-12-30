@@ -250,6 +250,25 @@ test("lth env up gives a task with no port the next free one, and every env comm
   e.run("down");
 });
 
+test("a port something listens on at IPv6's loopback is not given either", async (t) => {
+  const busy = createServer();
+  const listening = await new Promise<boolean>((resolve) => {
+    busy.once("error", () => resolve(false));
+    busy.listen(47311, "::1", () => resolve(true));
+  });
+
+  if (!listening) return t.skip("this machine has no IPv6 loopback");
+
+  t.after(() => busy.close());
+
+  const e = env(t, { url: "http://localhost:{port}/", up: "sleep 60", status: "true", down: "true" });
+
+  e.config("worktree.port_base", "47310");
+  e.run("up");
+  assert.equal(e.state().port, 47312);
+  e.run("down");
+});
+
 test("without worktree.port_base, lth env up gives no port, and a setting with {port} is refused", (t) => {
   const e = env(t, { up: "sleep 60", status: "echo {port}" });
   const up = e.run("up");
