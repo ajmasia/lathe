@@ -2,32 +2,35 @@
 
 :root {
   color-scheme: light dark;
-  --bg: #ffffff;
-  --bg-soft: #f4f5f7;
-  --text: #16191d;
-  --muted: #4a5260;
-  --line: #d9dde3;
-  --link: #ad3f06;
-  --accent: #e8590c;
-  --code-bg: #eef0f3;
-  --ok: #1d6b3a;
-  --box: #ffffff;
-  --box-on: #fff1e8;
+  /* Catppuccin Latte, with mauve as the accent (#305). */
+  --bg: #eff1f5;
+  /* Halfway between base and mantle: mauve links on mantle fall to 4.45:1. */
+  --bg-soft: #eaedf2;
+  --text: #4c4f69;
+  --muted: #5c5f77;
+  --line: #ccd0da;
+  --link: #8839ef;
+  --accent: #8839ef;
+  --on-accent: #eff1f5;
+  --code-bg: #dce0e8;
+  --box: #e6e9ef;
+  --box-on: #e3dbf4;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f1115;
-    --bg-soft: #171a20;
-    --text: #e6e8eb;
-    --muted: #a9b1bd;
-    --line: #2c313a;
-    --link: #ff9a5c;
-    --accent: #e8590c;
-    --code-bg: #1d2128;
-    --ok: #6fd393;
-    --box: #171a20;
-    --box-on: #3a2414;
+    /* Catppuccin Mocha. */
+    --bg: #1e1e2e;
+    --bg-soft: #181825;
+    --text: #cdd6f4;
+    --muted: #bac2de;
+    --line: #313244;
+    --link: #cba6f7;
+    --accent: #cba6f7;
+    --on-accent: #11111b;
+    --code-bg: #11111b;
+    --box: #181825;
+    --box-on: #3d3752;
   }
 }
 
@@ -45,7 +48,13 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    Ubuntu,
+    sans-serif;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -160,7 +169,7 @@ header.top nav a:hover {
 
 .lang button[aria-pressed="true"] {
   background: var(--accent);
-  color: #000000;
+  color: var(--on-accent);
   font-weight: 700;
 }
 
@@ -285,7 +294,7 @@ details summary {
   height: 1.7rem;
   border-radius: 50%;
   background: var(--accent);
-  color: #000000;
+  color: var(--on-accent);
   font-weight: 700;
   text-align: center;
   line-height: 1.7rem;
@@ -507,5 +516,4 @@ footer {
   .hero h1 {
     font-size: 2rem;
   }
-
 }
