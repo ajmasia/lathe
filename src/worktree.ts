@@ -87,7 +87,11 @@ const answers = (host) =>
     c.once("timeout", () => end(false));
   });
 const hosts = ["127.0.0.1", "::1"];
-Promise.all([...hosts.map(answers), ...hosts.map(bound)]).then((used) => process.exit(used.some(Boolean) ? 1 : 0));`;
+// One after the other: a connection made while the probe's own listener is up would reach it.
+(async () => {
+  for (const ask of [answers, bound]) for (const host of hosts) if (await ask(host)) process.exit(1);
+  process.exit(0);
+})();`;
 
 /** Only a port seen in use counts: one that cannot be tried here (no IPv6, no right to bind, a probe that fails) does not. */
 const listens = (port: number) => spawnSync(process.execPath, ["-e", LISTENS, String(port)], { timeout: 5000 }).status === 1;

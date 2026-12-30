@@ -283,10 +283,19 @@ test("a port where something answers is not given, and an app whose settings use
   assert.equal(fixed.state().port, undefined, "no setting uses {port}, so the app gets no PORT");
   fixed.run("down");
 
-  fixed.config("env.url", "http://localhost:{port}/");
+  fixed.config("env.up", "PORT=$PORT sleep 60");
   fixed.run("up");
-  assert.equal(fixed.state().port, 47322);
+  assert.equal(fixed.state().port, 47322, "a command that reads PORT is on one");
   fixed.run("down");
+});
+
+test("a free port is not taken for one in use by the probe's own listener", (t) => {
+  const e = env(t, { url: "http://localhost:{port}/", up: "sleep 60", status: "true", down: "true" });
+
+  e.config("worktree.port_base", "47330");
+  e.run("up");
+  assert.equal(e.state().port, 47331);
+  e.run("down");
 });
 
 test("without worktree.port_base, lth env up gives no port, and a setting with {port} is refused", (t) => {

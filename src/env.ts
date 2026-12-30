@@ -47,12 +47,12 @@ export function envCommand(action: string | undefined, issue: string | undefined
   return result;
 }
 
-/** Whether `env.url` or one of the `env.*` commands puts the app on the task's port. */
+/** Whether `env.url` or one of the `env.*` commands puts the app on the task's port: `{port}`, or `PORT` in a command. */
 const usesPort = (checkout: string) =>
   ["env.url", ...Object.values(ENV_COMMANDS)].some((key) => {
     const value = config(checkout, key);
 
-    return typeof value === "string" && value.includes("{port}");
+    return typeof value === "string" && (value.includes("{port}") || (key !== "env.url" && /\$\{?PORT\b/.test(value)));
   });
 
 /** The task with the next free port after `worktree.port_base`, recorded; as it was when the repo sets none. */
