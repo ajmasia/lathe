@@ -283,9 +283,14 @@ test("a port where something answers is not given, and an app whose settings use
   assert.equal(fixed.state().port, undefined, "no setting uses {port}, so the app gets no PORT");
   fixed.run("down");
 
-  fixed.config("env.up", "PORT=$PORT sleep 60");
+  fixed.config("env.up", "PORT=${PORT:-3000} sleep 60");
   fixed.run("up");
-  assert.equal(fixed.state().port, 47322, "a command that reads PORT is on one");
+  assert.equal(fixed.state().port, undefined, "a command that reads PORT with a default stays where env.url looks");
+  fixed.run("down");
+
+  fixed.config("env.url", "http://localhost:{port}/");
+  fixed.run("up");
+  assert.equal(fixed.state().port, 47322);
   fixed.run("down");
 });
 

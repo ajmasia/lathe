@@ -47,12 +47,15 @@ export function envCommand(action: string | undefined, issue: string | undefined
   return result;
 }
 
-/** Whether `env.url` or one of the `env.*` commands puts the app on the task's port: `{port}`, or `PORT` in a command. */
+/**
+ * Whether `env.url` or one of the `env.*` commands puts the app on the task's port, with `{port}`. `PORT` alone does
+ * not: a command may read it with a default (`${PORT:-3000}`) that a fixed `env.url` looks at.
+ */
 const usesPort = (checkout: string) =>
   ["env.url", ...Object.values(ENV_COMMANDS)].some((key) => {
     const value = config(checkout, key);
 
-    return typeof value === "string" && (value.includes("{port}") || (key !== "env.url" && /\$\{?PORT\b/.test(value)));
+    return typeof value === "string" && value.includes("{port}");
   });
 
 /** The task with the next free port after `worktree.port_base`, recorded; as it was when the repo sets none. */
