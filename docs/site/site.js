@@ -182,10 +182,16 @@
     // The glow starts under the header, whatever its height: links at the top are drawn on the grid alone.
     var header = document.querySelector("header.top");
 
-    if (header && "ResizeObserver" in window)
-      new ResizeObserver(function () {
-        root.style.setProperty("--header-h", header.offsetHeight + "px");
-      }).observe(header);
+    if (!header) return;
+
+    // Measured now, before a guide is opened from the address, then kept as the header changes height.
+    function measure() {
+      root.style.setProperty("--header-h", header.offsetHeight + "px");
+    }
+
+    measure();
+
+    if ("ResizeObserver" in window) new ResizeObserver(measure).observe(header);
   }
 
   // A guide has its own link: opening one puts its # in the address, and a link with it opens that guide. Only a
@@ -259,12 +265,13 @@
 
     if (!mark) return;
 
-    mark.classList.remove("landed");
+    // The class stays until the next flash: taken off, the :target rule would take over and flash a second time.
+    var last = document.querySelector(".landed");
+
+    if (last) last.classList.remove("landed");
+
     void mark.offsetWidth;
     mark.classList.add("landed");
-    setTimeout(function () {
-      mark.classList.remove("landed");
-    }, 1700);
   }
 
   // The spotlight follows a fine pointer with a little inertia; none on a touch screen, with reduced motion or paused.

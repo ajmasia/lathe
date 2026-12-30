@@ -482,6 +482,15 @@ test("the header links every section, blends with the page, and once scrolled bl
   );
   assert.match(css, /body::before \{[^}]*top: var\(--header-h, 3\.6rem\);/, "the glow starts under the header");
   assert.match(script, /root\.style\.setProperty\("--header-h", header\.offsetHeight \+ "px"\);/);
+  assert.match(
+    script,
+    /measure\(\);\s*if \("ResizeObserver" in window\) new ResizeObserver\(measure\)\.observe\(header\);/,
+    "measured at once, then kept",
+  );
+  assert.ok(
+    script.indexOf("headerOnScroll();") < script.indexOf("guideLinks();"),
+    "the header is measured before a guide opens from the address",
+  );
   assert.match(script, /new ResizeObserver\(queue\)\.observe\(document\.body\);/, "the share read follows the page's height");
   assert.match(header, /<div class="progress" aria-hidden="true"><\/div>/);
   assert.match(css, /header\.top \.progress \{[^}]*transform: scaleX\(var\(--read, 0\)\);/);
@@ -600,6 +609,16 @@ test("guides open one at a time, each with its own link, and a jump flashes wher
     "a copy, which restarts",
   );
   assert.match(assets[0]!, /main figure\.landed \{\s*animation: landed-frame-again 1\.6s ease-out;/);
+  assert.doesNotMatch(
+    assets[1]!,
+    /setTimeout\(function \(\) \{\s*mark\.classList\.remove\("landed"\);/,
+    "taken off, :target would flash again",
+  );
+  assert.match(
+    assets[1]!,
+    /var last = document\.querySelector\("\.landed"\);\s*if \(last\) last\.classList\.remove\("landed"\);/,
+    "the class stays until the next flash",
+  );
   assert.match(assets[0]!, /scroll-padding-top: calc\(var\(--header-h, 3\.6rem\) \+ 1rem\);/, "a jump lands below the header");
   assert.match(assets[0]!, /figure:target \{\s*animation: landed-frame 1\.6s ease-out;/);
   assert.match(assets[1]!, /if \(!target \|\| target\.tagName !== "DETAILS"\) return;\s*target\.open = true;/);
