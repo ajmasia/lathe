@@ -19,6 +19,8 @@
   --glow: #8839ef1f;
   --dot: #ccd0da;
   --shade: #4c4f6940;
+  /* Behind the floating contents: mauve links on the light glow fall to 4.04:1. */
+  --veil: #eff1f5;
 }
 
 /* The system's theme, unless the reader chose one (data-theme on <html>, set by the script before the page paints). */
@@ -39,6 +41,7 @@
     --glow: #cba6f740;
     --dot: #31324499;
     --shade: #00000080;
+    --veil: #1e1e2e00;
   }
 }
 
@@ -59,6 +62,7 @@
   --glow: #cba6f740;
   --dot: #31324499;
   --shade: #00000080;
+  --veil: #1e1e2e00;
 }
 
 :root[data-theme="light"] {
@@ -762,13 +766,14 @@ header.top nav a[aria-current="true"],
     margin-right: calc(max(0px, (100vw - 1100px - 14rem) / 2) + 14rem);
   }
 
-  /* The contents float over the glow: their own background keeps their links at the palette's contrast. */
+  /* The contents float over the glow: in light a veil of the page's colour, its edge feathered, keeps their links
+     at the palette's contrast; in dark it is clear (mauve keeps 4.71:1 on the glow). */
   .toc {
     display: block;
     position: fixed;
-    padding: 0.6rem 0.8rem;
-    border-radius: 8px;
-    background: var(--bg);
+    border-radius: 1rem;
+    background: var(--veil);
+    box-shadow: 0 0 1.5rem 1rem var(--veil);
     top: 5.5rem;
     right: max(1.25rem, calc((100vw - 1100px - 14rem) / 2));
     width: 11rem;

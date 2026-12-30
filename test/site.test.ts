@@ -388,7 +388,13 @@ test("a way around the page: contents, the current section, back to top, and a l
   assert.match(css, /\.cards\.four \{\s*grid-template-columns: repeat\(2, 1fr\);/);
   assert.match(css, /@media \(min-width: 920px\) \{\s*\.cards\.four \{\s*grid-template-columns: repeat\(4, 1fr\);/);
   assert.ok(4 * 12 * rem + 3 * rem <= 920 - 2 * 1.25 * rem, "four cards fit from 920 px without the contents");
-  assert.match(css, /\.toc \{[^}]*background: var\(--bg\);/, "the contents keep their links' contrast over the glow");
+  assert.match(
+    css,
+    /\.toc \{[^}]*background: var\(--veil\);\s*box-shadow: 0 0 1\.5rem 1rem var\(--veil\);/,
+    "the contents keep their links' contrast over the glow, with no hard edge",
+  );
+  assert.equal(themes(css).light.veil, themes(css).light.bg, "in light the veil is the page's colour");
+  assert.equal([...css.matchAll(/--veil: #1e1e2e00;/g)].length, 2, "in dark it is clear");
 });
 
 test("copy buttons, the install line in the hero, tables on a phone, the skip link and the sharing card", () => {
