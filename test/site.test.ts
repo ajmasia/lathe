@@ -31,19 +31,36 @@ function inLanguage(html: string, lang: "en" | "es"): string {
 const REPO = "https://github.com/ajmasia/lathe/";
 const DOCS = `${REPO}blob/main/docs/`;
 
+/** Every href to another site that is not a navigation link to lathe's repo: on an element that loads it (`<link>`, an SVG `<image>` or `<use>`, any `xlink:href`), or an `<a>` to another site. */
+const outsideHrefs = (html: string) =>
+  [...html.matchAll(/<([\w:-]+)\b[^>]*?\s((?:xlink:)?href)="((?:https?:)?\/\/[^"]*)"/g)]
+    .filter(([, tag, attribute, url]) => tag !== "a" || attribute !== "href" || !url!.startsWith(REPO))
+    .map(([, tag, , url]) => `<${tag}> ${url}`);
+
+test("only a navigation link to lathe's repo may point at another site", () => {
+  const loads = [
+    '<svg><image href="https://example.com/a.png"/></svg>',
+    '<svg><use xlink:href="//example.com/s.svg#i"/></svg>',
+    '<link rel="icon" href="https://github.com/ajmasia/lathe/x.ico">',
+    '<a href="https://example.com/">x</a>',
+  ];
+
+  for (const html of loads) assert.equal(outsideHrefs(html).length, 1, html);
+
+  assert.deepEqual(outsideHrefs(`<a class="x" href="${DOCS}install.md">Install</a>`), []);
+});
+
 test("the page loads nothing from another site, and links out only to lathe's repo", () => {
   for (const text of [page, ...assets]) {
     assert.doesNotMatch(text, /\b(?:src|srcset)="(?:https?:)?\/\//, "a resource from another site");
-    assert.doesNotMatch(text, /<link\b[^>]*\bhref="(?:https?:)?\/\//, "a stylesheet or icon from another site");
+    assert.deepEqual(outsideHrefs(text), [], "an href to another site that is not a link to lathe's repo");
     assert.doesNotMatch(text, /@import|url\(\s*["']?(?:https?:)?\/\//, "a stylesheet from another site");
     assert.doesNotMatch(text, /\bfetch\(|XMLHttpRequest|WebSocket|navigator\.sendBeacon/, "a request from the script");
   }
 
-  const outside = [...page.matchAll(/<a\b[^>]*\bhref="((?:https?:)?\/\/[^"]*)"/g)].map((m) => m[1]!);
+  const links = [...page.matchAll(/\bhref="([^"]*)"/g)].map((m) => m[1]!);
 
-  for (const link of outside) assert.ok(link.startsWith(REPO), `a link to another site: ${link}`);
-
-  for (const link of outside.filter((l) => l.startsWith(DOCS))) {
+  for (const link of links.filter((l) => l.startsWith(DOCS))) {
     const target = link.slice(DOCS.length).replace(/#.*$/, "");
 
     assert.ok(existsSync(join(docs, target)), `the page links to docs/${target}, which does not exist`);
