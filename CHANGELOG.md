@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-30
+
+### Fixed
+
+- The read hook no longer refuses a shell command that holds a key name only code writes, such as `event.key`, `event?.key` or `items[0].key`, when no such file is there; every other key name is refused as before (#335).
+
 ## [0.3.3] - 2026-12-30
 
 ### Added
