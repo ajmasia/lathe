@@ -167,10 +167,11 @@ header.top nav a:hover {
   outline-offset: -3px;
 }
 
-/* The active button is painted in the accent: its focus ring takes the text's colour, outside it, to stay seen. */
+/* The active button is painted in the accent, and .lang clips what lies outside it: its focus ring is drawn inside, in
+   the text's colour, to stay seen. */
 .lang button[aria-pressed="true"]:focus-visible {
-  outline-color: var(--text);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: inset 0 0 0 3px var(--text);
 }
 
 .lang button[aria-pressed="true"] {
