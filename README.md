@@ -7,10 +7,10 @@
 
 <p align="center">
   <a href="https://github.com/ajmasia/lathe/actions/workflows/ci.yml"><img src="https://github.com/ajmasia/lathe/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/ajmasia/lathe/tags"><img src="https://img.shields.io/github/v/tag/ajmasia/lathe?label=version&amp;sort=semver&amp;color=E8590C" alt="Version"></a>
+  <a href="https://github.com/ajmasia/lathe/tags"><img src="https://img.shields.io/github/v/tag/ajmasia/lathe?label=version&amp;sort=semver&amp;color=8839EF" alt="Version"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-%E2%89%A524-339933?logo=node.js&amp;logoColor=white" alt="Node 24 or later"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange" alt="Changelog"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-Keep%20a%20Changelog-8839ef" alt="Changelog"></a>
 </p>
 
 > **Still changing.** lathe changes between versions as it is used in real work. Read the

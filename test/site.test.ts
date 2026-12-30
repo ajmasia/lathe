@@ -164,3 +164,118 @@ test("npm run site serves the page on the loopback address", async () => {
     server.close();
   }
 });
+
+/** The stylesheet's colour variables, in the light theme and in the dark one. */
+function themes(css: string): { light: Record<string, string>; dark: Record<string, string> } {
+  const vars = (block: string) =>
+    Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((m) => [m[1]!, m[2]!.toLowerCase()]));
+  const light = vars(/:root\s*\{([^}]*)\}/.exec(css)![1]!);
+  const dark = vars(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(css)![1]!);
+
+  return { light, dark: { ...light, ...dark } };
+}
+
+/** WCAG's contrast ratio between two colours `#rrggbb`. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+test("the page wears Catppuccin, Latte in light and Mocha in dark, with mauve as its accent", () => {
+  const { light, dark } = themes(assets[0]!);
+
+  assert.deepEqual(
+    [
+      light.bg,
+      light["bg-soft"],
+      light["code-bg"],
+      light.text,
+      light.muted,
+      light.line,
+      light.accent,
+      light.link,
+      light.box,
+      light["box-on"],
+      light["on-accent"],
+    ],
+    ["#eff1f5", "#eaedf2", "#dce0e8", "#4c4f69", "#5c5f77", "#ccd0da", "#8839ef", "#8839ef", "#e6e9ef", "#e3dbf4", "#eff1f5"],
+  );
+  assert.deepEqual(
+    [
+      dark.bg,
+      dark["bg-soft"],
+      dark["code-bg"],
+      dark.text,
+      dark.muted,
+      dark.line,
+      dark.accent,
+      dark.link,
+      dark.box,
+      dark["box-on"],
+      dark["on-accent"],
+    ],
+    ["#1e1e2e", "#181825", "#11111b", "#cdd6f4", "#bac2de", "#313244", "#cba6f7", "#cba6f7", "#181825", "#3d3752", "#11111b"],
+  );
+});
+
+test("every text colour keeps 4.5:1 on the backgrounds it is drawn on, in both themes", () => {
+  const pairs: [string, string][] = [
+    ["text", "bg"],
+    ["text", "bg-soft"],
+    ["text", "code-bg"],
+    ["text", "box"],
+    ["text", "box-on"],
+    ["muted", "bg"],
+    ["muted", "bg-soft"],
+    ["muted", "box"],
+    ["muted", "box-on"],
+    ["muted", "code-bg"],
+    ["link", "bg"],
+    ["link", "bg-soft"],
+    ["on-accent", "accent"],
+  ];
+
+  for (const [name, theme] of Object.entries(themes(assets[0]!)))
+    for (const [fg, bg] of pairs) {
+      assert.ok(theme[fg] && theme[bg], `${name} lacks --${fg} or --${bg}`);
+      assert.ok(contrast(theme[fg]!, theme[bg]!) >= 4.5, `${name}: --${fg} on --${bg} is ${contrast(theme[fg]!, theme[bg]!).toFixed(2)}:1`);
+    }
+});
+
+test("no trace of the old orange is left in docs/ or the README", () => {
+  const old = /e8590c|ad3f06|ff9a5c|fff1e8|3a2414|\borange\b/i;
+  const text = /\.(html|css|js|svg|md|json|ya?ml)$/;
+  const files = [
+    ...readdirSync(docs, { recursive: true, encoding: "utf8" })
+      .filter((f) => text.test(f))
+      .map((f) => join("docs", f)),
+    "README.md",
+  ];
+
+  assert.ok(files.length > 50, "every text file under docs/");
+
+  for (const file of files) assert.doesNotMatch(readFileSync(join(root, file), "utf8"), old, file);
+
+  assert.doesNotMatch(assets[0]!, /#000000/, "text on the accent takes --on-accent");
+});
+
+test("the logos and the README's badges are mauve", () => {
+  const read = (file: string) => readFileSync(join(root, file), "utf8");
+
+  assert.match(read("docs/assets/logo-light.svg"), /fill="#8839EF"/);
+  assert.match(read("docs/assets/logo-dark.svg"), /fill="#CBA6F7"/);
+  assert.match(read("docs/assets/logo-avatar.svg"), /fill="#1E1E2E"[\s\S]*fill="#CBA6F7"/);
+  assert.match(read("README.md"), /color=8839EF/);
+  assert.match(read("README.md"), /Keep%20a%20Changelog-8839ef/);
+});
