@@ -17,25 +17,48 @@ export const sections = ["Added", "Changed", "Removed", "Fixed", "Security"];
 
 const order = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
 
-/** A fragment's file: its name is its issue, its first line its section, the rest its entries. */
-export function parseFragment(name: string, text: string): Fragment {
+/**
+ * A fragment's file: its name is its issue, its first line its section, the rest its entries. A later line that is only
+ * a section's name starts the next section (#301), so one change may add one thing and fix another.
+ */
+export function parseFragment(name: string, text: string): Fragment[] {
   const where = `changes/${name}`;
   const issue = /^(\d+)\.md$/.exec(name)?.[1];
 
   if (!issue) throw new Error(`${where}: a fragment is named by its issue, <issue>.md`);
 
   const [first = "", ...rest] = text.split(/\r?\n/);
-  const section = first.trim();
+  const parts: { section: string; lines: string[] }[] = [{ section: first.trim(), lines: [] }];
 
-  if (!sections.includes(section)) throw new Error(`${where}: its first line is its section, one of ${sections.join(", ")}`);
+  if (!sections.includes(parts[0]!.section)) throw new Error(`${where}: its first line is its section, one of ${sections.join(", ")}`);
 
-  const entries = rest.join("\n").trim();
+  for (const line of rest) {
+    // A section starts only on a line of its exact name, unindented: an indented one continues an entry.
+    const name = line.trimEnd();
 
-  if (!entries) throw new Error(`${where}: it has no entry after its section`);
+    if (sections.includes(name)) parts.push({ section: name, lines: [] });
+    else if (/^\S/.test(line) && sections.some((s) => s.toLowerCase() === line.trim().toLowerCase()))
+      throw new Error(
+        `${where}: ${line.trim()} is not a section; write it as ${sections.find((s) => s.toLowerCase() === line.trim().toLowerCase())}`,
+      );
+    else parts.at(-1)!.lines.push(line);
+  }
 
-  if (/^#/m.test(entries)) throw new Error(`${where}: its entries hold no heading; the section is its first line`);
+  const seen = new Set<string>();
 
-  return { issue: Number(issue), section, entries };
+  return parts.map(({ section, lines }) => {
+    const entries = lines.join("\n").trim();
+
+    if (seen.has(section)) throw new Error(`${where}: it names ${section} twice; put its entries under one`);
+
+    seen.add(section);
+
+    if (!entries) throw new Error(`${where}: it has no entry after its section ${section}`);
+
+    if (/^#/m.test(entries)) throw new Error(`${where}: its entries hold no heading; a section is a line of its name alone`);
+
+    return { issue: Number(issue), section, entries };
+  });
 }
 
 /** CHANGELOG.md with Unreleased's entries and the fragments' under `version`, and Unreleased left empty. */
@@ -81,7 +104,7 @@ export function release(root: string, version: string, date: string): { ok: bool
   if (names.length === 0) return { ok: false, message: "no fragments in changes/: nothing to release, CHANGELOG.md is unchanged" };
 
   try {
-    const fragments = names.map((name) => parseFragment(name, readFileSync(join(folder, name), "utf8")));
+    const fragments = names.flatMap((name) => parseFragment(name, readFileSync(join(folder, name), "utf8")));
     const file = join(root, "CHANGELOG.md");
 
     writeFileSync(file, gather(readFileSync(file, "utf8"), fragments, version, date));

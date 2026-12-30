@@ -17,7 +17,8 @@ A personal harness for coding agents, run as `lth`. For what works today, see th
   component as scope and no attribution trailers, a GitHub pull request with `Closes #N`; CI runs on
   the pull request and the user merges. Never push to `main`. Write the change's changelog entry as
   `changes/<issue>.md` in the same change, its first line the section (`Added`, `Changed`, `Fixed`,
-  `Removed` or `Security`), the rest its entries; never edit `CHANGELOG.md`, which only a release
+  `Removed` or `Security`), the rest its entries, and a later line of a section's name alone starts the next section;
+  never edit `CHANGELOG.md`, which only a release
   changes, with `npm run changelog -- <version>` (ADR 0022).
 - `lth` writes nothing in the repos it works on (ADR 0002).
 - Only `src/agent/<agent>.ts` names an agent's tools, files or formats (ADR 0009); a test checks it.

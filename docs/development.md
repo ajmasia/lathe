@@ -53,7 +53,8 @@ fails in something it did not touch, start one on `main` and compare.
 ## The changelog
 
 Each change writes its entry as `changes/<issue>.md`: its first line is its section (`Added`, `Changed`, `Fixed`,
-`Removed` or `Security`), the rest its entries. Never edit `CHANGELOG.md` in a change: only a release does, and CI
+`Removed` or `Security`), the rest its entries. A change that adds one thing and fixes another writes both in the same
+fragment: a later line of a section's name alone starts the next section. Never edit `CHANGELOG.md` in a change: only a release does, and CI
 fails a pull request that touches it off a `release/*` branch
 ([ADR 0022](decisions/0022-changelog-fragments.md)).
 
