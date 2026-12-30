@@ -133,8 +133,8 @@
   });
 
   // The header's links and the table of contents mark the section being read: the one just reached through a link
-  // while its heading stays in the window's top half; else the last whose top has passed a quarter of the window, the
-  // last section once the page's end is reached, and none above the first.
+  // while its heading stays in the window's top half; else the last whose top has passed the marking line, a quarter
+  // of the window that moves down over the page's last screen; none above the first.
   function markSection() {
     var sections = document.querySelectorAll("main section[id]");
     var links = document.querySelectorAll("header.top nav a, nav.toc a");
@@ -157,9 +157,11 @@
     function mark() {
       queued = false;
 
-      var line = window.innerHeight / 4;
-      var end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
-      var id = reached() || (end ? sections[sections.length - 1].id : null);
+      // Over the page's last screen the line moves down with the scroll left, so the last sections each get a turn.
+      var left = document.documentElement.scrollHeight - window.scrollY - window.innerHeight;
+      var last = Math.max(0, Math.min(1, 1 - left / window.innerHeight));
+      var line = window.innerHeight / 4 + last * (window.innerHeight * 0.7);
+      var id = reached();
 
       if (!id) for (var i = 0; i < sections.length; i++) if (sections[i].getBoundingClientRect().top <= line) id = sections[i].id;
 

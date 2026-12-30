@@ -306,10 +306,23 @@ test("the reader picks a theme: a button beside the language, a choice that wins
 test("a glow behind the hero and a dot grid, both still with reduced motion", () => {
   const css = assets[0]!;
 
-  assert.match(css, /body \{\s*background-image: radial-gradient\(var\(--dot\)/);
-  assert.match(css, /\.hero::before \{[^}]*var\(--glow\)[^}]*animation: drift 30s/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.hero::before \{\s*animation: none;/);
-  assert.match(css, /main \{\s*overflow-x: clip;/, "the glow never makes the page scroll sideways");
+  assert.match(css, /body \{\s*position: relative;\s*background-image: radial-gradient\(var\(--dot\)/);
+
+  const glow = /body::before \{([^}]*)\}/.exec(css)![1]!;
+  const breathe = /@keyframes breathe \{([\s\S]*?)\n\}/.exec(css)![1]!;
+
+  // The page's own glow: the window's width, no edge, nothing clipped.
+  assert.match(glow, /left: 0;\s*right: 0;/);
+  assert.match(glow, /radial-gradient\(closest-side, var\(--glow\), transparent\)/);
+  assert.match(glow, /animation: breathe 12s ease-in-out infinite;/);
+  assert.doesNotMatch(css, /overflow-x: clip/, "nothing is clipped");
+  assert.doesNotMatch(css, /hero::before/);
+
+  // It breathes by its background, never a transform, so the page never grows wider; it peaks at full opacity.
+  assert.doesNotMatch(breathe, /transform/);
+  assert.match(breathe, /background-position: 30% 10%;[\s\S]*background-position: 70% 20%;/, "it drifts from side to side");
+  assert.match(breathe, /opacity: 1;/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*body::before \{\s*animation: none;\s*opacity: 1;/);
 
   // The hero's muted text keeps 4.5:1 over the glow's centre, where it is strongest, in both themes.
   const glows = [...css.matchAll(/--glow: (#[0-9a-f]{8});/g)].map((m) => m[1]!);
@@ -349,13 +362,25 @@ test("a way around the page: contents, the current section, back to top, and a l
   assert.match(page, /<a class="to-top" href="#top" aria-label="Back to top" data-en="Back to top" data-es="Volver arriba">/);
   assert.match(page, /<main id="top">/);
   assert.match(assets[1]!, /setAttribute\("aria-current", "true"\)/);
+  assert.match(assets[1]!, /var id = reached\(\);/, "the section reached by a link first");
   assert.match(
     assets[1]!,
-    /var id = reached\(\) \|\| \(end \? sections\[sections\.length - 1\]\.id : null\);/,
-    "the section reached by a link, else the last at the page's end",
+    /var line = window\.innerHeight \/ 4 \+ last \* \(window\.innerHeight \* 0\.7\);/,
+    "the marking line moves down over the last screen, so every section gets a turn",
   );
   assert.match(assets[1]!, /function showInRow\(link\)/, "on a phone the header's row shows the marked link");
   assert.match(assets[0]!, /@media \(min-width: 1200px\)[\s\S]*?\.toc \{\s*display: block;/);
+
+  // Four cards of 12rem and their gaps fit the column at 1200 px with the contents shown (17 px a rem there).
+  const css = assets[0]!;
+  const rem = 17;
+  const reserve = Number(/margin-right: calc\(max\(0px, \(100vw - 1100px - ([\d.]+)rem\) \/ 2\) \+ \1rem\);/.exec(css)![1]) * rem;
+  const column = 1200 - 1.25 * rem - reserve - 2 * 1.25 * rem;
+
+  assert.match(css, /main \{\s*max-width: 1100px;/);
+  assert.match(css, /grid-template-columns: repeat\(auto-fit, minmax\(12rem, 1fr\)\);/);
+  assert.match(css, /\.toc \{[^}]*width: 11rem;/);
+  assert.ok(4 * 12 * rem + 3 * rem <= column, `four cards need ${4 * 12 * rem + 3 * rem} px, the column has ${column}`);
 });
 
 test("copy buttons, the install line in the hero, tables on a phone, the skip link and the sharing card", () => {
@@ -378,7 +403,12 @@ test("copy buttons, the install line in the hero, tables on a phone, the skip li
   );
   assert.match(page, /<div class="table glossary">/);
   assert.match(assets[0]!, /@media \(max-width: 600px\)[\s\S]*?\.glossary td \{\s*display: block;/);
-  assert.match(assets[0]!, /no-repeat scroll/, "a shade at a scrolling table's edge");
+  assert.match(
+    assets[0]!,
+    /linear-gradient\(to right, var\(--shade\), transparent\) left \/ 0\.9rem 100% no-repeat scroll,\s*linear-gradient\(to left, var\(--shade\), transparent\) right \/ 0\.9rem 100% no-repeat scroll;/,
+    "a scrolling table's edge shade, the same strength at every row",
+  );
+  assert.doesNotMatch(assets[0]!, /radial-gradient\(farthest-side/);
   assert.match(
     page,
     /<body>\s*<a class="skip" href="#top"><span class="t" lang="en">Skip to content<\/span><span class="t" lang="es">Saltar al contenido<\/span><\/a>/,
