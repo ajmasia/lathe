@@ -5,11 +5,23 @@ lathe needs git, Node 24 or later with npm, and Claude Code. It never uses sudo 
 ## Install a release
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/ajmasia/lathe/main/scripts/install.sh | sh
+```
+
+Piped to `sh`, the installer clones the latest release into lathe's place, `~/.local/share/lth/source` (or
+`$XDG_DATA_HOME/lth/source` with `XDG_DATA_HOME` set), then installs that clone. `LTH_VERSION=vX.Y.Z` picks another
+release (`curl … | LTH_VERSION=v0.2.0 sh`), and `LTH_REPO` another origin, such as a fork. It stops, changing nothing,
+when lathe is already installed there (`lth update` moves it) or the folder holds anything else; if the clone or its
+installer fails, it removes the clone it made.
+
+Or clone the release yourself and run its installer, which is what the line above does:
+
+```sh
 git clone --branch v0.2.0 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 ```
 
-With `XDG_DATA_HOME` set, clone it into `$XDG_DATA_HOME/lth/source` instead. The installer checks git, Node and npm,
+Either way, the installer checks git, Node and npm,
 installs the clone's dependencies with `npm ci`, then runs its `lth install`
 ([ADR 0031](decisions/0031-installing-and-updating-lathe.md)), which:
 
@@ -26,7 +38,8 @@ Make sure `~/.local/bin` is on your `PATH`; `lth doctor` says so when it is not.
 
 `lth doctor` reports lathe's health on this machine (Node, git, the config directory), the hooks and whether they
 run, the `lth` on your `PATH`, and, apart, whether the current repo is ready: its config, its labels and its
-`risk.tier2`. `lth version` says which version runs, its commit and folder, and where it was installed from.
+`risk.tier2`. It also warns when Claude Code has the ai-rig plugin enabled: its skills cover the same steps as lathe's, so a request
+may load the wrong one. `lth version` says which version runs, its commit and folder, and where it was installed from.
 
 ## Update
 
