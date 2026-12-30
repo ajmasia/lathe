@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-30
+
+### Fixed
+
+- The project page: the hero's glow spans the window and breathes visibly instead of ending in hard edges, the column is wider so the four "What lathe is" cards share a row, scrolling marks every section in the contents, and a scrolling table's edge shade shows at every row (#313).
+
 ## [0.3.1] - 2026-12-30
 
 ### Added
