@@ -1,4 +1,4 @@
-/** What a reviewer is told (ADR 0025, after rsc's review): its lens, the severities, the bar, and what to leave out. */
+/** What a reviewer is told (ADR 0025): its lens, the severities, the bar, and what to leave out. */
 import type { Lens } from "./review.ts";
 
 const FOCUS: Record<Lens, string> = {
@@ -12,7 +12,7 @@ text), a control that does nothing or cannot be reached by keyboard or read by a
 breaks at another size, a flow that fails or does not do what a criterion says. No taste in how it looks.`,
 };
 
-/** False positives every lens skips: what rsc's review found reviewers raise and authors decline. */
+/** False positives every lens skips: what reviewers raise and authors decline (ADR 0025). */
 export const FALSE_POSITIVES = [
   "style, naming, formatting or taste",
   "a test or a document no criterion asks for",
