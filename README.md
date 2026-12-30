@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/ajmasia/lathe/main/scripts/install.
 Or from a clone of a release:
 
 ```sh
-git clone --branch v0.3.1 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
+git clone --branch v0.3.2 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 ```
 
