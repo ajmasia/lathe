@@ -39,11 +39,13 @@ function repo(fragments: Record<string, string>) {
 }
 
 test("a fragment is named by its issue, its first line the section and the rest its entries", () => {
-  assert.deepEqual(parseFragment("12.md", "Fixed\n- A fix\n  wrapped.\n\n"), {
-    issue: 12,
-    section: "Fixed",
-    entries: "- A fix\n  wrapped.",
-  });
+  assert.deepEqual(parseFragment("12.md", "Fixed\n- A fix\n  wrapped.\n\n"), [
+    {
+      issue: 12,
+      section: "Fixed",
+      entries: "- A fix\n  wrapped.",
+    },
+  ]);
 
   for (const [name, text] of [
     ["12.md", "Broken\n- A fix.\n"],
@@ -54,16 +56,48 @@ test("a fragment is named by its issue, its first line the section and the rest 
     ["12.txt", "Fixed\n- A fix.\n"],
     ["12.md", "Added\n- One.\n### Fixed\n- Two.\n"],
     ["12.md", "Added\n- One.\n## [9.9.9]\n"],
+    ["12.md", "Added\n- One.\nFixed\n- Two.\nAdded\n- Three.\n"],
+    ["12.md", "Added\n- One.\nFixed\n\nChanged\n- Two.\n"],
+    ["12.md", "Added\n- One.\nFixed\n"],
   ] as const)
     assert.throws(() => parseFragment(name, text), /changes\//, `${name}: ${JSON.stringify(text)}`);
 });
 
+test("a fragment may hold several sections, each line that is only a section's name starting the next", () => {
+  assert.deepEqual(parseFragment("12.md", "Added\n\n- One,\n  wrapped.\n\nFixed\n\n- Two.\n- Three.\n"), [
+    { issue: 12, section: "Added", entries: "- One,\n  wrapped." },
+    { issue: 12, section: "Fixed", entries: "- Two.\n- Three." },
+  ]);
+
+  const root = repo({ "12.md": "Added\n- Twelve added.\nFixed\n- Twelve fixed.\n", "4.md": "Fixed\n- Four.\n" });
+
+  assert.equal(release(root, "0.1.0", "2026-12-18").ok, true);
+
+  const version = releaseNotes(readFileSync(join(root, "CHANGELOG.md"), "utf8"), "0.1.0");
+
+  assert.match(version, /### Added\n\n- An old feature\.\n- Twelve added\.\n/);
+  assert.match(version, /### Fixed\n\n- An old fix\n {2}wrapped over two lines\.\n- Four\.\n- Twelve fixed\.$/);
+  assert.doesNotMatch(version, /^Fixed$/m);
+});
+
+test("a fragment naming a section twice, or one with no entry, stops the release and changes nothing", () => {
+  for (const text of ["Added\n- One.\nAdded\n- Two.\n", "Added\n- One.\nFixed\n"]) {
+    const root = repo({ "12.md": text });
+    const result = release(root, "0.1.0", "2026-12-18");
+
+    assert.equal(result.ok, false, text);
+    assert.match(result.message, /changes\/12\.md/);
+    assert.equal(readFileSync(join(root, "CHANGELOG.md"), "utf8"), changelog);
+    assert.ok(existsSync(join(root, "changes", "12.md")));
+  }
+});
+
 test("gathering puts each fragment after what Unreleased held, by section, under the version", () => {
   const fragments = [
-    parseFragment("30.md", "Added\n- Thirty.\n"),
-    parseFragment("4.md", "Fixed\n- Four.\n"),
-    parseFragment("7.md", "Security\n- Seven.\n"),
-    parseFragment("5.md", "Added\n- Five.\n"),
+    ...parseFragment("30.md", "Added\n- Thirty.\n"),
+    ...parseFragment("4.md", "Fixed\n- Four.\n"),
+    ...parseFragment("7.md", "Security\n- Seven.\n"),
+    ...parseFragment("5.md", "Added\n- Five.\n"),
   ];
 
   assert.equal(
@@ -102,7 +136,7 @@ Intro.
 });
 
 test("gathering refuses a version that is not SemVer or is already in the changelog", () => {
-  const fragments = [parseFragment("4.md", "Fixed\n- Four.\n")];
+  const fragments = [...parseFragment("4.md", "Fixed\n- Four.\n")];
 
   assert.throws(() => gather(changelog, fragments, "v1", "2026-12-18"), /version/);
   assert.throws(() => gather(changelog, fragments, "0.0.1", "2026-12-18"), /0\.0\.1/);
@@ -151,7 +185,7 @@ test("only a release branch may change CHANGELOG.md, and an empty list of files 
 });
 
 test("a version's release notes are its section, up to the next version or the end of the file", () => {
-  const released = gather(changelog, [parseFragment("4.md", "Fixed\n- Four.\n")], "0.1.0", "2026-12-18");
+  const released = gather(changelog, [...parseFragment("4.md", "Fixed\n- Four.\n")], "0.1.0", "2026-12-18");
 
   assert.equal(
     releaseNotes(released, "0.1.0"),
