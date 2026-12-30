@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-30
+
+### Added
+
+- `docs/parallel.md`: running work in parallel, from the three ways to run work and the orchestrating and task sessions to tmux, each launcher, notifications, permissions, Orca, T3 Code and Herdr, and the traps; linked from the docs index, the guide and the project page (#302).
+- `docs/vault.md`: the knowledge vault and its project wiki, what lathe remembers and where, when the agent uses the wiki, how it differs from the agent's own memory, and its limits; ADR 0042 records its design; linked from the docs index, the configuration page and the project page, with an FAQ entry in English and Spanish (#303).
+- The project page: a theme selector (system, light, dark) beside the language, a soft mauve glow and a dot grid, a floating table of contents and section marking, a back-to-top link, copy buttons on code, the install line in the hero, a link on each heading, tables that read on a phone, a skip link and a sharing card (#306).
+
+### Changed
+
+- lathe's brand moves to Catppuccin: the project page in Latte (light) and Mocha (dark) with mauve as its accent and links, every text at 4.5:1 or more; the logos' arrows and the README's badges in mauve (#305).
+
+### Fixed
+
+- A changelog fragment may hold several sections: a later line that is only a section's name starts the next, so a change that adds one thing and fixes another writes one fragment; a section named twice or with no entry stops the release (#301).
+
 ## [0.3.0] - 2026-12-30
 
 ### Added

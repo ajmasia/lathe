@@ -1,6 +1,6 @@
 {
   "name": "lathe",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A personal harness for coding agents, run as lth.",
   "type": "module",
   "private": true,
