@@ -183,40 +183,27 @@ export function expandBraces(text: string): string[] {
   return out;
 }
 
-const KEY_END = /\.(pem|key|p12|pfx|jks|keystore)$/i;
-
 /**
- * A key name only code writes (#335): a keyboard event's receiver (`event.key`, `e.key`), or `?.`, an index
- * or a call before the ending (`event?.key`, `items[0].key`, `getEvent().key`, whose `)` the split leaves
- * as `.key`). Still a key when a file of that name, or that the word matches as a glob, is there.
+ * A key name only code writes (#335), ending in `.key`: a keyboard event's receiver, alone or at the end of a
+ * chain (`event.key`, `this.nativeEvent.key`, `event?.key`, `event!.key`), or a simple index right before the
+ * ending (`items[0].key`, `rows[i].key`). Leading `!`, `$`, `(`, `{` or `[` are code too (`!e.key`,
+ * `${event.key}`, `[event.key, event.code]`). Still a key when a file of that name, or that the word matches
+ * as a glob, is there.
  */
-function codeShaped(name: string): boolean {
-  if (!KEY_END.test(name) || /[/\\~$*]/.test(name)) return false;
+const CODE_KEY = /^[!$({[]*(?:[\w$]+\??\.)*(?:(?:event|e|evt|ev|nativeEvent|keyEvent)[?!]?|[A-Za-z_$][\w$]*\[[\w$]+\])\.key$/;
 
-  const stem = name.replace(KEY_END, "");
-  const receiver = /^(event|e|evt|ev|nativeEvent|keyEvent)\??$/.test(stem.split(".").pop() ?? "");
-
-  return receiver || stem === "" || /[?[\]]/.test(stem);
-}
-
-/** Whether a file in the folder has the name, or matches it read as a glob of `?` and `[…]`. */
+/** Whether a file in the folder has the name, or matches it read as a glob of `?` and a simple `[…]`. */
 function named(name: string, dir: string): boolean {
   if (existsSync(resolve(dir, name))) return true;
 
-  if (!/[?[]/.test(name)) return false;
-
-  const pattern = name.replace(/\[!?[^\]]*\]|\?|[\\^$.|+(){}[\]]/g, (part) => {
+  const pattern = name.replace(/\[[\w$]+\]|\?|[\\^$.|+(){}[\]*]/g, (part) => {
     if (part === "?") return ".";
 
-    if (part.length > 1) return "[" + part.slice(1, -1).replace(/^!/, "^").replaceAll("\\", "\\\\") + "]";
-
-    return "\\" + part;
+    return part.length > 1 ? part : "\\" + part;
   });
 
   try {
-    const re = new RegExp(`^${pattern}$`);
-
-    return readdirSync(dir).some((file) => re.test(file));
+    return readdirSync(dir).some((file) => new RegExp(`^${pattern}$`).test(file));
   } catch {
     return false;
   }
@@ -235,10 +222,22 @@ export function commandCredential(command: string, where: Where): string | undef
     .split(/[\s`;|&()<>]+/)
     .filter(Boolean);
   const dirs = [where.cwd];
+  // Where a chain of cds may lead, each from every folder so far; past the cap, no code-shaped word is excused.
+  const reach = new Set([where.cwd]);
+  let capped = false;
 
   for (let i = 0; i < words.length - 1; i++) {
-    if (/^(cd|pushd|chdir|Set-Location|sl)$/i.test(words[i]!)) dirs.push(absolute(words[i + 1]!, where));
+    if (!/^(cd|pushd|chdir|Set-Location|sl)$/i.test(words[i]!)) continue;
+
+    dirs.push(absolute(words[i + 1]!, where));
+
+    for (const dir of [...reach]) {
+      if (reach.size >= 64) capped = true;
+      else reach.add(absolute(words[i + 1]!, { ...where, cwd: dir }));
+    }
   }
+
+  const excuse = (name: string) => !capped && CODE_KEY.test(name) && ![...reach].some((dir) => named(name, dir));
 
   for (const word of words) {
     const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
@@ -248,7 +247,7 @@ export function commandCredential(command: string, where: Where): string | undef
       for (const name of expandBraces(part)) {
         if (name === "") continue;
 
-        if (codeShaped(name) && !dirs.some((dir) => named(name, dir))) continue;
+        if (excuse(name)) continue;
 
         for (const cwd of dirs) {
           const here = { ...where, cwd };

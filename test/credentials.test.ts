@@ -229,7 +229,7 @@ test("shell commands: a code-shaped key word with no such file passes (#335)", (
     'grep -rn "event.key" src',
     'gh issue list --search "event.key"',
     "cat > a.ts <<EOF\nconst pair = [event.key, event.code];\nconst k = event?.key ?? items[0].key ?? rows[i].key;\nEOF",
-    "cat > a.ts <<EOF\nconst k = getEvent().key + this.nativeEvent.key + keyEvent.key;\nEOF",
+    "cat > a.ts <<EOF\nconst k = this.nativeEvent.key + keyEvent.key + event!.key;\nif (!e.key) return;\nlog(`key: ${event.key}`);\nEOF",
   ]) {
     assert.ok(!commandTouchesCredential(command, { home, cwd: dir }), command);
   }
@@ -240,10 +240,13 @@ test("shell commands: a code-shaped key word is refused when that file is there"
 
   mkdirSync(join(dir, "certs"));
   writeFileSync(join(dir, "event.key"), "x");
-  writeFileSync(join(dir, "certs", "e.pem"), "x");
+  mkdirSync(join(dir, "certs", "prod"));
+  writeFileSync(join(dir, "certs", "e.key"), "x");
+  writeFileSync(join(dir, "certs", "prod", "ev.key"), "x");
 
   assert.ok(commandTouchesCredential("cat event.key", { home, cwd: dir }));
-  assert.ok(commandTouchesCredential("cd certs && cat e.pem", { home, cwd: dir }));
+  assert.ok(commandTouchesCredential("cd certs && cat e.key", { home, cwd: dir }));
+  assert.ok(commandTouchesCredential("cd certs && cd prod && cat ev.key", { home, cwd: dir }));
   assert.ok(!commandTouchesCredential("cat event?.key", { home, cwd: join(dir, "certs") }));
 
   writeFileSync(join(dir, "event1.key"), "x");
@@ -263,13 +266,22 @@ test("shell commands: any other key name is refused as before, there or not", (t
     "find . -name server.key -exec cat {} +",
     "bash -c 'cd certs && cat server.key'",
     "kubectl create secret generic t --from-file=tls.key=server.key",
+    "cat $(hostname).pem",
+    "find . -type f | grep .pem | xargs cat",
+    "find . -name 'server?.pem' -exec cat {} +",
+    "find . -name 'server-?.key' -exec cat {} +",
+    "find . -name 'server[0-9].pem' -exec cat {} +",
+    "find . -name e.pem -exec cat {} +",
+    "cat getEvent().key",
   ]) {
     assert.ok(commandTouchesCredential(command, { home, cwd: dir }), command);
   }
 
   writeFileSync(join(dir, "server.key"), "x");
+  writeFileSync(join(dir, "server1.key"), "x");
 
   assert.ok(commandTouchesCredential("cat serve[r].key", { home, cwd: dir }));
+  assert.ok(commandTouchesCredential("cat server[[:digit:]].key", { home, cwd: dir }));
 });
 
 test("shell commands: paths after @ or inside a colon list are judged", () => {
