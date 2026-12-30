@@ -342,6 +342,7 @@ test("copy buttons, the install line in the hero, tables on a phone, the skip li
   );
   assert.match(assets[1]!, /"Copy"[\s\S]*"Copiar"[\s\S]*"Copied"[\s\S]*"Copiado"/);
   assert.match(assets[1]!, /if \(!navigator\.clipboard \|\| !window\.isSecureContext\) return;/);
+  assert.match(assets[1]!, /selectNodeContents\(pre\)/, "a refused copy selects the code instead");
   assert.match(page, /<div class="table glossary">/);
   assert.match(assets[0]!, /@media \(max-width: 600px\)[\s\S]*?\.glossary td \{\s*display: block;/);
   assert.match(assets[0]!, /no-repeat scroll/, "a shade at a scrolling table's edge");

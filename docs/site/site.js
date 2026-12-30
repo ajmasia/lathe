@@ -215,12 +215,22 @@
     }
 
     button.addEventListener("click", function () {
-      navigator.clipboard.writeText(pre.innerText.trim()).then(function () {
-        button.classList.add("done");
-        setTimeout(function () {
-          button.classList.remove("done");
-        }, 2000);
-      });
+      navigator.clipboard.writeText(pre.innerText.trim()).then(
+        function () {
+          button.classList.add("done");
+          setTimeout(function () {
+            button.classList.remove("done");
+          }, 2000);
+        },
+        function () {
+          // Copying refused (a permission the browser keeps): the code is selected, for the reader to copy.
+          var range = document.createRange();
+
+          range.selectNodeContents(pre);
+          window.getSelection().removeAllRanges();
+          window.getSelection().addRange(range);
+        },
+      );
     });
 
     return button;
