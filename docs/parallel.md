@@ -110,9 +110,10 @@ and its messages ([ADR 0036](decisions/0036-a-task-in-another-tools-worktree.md)
 - **A hook that asks for confirmation stops a task session.** In its own window no one answers, whatever its permission
   mode, and nothing reaches lathe. Keep such plugins (ai-rig's git guard is one) out of the repos lathe works on;
   `lth doctor` warns when the ai-rig plugin is enabled.
-- **Plugins load when a session starts.** To drop one from a running task session, end it and open it again. With
-  `background`, `lth work open <n>` does that and continues its conversation in the worktree; with `tmux` it starts a
-  new conversation, so to keep the old one open a window in the worktree yourself and continue the agent's last
-  conversation there.
+- **Plugins load when a session starts.** To drop one from a task session, first let it end: a background session ends
+  each time it hands something over, and a tmux one ends when you exit it in its window. `lth work open <n>` never ends
+  one, so run it only then. With `background` it continues the session's conversation in the worktree; with `tmux` it
+  starts a new conversation, so to keep the old one, open a window in the worktree yourself and continue the agent's
+  last conversation there.
 - **`lth work done` right after closing a window** may find the session still ending and keep the worktree: run it
   again a few seconds later.
