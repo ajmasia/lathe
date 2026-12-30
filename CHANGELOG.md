@@ -19,6 +19,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `lth doctor` warns when Claude Code has the ai-rig plugin enabled, since its skills cover the same steps as lathe's
   (#296).
 
+### Changed
+
+- The project page links its reference pages and decision records to their view on GitHub, and `docs/.nojekyll` lets
+  GitHub Pages serve `docs/` as it is, so the page can be published there (#299).
+
 ### Fixed
 
 - A task with no port, from a worktree made before `worktree.port_base` was set or with no worktree, gets the next free
