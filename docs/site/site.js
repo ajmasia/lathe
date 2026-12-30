@@ -1,25 +1,60 @@
-// lathe's project page: the language switch, and the diagrams kept still for a reader who asks for reduced motion.
-// It reads and writes nothing but the reader's choice of language, kept in this browser.
+// lathe's project page: the language and theme switches, the section being read, back to top, copy buttons, and the
+// diagrams kept still for a reader who asks for reduced motion. It reads and writes nothing but the reader's choice of
+// language and theme, kept in this browser.
 
 (function () {
   var root = document.documentElement;
   var key = "lathe-site-lang";
+  var themeKey = "lathe-site-theme";
+  var themes = ["system", "light", "dark"];
+  var themeNames = {
+    en: { system: "Theme: system", light: "Theme: light", dark: "Theme: dark" },
+    es: { system: "Tema: el del sistema", light: "Tema: claro", dark: "Tema: oscuro" },
+  };
 
-  function saved() {
+  function saved(name) {
     try {
-      return localStorage.getItem(key);
+      return localStorage.getItem(name || key);
     } catch (e) {
       return null;
     }
   }
 
-  function keep(lang) {
+  function keep(value, name) {
     try {
-      localStorage.setItem(key, lang);
+      localStorage.setItem(name || key, value);
     } catch (e) {
       // A browser that keeps nothing (a file opened from disk, a private window) still switches.
     }
   }
+
+  function chosenTheme() {
+    var theme = saved(themeKey);
+
+    return themes.indexOf(theme) >= 0 ? theme : "system";
+  }
+
+  // The theme the reader chose wins over the system's; the logos' dark source follows it.
+  function applyTheme(theme) {
+    if (theme === "system") root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", theme);
+
+    var sources = document.querySelectorAll("picture source[data-dark]");
+
+    for (var i = 0; i < sources.length; i++)
+      sources[i].media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
+
+    var button = document.querySelector("button.theme");
+
+    if (button) {
+      button.setAttribute("data-state", theme);
+      button.setAttribute("aria-label", themeNames[root.lang === "es" ? "es" : "en"][theme]);
+      button.title = button.getAttribute("aria-label");
+    }
+  }
+
+  // Before the page paints: the head loads this script, so the chosen theme is set before anything shows.
+  applyTheme(chosenTheme());
 
   function show(lang) {
     root.classList.toggle("es", lang === "es");
@@ -27,10 +62,11 @@
 
     var buttons = document.querySelectorAll(".lang button");
 
-    for (var i = 0; i < buttons.length; i++)
-      buttons[i].setAttribute("aria-pressed", String(buttons[i].getAttribute("data-lang") === lang));
+    for (var i = 0; i < buttons.length; i++) buttons[i].setAttribute("aria-pressed", String(buttons[i].getAttribute("data-lang") === lang));
 
     document.title = lang === "es" ? "lathe: un arnés para agentes de código" : "lathe: a harness for coding agents";
+
+    applyTheme(chosenTheme());
 
     // Text that CSS cannot switch (a diagram's title, an aria-label) keeps both languages in data attributes.
     var named = document.querySelectorAll("[data-en]");
@@ -60,6 +96,22 @@
         keep(lang);
       });
 
+    root.classList.add("js");
+
+    var theme = document.querySelector("button.theme");
+
+    if (theme)
+      theme.addEventListener("click", function () {
+        var next = themes[(themes.indexOf(chosenTheme()) + 1) % themes.length];
+
+        keep(next, themeKey);
+        applyTheme(next);
+      });
+
+    markSection();
+    backToTop();
+    copyButtons();
+
     // SMIL animations ignore the CSS media query: pause them when the reader asks for reduced motion.
     var still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -75,4 +127,102 @@
 
     if (still.addEventListener) still.addEventListener("change", settle);
   });
+
+  // The header's links and the table of contents mark the section being read.
+  function markSection() {
+    var sections = document.querySelectorAll("main section[id]");
+
+    if (!("IntersectionObserver" in window) || sections.length === 0) return;
+
+    var observer = new IntersectionObserver(
+      function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (!entries[i].isIntersecting) continue;
+
+          var id = entries[i].target.id;
+          var links = document.querySelectorAll("header.top nav a, nav.toc a");
+
+          for (var j = 0; j < links.length; j++) {
+            if (links[j].getAttribute("href") === "#" + id) links[j].setAttribute("aria-current", "true");
+            else links[j].removeAttribute("aria-current");
+          }
+        }
+      },
+      { rootMargin: "-20% 0px -70% 0px" },
+    );
+
+    for (var k = 0; k < sections.length; k++) observer.observe(sections[k]);
+  }
+
+  // Back to top shows once the first screen is passed.
+  function backToTop() {
+    var link = document.querySelector("a.to-top");
+
+    if (!link) return;
+
+    function place() {
+      link.classList.toggle("shown", window.scrollY > window.innerHeight);
+    }
+
+    place();
+    window.addEventListener("scroll", place, { passive: true });
+  }
+
+  // A copy button on every code block, where the browser can copy.
+  function copyButtons() {
+    if (!navigator.clipboard || !window.isSecureContext) return;
+
+    var blocks = document.querySelectorAll("pre");
+
+    for (var i = 0; i < blocks.length; i++) {
+      var pre = blocks[i];
+      var box = document.createElement("div");
+
+      box.className = "code" + (pre.classList.contains("t") ? " t" : "") + (pre.classList.contains("install") ? " install" : "");
+
+      if (pre.hasAttribute("lang")) {
+        box.setAttribute("lang", pre.getAttribute("lang"));
+        pre.classList.remove("t");
+        pre.removeAttribute("lang");
+      }
+
+      pre.parentNode.insertBefore(box, pre);
+      box.appendChild(pre);
+      box.appendChild(copyButton(pre));
+    }
+  }
+
+  function copyButton(pre) {
+    var button = document.createElement("button");
+
+    button.type = "button";
+    button.className = "copy";
+
+    var words = [
+      ["s-copy", "en", "Copy"],
+      ["s-copy", "es", "Copiar"],
+      ["s-done", "en", "Copied"],
+      ["s-done", "es", "Copiado"],
+    ];
+
+    for (var i = 0; i < words.length; i++) {
+      var span = document.createElement("span");
+
+      span.className = words[i][0] + " t";
+      span.setAttribute("lang", words[i][1]);
+      span.textContent = words[i][2];
+      button.appendChild(span);
+    }
+
+    button.addEventListener("click", function () {
+      navigator.clipboard.writeText(pre.innerText.trim()).then(function () {
+        button.classList.add("done");
+        setTimeout(function () {
+          button.classList.remove("done");
+        }, 2000);
+      });
+    });
+
+    return button;
+  }
 })();

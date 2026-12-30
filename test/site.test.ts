@@ -165,14 +165,17 @@ test("npm run site serves the page on the loopback address", async () => {
   }
 });
 
-/** The stylesheet's colour variables, in the light theme and in the dark one. */
+/** The stylesheet's colour variables, in the light theme and in the dark one (the system's and the chosen one alike). */
 function themes(css: string): { light: Record<string, string>; dark: Record<string, string> } {
   const vars = (block: string) =>
     Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((m) => [m[1]!, m[2]!.toLowerCase()]));
   const light = vars(/:root\s*\{([^}]*)\}/.exec(css)![1]!);
-  const dark = vars(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(css)![1]!);
+  const system = vars(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/.exec(css)![1]!);
+  const chosen = vars(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/.exec(css)![1]!);
 
-  return { light, dark: { ...light, ...dark } };
+  assert.deepEqual(system, chosen, "the system's dark theme and the chosen one are the same");
+
+  return { light, dark: { ...light, ...chosen } };
 }
 
 /** WCAG's contrast ratio between two colours `#rrggbb`. */
@@ -267,7 +270,7 @@ test("no trace of the old orange is left in docs/ or the README", () => {
 
   for (const file of files) assert.doesNotMatch(readFileSync(join(root, file), "utf8"), old, file);
 
-  assert.doesNotMatch(assets[0]!, /#000000/, "text on the accent takes --on-accent");
+  assert.doesNotMatch(assets[0]!, /#000000\b/, "text on the accent takes --on-accent");
 });
 
 test("the logos and the README's badges are mauve", () => {
@@ -278,4 +281,86 @@ test("the logos and the README's badges are mauve", () => {
   assert.match(read("docs/assets/logo-avatar.svg"), /fill="#1E1E2E"[\s\S]*fill="#CBA6F7"/);
   assert.match(read("README.md"), /color=8839EF/);
   assert.match(read("README.md"), /Keep%20a%20Changelog-8839ef/);
+});
+
+const sectionIds = [...page.matchAll(/<section id="([a-z]+)">/g)].map((m) => m[1]!);
+
+test("the reader picks a theme: a button beside the language, a choice that wins over the system's, logos that follow", () => {
+  const css = assets[0]!;
+  const script = assets[1]!;
+
+  assert.match(page, /<button type="button" class="theme"[^>]*data-state="system"/);
+
+  for (const state of ["system", "light", "dark"]) assert.match(page, new RegExp(`class="i-${state}"`), state);
+
+  assert.match(css, /:root\[data-theme="light"\]\s*\{\s*color-scheme: light;/);
+  assert.match(script, /lathe-site-theme/);
+  assert.match(script, /\["system", "light", "dark"\]/);
+  assert.ok(script.indexOf("applyTheme(chosenTheme());") < script.indexOf("DOMContentLoaded"), "set before the page paints");
+  assert.equal([...page.matchAll(/<source [^>]*data-dark>/g)].length, 2, "both logos follow the theme");
+});
+
+test("a glow behind the hero and a dot grid, both still with reduced motion", () => {
+  const css = assets[0]!;
+
+  assert.match(css, /body \{\s*background-image: radial-gradient\(var\(--dot\)/);
+  assert.match(css, /\.hero::before \{[^}]*var\(--glow\)[^}]*animation: drift 30s/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.hero::before \{\s*animation: none;/);
+});
+
+test("a way around the page: contents, the current section, back to top, and a link on each heading", () => {
+  const toc = /<nav class="toc"[\s\S]*?<\/nav>/.exec(page)![0];
+
+  assert.ok(sectionIds.length >= 10);
+
+  for (const id of sectionIds) {
+    assert.match(toc, new RegExp(`href="#${id}"`), `the contents lack #${id}`);
+    assert.match(
+      page,
+      new RegExp(
+        `<section id="${id}">\\n<h2>[\\s\\S]*?<a class="anchor" href="#${id}" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>`,
+      ),
+      `#${id}'s heading lacks its link`,
+    );
+  }
+
+  assert.match(page, /<a class="to-top" href="#top" aria-label="Back to top" data-en="Back to top" data-es="Volver arriba">/);
+  assert.match(page, /<main id="top">/);
+  assert.match(assets[1]!, /setAttribute\("aria-current", "true"\)/);
+  assert.match(assets[0]!, /@media \(min-width: 1200px\)[\s\S]*?\.toc \{\s*display: block;/);
+});
+
+test("copy buttons, the install line in the hero, tables on a phone, the skip link and the sharing card", () => {
+  const hero = /<div class="hero">[\s\S]*?<\/div>/.exec(page)![0];
+
+  const line = /<section id="install">[\s\S]*?<pre><code>(curl -fsSL [^\n<]*\| sh)\n/.exec(page)![1]!;
+
+  assert.ok(hero.includes(`<pre class="install"><code>${line}</code></pre>`), "the hero's install line is the Install section's");
+  assert.match(
+    hero,
+    /<a class="cta" href="#guides"><span class="t" lang="en">Get started<\/span><span class="t" lang="es">Empezar<\/span><\/a>/,
+  );
+  assert.match(assets[1]!, /"Copy"[\s\S]*"Copiar"[\s\S]*"Copied"[\s\S]*"Copiado"/);
+  assert.match(assets[1]!, /if \(!navigator\.clipboard \|\| !window\.isSecureContext\) return;/);
+  assert.match(page, /<div class="table glossary">/);
+  assert.match(assets[0]!, /@media \(max-width: 600px\)[\s\S]*?\.glossary td \{\s*display: block;/);
+  assert.match(assets[0]!, /no-repeat scroll/, "a shade at a scrolling table's edge");
+  assert.match(
+    page,
+    /<body>\s*<a class="skip" href="#top"><span class="t" lang="en">Skip to content<\/span><span class="t" lang="es">Saltar al contenido<\/span><\/a>/,
+  );
+  assert.match(assets[0]!, /a:focus-visible,\s*button:focus-visible,\s*summary:focus-visible \{/);
+
+  for (const [property, value] of [
+    ["og:title", "lathe"],
+    ["og:image", "assets/social.png"],
+    ["og:image:width", "1200"],
+    ["og:image:height", "630"],
+  ])
+    assert.match(page, new RegExp(`<meta property="${property}" content="${value}`), property);
+
+  const png = readFileSync(join(docs, "assets", "social.png"));
+
+  assert.equal(png.subarray(1, 4).toString(), "PNG");
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
 });
