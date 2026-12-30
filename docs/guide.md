@@ -69,12 +69,13 @@ remove in the tool. An answer waits in the task's inbox: any prompt you give tha
 - `lth env up`, `lth env status`, `lth env down` and `lth env reset`: the repo's app on this machine, in the task's
   checkout, from its `env.*` settings ([Configuration](configuration.md)).
 - `lth capture <n> <path> --name <what-it-shows>`: a screenshot of a page of that running app, kept in the task's
-  folder. It needs Playwright on this machine: `npm install -g playwright && playwright install chromium`.
+  folder, 1280 px wide and light unless `--width <px>` (320 to 3840) and `--scheme light|dark` say otherwise. It needs Playwright on this machine: `npm install -g playwright && playwright install chromium`.
   `lth pr create` and `lth pr edit` show you each one in the preview, then upload them as attachments of the pull
   request (`gh` 2.99 or later, not on an Enterprise Server). A change to the interface (`ui.paths`) opens none without them.
 - `lth check <n> --flow <file>`: walks a flow in that running app and records its steps, screenshots, console errors and
   failed requests in the task's folder and evidence. A flow is a short YAML file of steps, never a script
-  ([ADR 0038](decisions/0038-flows-walked-in-the-browser.md)). It needs Playwright too, and in a worktree `{port}` in `env.url`.
+  ([ADR 0038](decisions/0038-flows-walked-in-the-browser.md)); its `view` step sets the width and colour scheme from
+  there on. It needs Playwright too, and in a worktree `{port}` in `env.url`: `lth env up` gives the task its port.
 - `lth decisions`: the decisions queued by every open task, to answer together.
 - `lth metrics [<n>]`: time in each state, review and judge rounds, CI waits and what became of each finding.
 - `lth doctor`: lathe's health on this machine, and whether this repo is ready.
