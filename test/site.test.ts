@@ -196,12 +196,36 @@ test("the page wears Catppuccin, Latte in light and Mocha in dark, with mauve as
   const { light, dark } = themes(assets[0]!);
 
   assert.deepEqual(
-    [light.bg, light["bg-soft"], light["code-bg"], light.text, light.muted, light.line, light.accent, light.link],
-    ["#eff1f5", "#eaedf2", "#dce0e8", "#4c4f69", "#5c5f77", "#ccd0da", "#8839ef", "#8839ef"],
+    [
+      light.bg,
+      light["bg-soft"],
+      light["code-bg"],
+      light.text,
+      light.muted,
+      light.line,
+      light.accent,
+      light.link,
+      light.box,
+      light["box-on"],
+      light["on-accent"],
+    ],
+    ["#eff1f5", "#eaedf2", "#dce0e8", "#4c4f69", "#5c5f77", "#ccd0da", "#8839ef", "#8839ef", "#e6e9ef", "#e3dbf4", "#eff1f5"],
   );
   assert.deepEqual(
-    [dark.bg, dark["bg-soft"], dark["code-bg"], dark.text, dark.muted, dark.line, dark.accent, dark.link],
-    ["#1e1e2e", "#181825", "#11111b", "#cdd6f4", "#bac2de", "#313244", "#cba6f7", "#cba6f7"],
+    [
+      dark.bg,
+      dark["bg-soft"],
+      dark["code-bg"],
+      dark.text,
+      dark.muted,
+      dark.line,
+      dark.accent,
+      dark.link,
+      dark.box,
+      dark["box-on"],
+      dark["on-accent"],
+    ],
+    ["#1e1e2e", "#181825", "#11111b", "#cdd6f4", "#bac2de", "#313244", "#cba6f7", "#cba6f7", "#181825", "#3d3752", "#11111b"],
   );
 });
 
@@ -215,6 +239,8 @@ test("every text colour keeps 4.5:1 on the backgrounds it is drawn on, in both t
     ["muted", "bg"],
     ["muted", "bg-soft"],
     ["muted", "box"],
+    ["muted", "box-on"],
+    ["muted", "code-bg"],
     ["link", "bg"],
     ["link", "bg-soft"],
     ["on-accent", "accent"],
@@ -227,17 +253,17 @@ test("every text colour keeps 4.5:1 on the backgrounds it is drawn on, in both t
     }
 });
 
-test("no trace of the old orange is left in the page, its logos or the README", () => {
-  const old = /#?e8590c|#ad3f06|#ff9a5c|#fff1e8|#3a2414|-orange\b|\borange\)/i;
+test("no trace of the old orange is left in docs/ or the README", () => {
+  const old = /e8590c|ad3f06|ff9a5c|fff1e8|3a2414|\borange\b/i;
+  const text = /\.(html|css|js|svg|md|json|ya?ml)$/;
   const files = [
-    "docs/index.html",
-    "docs/site/site.css",
-    "docs/site/site.js",
-    "docs/assets/logo-light.svg",
-    "docs/assets/logo-dark.svg",
-    "docs/assets/logo-avatar.svg",
+    ...readdirSync(docs, { recursive: true, encoding: "utf8" })
+      .filter((f) => text.test(f))
+      .map((f) => join("docs", f)),
     "README.md",
   ];
+
+  assert.ok(files.length > 50, "every text file under docs/");
 
   for (const file of files) assert.doesNotMatch(readFileSync(join(root, file), "utf8"), old, file);
 
