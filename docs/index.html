@@ -5,14 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lathe: a harness for coding agents</title>
 <meta name="description" content="lathe takes an issue to a merged pull request with a coding agent: aligned with you first, built tests first, reviewed, judged, and published only with your OK.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="lathe: a harness for coding agents">
+<meta property="og:description" content="lathe takes an issue to a merged pull request with a coding agent: aligned with you first, built tests first, reviewed, judged, and published only with your OK.">
+<meta property="og:image" content="assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/logo-avatar.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site/site.css">
 <script src="site/site.js"></script>
 </head>
 <body>
 
+<a class="skip" href="#top"><span class="t" lang="en">Skip to content</span><span class="t" lang="es">Saltar al contenido</span></a>
+
 <header class="top">
-  <a class="brand" href="#top"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="" width="28" height="28"></picture> lathe</a>
+  <a class="brand" href="#top"><img class="logo-light" src="assets/logo-light.svg" alt="" width="28" height="28"><img class="logo-dark" src="assets/logo-dark.svg" alt="" width="28" height="28"> lathe</a>
   <nav aria-label="Sections" data-en="Sections" data-es="Secciones">
     <a href="#what"><span class="t" lang="en">What</span><span class="t" lang="es">Qué es</span></a>
     <a href="#install"><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span></a>
@@ -27,19 +36,27 @@
     <button type="button" data-lang="en" aria-pressed="true">EN</button>
     <button type="button" data-lang="es" aria-pressed="false">ES</button>
   </div>
+  <button type="button" class="theme" aria-label="Theme: Auto" data-state="system">
+    <svg class="i-system" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+    <svg class="i-light" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    <svg class="i-dark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+    <span class="label"><span class="s-system"><span class="t" lang="en">Auto</span><span class="t" lang="es">Auto</span></span><span class="s-light"><span class="t" lang="en">Light</span><span class="t" lang="es">Claro</span></span><span class="s-dark"><span class="t" lang="en">Dark</span><span class="t" lang="es">Oscuro</span></span></span>
+  </button>
 </header>
 
 <main id="top">
 
 <div class="hero">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="lathe" width="96" height="96"></picture>
+  <img class="logo-light" src="assets/logo-light.svg" alt="lathe" width="96" height="96"><img class="logo-dark" src="assets/logo-dark.svg" alt="lathe" width="96" height="96">
   <h1>lathe</h1>
   <p class="t" lang="en">A harness for coding agents. lathe takes an issue to a merged pull request with an agent such as Claude Code: aligned with you before any code, built tests first, reviewed, judged against its criteria, and published only with your OK. You merge; lathe never does.</p>
   <p class="t" lang="es">Un arnés para agentes de código. lathe lleva una issue hasta una pull request mergeada con un agente como Claude Code: alineada contigo antes de escribir código, construida con los tests primero, revisada, juzgada contra sus criterios y publicada solo con tu OK. Tú mergeas; lathe nunca lo hace.</p>
+  <pre class="install"><code>curl -fsSL https://raw.githubusercontent.com/ajmasia/lathe/main/scripts/install.sh | sh</code></pre>
+  <p class="cta-row"><a class="cta" href="#guides"><span class="t" lang="en">Get started</span><span class="t" lang="es">Empezar</span></a></p>
 </div>
 
 <section id="what">
-<h2><span class="t" lang="en">What lathe is</span><span class="t" lang="es">Qué es lathe</span></h2>
+<h2><span class="t" lang="en">What lathe is</span><span class="t" lang="es">Qué es lathe</span> <a class="anchor" href="#what" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <p class="t" lang="en">You talk to the agent as usual. At each step of the work it follows one of lathe's <strong>skills</strong>, and for everything that must not depend on its judgement (the task's state, the gates, the review, the judge, publishing, git) it runs the <strong>CLI <code>lth</code></strong>. lathe writes nothing in your repo: its settings, the tasks' state and their logs live under your own directories.</p>
 <p class="t" lang="es">Hablas con el agente como siempre. En cada paso del trabajo sigue una de las <strong>skills</strong> de lathe, y para todo lo que no debe depender de su criterio (el estado de la tarea, las puertas, la revisión, el juez, publicar, git) ejecuta la <strong>CLI <code>lth</code></strong>. lathe no escribe nada en tu repo: su configuración, el estado de las tareas y sus logs viven en tus propios directorios.</p>
 <div class="cards">
@@ -66,7 +83,7 @@
 </section>
 
 <section id="install">
-<h2><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span></h2>
+<h2><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span> <a class="anchor" href="#install" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <p class="t" lang="en">lathe needs git, Node 24 or later with npm, Claude Code, and <code>gh</code>, the GitHub CLI, signed in (<code>gh auth login</code>). It never uses sudo and writes nothing outside your home.</p>
 <p class="t" lang="es">lathe necesita git, Node 24 o posterior con npm, Claude Code y <code>gh</code>, la CLI de GitHub, con la sesión iniciada (<code>gh auth login</code>). Nunca usa sudo y no escribe nada fuera de tu home.</p>
 <pre><code>curl -fsSL https://raw.githubusercontent.com/ajmasia/lathe/main/scripts/install.sh | sh
@@ -78,7 +95,7 @@ lth doctor</code></pre>
 </section>
 
 <section id="concepts">
-<h2><span class="t" lang="en">The ideas in one minute</span><span class="t" lang="es">Las ideas en un minuto</span></h2>
+<h2><span class="t" lang="en">The ideas in one minute</span><span class="t" lang="es">Las ideas en un minuto</span> <a class="anchor" href="#concepts" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <div class="cards">
   <div class="card"><h3><span class="t" lang="en">Task</span><span class="t" lang="es">Tarea</span></h3><p class="t" lang="en">An issue being worked on: its branch, its work file (criteria, evidence, decisions) and its state, kept outside the repo. States: new, aligned, building, built, delivering, in review, done.</p><p class="t" lang="es">Una issue en curso: su rama, su work file (criterios, evidencias, decisiones) y su estado, guardados fuera del repo. Estados: new, aligned, building, built, delivering, in review, done.</p></div>
   <div class="card"><h3><span class="t" lang="en">Agreement</span><span class="t" lang="es">Acuerdo</span></h3><p class="t" lang="en">Before any code, the agent asks you one round of questions, each with a proposal. What you agree is published on the issue; its criteria are checkboxes the judge reads.</p><p class="t" lang="es">Antes de escribir código, el agente te hace una ronda de preguntas, cada una con una propuesta. Lo que acordáis se publica en la issue; sus criterios son casillas que lee el juez.</p></div>
@@ -90,7 +107,7 @@ lth doctor</code></pre>
 </section>
 
 <section id="flows">
-<h2><span class="t" lang="en">How the work flows</span><span class="t" lang="es">Cómo fluye el trabajo</span></h2>
+<h2><span class="t" lang="en">How the work flows</span><span class="t" lang="es">Cómo fluye el trabajo</span> <a class="anchor" href="#flows" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 
 <figure class="flow" id="flow-issue">
 <svg viewBox="0 0 880 300" role="img" aria-labelledby="f1t" class="n8">
@@ -188,7 +205,7 @@ lth doctor</code></pre>
 </section>
 
 <section id="where">
-<h2><span class="t" lang="en">Where you type what</span><span class="t" lang="es">Dónde se escribe cada cosa</span></h2>
+<h2><span class="t" lang="en">Where you type what</span><span class="t" lang="es">Dónde se escribe cada cosa</span> <a class="anchor" href="#where" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <p class="t" lang="en">There are two places, and the work happens in the first one. <strong>In Claude Code</strong> you talk to the agent: you start, align, build and deliver tasks there, in your own words, and the agent says which skill it uses and runs the <code>lth</code> commands itself. <strong>In a terminal</strong> you install and update lathe, check its health, set config and look at where things stand; you never need it to start or build a task.</p>
 <p class="t" lang="es">Hay dos sitios, y el trabajo se hace en el primero. <strong>En Claude Code</strong> hablas con el agente: ahí empiezas, alineas, construyes y entregas las tareas, con tus propias palabras, y el agente dice qué skill usa y ejecuta él mismo los comandos <code>lth</code>. <strong>En un terminal</strong> instalas y actualizas lathe, compruebas su salud, cambias la configuración y miras cómo van las cosas; nunca lo necesitas para empezar ni construir una tarea.</p>
 <div class="cards">
@@ -218,7 +235,7 @@ lth decisions</code></pre><p class="t" lang="en">Read-only: where every task sta
 </section>
 
 <section id="guides">
-<h2><span class="t" lang="en">Guides by case</span><span class="t" lang="es">Guías por caso</span></h2>
+<h2><span class="t" lang="en">Guides by case</span><span class="t" lang="es">Guías por caso</span> <a class="anchor" href="#guides" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <p class="t" lang="en">Talk as usual in every case ("start 42"): the agent names the skill it uses, and <code>/lth-grill 42</code> forces one; see <a href="#where">where you type what</a>.</p>
 <p class="t" lang="es">Habla como siempre en cada caso («empieza la 42»): el agente nombra la skill que usa, y <code>/lth-grill 42</code> fuerza una; mira <a href="#where">dónde se escribe cada cosa</a>.</p>
 
@@ -366,7 +383,7 @@ steps:
 </section>
 
 <section id="skills">
-<h2>Skills</h2>
+<h2>Skills <a class="anchor" href="#skills" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <div class="table"><table>
 <thead><tr><th>Skill</th><th><span class="t" lang="en">What it does, and when</span><span class="t" lang="es">Qué hace, y cuándo</span></th><th><span class="t" lang="en">Say, or type to force it</span><span class="t" lang="es">Di, o escribe para forzarla</span></th></tr></thead>
 <tbody>
@@ -389,7 +406,7 @@ steps:
 </section>
 
 <section id="commands">
-<h2><span class="t" lang="en">The <code>lth</code> commands</span><span class="t" lang="es">Los comandos de <code>lth</code></span></h2>
+<h2><span class="t" lang="en">The <code>lth</code> commands</span><span class="t" lang="es">Los comandos de <code>lth</code></span> <a class="anchor" href="#commands" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <p class="t" lang="en">The agent runs them for you, and you can run any of them in a terminal outside the agent. Every command answers in JSON; <code>lth help</code> lists them all with their exact options. Exit 3 with a <code>hash</code> is a preview waiting for your OK: run the same command again with <code>--approve &lt;hash&gt;</code>.</p>
 <p class="t" lang="es">Los ejecuta el agente por ti, y tú puedes ejecutar cualquiera en un terminal fuera del agente. Todos responden en JSON; <code>lth help</code> los lista con sus opciones exactas. Un exit 3 con un <code>hash</code> es una vista previa que espera tu OK: vuelve a ejecutar el mismo comando con <code>--approve &lt;hash&gt;</code>.</p>
 <div class="table"><table>
@@ -433,7 +450,7 @@ steps:
 </section>
 
 <section id="faq">
-<h2><span class="t" lang="en">FAQ and troubleshooting</span><span class="t" lang="es">Preguntas frecuentes y problemas</span></h2>
+<h2><span class="t" lang="en">FAQ and troubleshooting</span><span class="t" lang="es">Preguntas frecuentes y problemas</span> <a class="anchor" href="#faq" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <details><summary><span class="t" lang="en">Does lathe change anything in my repo?</span><span class="t" lang="es">¿lathe cambia algo en mi repo?</span></summary><p class="t" lang="en">No. Its config, the tasks' state and logs, and the throwaway checkouts live under your own directories. Only the commits and pull requests of a task reach the repo, and only through you.</p><p class="t" lang="es">No. Su configuración, el estado y los logs de las tareas y los checkouts temporales viven en tus propios directorios. Al repo solo llegan los commits y las pull requests de una tarea, y solo a través de ti.</p></details>
 <details><summary><span class="t" lang="en">Can I use <code>lth</code> without the agent?</span><span class="t" lang="es">¿Puedo usar <code>lth</code> sin el agente?</span></summary><p class="t" lang="en">Yes, for anything that reads (<code>lth status</code>, <code>lth resume</code>, <code>lth issue</code>, <code>lth doctor</code>) and for config. The build, review and judge use the agent: lathe drives it, you do not need to.</p><p class="t" lang="es">Sí, para todo lo que lee (<code>lth status</code>, <code>lth resume</code>, <code>lth issue</code>, <code>lth doctor</code>) y para la configuración. El build, la revisión y el juez usan al agente: lathe lo dirige, tú no necesitas hacerlo.</p></details>
 <details><summary><span class="t" lang="en">What does lathe remember, and what is the wiki for?</span><span class="t" lang="es">¿Qué recuerda lathe y para qué sirve la wiki?</span></summary><p class="t" lang="en">Each task's agreement lives on its issue, in your <code>## Agreement</code> comment, and the task as it goes in its work file outside the repo (<code>lth resume</code>). With a knowledge vault set (<code>vault</code> and <code>vault.project</code>, off by default), a closed task leaves a note there, and after each close the agent proposes the wiki pages it changes, written only with your OK; the grill and the build read those pages so they do not ask or relearn what the project already knows. lathe never touches the agent's own memory. <a href="https://github.com/ajmasia/lathe/blob/main/docs/vault.md">The knowledge vault</a>.</p><p class="t" lang="es">El acuerdo de cada tarea vive en su issue, en tu comentario <code>## Agreement</code>, y la tarea en curso en su work file fuera del repo (<code>lth resume</code>). Con un knowledge vault configurado (<code>vault</code> y <code>vault.project</code>, desactivado por defecto), cada tarea cerrada deja allí una nota, y tras cada cierre el agente propone las páginas de la wiki que cambia, que solo se escriben con tu OK; el grill y el build leen esas páginas para no preguntar ni volver a aprender lo que el proyecto ya sabe. lathe nunca toca la memoria propia del agente. <a href="https://github.com/ajmasia/lathe/blob/main/docs/vault.md">The knowledge vault</a>, en inglés.</p></details>
@@ -446,8 +463,8 @@ steps:
 </section>
 
 <section id="glossary">
-<h2><span class="t" lang="en">Glossary</span><span class="t" lang="es">Glosario</span></h2>
-<div class="table"><table><tbody>
+<h2><span class="t" lang="en">Glossary</span><span class="t" lang="es">Glosario</span> <a class="anchor" href="#glossary" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
+<div class="table glossary"><table><tbody>
 <tr><td><span class="t" lang="en">Work file</span><span class="t" lang="es">Work file (fichero de trabajo)</span></td><td><span class="t" lang="en">A task's criteria, evidence, decisions and next step, outside the repo.</span><span class="t" lang="es">Los criterios, evidencias, decisiones y siguiente paso de una tarea, fuera del repo.</span></td></tr>
 <tr><td><span class="t" lang="en">Evidence</span><span class="t" lang="es">Evidencia</span></td><td><span class="t" lang="en">Per criterion, the command run and what it showed, or <code>not run</code> and why.</span><span class="t" lang="es">Por criterio, el comando ejecutado y lo que mostró, o <code>not run</code> y por qué.</span></td></tr>
 <tr><td><span class="t" lang="en">Finding</span><span class="t" lang="es">Hallazgo</span></td><td><span class="t" lang="en">What a lens found: a blocker, a should-fix or a nit. Only blockers block.</span><span class="t" lang="es">Lo que encontró una lente: un bloqueante, un should-fix o un detalle menor. Solo los bloqueantes bloquean.</span></td></tr>
@@ -460,12 +477,32 @@ steps:
 </section>
 
 <section id="more">
-<h2><span class="t" lang="en">More</span><span class="t" lang="es">Más</span></h2>
+<h2><span class="t" lang="en">More</span><span class="t" lang="es">Más</span> <a class="anchor" href="#more" aria-label="Link to this section" data-en="Link to this section" data-es="Enlace a esta sección">#</a></h2>
 <p class="t" lang="en">The reference pages: <a href="https://github.com/ajmasia/lathe/blob/main/docs/guide.md">Getting started</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/install.md">Install</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/configuration.md">Configuration</a> (every key), <a href="https://github.com/ajmasia/lathe/blob/main/docs/parallel.md">Parallel work</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/vault.md">The knowledge vault</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/security.md">Security</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/development.md">Development</a> and the <a href="https://github.com/ajmasia/lathe/blob/main/docs/decisions/README.md">decision records</a>.</p>
 <p class="t" lang="es">Las páginas de referencia, en inglés: <a href="https://github.com/ajmasia/lathe/blob/main/docs/guide.md">Getting started</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/install.md">Install</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/configuration.md">Configuration</a> (cada clave), <a href="https://github.com/ajmasia/lathe/blob/main/docs/parallel.md">Parallel work</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/vault.md">The knowledge vault</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/security.md">Security</a>, <a href="https://github.com/ajmasia/lathe/blob/main/docs/development.md">Development</a> y las <a href="https://github.com/ajmasia/lathe/blob/main/docs/decisions/README.md">decisiones de diseño</a>.</p>
 </section>
 
 </main>
+
+<nav class="toc" aria-label="On this page" data-en="On this page" data-es="En esta página">
+  <p class="toc-title"><span class="t" lang="en">On this page</span><span class="t" lang="es">En esta página</span></p>
+  <ol>
+    <li><a href="#what"><span class="t" lang="en">What</span><span class="t" lang="es">Qué es</span></a></li>
+    <li><a href="#install"><span class="t" lang="en">Install</span><span class="t" lang="es">Instalar</span></a></li>
+    <li><a href="#concepts">Ideas</a></li>
+    <li><a href="#flows"><span class="t" lang="en">Flows</span><span class="t" lang="es">Flujos</span></a></li>
+    <li><a href="#where"><span class="t" lang="en">Where</span><span class="t" lang="es">Dónde</span></a></li>
+    <li><a href="#guides"><span class="t" lang="en">Guides</span><span class="t" lang="es">Guías</span></a></li>
+    <li><a href="#skills">Skills</a></li>
+    <li><a href="#commands"><span class="t" lang="en">Commands</span><span class="t" lang="es">Comandos</span></a></li>
+    <li><a href="#faq">FAQ</a></li>
+    <li><a href="#glossary"><span class="t" lang="en">Glossary</span><span class="t" lang="es">Glosario</span></a></li>
+    <li><a href="#more"><span class="t" lang="en">More</span><span class="t" lang="es">Más</span></a></li>
+  </ol>
+</nav>
+
+<a class="to-top" href="#top" aria-label="Back to top" data-en="Back to top" data-es="Volver arriba"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></a>
+
 
 <footer><span class="t" lang="en">lathe · MIT licence · this page loads nothing from other sites</span><span class="t" lang="es">lathe · licencia MIT · esta página no carga nada de otros sitios</span></footer>
 

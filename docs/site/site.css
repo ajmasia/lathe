@@ -15,10 +15,15 @@
   --code-bg: #dce0e8;
   --box: #e6e9ef;
   --box-on: #e3dbf4;
+  /* Muted text keeps 4.5:1 over the glow's centre (4.66:1). */
+  --glow: #8839ef1f;
+  --dot: #ccd0da;
+  --shade: #4c4f6940;
 }
 
+/* The system's theme, unless the reader chose one (data-theme on <html>, set by the script before the page paints). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     /* Catppuccin Mocha. */
     --bg: #1e1e2e;
     --bg-soft: #181825;
@@ -31,7 +36,33 @@
     --code-bg: #11111b;
     --box: #181825;
     --box-on: #3d3752;
+    --glow: #cba6f740;
+    --dot: #31324499;
+    --shade: #00000080;
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* Catppuccin Mocha. */
+  --bg: #1e1e2e;
+  --bg-soft: #181825;
+  --text: #cdd6f4;
+  --muted: #bac2de;
+  --line: #313244;
+  --link: #cba6f7;
+  --accent: #cba6f7;
+  --on-accent: #11111b;
+  --code-bg: #11111b;
+  --box: #181825;
+  --box-on: #3d3752;
+  --glow: #cba6f740;
+  --dot: #31324499;
+  --shade: #00000080;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 * {
@@ -522,5 +553,329 @@ footer {
 
   .hero h1 {
     font-size: 2rem;
+  }
+}
+
+/* #306: the background, a way around the page, and the rough edges. */
+
+/* The logo for the theme in use, light unless the system's or the chosen theme is dark. */
+.logo-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-dark {
+    display: inline;
+  }
+
+  :root:not([data-theme="light"]) .logo-light {
+    display: none;
+  }
+}
+
+:root[data-theme="dark"] .logo-dark {
+  display: inline;
+}
+
+:root[data-theme="dark"] .logo-light {
+  display: none;
+}
+
+/* The header's links scroll in their row, which would clip a ring outside them. */
+header.top nav a:focus-visible {
+  outline-offset: -3px;
+}
+
+/* A faint dot grid across the page, and a soft mauve glow behind the hero that drifts slowly. */
+body {
+  background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+
+.hero {
+  position: relative;
+  isolation: isolate;
+}
+
+/* The glow reaches past the text: main clips it, so the page never scrolls sideways. */
+main {
+  overflow-x: clip;
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -4rem -6rem 0;
+  background: radial-gradient(closest-side, var(--glow), transparent);
+  animation: drift 30s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes drift {
+  from {
+    transform: translate(-6%, -4%) scale(1);
+  }
+  to {
+    transform: translate(6%, 4%) scale(1.08);
+  }
+}
+
+/* Every control shows where the keyboard is. */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Read by a screen reader, not shown. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: -999px;
+  top: 0.5rem;
+  z-index: 30;
+  padding: 0.5rem 0.9rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 6px;
+  font-weight: 700;
+}
+
+.skip:focus {
+  left: 1rem;
+}
+
+/* The theme button shows its state: System, Light or Dark. */
+.theme {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.2rem 0.55rem;
+  cursor: pointer;
+}
+
+.theme svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme:hover {
+  color: var(--link);
+}
+
+.theme:not([data-state="system"]) .i-system,
+.theme:not([data-state="light"]) .i-light,
+.theme:not([data-state="dark"]) .i-dark,
+.theme:not([data-state="system"]) .s-system,
+.theme:not([data-state="light"]) .s-light,
+.theme:not([data-state="dark"]) .s-dark {
+  display: none;
+}
+
+/* The hero's install line and the way in. */
+.hero pre.install {
+  max-width: 44rem;
+  margin: 1.5rem auto 0.5rem;
+  text-align: left;
+}
+
+.cta {
+  display: inline-block;
+  margin-top: 0.5rem;
+  padding: 0.65rem 1.3rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* A section's heading links to itself, shown on hover or focus. */
+h2 .anchor {
+  margin-left: 0.4rem;
+  color: var(--muted);
+  text-decoration: none;
+  opacity: 0;
+}
+
+h2:hover .anchor,
+h2 .anchor:focus-visible {
+  opacity: 1;
+}
+
+/* The header and the table of contents mark the section being read. */
+header.top nav a[aria-current="true"],
+.toc a[aria-current="true"] {
+  color: var(--link);
+  font-weight: 600;
+}
+
+.toc {
+  display: none;
+}
+
+@media (min-width: 1200px) {
+  main {
+    margin-left: max(1.25rem, calc((100vw - 980px - 16rem) / 2));
+    margin-right: calc(max(0px, (100vw - 980px - 16rem) / 2) + 16rem);
+  }
+
+  .toc {
+    display: block;
+    position: fixed;
+    top: 5.5rem;
+    right: max(1.25rem, calc((100vw - 980px - 16rem) / 2));
+    width: 13rem;
+    max-height: calc(100vh - 7rem);
+    overflow-y: auto;
+    font-size: 0.9rem;
+  }
+
+  .toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 0.9rem;
+    border-left: 2px solid var(--line);
+  }
+
+  .toc li {
+    margin: 0.35rem 0;
+  }
+
+  .toc a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .toc-title {
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+}
+
+/* Back to top: always there without the script; with it, once the first screen is passed. */
+.to-top {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--link);
+}
+
+.to-top svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html.js .to-top:not(.shown) {
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* A code block's copy button: a pill on the block's top edge, so it covers none of the code, which may scroll. */
+.code {
+  position: relative;
+  margin: 1.6rem 0 1rem;
+}
+
+.code pre {
+  margin: 0;
+}
+
+.code .copy {
+  position: absolute;
+  top: -0.85rem;
+  right: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  padding: 0.15rem 0.7rem;
+  cursor: pointer;
+}
+
+.code .copy:hover {
+  color: var(--link);
+}
+
+.code .copy:not(.done) .s-done,
+.code .copy.done .s-copy {
+  display: none;
+}
+
+/* In the hero, the block and its button keep the install line's width. */
+.hero .code {
+  max-width: 44rem;
+  margin: 1.8rem auto 0.5rem;
+  text-align: left;
+}
+
+/* A table that scrolls shows a shade at the edge with more to see. */
+.table {
+  background:
+    linear-gradient(to right, var(--bg) 30%, transparent) left / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--bg) 30%, transparent) right / 2rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--shade), transparent) left / 0.9rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, var(--shade), transparent) right / 0.9rem 100% no-repeat scroll;
+}
+
+@media (max-width: 600px) {
+  /* The glossary's rows stack: the term, then what it means. */
+  .table.glossary table {
+    min-width: 0;
+  }
+
+  .glossary tr,
+  .glossary td {
+    display: block;
+  }
+
+  .glossary td:first-child {
+    white-space: normal;
+    font-weight: 700;
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero::before {
+    animation: none;
   }
 }
