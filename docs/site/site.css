@@ -15,10 +15,12 @@
   --code-bg: #dce0e8;
   --box: #e6e9ef;
   --box-on: #e3dbf4;
-  /* Muted text keeps 4.5:1 over the glow's centre (4.66:1). */
+  /* Muted text keeps 4.5:1 over the glow's centre at its brightest (4.66:1). */
   --glow: #8839ef1f;
   --dot: #ccd0da;
   --shade: #4c4f6940;
+  /* Behind the floating contents: mauve links on the light glow fall to 4.04:1. */
+  --veil: #eff1f5;
 }
 
 /* The system's theme, unless the reader chose one (data-theme on <html>, set by the script before the page paints). */
@@ -39,6 +41,7 @@
     --glow: #cba6f740;
     --dot: #31324499;
     --shade: #00000080;
+    --veil: #1e1e2e00;
   }
 }
 
@@ -59,6 +62,7 @@
   --glow: #cba6f740;
   --dot: #31324499;
   --shade: #00000080;
+  --veil: #1e1e2e00;
 }
 
 :root[data-theme="light"] {
@@ -212,7 +216,7 @@ header.top nav a:hover {
 }
 
 main {
-  max-width: 980px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 0 1.25rem 4rem;
 }
@@ -255,8 +259,25 @@ h3 {
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: 1rem;
+}
+
+/* Four cards (What lathe is) go four in a row where they fit, two by two below, one per row on a phone. */
+.cards.four {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+@media (min-width: 920px) {
+  .cards.four {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .cards.four {
+    grid-template-columns: 1fr;
+  }
 }
 
 .card {
@@ -586,38 +607,42 @@ header.top nav a:focus-visible {
   outline-offset: -3px;
 }
 
-/* A faint dot grid across the page, and a soft mauve glow behind the hero that drifts slowly. */
+/* A faint dot grid across the page. */
 body {
+  position: relative;
   background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
   background-size: 22px 22px;
 }
 
-.hero {
-  position: relative;
-  isolation: isolate;
-}
-
-/* The glow reaches past the text: main clips it, so the page never scrolls sideways. */
-main {
-  overflow-x: clip;
-}
-
-.hero::before {
+/* The page's own glow, at its top and as wide as the window, fading evenly to the sides: it breathes by its
+   background's size, place and opacity, never a transform, so it never makes the page wider. It stays behind the
+   hero and the first heading, where no mauve link is drawn: mauve on the light glow falls to 4.04:1. */
+body::before {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -4rem -6rem 0;
-  background: radial-gradient(closest-side, var(--glow), transparent);
-  animation: drift 30s ease-in-out infinite alternate;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40rem;
+  background: radial-gradient(closest-side, var(--glow), transparent) no-repeat;
+  background-size: 70% 80%;
+  background-position: 40% 10%;
+  animation: breathe 12s ease-in-out infinite;
   pointer-events: none;
 }
 
-@keyframes drift {
-  from {
-    transform: translate(-6%, -4%) scale(1);
+@keyframes breathe {
+  0%,
+  100% {
+    background-size: 70% 80%;
+    background-position: 30% 10%;
+    opacity: 0.75;
   }
-  to {
-    transform: translate(6%, 4%) scale(1.08);
+  50% {
+    background-size: 90% 95%;
+    background-position: 70% 20%;
+    opacity: 1;
   }
 }
 
@@ -737,16 +762,21 @@ header.top nav a[aria-current="true"],
 
 @media (min-width: 1200px) {
   main {
-    margin-left: max(1.25rem, calc((100vw - 980px - 16rem) / 2));
-    margin-right: calc(max(0px, (100vw - 980px - 16rem) / 2) + 16rem);
+    margin-left: max(1.25rem, calc((100vw - 1100px - 14rem) / 2));
+    margin-right: calc(max(0px, (100vw - 1100px - 14rem) / 2) + 14rem);
   }
 
+  /* The contents float over the glow: in light a veil of the page's colour, its edge feathered, keeps their links
+     at the palette's contrast; in dark it is clear (mauve keeps 4.71:1 on the glow). */
   .toc {
     display: block;
     position: fixed;
+    border-radius: 1rem;
+    background: var(--veil);
+    box-shadow: 0 0 1.5rem 1rem var(--veil);
     top: 5.5rem;
-    right: max(1.25rem, calc((100vw - 980px - 16rem) / 2));
-    width: 13rem;
+    right: max(1.25rem, calc((100vw - 1100px - 14rem) / 2));
+    width: 11rem;
     max-height: calc(100vh - 7rem);
     overflow-y: auto;
     font-size: 0.9rem;
@@ -851,8 +881,8 @@ html.js .to-top:not(.shown) {
   background:
     linear-gradient(to right, var(--bg) 30%, transparent) left / 2rem 100% no-repeat local,
     linear-gradient(to left, var(--bg) 30%, transparent) right / 2rem 100% no-repeat local,
-    radial-gradient(farthest-side at 0 50%, var(--shade), transparent) left / 0.9rem 100% no-repeat scroll,
-    radial-gradient(farthest-side at 100% 50%, var(--shade), transparent) right / 0.9rem 100% no-repeat scroll;
+    linear-gradient(to right, var(--shade), transparent) left / 0.9rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--shade), transparent) right / 0.9rem 100% no-repeat scroll;
 }
 
 @media (max-width: 600px) {
@@ -875,7 +905,8 @@ html.js .to-top:not(.shown) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero::before {
+  body::before {
     animation: none;
+    opacity: 1;
   }
 }
