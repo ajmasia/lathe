@@ -3,7 +3,7 @@
 - Status: accepted · 2026-12-14 · amended by ADR 0016: the handover moves to handover 2
 
 ## Context
-lathe replaces ai-rig, its author's previous harness (see [prior art](../prior-art.md)). Writing it
+lathe replaces ai-rig, its author's previous harness. Writing it
 by hand while ai-rig still works would waste the tool that already exists; writing it with ai-rig
 leaves ai-rig's files in this repo, against the rule lathe is built on (ADR 0002).
 
