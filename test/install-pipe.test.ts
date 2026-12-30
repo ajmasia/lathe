@@ -13,7 +13,7 @@ const SCRIPT = readFileSync(join(latheRoot, "scripts", "install.sh"), "utf8");
  * the release it belongs to, and an npm that logs where it ran. The script is piped to `sh` from another folder, as
  * `curl … | sh` does, with `LTH_REPO` naming the origin: no network.
  */
-function origin(t: TestContext, tags: string[], { npmFails = false } = {}) {
+function origin(t: TestContext, tags: string[], { npmFails = false, npm = "" } = {}) {
   const home = tempDir(t);
   const tools = tempDir(t);
   const log = join(tools, "log");
@@ -50,7 +50,7 @@ function origin(t: TestContext, tags: string[], { npmFails = false } = {}) {
   release("main");
   git(tempDir(t), env, "clone", "-q", "--bare", work, bare);
 
-  writeFileSync(join(tools, "npm"), `#!/bin/sh\necho "npm $1 $(pwd)" >> ${JSON.stringify(log)}\n${npmFails ? "exit 1\n" : ""}`);
+  writeFileSync(join(tools, "npm"), `#!/bin/sh\n${npm}echo "npm $1 $(pwd)" >> ${JSON.stringify(log)}\n${npmFails ? "exit 1\n" : ""}`);
   chmodSync(join(tools, "npm"), 0o755);
 
   const place = join(home, ".local", "share", "lth", "source");
@@ -133,7 +133,7 @@ test("a place already holding a clone points to lth update; anything else there 
   const again = pipe();
 
   assert.notEqual(again.status, 0);
-  assert.match(again.stderr, /already installed in .*: run lth update/);
+  assert.match(again.stderr, /already in .*: run lth update/);
   assert.equal(calls().length, before);
 
   const other = origin(t, ["v0.1.0"]);
@@ -157,4 +157,34 @@ test("XDG_DATA_HOME moves lathe's place", (t) => {
   assert.equal(r.status, 0, r.stderr);
   assert.ok(existsSync(join(data, "lth", "source", "bin", "lth.js")));
   assert.ok(!existsSync(place));
+});
+
+test("an install killed while it runs takes its clone back, so the line can run again", (t) => {
+  const killer = `kill -TERM $PPID $(ps -o ppid= -p $PPID)\nexit 1\n`;
+  const { place, pipe, calls } = origin(t, ["v0.1.0"], { npm: killer });
+  const r = pipe();
+
+  assert.notEqual(r.status, 0);
+  assert.ok(!existsSync(place), "the clone was taken back");
+  assert.deepEqual(calls(), []);
+});
+
+test("a place holding a clone lth was never installed from says how to finish it", (t) => {
+  const { place, pipe } = origin(t, ["v0.1.0"]);
+
+  mkdirSync(join(place, "bin"), { recursive: true });
+  writeFileSync(join(place, "bin", "lth.js"), "");
+
+  const r = pipe();
+
+  assert.notEqual(r.status, 0);
+  assert.ok(r.stderr.includes(join(place, "scripts", "install.sh")), r.stderr);
+});
+
+test("a relative XDG_DATA_HOME is ignored, as lathe ignores it", (t) => {
+  const { place, pipe } = origin(t, ["v0.1.0"]);
+  const r = pipe({ XDG_DATA_HOME: "data" });
+
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(place, "bin", "lth.js")));
 });

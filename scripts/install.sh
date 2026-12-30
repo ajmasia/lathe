@@ -43,7 +43,7 @@ from_pipe() {
 
   if [ -e "$place" ] || [ -L "$place" ]; then
     [ -f "$place/bin/lth.js" ] &&
-      fail "lathe is already installed in $place: run lth update (or lth update --to <vX.Y.Z>)"
+      fail "lathe is already in $place: run lth update (or lth update --to <vX.Y.Z>); if lth never got installed from it, run $place/scripts/install.sh, or remove the folder and run this line again"
     { [ -d "$place" ] && [ ! -L "$place" ] && [ -z "$(ls -A "$place")" ]; } ||
       fail "$place is not empty: move what is there, or install from a clone of your own (docs/install.md)"
     existed=1
@@ -62,12 +62,17 @@ from_pipe() {
   fi
 
   say "cloning ${ref:-main, with no release yet,} from $repo into $place"
+
+  # Killed from here on (Ctrl-C, a closed terminal), the clone is taken back, so the line can run again.
+  trap 'undo; exit 130' INT TERM HUP
+
   if ! git -c advice.detachedHead=false clone --quiet ${ref:+--branch "$ref"} "$repo" "$place"; then
     undo
     fail "cloning $repo failed"
   fi
 
   sh "$place/scripts/install.sh" || { undo; fail "installing ${ref:-main} failed: $place was removed"; }
+  trap - INT TERM HUP
 }
 
 # Take back the clone from_pipe made, and only that: an empty folder that was there stays.
@@ -105,8 +110,11 @@ from_clone() {
 main() {
   need_tools
 
-  # lathe's place, honouring XDG_DATA_HOME as lathe does.
-  place="${XDG_DATA_HOME:-$HOME/.local/share}/lth/source"
+  # lathe's place, honouring XDG_DATA_HOME as lathe does: only an absolute one.
+  case "${XDG_DATA_HOME:-}" in
+    /*) place="$XDG_DATA_HOME/lth/source" ;;
+    *) place="$HOME/.local/share/lth/source" ;;
+  esac
 
   case "$0" in
     install.sh | */install.sh) from_clone ;;
