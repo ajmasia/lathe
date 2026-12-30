@@ -11,6 +11,10 @@ environment files, token files and the agent's own credentials. It covers the ag
 same paths as plain text in shell commands. It **fails closed**: if the hook itself fails, the read is denied. It
 still runs where the organisation's managed settings make the agent ignore permission rules.
 
+In a shell command, a word such as `event.key` or `items[0].key` is taken for code, not a key file, unless a file it
+names is in the current folder or one a `cd` of the command leads to. The hook does not parse the shell, so a key with
+such a name can still be read after a `cd` it cannot follow, or through `find`.
+
 ## The git guard
 
 The same hook refuses, in a repo lathe is set up in ([ADR 0029](decisions/0029-a-git-guard-in-the-hook.md)):
