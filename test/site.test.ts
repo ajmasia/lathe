@@ -306,6 +306,7 @@ test("a glow behind the hero and a dot grid, both still with reduced motion", ()
   assert.match(css, /body \{\s*background-image: radial-gradient\(var\(--dot\)/);
   assert.match(css, /\.hero::before \{[^}]*var\(--glow\)[^}]*animation: drift 30s/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.hero::before \{\s*animation: none;/);
+  assert.match(css, /main \{\s*overflow-x: clip;/, "the glow never makes the page scroll sideways");
 });
 
 test("a way around the page: contents, the current section, back to top, and a link on each heading", () => {

@@ -568,6 +568,11 @@ body {
   isolation: isolate;
 }
 
+/* The glow reaches past the text: main clips it, so the page never scrolls sideways. */
+main {
+  overflow-x: clip;
+}
+
 .hero::before {
   content: "";
   position: absolute;
@@ -761,26 +766,28 @@ html.js .to-top:not(.shown) {
   opacity: 0;
 }
 
-/* A code block's copy button. */
+/* A code block's copy button: a pill on the block's top edge, so it covers none of the code, which may scroll. */
 .code {
   position: relative;
+  margin: 1.6rem 0 1rem;
 }
 
 .code pre {
-  padding-right: 5.5rem;
+  margin: 0;
 }
 
 .code .copy {
   position: absolute;
-  top: 0.45rem;
-  right: 0.45rem;
+  top: -0.85rem;
+  right: 0.6rem;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--bg-soft);
   color: var(--text);
   font: inherit;
   font-size: 0.8rem;
-  padding: 0.2rem 0.6rem;
+  line-height: 1.4;
+  padding: 0.15rem 0.7rem;
   cursor: pointer;
 }
 
@@ -791,6 +798,13 @@ html.js .to-top:not(.shown) {
 .code .copy:not(.done) .s-done,
 .code .copy.done .s-copy {
   display: none;
+}
+
+/* In the hero, the block and its button keep the install line's width. */
+.hero .code {
+  max-width: 44rem;
+  margin: 1.8rem auto 0.5rem;
+  text-align: left;
 }
 
 /* A table that scrolls shows a shade at the edge with more to see. */
