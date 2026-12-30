@@ -33,7 +33,14 @@ export function parseFragment(name: string, text: string): Fragment[] {
   if (!sections.includes(parts[0]!.section)) throw new Error(`${where}: its first line is its section, one of ${sections.join(", ")}`);
 
   for (const line of rest) {
-    if (sections.includes(line.trim())) parts.push({ section: line.trim(), lines: [] });
+    // A section starts only on a line of its exact name, unindented: an indented one continues an entry.
+    const name = line.trimEnd();
+
+    if (sections.includes(name)) parts.push({ section: name, lines: [] });
+    else if (/^\S/.test(line) && sections.some((s) => s.toLowerCase() === line.trim().toLowerCase()))
+      throw new Error(
+        `${where}: ${line.trim()} is not a section; write it as ${sections.find((s) => s.toLowerCase() === line.trim().toLowerCase())}`,
+      );
     else parts.at(-1)!.lines.push(line);
   }
 

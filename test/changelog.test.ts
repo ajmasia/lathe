@@ -59,6 +59,8 @@ test("a fragment is named by its issue, its first line the section and the rest 
     ["12.md", "Added\n- One.\nFixed\n- Two.\nAdded\n- Three.\n"],
     ["12.md", "Added\n- One.\nFixed\n\nChanged\n- Two.\n"],
     ["12.md", "Added\n- One.\nFixed\n"],
+    ["12.md", "Added\n- One.\nfixed\n- Two.\n"],
+    ["12.md", "Added\n- One.\nFIXED \n- Two.\n"],
   ] as const)
     assert.throws(() => parseFragment(name, text), /changes\//, `${name}: ${JSON.stringify(text)}`);
 });
@@ -67,6 +69,10 @@ test("a fragment may hold several sections, each line that is only a section's n
   assert.deepEqual(parseFragment("12.md", "Added\n\n- One,\n  wrapped.\n\nFixed\n\n- Two.\n- Three.\n"), [
     { issue: 12, section: "Added", entries: "- One,\n  wrapped." },
     { issue: 12, section: "Fixed", entries: "- Two.\n- Three." },
+  ]);
+
+  assert.deepEqual(parseFragment("13.md", "Added\n- The board shows a column named\n  Fixed\n  for closed work.\n"), [
+    { issue: 13, section: "Added", entries: "- The board shows a column named\n  Fixed\n  for closed work." },
   ]);
 
   const root = repo({ "12.md": "Added\n- Twelve added.\nFixed\n- Twelve fixed.\n", "4.md": "Fixed\n- Four.\n" });
