@@ -58,7 +58,7 @@ function hookChecks(cwd: string, configured: boolean): Check[] {
   ];
 }
 
-/** What doctor tells without failing on it: whether a network sandbox contains the agent, the commit the hook runs, which lth is on PATH, how task sessions run, whether Playwright is here for screenshots, and the labels the tracker lacks. */
+/** What doctor tells without failing on it: whether a network sandbox contains the agent, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, and the labels the tracker lacks. */
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
@@ -69,6 +69,7 @@ export function notes(cwd: string): Check[] {
     launcherNote(),
     sessionNote(),
     { name: "session start", ...adapterFor().sessionStartStatus(cwd) },
+    { name: "overlapping skills", ...adapterFor().overlapStatus() },
     compactionNote(cwd),
     captureNote(),
     labelsNote(() => trackerFor(cwd)),

@@ -93,7 +93,10 @@ test("LTH_VERSION installs that release; an unknown one stops and leaves nothing
   assert.notEqual(unknown.status, 0);
   assert.match(unknown.stderr, /no release v9\.9\.9/);
   assert.ok(!existsSync(place));
-  assert.deepEqual(readdirSync(home).filter((f) => f !== ".config" && f !== ".local"), []);
+  assert.deepEqual(
+    readdirSync(home).filter((f) => f !== ".config" && f !== ".local"),
+    [],
+  );
   assert.deepEqual(calls(), []);
 
   const malformed = pipe({ LTH_VERSION: "main; rm -rf ~" });

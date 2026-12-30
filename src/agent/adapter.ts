@@ -93,6 +93,8 @@ export interface AgentAdapter {
   hookProbe(cwd: string, file: string): string;
   /** Whether a network sandbox contains the agent (in the repo of `cwd`, when given). */
   sandboxStatus(cwd?: string): Status;
+  /** Whether the agent has another harness enabled whose skills cover lathe's steps (#296). */
+  overlapStatus(): Status;
   /** The agent's hook input as a read request; throws on input it cannot read. */
   hookEvent(input: unknown): HookEvent;
   allow(): HookAnswer;

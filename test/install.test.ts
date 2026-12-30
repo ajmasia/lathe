@@ -110,6 +110,13 @@ test("doctor reports the read hook and the network sandbox", (t) => {
 
   writeFileSync(settingsOf(home), JSON.stringify({ ...settings, sandbox: { enabled: true } }));
   assert.equal(sandbox().ok, true);
+
+  const overlap = () => lth(repo, env, "doctor").json.data.notes.find((c: { name: string }) => c.name === "overlapping skills");
+
+  assert.equal(overlap().ok, true);
+  writeFileSync(settingsOf(home), JSON.stringify({ ...settings, enabledPlugins: { "ai-rig@ai-rig": true } }));
+  assert.equal(overlap().ok, false);
+  assert.match(overlap().detail, /ai-rig@ai-rig/);
 });
 
 test("doctor asks the installed hook whether it guards git, and says when its copy of lathe is older than the guard", (t) => {
