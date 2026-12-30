@@ -364,6 +364,11 @@ test("a way around the page: contents, the current section, back to top, and a l
   assert.match(page, /<main id="top">/);
   assert.match(assets[1]!, /setAttribute\("aria-current", "true"\)/);
   assert.match(assets[1]!, /var id = reached\(\);/, "the section reached by a link first");
+
+  // The header marks the page's last sections too: it links them, as the contents do.
+  const header = /<header class="top">[\s\S]*?<\/nav>/.exec(page)![0];
+
+  for (const id of ["glossary", "more"]) assert.match(header, new RegExp(`href="#${id}"`), `the header lacks #${id}`);
   assert.match(
     assets[1]!,
     /var line = window\.innerHeight \/ 4 \+ last \* \(window\.innerHeight \* 0\.7\);/,
