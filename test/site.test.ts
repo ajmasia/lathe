@@ -28,15 +28,35 @@ function inLanguage(html: string, lang: "en" | "es"): string {
   return text;
 }
 
-test("the page loads nothing from another site", () => {
+const REPO = "https://github.com/ajmasia/lathe/";
+const DOCS = `${REPO}blob/main/docs/`;
+
+test("the page loads nothing from another site, and links out only to lathe's repo", () => {
   for (const text of [page, ...assets]) {
-    assert.doesNotMatch(text, /\b(?:src|href|srcset)="(?:https?:)?\/\//, "a resource from another site");
+    assert.doesNotMatch(text, /\b(?:src|srcset)="(?:https?:)?\/\//, "a resource from another site");
+    assert.doesNotMatch(text, /<link\b[^>]*\bhref="(?:https?:)?\/\//, "a stylesheet or icon from another site");
     assert.doesNotMatch(text, /@import|url\(\s*["']?(?:https?:)?\/\//, "a stylesheet from another site");
     assert.doesNotMatch(text, /\bfetch\(|XMLHttpRequest|WebSocket|navigator\.sendBeacon/, "a request from the script");
   }
 
-  for (const target of [...page.matchAll(/\b(?:src|href|srcset)="([^"#:]+)(?:#[^"]*)?"/g)].map((m) => m[1]!))
+  const outside = [...page.matchAll(/<a\b[^>]*\bhref="((?:https?:)?\/\/[^"]*)"/g)].map((m) => m[1]!);
+
+  for (const link of outside) assert.ok(link.startsWith(REPO), `a link to another site: ${link}`);
+
+  for (const link of outside.filter((l) => l.startsWith(DOCS))) {
+    const target = link.slice(DOCS.length).replace(/#.*$/, "");
+
+    assert.ok(existsSync(join(docs, target)), `the page links to docs/${target}, which does not exist`);
+  }
+
+  for (const target of [...page.matchAll(/\b(?:src|href|srcset)="([^"#:]+)(?:#[^"]*)?"/g)].map((m) => m[1]!)) {
+    assert.doesNotMatch(target, /\.md$/, `a relative link to ${target}: on GitHub Pages it answers 404; link ${DOCS}${target}`);
     assert.ok(existsSync(join(docs, target)), `the page links to ${target}, which does not exist`);
+  }
+});
+
+test("GitHub Pages serves docs/ as it is, with no Jekyll build", () => {
+  assert.ok(existsSync(join(docs, ".nojekyll")));
 });
 
 test("both languages name every skill and every command lth help lists", () => {
