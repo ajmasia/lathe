@@ -6,6 +6,7 @@
   var root = document.documentElement;
   var key = "lathe-site-lang";
   var themeKey = "lathe-site-theme";
+  var motionKey = "lathe-site-motion";
   var themes = ["system", "light", "dark"];
   // The accessible name holds the word the button shows.
   var themeNames = {
@@ -115,22 +116,157 @@
     markSection();
     backToTop();
     copyButtons();
+    headerOnScroll();
+    guideLinks();
 
-    // SMIL animations ignore the CSS media query: pause them when the reader asks for reduced motion.
+    // SMIL animations ignore the CSS media query: pause them when the reader asks for reduced motion or pauses the page.
     var still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    var pause = document.querySelector("button.pause");
+    var paused = saved(motionKey) === "paused";
 
     function settle() {
+      var stop = still.matches || paused;
       var svgs = document.querySelectorAll("figure.flow svg");
 
+      root.classList.toggle("paused", paused);
+
+      if (pause) pause.setAttribute("aria-pressed", paused ? "true" : "false");
+
       for (var j = 0; j < svgs.length; j++)
-        if (still.matches) svgs[j].pauseAnimations();
+        if (stop) svgs[j].pauseAnimations();
         else svgs[j].unpauseAnimations();
     }
 
     settle();
 
     if (still.addEventListener) still.addEventListener("change", settle);
+
+    if (pause)
+      pause.addEventListener("click", function () {
+        paused = !paused;
+        keep(paused ? "paused" : "moving", motionKey);
+        settle();
+      });
+
+    spotlight(still);
+    cardLights();
   });
+
+  // Once the page scrolls the header blurs what passes under it and shows its line, filled with the share read.
+  function headerOnScroll() {
+    var queued = false;
+
+    function place() {
+      queued = false;
+
+      var room = document.documentElement.scrollHeight - window.innerHeight;
+
+      root.classList.toggle("scrolled", window.scrollY > 4);
+      root.style.setProperty("--read", room > 0 ? String(Math.min(1, window.scrollY / room)) : "0");
+    }
+
+    place();
+    window.addEventListener(
+      "scroll",
+      function () {
+        if (queued) return;
+
+        queued = true;
+        window.requestAnimationFrame(place);
+      },
+      { passive: true },
+    );
+  }
+
+  // A guide has its own link: opening one puts its # in the address, and a link with it opens that guide.
+  function guideLinks() {
+    var guides = document.querySelectorAll("details[name='guide'][id]");
+
+    function openFromHash() {
+      var target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+
+      if (target && target.tagName === "DETAILS") target.open = true;
+    }
+
+    for (var i = 0; i < guides.length; i++)
+      guides[i].addEventListener("toggle", function (event) {
+        var guide = event.currentTarget;
+
+        if (guide.open && location.hash !== "#" + guide.id) history.replaceState(null, "", "#" + guide.id);
+      });
+
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+  }
+
+  // The spotlight follows a fine pointer with a little inertia; none on a touch screen, with reduced motion or paused.
+  function spotlight(still) {
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+
+    var spot = document.createElement("div");
+    var at = { x: 0, y: 0 };
+    var to = { x: 0, y: 0 };
+    var running = false;
+
+    spot.className = "spot";
+    spot.setAttribute("aria-hidden", "true");
+    document.body.appendChild(spot);
+
+    function step() {
+      at.x += (to.x - at.x) * 0.15;
+      at.y += (to.y - at.y) * 0.15;
+      spot.style.setProperty("--mx", at.x + "px");
+      spot.style.setProperty("--my", at.y + "px");
+      spot.style.setProperty("--sy", -(window.scrollY % 22) + "px");
+      running = Math.abs(to.x - at.x) + Math.abs(to.y - at.y) > 0.5;
+
+      if (running) window.requestAnimationFrame(step);
+    }
+
+    document.addEventListener("pointermove", function (event) {
+      if (event.pointerType !== "mouse" || still.matches || root.classList.contains("paused")) return;
+
+      to.x = event.clientX;
+      to.y = event.clientY;
+
+      if (!spot.classList.contains("on")) {
+        at.x = to.x;
+        at.y = to.y;
+        spot.classList.add("on");
+      }
+
+      if (!running) {
+        running = true;
+        window.requestAnimationFrame(step);
+      }
+    });
+
+    document.documentElement.addEventListener("pointerleave", function () {
+      spot.classList.remove("on");
+    });
+
+    window.addEventListener(
+      "scroll",
+      function () {
+        spot.style.setProperty("--sy", -(window.scrollY % 22) + "px");
+      },
+      { passive: true },
+    );
+  }
+
+  // A card's border lights around the pointer: where it is, set on the card the pointer is over.
+  function cardLights() {
+    var cards = document.querySelectorAll(".card");
+
+    for (var i = 0; i < cards.length; i++)
+      cards[i].addEventListener("pointermove", function (event) {
+        var card = event.currentTarget;
+        var box = card.getBoundingClientRect();
+
+        card.style.setProperty("--cx", event.clientX - box.left + "px");
+        card.style.setProperty("--cy", event.clientY - box.top + "px");
+      });
+  }
 
   // The header's links and the table of contents mark the section being read: the one just reached through a link
   // while its heading stays in the window's top half; else the last whose top has passed the marking line, a quarter

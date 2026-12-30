@@ -447,3 +447,126 @@ test("copy buttons, the install line in the hero, tables on a phone, the skip li
   assert.equal(png.subarray(1, 4).toString(), "PNG");
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
 });
+
+/** A colour over another at an alpha (`#rrggbbaa` over `#rrggbb`), as the browser paints it. */
+function over(base: string, top: string): string {
+  const alpha = top.length === 9 ? parseInt(top.slice(7, 9), 16) / 255 : 1;
+  const channel = (i: number) => Math.round(parseInt(base.slice(i, i + 2), 16) * (1 - alpha) + parseInt(top.slice(i, i + 2), 16) * alpha);
+
+  return "#" + [1, 3, 5].map((i) => channel(i).toString(16).padStart(2, "0")).join("");
+}
+
+/** The 8-digit colours of a variable, in the light theme and the dark one. */
+function alphas(css: string, name: string): { light: string; dark: string } {
+  const all = [...css.matchAll(new RegExp(`--${name}: (#[0-9a-f]{8});`, "g"))].map((m) => m[1]!);
+
+  assert.equal(all.length, 3, `--${name} in light, the system's dark and the chosen dark`);
+  assert.equal(all[1], all[2]);
+
+  return { light: all[0]!, dark: all[1]! };
+}
+
+test("the header links every section, blends with the page, and once scrolled blurs and fills with the share read", () => {
+  const css = assets[0]!;
+  const script = assets[1]!;
+  const header = /<header class="top">[\s\S]*?<\/header>/.exec(page)![0];
+
+  for (const id of sectionIds) assert.match(header, new RegExp(`href="#${id}"`), `the header lacks #${id}`);
+
+  assert.match(header, /<a href="#concepts"><span class="t" lang="en">Ideas<\/span><span class="t" lang="es">Ideas<\/span><\/a>/);
+  assert.match(css, /background: color-mix\(in srgb, var\(--bg\) 80%, transparent\);\s*border-bottom: 1px solid transparent;/);
+  assert.match(css, /html\.scrolled header\.top \{\s*border-bottom-color: var\(--line\);\s*backdrop-filter: blur\(12px\)/);
+  assert.match(header, /<div class="progress" aria-hidden="true"><\/div>/);
+  assert.match(css, /header\.top \.progress \{[^}]*transform: scaleX\(var\(--read, 0\)\);/);
+  assert.match(script, /root\.classList\.toggle\("scrolled", window\.scrollY > 4\);/);
+  assert.match(script, /root\.style\.setProperty\("--read", room > 0 \? String\(Math\.min\(1, window\.scrollY \/ room\)\) : "0"\);/);
+});
+
+test("the hero's install box is as wide as the command", () => {
+  const css = assets[0]!;
+  const command = /<pre class="install"><code>([^<]*)<\/code><\/pre>/.exec(page)![1]!;
+
+  assert.match(css, /\.hero \.code \{\s*max-width: 54rem;/);
+  assert.match(css, /\.hero pre\.install \{\s*max-width: 54rem;/);
+
+  // A monospace character is about 0.6 of its 16 px size; the block's padding is 1rem a side (17 px).
+  assert.ok(command.length * 0.6 * 16 + 2 * 17 <= 54 * 17, `${command.length} characters need more than 54rem`);
+});
+
+test("a spotlight follows the mouse with inertia, brightens the dots under it, and keeps every text at 4.5:1", () => {
+  const css = assets[0]!;
+  const script = assets[1]!;
+  const spot = /\.spot \{([^}]*)\}/.exec(css)![1]!;
+
+  assert.match(spot, /position: fixed;\s*inset: 0;\s*z-index: -1;\s*pointer-events: none;/);
+  assert.match(spot, /radial-gradient\(circle 20rem at var\(--mx, 50%\) var\(--my, 50%\), var\(--spot\), transparent 70%\)/);
+  assert.match(
+    css,
+    /\.spot::before \{[^}]*var\(--dot-on\)[^}]*mask-image: radial-gradient\(circle 11rem at var\(--mx, 50%\) var\(--my, 50%\)/,
+  );
+
+  // Not on a touch screen, with reduced motion, nor paused; only the mouse; it glides and fades out on leaving.
+  assert.match(script, /if \(window\.matchMedia\("\(pointer: coarse\)"\)\.matches\) return;/);
+  assert.match(script, /if \(event\.pointerType !== "mouse" \|\| still\.matches \|\| root\.classList\.contains\("paused"\)\) return;/);
+  assert.match(script, /at\.x \+= \(to\.x - at\.x\) \* 0\.15;/);
+  assert.match(script, /addEventListener\("pointerleave", function \(\) \{\s*spot\.classList\.remove\("on"\);/);
+
+  // Over the spotlight, alone or on the hero's glow, and under the header's veil: 4.5:1 in both themes.
+  const { light, dark } = themes(css);
+  const spots = alphas(css, "spot");
+  const glows = alphas(css, "glow");
+
+  for (const [theme, name] of [
+    [light, "light"],
+    [dark, "dark"],
+  ] as const) {
+    const onSpot = over(theme.bg!, spots[name]);
+    const onBoth = over(over(theme.bg!, glows[name]), spots[name]);
+    const veil = over(onBoth, theme.bg! + "cc");
+
+    assert.ok(contrast(theme.link!, onSpot) >= 4.5, `${name}: link on the spotlight ${contrast(theme.link!, onSpot).toFixed(2)}`);
+    assert.ok(contrast(theme.muted!, onBoth) >= 4.5, `${name}: muted on glow and spotlight ${contrast(theme.muted!, onBoth).toFixed(2)}`);
+    assert.ok(contrast(theme.link!, veil) >= 4.5, `${name}: a header link ${contrast(theme.link!, veil).toFixed(2)}`);
+  }
+});
+
+test("cards lift and light their border around the pointer, never on a touch screen nor with reduced motion", () => {
+  const css = assets[0]!;
+  const cards = /@media \(prefers-reduced-motion: no-preference\) and \(not \(pointer: coarse\)\) \{([\s\S]*?)\n\}/.exec(css)![1]!;
+
+  assert.match(cards, /\.card::before \{[^}]*radial-gradient\(circle 9rem at var\(--cx, 50%\) var\(--cy, 50%\), var\(--accent\)/);
+  assert.match(cards, /mask-composite: exclude;/);
+  assert.match(cards, /\.card:hover \{\s*transform: translateY\(-3px\);/);
+  assert.match(assets[1]!, /card\.style\.setProperty\("--cx", event\.clientX - box\.left \+ "px"\);/);
+});
+
+test("a pause button stops the diagrams, the glow and the spotlight, and is kept", () => {
+  const css = assets[0]!;
+  const script = assets[1]!;
+
+  assert.match(
+    page,
+    /<button type="button" class="pause" aria-pressed="false" aria-label="Pause animations" data-en="Pause animations" data-es="Pausar animaciones">/,
+  );
+  assert.match(script, /var motionKey = "lathe-site-motion";/);
+  assert.match(script, /var stop = still\.matches \|\| paused;/);
+  assert.match(script, /if \(stop\) svgs\[j\]\.pauseAnimations\(\);/);
+  assert.match(script, /keep\(paused \? "paused" : "moving", motionKey\);/);
+  assert.match(css, /html\.paused body::before,\s*html\.paused svg \.lit \{\s*animation-play-state: paused;/);
+  assert.match(css, /html\.paused \.spot \{\s*display: none;/);
+});
+
+test("guides open one at a time, each with its own link, and a jump flashes where it landed", () => {
+  const guides = [...page.matchAll(/<details( open)? name="guide" id="(guide-[a-z0-9-]+)">/g)].map((m) => m[2]!);
+  const section = /<section id="guides">[\s\S]*?<\/section>/.exec(page)![0];
+
+  assert.equal(guides.length, 9);
+  assert.equal(new Set(guides).size, 9, "every guide has an id of its own");
+  assert.doesNotMatch(section, /<details>/, "every guide is in the group");
+  assert.match(assets[1]!, /history\.replaceState\(null, "", "#" \+ guide\.id\)/);
+  assert.match(assets[1]!, /if \(target && target\.tagName === "DETAILS"\) target\.open = true;/);
+  assert.match(
+    assets[0]!,
+    /@media \(prefers-reduced-motion: no-preference\) \{\s*section:target > h2,\s*details:target > summary \{\s*animation: landed 1\.6s ease-out;/,
+  );
+});
