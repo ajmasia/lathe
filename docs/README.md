@@ -13,6 +13,7 @@ These pages describe the current release. `lth help` is always the exact referen
 | [Getting started](guide.md) | Set a repo up, take an issue from the grill to a merged pull request, and run tasks in parallel |
 | [Install](install.md) | Install, update, uninstall, working from a checkout, and `lth doctor` |
 | [Parallel work](parallel.md) | Several tasks at once: the orchestrating and task sessions, tmux, each launcher, notifications, and Orca, T3 Code or Herdr |
+| [The knowledge vault](vault.md) | What lathe remembers and where: the agreement, the task's work file, the vault's notes and project wiki, and how they differ from the agent's memory |
 | [Configuration](configuration.md) | The user's and the repo's settings, kept outside the repo, and every key lathe reads |
 | [Security](security.md) | The read hook, the git guard, the outbound scanner, previews and text written by others |
 | [Development](development.md) | Working on lathe itself, its conventions, and how a release is cut |

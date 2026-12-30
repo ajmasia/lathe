@@ -49,3 +49,4 @@ consequences.
 | [0039](0039-a-ui-lens.md) | A change to the interface is reviewed through a lens of its own (amends 0013 and 0025) |
 | [0040](0040-a-bilingual-project-site.md) | The project site is in English and Spanish (amends 0011) |
 | [0041](0041-plain-requests-are-routed-to-skills.md) | Plain requests are routed to lathe's skills by the hooks |
+| [0042](0042-the-knowledge-vault-and-its-project-wiki.md) | The knowledge vault and its project wiki: off by default, written through previews, read where it saves a question |
