@@ -313,6 +313,7 @@ test("a glow behind the hero and a dot grid, both still with reduced motion", ()
 
   // The page's own glow: the window's width, no edge, nothing clipped.
   assert.match(glow, /left: 0;\s*right: 0;/);
+  assert.match(glow, /height: 40rem;/, "the glow stays behind the hero, where no mauve link is drawn");
   assert.match(glow, /radial-gradient\(closest-side, var\(--glow\), transparent\)/);
   assert.match(glow, /animation: breathe 12s ease-in-out infinite;/);
   assert.doesNotMatch(css, /overflow-x: clip/, "nothing is clipped");
@@ -381,6 +382,13 @@ test("a way around the page: contents, the current section, back to top, and a l
   assert.match(css, /grid-template-columns: repeat\(auto-fit, minmax\(12rem, 1fr\)\);/);
   assert.match(css, /\.toc \{[^}]*width: 11rem;/);
   assert.ok(4 * 12 * rem + 3 * rem <= column, `four cards need ${4 * 12 * rem + 3 * rem} px, the column has ${column}`);
+
+  // Narrower, the four cards go two by two (never three and one), from 920 px four in a row: they fit there too.
+  assert.match(page, /<section id="what">[\s\S]*?<div class="cards four">/);
+  assert.match(css, /\.cards\.four \{\s*grid-template-columns: repeat\(2, 1fr\);/);
+  assert.match(css, /@media \(min-width: 920px\) \{\s*\.cards\.four \{\s*grid-template-columns: repeat\(4, 1fr\);/);
+  assert.ok(4 * 12 * rem + 3 * rem <= 920 - 2 * 1.25 * rem, "four cards fit from 920 px without the contents");
+  assert.match(css, /\.toc \{[^}]*background: var\(--bg\);/, "the contents keep their links' contrast over the glow");
 });
 
 test("copy buttons, the install line in the hero, tables on a phone, the skip link and the sharing card", () => {

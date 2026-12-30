@@ -259,6 +259,23 @@ h3 {
   gap: 1rem;
 }
 
+/* Four cards (What lathe is) go four in a row where they fit, two by two below, one per row on a phone. */
+.cards.four {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+@media (min-width: 920px) {
+  .cards.four {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .cards.four {
+    grid-template-columns: 1fr;
+  }
+}
+
 .card {
   background: var(--bg-soft);
   border: 1px solid var(--line);
@@ -594,7 +611,8 @@ body {
 }
 
 /* The page's own glow, at its top and as wide as the window, fading evenly to the sides: it breathes by its
-   background's size, place and opacity, never a transform, so it never makes the page wider. */
+   background's size, place and opacity, never a transform, so it never makes the page wider. It stays behind the
+   hero and the first heading, where no mauve link is drawn: mauve on the light glow falls to 4.04:1. */
 body::before {
   content: "";
   position: absolute;
@@ -602,7 +620,7 @@ body::before {
   top: 0;
   left: 0;
   right: 0;
-  height: 60rem;
+  height: 40rem;
   background: radial-gradient(closest-side, var(--glow), transparent) no-repeat;
   background-size: 70% 80%;
   background-position: 40% 10%;
@@ -744,9 +762,13 @@ header.top nav a[aria-current="true"],
     margin-right: calc(max(0px, (100vw - 1100px - 14rem) / 2) + 14rem);
   }
 
+  /* The contents float over the glow: their own background keeps their links at the palette's contrast. */
   .toc {
     display: block;
     position: fixed;
+    padding: 0.6rem 0.8rem;
+    border-radius: 8px;
+    background: var(--bg);
     top: 5.5rem;
     right: max(1.25rem, calc((100vw - 1100px - 14rem) / 2));
     width: 11rem;
