@@ -26,6 +26,12 @@ Claude Code first; built to be portable to other agents.
 Requires git, Node 24 or later and Claude Code.
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/ajmasia/lathe/main/scripts/install.sh | sh
+```
+
+Or from a clone of a release:
+
+```sh
 git clone --branch v0.2.0 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 ```

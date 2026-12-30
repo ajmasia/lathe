@@ -8,6 +8,7 @@ import type { AgentAdapter, HookAnswer, HookEvent, InstallReport, JudgeRun, Stat
 import type { ReadRequest } from "../guard.ts";
 import { installSkills, uninstallSkills } from "./claude-skills.ts";
 import { compactEventOf, withWindow } from "./claude-compact.ts";
+import { pluginOverlap } from "./claude-plugins.ts";
 
 type Json = Record<string, unknown>;
 
@@ -550,6 +551,8 @@ export const claude: AgentAdapter = {
       ? { ok: true, detail: "Claude Code's sandbox is enabled" }
       : { ok: false, detail: "no network sandbox: what is already in the agent's context could still leave" };
   },
+
+  overlapStatus: () => pluginOverlap(() => readSettings().json),
 
   hookEvent(input: unknown): HookEvent {
     if (input === null || typeof input !== "object") throw new LthError("hook input is not an object", "this is a bug in lth");
