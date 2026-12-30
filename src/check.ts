@@ -42,14 +42,17 @@ function appOf(env: Environment, task: TaskState): { url: string } | NotRun {
     return { reason: "the repo has no env.url", hint: "set it from the main checkout: lth config set env.url <url>" };
 
   // Without a port of its own, what answers there is another checkout's app.
-  if (task.worktree !== undefined && (!ownPort || task.port === undefined))
+  if (task.worktree !== undefined && !ownPort)
     return {
       reason: "worktree",
-      hint: "the task's worktree has no app of its own: from the main checkout, put {port} in env.url (and start env.up on it), and set worktree.port_base before the worktree is made",
+      hint: "the task's worktree has no app of its own: from the main checkout, put {port} in env.url (and start env.up on it) and set worktree.port_base",
     };
 
   if (ownPort && task.port === undefined)
-    return { reason: "env.url uses {port}, and the task has none", hint: "work on it in a worktree, or set env.url without {port}" };
+    return {
+      reason: "env.url uses {port}, and the task has none yet",
+      hint: `bring its app up first: lth env up ${task.issue} gives it a port when worktree.port_base is set`,
+    };
 
   return { url: env.url().url! };
 }

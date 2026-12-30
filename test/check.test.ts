@@ -342,8 +342,15 @@ test("a task in a worktree walks its own app when env.url has {port}, and is not
   assert.equal(a.check().code, 0);
   assert.equal(a.calls().find((c) => c.call === "goto").argument, "http://localhost:4107/settings?tab=team");
 
-  writeState(a.dir(), { ...task, worktree: a.repo });
-  assert.equal(a.check().data.reason, "worktree", "it was given no port, so it has no app of its own");
+  // A worktree made before worktree.port_base was set, or a task with no worktree: lth env up gives it one.
+  for (const state of [{ ...task, worktree: a.repo }, task]) {
+    writeState(a.dir(), state);
+
+    const none = a.check();
+
+    assert.equal(none.data.reason, "env.url uses {port}, and the task has none yet");
+    assert.match(none.hint!, /lth env up 6 gives it a port/);
+  }
 });
 
 test("without env.url, Playwright or its Chromium, the check is not run and the evidence says why", (t) => {

@@ -65,15 +65,31 @@ export function overlaps(repoId: string, issue: string, areas: string[]): string
     .map(({ task }) => task.issue);
 }
 
-/** The first free port from `worktree.port_base`, or undefined when the repo sets none. */
+/** Asks a process of its own whether something on this machine already listens on the port. */
+const LISTENS = `const s = require("node:net").createServer();
+s.once("error", () => process.exit(1));
+s.listen(Number(process.argv[1]), "127.0.0.1", () => s.close(() => process.exit(0)));`;
+
+const listens = (port: number) => spawnSync(process.execPath, ["-e", LISTENS, String(port)], { timeout: 5000 }).status !== 0;
+
+/**
+ * The first free port after `worktree.port_base` (#288): one no other open task holds, with a worktree or not, and
+ * nothing on this machine listens on; undefined when the repo sets none.
+ */
 export function pickPort(repoId: string): number | undefined {
   const raw = config(repoId, "worktree.port_base");
 
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) return undefined;
 
-  const taken = new Set(withWorktree(repoId).map(({ task }) => task.port));
+  const taken = new Set(
+    listTasks(repoId)
+      .filter(({ task }) => task.state !== "done")
+      .map(({ task }) => task.port),
+  );
 
-  for (let port = Number(raw) + 1; ; port++) if (!taken.has(port)) return port;
+  for (let port = Number(raw) + 1; port < 65536; port++) if (!taken.has(port) && !listens(port)) return port;
+
+  return undefined;
 }
 
 /** The task's worktree, created outside the repo on its branch: from the base the first time, as it is after. */
