@@ -164,6 +164,8 @@ header.top {
     backdrop-filter 0.3s;
 }
 
+/* Without the script nothing says the page scrolled: the header keeps its veil, blur and line from the start. */
+html:not(.js) header.top,
 html.scrolled header.top {
   background: color-mix(in srgb, var(--bg) 80%, transparent);
   border-bottom-color: var(--line);
@@ -1040,6 +1042,16 @@ html.paused .spot {
     pointer-events: none;
   }
 
+  /* The lifted card keeps the strip it left under the pointer, so a pointer on its bottom edge does not shake it. */
+  .card::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -4px;
+    height: 4px;
+  }
+
   .card:hover {
     transform: translateY(-3px);
     box-shadow: 0 8px 24px -12px var(--shade);
@@ -1057,11 +1069,14 @@ html.paused .spot {
 /* Where a jump landed: the target's heading flashes mauve for a moment. */
 @media (prefers-reduced-motion: no-preference) {
   section:target > h2,
-  details:target > summary {
+  details:target > summary,
+  h2.landed,
+  summary.landed {
     animation: landed 1.6s ease-out;
   }
 
-  figure:target {
+  figure:target,
+  figure.landed {
     animation: landed-frame 1.6s ease-out;
   }
 }

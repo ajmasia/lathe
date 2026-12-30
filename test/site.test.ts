@@ -475,6 +475,7 @@ test("the header links every section, blends with the page, and once scrolled bl
 
   assert.match(header, /<a href="#concepts"><span class="t" lang="en">Ideas<\/span><span class="t" lang="es">Ideas<\/span><\/a>/);
   assert.match(css, /background: transparent;\s*border-bottom: 1px solid transparent;/, "clear and lineless at the top");
+  assert.match(css, /html:not\(\.js\) header\.top,\s*html\.scrolled header\.top \{/, "without the script the header keeps its veil");
   assert.match(
     css,
     /html\.scrolled header\.top \{\s*background: color-mix\(in srgb, var\(--bg\) 80%, transparent\);\s*border-bottom-color: var\(--line\);\s*backdrop-filter: blur\(12px\)/,
@@ -549,6 +550,7 @@ test("cards lift and light their border around the pointer, never on a touch scr
   assert.match(cards, /\.card::before \{[^}]*radial-gradient\(circle 9rem at var\(--cx, 50%\) var\(--cy, 50%\), var\(--accent\)/);
   assert.match(cards, /mask-composite: exclude;/);
   assert.match(cards, /\.card:hover \{\s*transform: translateY\(-3px\);/);
+  assert.match(cards, /\.card::after \{[^}]*bottom: -4px;\s*height: 4px;/, "the lifted card keeps the strip under the pointer");
   assert.match(assets[1]!, /card\.style\.setProperty\("--cx", event\.clientX - box\.left \+ "px"\);/);
 });
 
@@ -577,12 +579,23 @@ test("guides open one at a time, each with its own link, and a jump flashes wher
   assert.doesNotMatch(section, /<details>/, "every guide is in the group");
   assert.match(assets[1]!, /history\.replaceState\(null, "", "#" \+ guide\.id\)/);
   assert.match(assets[1]!, /if \(guide !== chosen \|\| !guide\.open\) return;/, "only a guide the reader opens changes the address");
-  assert.match(assets[1]!, /if \(guide\.getBoundingClientRect\(\)\.top < 0\) guide\.scrollIntoView\(\{ block: "start" \}\);/);
-  assert.match(assets[1]!, /if \(link && link\.getAttribute\("href"\) === location\.hash\) openFromHash\(\);/);
-  assert.match(assets[0]!, /figure:target \{\s*animation: landed-frame 1\.6s ease-out;/);
-  assert.match(assets[1]!, /if \(target && target\.tagName === "DETAILS"\) target\.open = true;/);
   assert.match(
-    assets[0]!,
-    /@media \(prefers-reduced-motion: no-preference\) \{\s*section:target > h2,\s*details:target > summary \{\s*animation: landed 1\.6s ease-out;/,
+    assets[1]!,
+    /if \(top < \(header \? header\.offsetHeight : 0\)\) guide\.scrollIntoView\(\{ block: "start" \}\);/,
+    "under the header is out of view",
   );
+  assert.match(
+    assets[1]!,
+    /target\.open = true;\s*window\.requestAnimationFrame\(function \(\) \{\s*target\.scrollIntoView/,
+    "a guide opened by its # is placed again",
+  );
+  assert.match(
+    assets[1]!,
+    /openFromHash\(\);\s*flash\(document\.getElementById\(location\.hash\.slice\(1\)\)\);/,
+    "the same link again reopens and flashes",
+  );
+  assert.match(assets[0]!, /h2\.landed,\s*summary\.landed \{\s*animation: landed 1\.6s ease-out;/);
+  assert.match(assets[0]!, /figure:target,\s*figure\.landed \{\s*animation: landed-frame 1\.6s ease-out;/);
+  assert.match(assets[1]!, /if \(!target \|\| target\.tagName !== "DETAILS"\) return;\s*target\.open = true;/);
+  assert.match(assets[0]!, /@media \(prefers-reduced-motion: no-preference\) \{\s*section:target > h2,\s*details:target > summary,/);
 });

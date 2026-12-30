@@ -174,6 +174,7 @@
 
     place();
     window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue);
 
     // The page's height changes with a guide opened, a language switched or a resize: the share read follows it.
     if ("ResizeObserver" in window) new ResizeObserver(queue).observe(document.body);
@@ -193,10 +194,24 @@
     var guides = document.querySelectorAll("details[name='guide'][id]");
     var chosen = null;
 
+    // A guide below the reader's view is brought to it: under the sticky header counts as out of view.
+    function bringIntoView(guide) {
+      var header = document.querySelector("header.top");
+      var top = guide.getBoundingClientRect().top;
+
+      if (top < (header ? header.offsetHeight : 0)) guide.scrollIntoView({ block: "start" });
+    }
+
+    // Opened from its #: the guide open above it closes after the jump has started, so the guide is placed again.
     function openFromHash() {
       var target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
 
-      if (target && target.tagName === "DETAILS") target.open = true;
+      if (!target || target.tagName !== "DETAILS") return;
+
+      target.open = true;
+      window.requestAnimationFrame(function () {
+        target.scrollIntoView({ block: "start" });
+      });
     }
 
     for (var i = 0; i < guides.length; i++) {
@@ -215,20 +230,41 @@
 
         // The guide open before closes above it and the page moves up: its title is brought back into view.
         window.requestAnimationFrame(function () {
-          if (guide.getBoundingClientRect().top < 0) guide.scrollIntoView({ block: "start" });
+          bringIntoView(guide);
         });
       });
     }
 
-    // A link to a guide already in the address opens it again: no hashchange comes for it.
+    // A link to where the address already is brings no hashchange and no :target flash: it opens the guide again
+    // and flashes the place it lands on.
     document.addEventListener("click", function (event) {
-      var link = event.target.closest ? event.target.closest('a[href^="#guide-"]') : null;
+      var link = event.target.closest ? event.target.closest('a[href^="#"]') : null;
 
-      if (link && link.getAttribute("href") === location.hash) openFromHash();
+      if (!link || link.getAttribute("href") !== location.hash) return;
+
+      openFromHash();
+      flash(document.getElementById(location.hash.slice(1)));
     });
 
     openFromHash();
     window.addEventListener("hashchange", openFromHash);
+  }
+
+  // The landing flash again, by a class: what :target cannot restart.
+  function flash(target) {
+    if (!target) return;
+
+    var mark =
+      target.tagName === "SECTION" ? target.querySelector("h2") : target.tagName === "DETAILS" ? target.querySelector("summary") : target;
+
+    if (!mark) return;
+
+    mark.classList.remove("landed");
+    void mark.offsetWidth;
+    mark.classList.add("landed");
+    setTimeout(function () {
+      mark.classList.remove("landed");
+    }, 1700);
   }
 
   // The spotlight follows a fine pointer with a little inertia; none on a touch screen, with reduced motion or paused.
