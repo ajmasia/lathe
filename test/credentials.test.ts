@@ -245,6 +245,8 @@ test("shell commands: a code-shaped key word is refused when that file is there"
   writeFileSync(join(dir, "certs", "prod", "ev.key"), "x");
 
   assert.ok(commandTouchesCredential("cat event.key", { home, cwd: dir }));
+  assert.ok(commandTouchesCredential('node -e x ["event.key", "a"]', { home, cwd: dir }));
+  assert.ok(commandTouchesCredential("node -e x !event.key", { home, cwd: dir }));
   assert.ok(commandTouchesCredential("cd certs && cat e.key", { home, cwd: dir }));
   assert.ok(commandTouchesCredential("cd certs && cd prod && cat ev.key", { home, cwd: dir }));
   assert.ok(!commandTouchesCredential("cat event?.key", { home, cwd: join(dir, "certs") }));
@@ -273,6 +275,10 @@ test("shell commands: any other key name is refused as before, there or not", (t
     "find . -name 'server[0-9].pem' -exec cat {} +",
     "find . -name e.pem -exec cat {} +",
     "cat getEvent().key",
+    "for e in staging prod; do cat $e.key; done",
+    "cat ${e}.key",
+    "cat ${hosts[0]}.key",
+    "cat $names[i].key",
   ]) {
     assert.ok(commandTouchesCredential(command, { home, cwd: dir }), command);
   }

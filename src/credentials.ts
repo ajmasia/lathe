@@ -186,11 +186,12 @@ export function expandBraces(text: string): string[] {
 /**
  * A key name only code writes (#335), ending in `.key`: a keyboard event's receiver, alone or at the end of a
  * chain (`event.key`, `this.nativeEvent.key`, `event?.key`, `event!.key`), or a simple index right before the
- * ending (`items[0].key`, `rows[i].key`). Leading `!`, `$`, `(`, `{` or `[` are code too (`!e.key`,
- * `${event.key}`, `[event.key, event.code]`). Still a key when a file of that name, or that the word matches
- * as a glob, is there.
+ * ending (`items[0].key`, `rows[i].key`). A leading `!`, `(`, `{` or `[` is code too (`!e.key`,
+ * `[event.key, event.code]`), and so is a template's whole `${…}` (judged before its braces expand), but never
+ * a shell variable (`$e.key`, `${e}.key`). Still a key when a file of that name, with or without its leading
+ * code, or that the word matches as a glob, is there.
  */
-const CODE_KEY = /^[!$({[]*(?:[\w$]+\??\.)*(?:(?:event|e|evt|ev|nativeEvent|keyEvent)[?!]?|[A-Za-z_$][\w$]*\[[\w$]+\])\.key$/;
+const CODE_KEY = /^[!({[]*(?:[A-Za-z_][\w$]*\??\.)*(?:(?:event|e|evt|ev|nativeEvent|keyEvent)[?!]?|[A-Za-z_][\w$]*\[\w+\])\.key$/;
 
 /** Whether a file in the folder has the name, or matches it read as a glob of `?` and a simple `[…]`. */
 function named(name: string, dir: string): boolean {
@@ -237,13 +238,18 @@ export function commandCredential(command: string, where: Where): string | undef
     }
   }
 
-  const excuse = (name: string) => !capped && CODE_KEY.test(name) && ![...reach].some((dir) => named(name, dir));
+  const excuse = (name: string) =>
+    !capped && CODE_KEY.test(name) && ![...reach].some((dir) => named(name, dir) || named(name.replace(/^[!({[]+/, ""), dir));
 
   for (const word of words) {
     const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
     const values = new Set([value, ...value.split(/[@:,]/)]);
 
     for (const part of values) {
+      const template = /^\$\{([^{}$]+)\}$/.exec(part)?.[1];
+
+      if (template && excuse(template)) continue;
+
       for (const name of expandBraces(part)) {
         if (name === "") continue;
 
