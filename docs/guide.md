@@ -61,7 +61,8 @@ A tool that makes the worktrees and runs the agents itself (Orca, T3 Code, Herdr
 on a branch of its own, `lth work start <n> --here` takes both for the task, and `lth work open <n>` gives the text to
 start the session with in the tool. lathe opens nothing there, and `lth work done <n>` leaves the worktree for you to
 remove in the tool. An answer waits in the task's inbox: any prompt you give that session tells it to read it, and
-`lth status --wait` says when one has been left unread.
+`lth status --wait` says when one has been left unread. [Parallel work](parallel.md) has the detail: each launcher,
+tmux, notifications, permissions and the traps.
 
 ## Day to day
 
