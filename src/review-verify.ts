@@ -1,5 +1,5 @@
 /**
- * What a review keeps of a reviewer's findings (#176, after rsc's review): a blocker counts only on lines the
+ * What a review keeps of a reviewer's findings (#176, ADR 0025): a blocker counts only on lines the
  * change adds, and only once a second clean-context reviewer, the verifier, fails to prove it false.
  */
 import { existsSync, readFileSync } from "node:fs";

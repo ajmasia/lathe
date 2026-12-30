@@ -1,5 +1,5 @@
 /**
- * The review's rounds (ADR 0025, after rsc's review): at most three per task, all lenses together, never
+ * The review's rounds (ADR 0025): at most three per task, all lenses together, never
  * reset; only a blocker stops the task, the rest are notes; a blocker left at the end parks the task, and
  * the user picks the way on.
  */

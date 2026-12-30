@@ -6,7 +6,6 @@ A personal harness for coding agents, run as `lth`. For what works today, see th
 
 - Read [docs/decisions](docs/decisions/README.md): a change that contradicts an accepted decision
   needs a new decision record first.
-- Read [docs/prior-art.md](docs/prior-art.md) for where the ideas come from.
 
 ## Conventions
 

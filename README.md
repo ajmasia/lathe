@@ -39,6 +39,13 @@ missing, `lth update` moves to the latest release, and [Install](docs/install.md
 - [All the docs](docs/README.md): install, configuration, security, development and how lathe is organised.
 - [Decisions](docs/decisions/README.md): why it works the way it does.
 
+## Inspiration
+
+- [rsc-harness](https://github.com/ericrisco/rsc-harness): the way of working lathe follows, where you talk to the agent
+  as usual and the skills work underneath, and much of its review.
+- ai-rig, lathe's predecessor by the same author, now a private archive: lathe rebuilds it with a smaller scope and
+  stricter rules on what stays out of a repo.
+
 ## License
 
 [MIT](LICENSE)

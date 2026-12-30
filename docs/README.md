@@ -16,7 +16,6 @@ These pages describe the current release. `lth help` is always the exact referen
 | [Security](security.md) | The read hook, the git guard, the outbound scanner, previews and text written by others |
 | [Development](development.md) | Working on lathe itself, its conventions, and how a release is cut |
 | [Testing](testing.md) | What deserves a test in lathe, and at which level |
-| [Prior art](prior-art.md) | Where the ideas come from |
 | [Decisions](decisions/README.md) | The decision records: the reasons behind each part |
 
 ## How lathe is organised
