@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+### Added
+
+- `lth capture` takes `--width <px>` (320 to 3840) and `--scheme light|dark`, and a flow's new `view` step sets them
+  from there on, so a change is shown and walked on a phone and in dark mode too; the pull request's preview says each
+  screenshot's width and scheme (#288).
+- `curl -fsSL https://raw.githubusercontent.com/ajmasia/lathe/main/scripts/install.sh | sh` installs lathe: piped, the
+  installer clones the latest release (`LTH_VERSION` picks another, `LTH_REPO` another origin) into lathe's place and
+  installs it (#296).
+- `lth doctor` warns when Claude Code has the ai-rig plugin enabled, since its skills cover the same steps as lathe's
+  (#296).
+
+### Fixed
+
+- A task with no port, from a worktree made before `worktree.port_base` was set or with no worktree, gets the next free
+  one from `lth env up`, so `lth env` and `lth check` work there; a port something on this machine listens on is
+  skipped (#288).
+
+### Removed
+
+- `docs/prior-art.md`; the README credits lathe's inspirations, rsc-harness and ai-rig (#293).
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
