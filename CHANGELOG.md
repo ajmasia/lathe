@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
+### Added
+
+- ADR 0043 decides where a project's wiki and shared settings live, for what comes next: in the repo, if the project chooses it and through a pull request, or outside it, with the settings its team shares beside the wiki. It amends ADR 0002 and ADR 0042; nothing changes yet in what lathe writes (#340).
+
+### Changed
+
+- lathe keeps its settings in `~/.config/lathe`: yours, each repo's and the scanner's lists, beside the ClickUp token. The first command copies what is in `~/.config/lth`, says so once and leaves the old folder as it is; `lth doctor` says when you can remove it. A file that differs between the two stops lathe, which names it and changes neither (#347).
+
+### Fixed
+
+- `lth work push`, and a command that is nothing but `git push <remote> <branch>`, are no longer stopped by a finding that is only on another local branch: they are scanned from the branch they push. Any other push is still scanned from every local branch (#330).
+
 ## [0.3.4] - 2026-12-30
 
 ### Fixed
