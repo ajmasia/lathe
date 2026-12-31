@@ -21,7 +21,7 @@ const LOG_HEAD = "# Log\n\nWhat entered the wiki and where it came from, newest 
 const REBUILT = "<!-- Rebuilt by lathe from .entries/: a change here is lost. -->";
 
 /** The text of an index or a log without the mark of one lathe rebuilt, for a wiki copied out of its repo. */
-export const unmarked = (text: string) => text.replace(`\n${REBUILT}\n`, "");
+export const unmarked = (text: string) => text.replace(new RegExp(`\\r?\\n?${REBUILT.replaceAll(".", "\\.")}(\\r?\\n)?`, "g"), "");
 
 /**
  * The first of these paths that is a link, if one is: a write through it would land wherever it points, outside the
@@ -89,7 +89,8 @@ export function addEntry(project: string, page: string, summary: string, logLine
   return file;
 }
 
-const isRebuilt = (text: string) => text.endsWith(`\n${REBUILT}\n`);
+/** Wherever the comment is: an edit by hand after it, or an editor that drops the last newline, changes nothing. */
+const isRebuilt = (text: string) => text.includes(REBUILT);
 
 /** The entry files of a wiki, oldest first, without the copies of what it had before them. */
 function entriesOf(project: string): string[] {

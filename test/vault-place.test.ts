@@ -511,6 +511,33 @@ test("an entry removed by hand keeps its text out, though its page stays and the
   }
 });
 
+test("an index lathe rebuilt is rebuilt again after an edit by hand, wherever the edit is, and never kept as copied in", (t) => {
+  const c = placed(t, "repo");
+  const index = join(c.project, "wiki", "index.md");
+
+  c.g("switch", "-q", "-c", "docs/1-wiki");
+  c.source("Paging");
+  c.write("forge", "# Forge\n", "Paging");
+
+  const rebuilt = readFileSync(index, "utf8");
+
+  for (const edited of [`${rebuilt}- [[x]] — by hand\n`, rebuilt.trimEnd(), rebuilt.replaceAll("\n", "\r\n"), `by hand\n${rebuilt}`]) {
+    writeFileSync(index, edited);
+    c.source(`Another ${Math.random()}`);
+    assert.equal(readFileSync(wikiIndex(c.repo)!, "utf8"), rebuilt);
+    assert.ok(!readdirSync(join(c.project, "wiki", ".entries")).some((f) => f.startsWith("0-")));
+  }
+
+  // Out of the repo the comment goes with the first write there, edited or not.
+  const outside = join(tempDir(t), "repo");
+
+  cpSync(c.project, outside, { recursive: true });
+  writeFileSync(join(outside, "wiki", "index.md"), `${rebuilt}- [[x]] — by hand\n`);
+  c.config("vault.place", outside);
+  c.write("tracker", "# Tracker\n", "Paging");
+  assert.doesNotMatch(readFileSync(join(outside, "wiki", "index.md"), "utf8"), /<!--/);
+});
+
 test("two branches that each took an entry out keep the entries of the pages merged before, and merge with git alone", (t) => {
   const c = placed(t, "repo");
   const folder = join(c.project, "wiki", ".entries");
