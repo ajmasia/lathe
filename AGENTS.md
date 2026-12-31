@@ -20,7 +20,8 @@ A personal harness for coding agents, run as `lth`. For what works today, see th
   `Removed` or `Security`), the rest its entries, and a later line of a section's name alone starts the next section;
   never edit `CHANGELOG.md`, which only a release
   changes, with `npm run changelog -- <version>` (ADR 0022).
-- `lth` writes nothing in the repos it works on (ADR 0002).
+- `lth` writes nothing in the repos it works on (ADR 0002), except what a project chose in setup to keep in its repo,
+  which goes in through a pull request (ADR 0043).
 - Only `src/agent/<agent>.ts` names an agent's tools, files or formats (ADR 0009); a test checks it.
 - Files are grouped by a name prefix, not by folder (`npm test` reads `test/*.test.ts`): a module's parts are
   `<module>-<topic>.ts` (`deliver-push.ts`, `deliver-ci.ts`), its tests `<module>-<topic>.test.ts`, and what
