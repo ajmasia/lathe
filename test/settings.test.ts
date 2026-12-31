@@ -21,6 +21,7 @@ import { gitGuardProblem } from "../src/gitguard.ts";
 import { preTool } from "../src/hook.ts";
 import { privateOf } from "../src/scanner.ts";
 import { hasRepoConfig, movedNotice, settingsDir, SettingsError } from "../src/settings.ts";
+import { installer } from "./harness.ts";
 import { git, isolatedEnv, lth, lthAsync, makeRepo, tempDir } from "./helpers.ts";
 
 const ID = "github.com/owner/repo";
@@ -321,4 +322,28 @@ test("doctor names the files that differ, and still answers", (t) => {
 
   assert.equal(r.code, 3);
   assert.match(r.json.data.notes.find((n: { name: string }) => n.name === "settings folder").detail, /different content: config\.yaml/);
+});
+
+test("while the folders disagree, doctor says the installed guard holds, and never to run lth config set", (t) => {
+  const { home, env, from, to } = setup(t, {});
+  const repo = makeRepo(mkdirs(home, "r"), env, ORIGIN);
+  const doctor = () => lth(repo, env, "doctor");
+  const guard = (r: ReturnType<typeof doctor>) => r.json.data.readiness.find((c: { name: string }) => c.name === "git guard");
+
+  installer(env, "install");
+  write(from, { "config.yaml": "vault: /a\n" });
+  write(to, { "config.yaml": "vault: /b\n" });
+
+  const unknown = doctor();
+
+  assert.equal(guard(unknown).ok, false, "no config for this repo in either folder");
+  assert.doesNotMatch(guard(unknown).detail + unknown.json.hint, /lth config set/);
+
+  write(from, { [`repos/${ID}.yaml`]: "tracker: github\n" });
+
+  const set = doctor();
+
+  assert.equal(set.code, 3);
+  assert.equal(guard(set).ok, true, guard(set).detail);
+  assert.doesNotMatch(set.json.hint ?? "", /lth config set/);
 });

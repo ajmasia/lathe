@@ -4,7 +4,7 @@ import type { Forge } from "./contract.ts";
 import { homedir } from "node:os";
 import { getValue, readRepoConfig, readUserConfig, recordEvent, setValue, updateRepoConfig, updateUserConfig } from "./config.ts";
 import { adapterFor } from "./agent/index.ts";
-import { health, notes, readiness } from "./doctor.ts";
+import { health, notes, readiness, readinessHint } from "./doctor.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { runHook } from "./hook.ts";
 import { repoIdentity } from "./identity.ts";
@@ -747,12 +747,7 @@ const commands: Command[] = [
 
       if (!data.health.every((c) => c.ok)) return fail("lathe cannot run here", "fix the failed health checks", data);
 
-      if (!data.readiness.every((c) => c.ok))
-        return act(
-          "this repo is not ready",
-          "fix the failed readiness checks (set the repo up with lth config set, install the read hook with lth install)",
-          data,
-        );
+      if (!data.readiness.every((c) => c.ok)) return act("this repo is not ready", readinessHint(), data);
 
       return done(data);
     },

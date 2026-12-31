@@ -11,7 +11,7 @@ import { labelsNote } from "./labels.ts";
 import { launcherNote } from "./launcher.ts";
 import { LthError } from "./output.ts";
 import { configHome, runtimesDir } from "./paths.ts";
-import { oldFolder, repoConfigFile } from "./settings.ts";
+import { hasRepoConfig, oldFolder, repoConfigFile, SettingsError, settingsProblem } from "./settings.ts";
 import { sensitiveOf } from "./risk.ts";
 import { installedRecord, runtimeNote } from "./runtime.ts";
 import { trackerFor } from "./trackers/index.ts";
@@ -49,10 +49,12 @@ export function health(): Check[] {
 /** The read hook and the git guard in it, as readiness: lathe works without them, but must not work unguarded. */
 function hookChecks(cwd: string, configured: boolean): Check[] {
   const adapter = adapterFor();
+  const unsettled = configured ? undefined : settingsProblem();
+  const none = unsettled
+    ? `whether this repo has a lathe config cannot be read yet: ${unsettled.hint}`
+    : "it holds only in a repo with a lathe config: set this one up with lth config set";
   // Asked where there is no config, the hook would let everything through: that says nothing of the copy it runs.
-  const guard = configured
-    ? adapter.gitGuardStatus(cwd)
-    : { ok: false, detail: "it holds only in a repo with a lathe config: set this one up with lth config set" };
+  const guard = configured ? adapter.gitGuardStatus(cwd) : { ok: false, detail: none };
 
   return [
     { name: "read hook", ...adapter.hookStatus(cwd) },
@@ -150,6 +152,11 @@ function riskNote(cwd: string): Check {
   return { name: "risk tiers", ok: true, detail: `tier 2 (code and security lenses): ${sensitive.join(", ")}` };
 }
 
+/** How to make a repo ready: the settings folders first when they disagree, since lth config set is refused until then. */
+export const readinessHint = (): string =>
+  settingsProblem()?.hint ??
+  "fix the failed readiness checks (set the repo up with lth config set, install the read hook with lth install)";
+
 /** Whether the repo in `cwd` is ready for lathe to work in. */
 export function readiness(cwd: string): Check[] {
   let identity;
@@ -168,8 +175,13 @@ export function readiness(cwd: string): Check[] {
   try {
     file = repoConfigFile(identity.id);
   } catch (e) {
+    // While the settings folders disagree the guard still holds in a repo either of them configures.
     if (e instanceof LthError)
-      return [repo, { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` }, ...hookChecks(cwd, false)];
+      return [
+        repo,
+        { name: "repo config", ok: false, detail: `${e.message}: ${e.hint}` },
+        ...hookChecks(cwd, e instanceof SettingsError && hasRepoConfig(identity.id)),
+      ];
 
     throw e;
   }
