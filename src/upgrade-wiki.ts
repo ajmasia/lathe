@@ -1,0 +1,253 @@
+/**
+ * A project's wiki on its way to another place (#344, ADR 0050): the copy as it would be there, made in a folder of its own
+ * so that nothing is written before the user's yes, and what of the old one that place still lacks.
+ */
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { getValue, readUserConfig } from "./config.ts";
+import { gitBytes, gitRaw } from "./git.ts";
+import { LthError } from "./output.ts";
+import { expand, REPO_WIKI, SHARED_FILE } from "./shared.ts";
+import { within } from "./vault.ts";
+import { linkTarget, notesIn, notesOf, type Targets, targets } from "./vault-links.ts";
+import { layOut } from "./vault-repo.ts";
+
+/** What is no part of a wiki, and stays out of a repo: Obsidian's settings and bin, a history of its own, a disk's leftovers. */
+const LEFT_OUT = [".obsidian", ".trash", ".git", ".DS_Store"];
+
+export interface WikiCopy {
+  /** Each file by its path in the wiki's folder, with its bytes. */
+  files: Map<string, Buffer>;
+  /** What of the folder a repo does not get. */
+  leftOut: string[];
+}
+
+/** Every file under a folder, by its path in it; a link stops it, as what it leads to would be lost or be another's. */
+function filesUnder(folder: string, skip: string[] = []): { files: string[]; leftOut: string[] } {
+  const files: string[] = [];
+  const leftOut: string[] = [];
+
+  const walk = (at: string) => {
+    for (const name of readdirSync(join(folder, at)).sort()) {
+      const path = join(at, name);
+
+      if (skip.includes(name)) {
+        leftOut.push(path);
+        continue;
+      }
+
+      const stat = lstatSync(join(folder, path));
+
+      if (stat.isDirectory()) walk(path);
+      else if (stat.isFile()) files.push(path);
+      else
+        throw new LthError(
+          `${join(folder, path)} is a link or no plain file: lathe would not know what to move`,
+          "replace it with the file itself, or take it out of the wiki, then run it again",
+          3,
+        );
+    }
+  };
+
+  walk("");
+
+  return { files, leftOut };
+}
+
+/** A note's text, or undefined for bytes that are no text and go as they are. */
+function textOf(path: string, bytes: Buffer): string | undefined {
+  if (!path.endsWith(".md")) return undefined;
+
+  const text = bytes.toString("utf8");
+
+  return Buffer.from(text).equals(bytes) ? text : undefined;
+}
+
+/**
+ * The text with its links that name the wiki by its folder (`[[my-repo/wiki/page]]`) naming the page by its path in the
+ * wiki: the folder is called otherwise in its new place, and they would lead nowhere.
+ */
+function relinked(text: string, folder: string, leads: (target: string) => boolean): string {
+  return text.replace(/\[\[([^[\]\n]+)\]\]/g, (all, link: string) => {
+    const target = linkTarget(link);
+
+    return target.toLowerCase().startsWith(`${folder.toLowerCase()}/`) && leads(target)
+      ? `[[${link.trimStart().slice(folder.length + 1)}]]`
+      : all;
+  });
+}
+
+const layersOf = (project: string): Targets[] =>
+  (["wiki", "raw"] as const).map((layer) => targets(project, layer, notesIn(join(project, layer))));
+
+/**
+ * The wiki at `from` as it would be in a folder called `name`; in a repo, with what one there has: its schema, what git
+ * leaves out, and the index and the log as entries (ADR 0045). With no wiki yet, only that.
+ */
+export function copyOf(from: string | undefined, name: string, inRepo: boolean): WikiCopy {
+  const stage = mkdtempSync(join(tmpdir(), "lth-wiki-"));
+
+  try {
+    const { files, leftOut } = from === undefined ? { files: [], leftOut: [] } : filesUnder(from, inRepo ? LEFT_OUT : []);
+    const layers = from === undefined ? [] : layersOf(from);
+    const leads = (target: string) => layers.some((l) => notesOf(l, target).length > 0);
+    const old = from === undefined ? name : basename(from);
+
+    for (const path of files) {
+      const bytes = readFileSync(join(from!, path));
+      const text = old === name ? undefined : textOf(path, bytes);
+
+      mkdirSync(dirname(join(stage, path)), { recursive: true });
+      writeFileSync(join(stage, path), text === undefined ? bytes : relinked(text, old, leads));
+    }
+
+    if (inRepo) {
+      const wrong = layOut(stage, name);
+
+      if (wrong) throw new LthError(wrong.error ?? "the wiki cannot be laid out", wrong.hint ?? "see lth vault lint", 3);
+
+      // Rebuilt from the entries wherever the wiki is read: git never holds them.
+      for (const rebuilt of ["index.md", "log.md"]) rmSync(join(stage, "wiki", rebuilt), { force: true });
+    }
+
+    return {
+      files: new Map(filesUnder(stage).files.map((path) => [path.split(sep).join("/"), readFileSync(join(stage, path))])),
+      leftOut,
+    };
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+/** What the user approves of a copy: every path with its content. */
+export const digestOf = (files: Map<string, Buffer>): string =>
+  JSON.stringify([...files].map(([path, bytes]) => [path, createHash("sha256").update(bytes).digest("hex")]));
+
+/** Writes the copy in a new folder: whole, checked against what was to be written, or not at all. */
+export function writeCopy(files: Map<string, Buffer>, to: string): void {
+  const stage = mkdtempSync(join(dirname(to), ".lathe-wiki-"));
+
+  try {
+    for (const [path, bytes] of files) {
+      mkdirSync(dirname(join(stage, path)), { recursive: true, mode: 0o700 });
+      writeFileSync(join(stage, path), bytes, { mode: 0o600 });
+    }
+
+    const there = new Map(filesUnder(stage).files.map((path) => [path.split(sep).join("/"), readFileSync(join(stage, path))]));
+
+    if (digestOf(new Map([...there].sort())) !== digestOf(new Map([...files].sort())))
+      throw new LthError(
+        `the copy in ${dirname(to)} is not what it was made from, so the wiki stays where it was`,
+        "check the disk, then run it again",
+      );
+
+    // Whole or not at all, and only over an empty folder: a copy cut short leaves the old wiki in use.
+    renameSync(stage, to);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+/** The vault a wiki's folder is in: the one this machine's settings name, or the nearest folder above that Obsidian opened. */
+function vaultAround(project: string): string | undefined {
+  const own = getValue(readUserConfig(), "vault");
+
+  if (typeof own === "string" && own !== "" && existsSync(expand(own)) && within(expand(own), project)) return expand(own);
+
+  for (let at = dirname(project); at !== dirname(at); at = dirname(at)) if (existsSync(join(at, ".obsidian"))) return at;
+
+  return undefined;
+}
+
+/** The links of a wiki that lead to another project of its vault, and would lead nowhere from `to`. */
+export function linksOut(project: string, to: string | undefined): { file: string; link: string }[] {
+  const vault = vaultAround(project);
+
+  if (vault === undefined || (to !== undefined && within(vault, to))) return [];
+
+  const layers = layersOf(project);
+  const mine = new Set(filesUnder(project).files.map((f) => basename(f).toLowerCase()));
+  const others = new Map<string, true>();
+
+  for (const path of readdirSync(vault, { recursive: true, encoding: "utf8" })) {
+    if (path.split(sep).some((part) => part.startsWith(".")) || within(project, join(vault, path))) continue;
+
+    const parts = path.split(sep);
+
+    for (let i = 0; i < parts.length; i++) {
+      const name = parts.slice(i).join("/").toLowerCase();
+
+      others.set(name, true).set(name.replace(/\.md$/, ""), true);
+    }
+  }
+
+  return [...layersFiles(project)].flatMap(([file, text]) =>
+    [...text.matchAll(/\[\[([^[\]\n]+)\]\]/g)]
+      .map((m) => linkTarget(m[1]!))
+      .filter((target) => target !== "" && !layers.some((l) => notesOf(l, target).length > 0))
+      .filter((target) => !mine.has(target.toLowerCase()) && others.has(target.normalize("NFC").toLowerCase()))
+      .map((link) => ({ file, link })),
+  );
+}
+
+const layersFiles = (project: string): [string, string][] =>
+  (["wiki", "raw"] as const).flatMap((layer) =>
+    notesIn(join(project, layer)).map((n): [string, string] => [relative(project, n.file), readFileSync(n.file, "utf8")]),
+  );
+
+/** The content's id, as git would give it. */
+const blobOf = (cwd: string, bytes: Buffer) => gitBytes(cwd, bytes, "hash-object", "--no-filters", "--stdin").out.toString("utf8").trim();
+
+/** Every text of the wiki these commits and those before them hold, as `path@id`. */
+export function heldBy(cwd: string, refs: string[]): Set<string> {
+  const held = new Set<string>();
+
+  if (refs.length === 0) return held;
+
+  const log = gitRaw(
+    cwd,
+    ...["-c", "log.showRoot=true", "log", "--format=", "--raw", "-m", "-z", "--no-abbrev", "--no-renames", "--no-show-signature"],
+    ...[...refs, "--", `:(top)${REPO_WIKI}`],
+  );
+
+  if (!log.ok) throw new LthError(`git cannot say what the wiki in the repo has held: ${log.err}`, "fix what git says, then run it again");
+
+  const words = log.out.split("\0");
+
+  for (let i = 0; i < words.length; i++) {
+    const entry = /^\n*:[0-7]{6} [0-7]{6} [0-9a-f]+ ([0-9a-f]+) [A-Z]\d*$/.exec(words[i]!);
+
+    if (entry) held.add(`${words[++i]!}@${entry[1]}`);
+  }
+
+  return held;
+}
+
+/** The texts of the wiki a commit has now, as `path@id`. */
+export const wikiAt = (cwd: string, ref: string): string[] =>
+  [
+    ...gitRaw(cwd, "ls-tree", "-r", "-z", "--full-tree", ref, "--", `${REPO_WIKI}/`).out.matchAll(/[0-7]{6} blob ([0-9a-f]+)\t([^\0]+)\0/g),
+  ].map((m) => `${m[2]}@${m[1]}`);
+
+/**
+ * The files of the copy that the repo never held as they are now: written in the old place since the wiki was copied. One
+ * that the repo changed later is none, as its history has the text the old place still shows.
+ */
+export const missingFrom = (cwd: string, files: Map<string, Buffer>, held: Set<string>): Map<string, Buffer> =>
+  new Map([...files].filter(([path, bytes]) => path !== SHARED_FILE && !held.has(`${REPO_WIKI}/${path}@${blobOf(cwd, bytes)}`)));
+
+/** Whether a folder can take the wiki: not there yet, or empty. */
+export const isFree = (folder: string) => !existsSync(folder) || (statSync(folder).isDirectory() && readdirSync(folder).length === 0);

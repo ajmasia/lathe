@@ -20,6 +20,7 @@ import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { setupLabels } from "./labels.ts";
 import { detect } from "./setup.ts";
 import { proposeInstructions } from "./setup-instructions.ts";
+import { upgrade } from "./upgrade.ts";
 import { capture } from "./capture.ts";
 import { checkFlow } from "./check.ts";
 import { envCommand } from "./env.ts";
@@ -77,7 +78,8 @@ function sessionHere(): string | undefined {
   }
 }
 
-const SETUP_USAGE = "lth setup detect | lth setup labels [--create] | lth setup instructions --body-file <f> [--approve <hash>]";
+const SETUP_USAGE =
+  "lth setup detect | lth setup labels [--create] | lth setup instructions --body-file <f> [--approve <hash>] | lth setup upgrade [--place repo|keep|<folder>] [--leave <key,key>] [--share <key,key>] [--public] [--approve <hash>]";
 
 const commands: Command[] = [
   {
@@ -244,13 +246,33 @@ const commands: Command[] = [
     name: "setup",
     usage: SETUP_USAGE,
     summary:
-      "propose the repo's config (tracker, forge, base branch, commands, worktree setup, local environment) from the repo itself, reading only; list the labels lathe uses that the tracker lacks, and with --create create them; show an AGENTS.md for a repo with no agent instructions and the agent's own file that imports it, and with --approve leave them on a branch for a pull request",
-    values: ["body-file", "approve"],
-    flags: ["create"],
+      "propose the repo's config (tracker, forge, base branch, commands, worktree setup, local environment) from the repo itself, reading only; list the labels lathe uses that the tracker lacks, and with --create create them; show an AGENTS.md for a repo with no agent instructions and the agent's own file that imports it, and with --approve leave them on a branch for a pull request; bring a repo set up with an older lathe up to date (upgrade): its wiki where the user chooses and the settings its team shares beside it, each step shown before it is done",
+    values: ["body-file", "approve", "place", "leave", "share"],
+    flags: ["create", "public"],
     positional: 1,
     run: ([action], options) => {
       const create = options.flags.create === true;
-      const { "body-file": file, approve } = options.values;
+      const { "body-file": file, approve, place, leave, share } = options.values;
+      const told = options.flags.public === true;
+
+      if (action === "upgrade" && !create && file === undefined) {
+        // It changes the settings every task is gated by: the session the user talks to runs it (ADR 0017).
+        refuseInTaskSession(process.cwd(), "lth setup upgrade");
+
+        const keys = (list: string | undefined) =>
+          list
+            ?.split(",")
+            .map((k) => k.trim())
+            .filter(Boolean);
+
+        return upgrade(
+          process.cwd(),
+          { place, leave: keys(leave), share: keys(share), told, approve },
+          { home: process.env.HOME || homedir(), forge: () => forgeHere(process.cwd()), ask: subagent(adapterFor()) },
+        );
+      }
+
+      if (told || place !== undefined || leave !== undefined || share !== undefined) return fail("wrong arguments for setup", SETUP_USAGE);
 
       if (action === "instructions" && file !== undefined && !create) {
         // What steers every later agent is written from the session the user talks to (ADR 0017).

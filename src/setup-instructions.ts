@@ -7,6 +7,7 @@ import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { adapterFor } from "./agent/index.ts";
 import { git, gitBytes, gitRaw } from "./git.ts";
+import { commitApart } from "./gitcommit.ts";
 import { localBase } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 import { headingsIn, visibleLines } from "./markdown.ts";
@@ -50,7 +51,7 @@ const throughLink = (root: string, ref: string, path: string) =>
   );
 
 /** The base as origin last had it, and the local one: the commits a file may already be in. */
-const basesOf = (cwd: string, base: string) =>
+export const basesOf = (cwd: string, base: string) =>
   [`refs/remotes/origin/${base}`, `refs/heads/${base}`].filter((r) => gitRaw(cwd, "rev-parse", "--verify", "--quiet", `${r}^{commit}`).ok);
 
 function read(cwd: string, bases: string[]): Instructions {
@@ -132,31 +133,6 @@ function lackOf(text: string): string | undefined {
   return missing.length > 0 ? missing.map((m) => `a \`## ${m}\` part with its text`).join(", ") : undefined;
 }
 
-/** Commits the files on a new branch from `start`, with no checkout: neither the user's files nor their index are touched. */
-function commit(root: string, start: string, files: { file: string; text: string }[]): string {
-  const run = (input: string | Buffer, ...args: string[]) => {
-    const r = gitBytes(root, Buffer.from(input), ...args);
-
-    if (!r.ok) throw new LthError(`git ${args[0]} failed, so there is no branch: ${r.err}`, "fix what git says, then run it again");
-
-    return r.out;
-  };
-
-  const id = (out: Buffer) => out.toString("utf8").trim();
-  const entries = files.map(({ file, text }) => `100644 blob ${id(run(text, "hash-object", "-w", "--stdin"))}\t${file}\0`);
-  // The base's own entries go back byte for byte.
-  const all = Buffer.concat([run("", "ls-tree", "-z", "--full-tree", start), Buffer.from(entries.join(""))]);
-  const tree = id(run(all, "mktree", "-z", "--missing"));
-  // `git commit` signs when the user asked for it; its plumbing has to be told.
-  const sign = git(root, "config", "--type=bool", "commit.gpgsign").out === "true" ? ["-S"] : [];
-  const made = id(run(MESSAGE, "commit-tree", ...sign, "-p", start, tree));
-
-  // Only a new branch: one made meanwhile is not moved.
-  run("", "update-ref", "-m", "lth setup instructions", `refs/heads/${BRANCH}`, made, "0".repeat(made.length));
-
-  return made;
-}
-
 /**
  * `lth setup instructions --body-file <f> [--approve <hash>]`: the preview of the `AGENTS.md` in `file` and of the agent's
  * file that imports it, then, with the hash the user approved, both on a branch ready for a pull request. In a repo that
@@ -221,7 +197,7 @@ export function proposeInstructions(cwd: string, home: string, opts: { file: str
   return done({
     branch: BRANCH,
     base,
-    commit: commit(root, start, files),
+    commit: commitApart(root, start, BRANCH, MESSAGE, files, "lth setup instructions"),
     files: files.map((f) => f.file),
     next: `the branch is ready for a pull request onto ${base}: nothing was pushed`,
     ...warned,

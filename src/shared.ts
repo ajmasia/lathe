@@ -39,7 +39,7 @@ const SHARED = [
 export const isShared = (key: string) => SHARED.some((k) => k.test(key));
 
 /** Whether a shared value makes lathe run something: a command, or a program of this machine as an adapter. */
-const runs = (key: string, value: unknown) =>
+export const runs = (key: string, value: unknown) =>
   /^(commands\.[^.]+|worktree\.setup|env\.(up|status|down|reset))$/.test(key) ||
   (/^(tracker|forge)$/.test(key) && String(value).startsWith("tool:"));
 
@@ -248,7 +248,7 @@ export const settingBoth = (cwd: string, key: string): unknown[] => [
 ];
 
 /** Every key the file gives a value, as it is read: a name that holds a dot is quoted, since nothing reads it as nested. */
-function keysIn(value: unknown, path: string[] = []): string[] {
+export function keysIn(value: unknown, path: string[] = []): string[] {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return path.length === 0 ? [] : [path.map((p) => (p.includes(".") ? JSON.stringify(p) : p)).join(".")];
 

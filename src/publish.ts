@@ -67,6 +67,32 @@ export function scanParts(parts: { where: string; text: string }[], cwd: string,
   return { findings };
 }
 
+/**
+ * The scanner on files that go in a repo together, each named by its path. gitleaks reads them all in one run, and one by
+ * one only when it finds something, to say where.
+ */
+export function scanFiles(files: Map<string, Buffer>, cwd: string, home: string): { findings: Finding[]; warning?: string } {
+  const parts = [...files].map(([where, bytes]) => ({ where, text: `${where}\n${bytes.toString("utf8")}` }));
+  const priv = privateOf(cwd, home, ownNames(cwd));
+  const findings = parts.flatMap(({ where, text }) => scanChunk({ where, line: 0, text }, priv));
+
+  try {
+    if (gitleaks(parts.map(({ text }) => text).join("\n\n"))) {
+      const hits = parts.filter(({ text }) => gitleaks(text)).map(({ where }) => where);
+
+      findings.push(...(hits.length > 0 ? hits : ["the files together"]).map((where) => ({ kind: "a secret (gitleaks)", where })));
+    }
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+
+    recordEvent(cwd, { event: "scanner-failed", error: why });
+
+    return { findings, warning: `WARNING: the scanner failed (${why}); these files were checked by lathe's own patterns only.` };
+  }
+
+  return { findings };
+}
+
 export function readBody(file: string, what = "the comment"): string {
   let text: string;
 

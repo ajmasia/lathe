@@ -13,7 +13,17 @@ export interface GitResult {
  * names, and the forge never sees them (S5-1, S6-1).
  */
 export function gitBytes(cwd: string, input: Buffer, ...args: string[]): Omit<GitResult, "out"> & { out: Buffer } {
-  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: devNull };
+  return gitWith(cwd, {}, input, ...args);
+}
+
+/** The same with variables of its own, such as the index a command uses. */
+export function gitWith(
+  cwd: string,
+  vars: Record<string, string>,
+  input: Buffer,
+  ...args: string[]
+): Omit<GitResult, "out"> & { out: Buffer } {
+  const env = { ...process.env, ...vars, GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: devNull };
   // Room for a large diff: past Node's 1 MB default the output would be cut and the call fail (#180).
   const r = spawnSync("git", args, { cwd, env, input, maxBuffer: 256 * 1024 * 1024 });
 
