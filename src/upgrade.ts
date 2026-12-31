@@ -405,8 +405,8 @@ function inside(c: Context): Result {
     );
 
   const old = from ?? before(c);
-  const { newer, dropped, gone, leftOut } =
-    old === undefined ? { newer: new Map<string, Buffer>(), dropped: [], gone: [], leftOut: [] } : since(c, old, start);
+  const { newer, both, dropped, gone, leftOut } =
+    old === undefined ? { newer: new Map<string, Buffer>(), both: [], dropped: [], gone: [], leftOut: [] } : since(c, old, start);
   const only = c.inRepo ? yoursOnly(id, onBase.out) : [];
   const place = c.inRepo ? undefined : "repo";
   const changes = {
@@ -426,6 +426,13 @@ function inside(c: Context): Result {
           onlyThere: dropped,
           onlyThereNote: "copied, and changed or taken out before the repo had them: only the old folder has these texts",
         }),
+    ...(both.length === 0
+      ? {}
+      : {
+          byHand: both,
+          byHandNote:
+            "the pull request's review changed or took these out, and they changed in the old folder too: lathe takes none, as that would undo the review; what is new in them goes in by hand",
+        }),
     ...(leftOut.length === 0
       ? {}
       : { neverCopied: leftOut, neverCopiedNote: "no part of the wiki in the repo: only the old folder has them" }),
@@ -433,6 +440,13 @@ function inside(c: Context): Result {
       ? {}
       : { stillInRepo: gone, stillInRepoNote: "taken out or renamed in the old folder since the copy: the repo keeps them" }),
   };
+
+  if (newer.size > 0 && vain.length > 0)
+    return act(
+      `not shared in this step: ${vain.map(({ key }) => key).join(", ")}, as ${old} has pages to bring first`,
+      "run it again without --share, then share them",
+      c.notes,
+    );
 
   if (newer.size > 0) {
     return toBranch(
@@ -448,7 +462,7 @@ function inside(c: Context): Result {
         // As the first copy is: what this pull request's review takes out is not proposed again.
         keepMoved(id, { copied: { ...movedOf(id).copied, ...idsOf(cwd, newer) } });
 
-        return leaving(repeats);
+        return { ...leaving(repeats), ...reviewed };
       },
     );
   }
@@ -558,7 +572,7 @@ function since(
   { cwd, id, inRepo }: Context,
   old: string,
   start: string,
-): { newer: Map<string, Buffer>; dropped: string[]; gone: string[]; leftOut: string[] } {
+): { newer: Map<string, Buffer>; both: string[]; dropped: string[]; gone: string[]; leftOut: string[] } {
   const { files, leftOut } = copyOf(old, basename(REPO_WIKI), true);
   const copied = movedOf(id).copied ?? {};
   const mine = new Map([...files].filter(([path]) => !SCAFFOLD.includes(path) || existsSync(join(old, path))));
@@ -566,9 +580,14 @@ function since(
   const ids = idsOf(cwd, lacks);
   const isCopied = (path: string) => Object.hasOwn(copied, path) && copied[path] === ids[path];
 
+  // What the base itself went through, without the commits a merge brought: a copied text it never had was reviewed away.
+  const had = heldBy(cwd, [start], ["--first-parent"]);
+  const isReviewed = (path: string) => Object.hasOwn(copied, path) && !had.has(`${REPO_WIKI}/${path}@${copied[path]}`);
+
   return {
     leftOut,
-    newer: new Map([...lacks].filter(([path]) => !isCopied(path))),
+    newer: new Map([...lacks].filter(([path]) => !isCopied(path) && !isReviewed(path))),
+    both: [...lacks.keys()].filter((path) => !isCopied(path) && isReviewed(path)),
     dropped: [...lacks.keys()].filter(isCopied),
     // Taken out or renamed there since the copy, and still in the repo.
     gone: inRepo

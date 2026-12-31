@@ -299,6 +299,58 @@ test("a wiki in the repo that did not come from the user's stops it, before thei
   }
 });
 
+test("a page the review changed and the old folder too is left to the user, its index as well: what was taken out never comes back", (t) => {
+  for (const squash of [false, true]) {
+    const c = project(t);
+
+    c.put("wiki/stock.md", "# Stock\n\nFor Acme Ltd.\n");
+
+    const { branch } = c.yes({ place: "repo" }).data;
+
+    c.g("switch", "-q", branch);
+    writeFileSync(join(c.repo, "docs/wiki/wiki/stock.md"), "# Stock\n");
+    writeFileSync(join(c.repo, "docs/wiki/wiki/.entries/0-index.md"), "# shop wiki\n\n- [[stock]] — how stock works\n");
+    c.g("commit", "-qam", "reviewed");
+    c.g("switch", "-q", "main");
+    c.merge(branch, squash);
+    c.g("branch", "-q", "-D", branch);
+
+    c.put("wiki/stock.md", "# Stock\n\nFor Acme Ltd.\n\nLater.\n");
+    c.put("wiki/index.md", `${PAGES["wiki/index.md"]}- [[returns]] — how returns work\n`);
+    c.put("wiki/returns.md", "# Returns\n");
+
+    const byHand = ["wiki/.entries/0-index.md", "wiki/stock.md"];
+
+    assert.deepEqual(c.run().data.byHand.sort(), byHand);
+    assert.deepEqual(c.run().data.files, ["docs/wiki/wiki/returns.md"]);
+
+    const over = c.yes();
+
+    assert.deepEqual(over.data.byHand.sort(), byHand);
+    c.merge(over.data.branch);
+    assert.equal(c.g("show", "refs/remotes/origin/main:docs/wiki/wiki/stock.md"), "# Stock");
+    assert.doesNotMatch(c.g("show", "refs/remotes/origin/main:docs/wiki/wiki/.entries/0-index.md"), /prices/);
+    assert.match(c.g("show", "refs/remotes/origin/main:docs/wiki/wiki/returns.md"), /Returns/);
+
+    const last = c.run();
+
+    assert.equal(last.data.upToDate, true);
+    assert.deepEqual(last.data.byHand.sort(), byHand);
+  }
+});
+
+test("the rules of a vault that is a repo count for its wikis, unless it ignores the wiki whole", (t) => {
+  const c = project(t);
+
+  git(c.notes, c.env, "init", "-q");
+  c.put("private/salaries.md", "# Salaries\n");
+  writeFileSync(join(c.notes, ".gitignore"), "private/\n");
+  assert.ok(c.run({ place: "repo" }).data.leftOut.includes("private/salaries.md"));
+
+  writeFileSync(join(c.notes, ".gitignore"), "/shop/\n");
+  assert.ok(c.run({ place: "repo" }).data.files.includes("docs/wiki/wiki/stock.md"));
+});
+
 test("on another machine of the user's, with nothing the repo lacks, the wiki changes over", (t) => {
   const c = project(t);
 

@@ -158,6 +158,12 @@ test("a setting asked for by name and not shared is said, with why", (t) => {
   assert.match(c.run({ share: ["language"] }).hint!, /change over first/);
   c.yes();
   assert.match(c.run({ share: ["ui.paths"] }).error!, /no value of it/);
+
+  const stock = readFileSync(join(c.old, "wiki/stock.md"), "utf8");
+
+  c.put("wiki/stock.md", "# Later\n");
+  assert.match(c.run({ share: ["language"] }).error!, /pages to bring first/);
+  c.put("wiki/stock.md", stock);
   assert.equal(c.run({ share: ["language"] }).data.branch, "chore/project-wiki-2");
 });
 

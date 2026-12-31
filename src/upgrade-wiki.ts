@@ -83,38 +83,45 @@ export function pathsIn(project: string): string[] {
  * the log are none, as lathe keeps what they hold (ADR 0045).
  */
 function ignoredIn(from: string, files: string[]): string[] {
-  if (!files.some((path) => basename(path) === ".gitignore")) return [];
+  const input = Buffer.from(files.map((path) => `${path}\0`).join(""));
+  const words = (out: Buffer) => out.toString("utf8").split("\0");
+  const rebuilt = [join("wiki", "index.md"), join("wiki", "log.md"), ""];
+  // The vault may be a repo of the user's, with its rules above the wiki; one that ignores the whole wiki says nothing of its files.
+  const inVault =
+    git(from, "rev-parse", "--is-inside-work-tree").out === "true" && !git(dirname(from), "check-ignore", "-q", "--", from).ok;
+  const above = inVault ? words(gitBytes(from, input, "check-ignore", "-z", "--stdin").out) : [];
 
-  // A repo of its own to ask in: the wiki may have none, and the project's own rules are not the wiki's.
-  const asked = mkdtempSync(join(tmpdir(), "lth-ignore-"));
+  return [...new Set([...above, ...ownRules()])].filter((path) => !rebuilt.includes(path));
 
-  try {
-    git(asked, "init", "-q", "--bare");
+  function ownRules(): string[] {
+    if (!files.some((path) => basename(path) === ".gitignore")) return [];
 
-    const args = [
-      "-c",
-      "core.excludesFile=/dev/null",
-      `--git-dir=${asked}`,
-      `--work-tree=${from}`,
-      "check-ignore",
-      "--no-index",
-      "-z",
-      "--stdin",
-    ];
-    const r = gitBytes(from, Buffer.from(files.map((path) => `${path}\0`).join("")), ...args);
+    // A repo of its own to ask in: the wiki may have none, and the project's own rules are not the wiki's.
+    const asked = mkdtempSync(join(tmpdir(), "lth-ignore-"));
 
-    // It answers with an error of its own only when it cannot say; that nothing is ignored is one with no words.
-    if (!r.ok && r.err !== "")
-      throw new LthError(`git cannot say what the wiki's .gitignore leaves out: ${r.err}`, "fix what git says, then run it again");
+    try {
+      git(asked, "init", "-q", "--bare");
 
-    const rebuilt = [join("wiki", "index.md"), join("wiki", "log.md")];
+      const args = [
+        "-c",
+        "core.excludesFile=/dev/null",
+        `--git-dir=${asked}`,
+        `--work-tree=${from}`,
+        "check-ignore",
+        "--no-index",
+        "-z",
+        "--stdin",
+      ];
+      const r = gitBytes(from, input, ...args);
 
-    return r.out
-      .toString("utf8")
-      .split("\0")
-      .filter((path) => path !== "" && !rebuilt.includes(path));
-  } finally {
-    rmSync(asked, { recursive: true, force: true });
+      // It answers with an error of its own only when it cannot say; that nothing is ignored is one with no words.
+      if (!r.ok && r.err !== "")
+        throw new LthError(`git cannot say what the wiki's .gitignore leaves out: ${r.err}`, "fix what git says, then run it again");
+
+      return words(r.out);
+    } finally {
+      rmSync(asked, { recursive: true, force: true });
+    }
   }
 }
 
@@ -294,7 +301,7 @@ export function idsOf(cwd: string, files: Map<string, Buffer>): Record<string, s
 }
 
 /** Every text of the wiki these commits and those before them hold, as `path@id`. */
-export function heldBy(cwd: string, refs: string[]): Set<string> {
+export function heldBy(cwd: string, refs: string[], only: string[] = []): Set<string> {
   const held = new Set<string>();
 
   if (refs.length === 0) return held;
@@ -302,7 +309,7 @@ export function heldBy(cwd: string, refs: string[]): Set<string> {
   const log = gitRaw(
     cwd,
     ...["-c", "log.showRoot=true", "log", "--format=", "--raw", "-m", "-z", "--no-abbrev", "--no-renames", "--no-show-signature"],
-    ...[...refs, "--", `:(top)${REPO_WIKI}`],
+    ...[...only, ...refs, "--", `:(top)${REPO_WIKI}`],
   );
 
   if (!log.ok) throw new LthError(`git cannot say what the wiki in the repo has held: ${log.err}`, "fix what git says, then run it again");
