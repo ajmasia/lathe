@@ -1,6 +1,6 @@
 # 0042. The knowledge vault and its project wiki
 
-- Status: accepted · 2026-12-30 · records the design built by #56, #107, #152 and #153
+- Status: accepted · 2026-12-30 · records the design built by #56, #107, #152 and #153 · amended by ADR 0043 (the wiki in the repo or outside it)
 
 ## Context
 What a task teaches was lost once its pull request merged: the next task asked the user again, or relearned a trap.

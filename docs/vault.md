@@ -74,7 +74,8 @@ yours and the agent's; the wiki is the project's, and each of its pages names it
 
 The vault is plain Markdown with `[[links]]`, resolved as Obsidian resolves them: open it in Obsidian if you like, but
 nothing needs it. Its layout and file names are ai-rig's, so both tools can share one vault. lathe has no other store:
-no Notion, no remote vault, no wiki inside the repo (ADR 0002 leaves that for a decision of its own).
+no Notion, no remote vault, and no wiki inside the repo yet
+([ADR 0043](decisions/0043-a-projects-wiki-and-shared-settings.md) decides how a project may choose one).
 
 ## Safety
 

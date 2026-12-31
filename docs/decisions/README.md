@@ -9,7 +9,7 @@ consequences.
 | # | Decision |
 |---|---|
 | [0001](0001-built-with-ai-rig.md) | lathe is built with ai-rig until it can build itself |
-| [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default |
+| [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default (what a project may choose to keep in it added by 0043) |
 | [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; amended by 0029: a git guard) |
 | [0004](0004-external-systems.md) | Writes to external systems go through the CLI's API calls |
 | [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract |
@@ -49,4 +49,5 @@ consequences.
 | [0039](0039-a-ui-lens.md) | A change to the interface is reviewed through a lens of its own (amends 0013 and 0025) |
 | [0040](0040-a-bilingual-project-site.md) | The project site is in English and Spanish (amends 0011) |
 | [0041](0041-plain-requests-are-routed-to-skills.md) | Plain requests are routed to lathe's skills by the hooks |
-| [0042](0042-the-knowledge-vault-and-its-project-wiki.md) | The knowledge vault and its project wiki: off by default, written through previews, read where it saves a question |
+| [0042](0042-the-knowledge-vault-and-its-project-wiki.md) | The knowledge vault and its project wiki: off by default, written through previews, read where it saves a question (its place, in the repo or outside it, amended by 0043) |
+| [0043](0043-a-projects-wiki-and-shared-settings.md) | Where a project's wiki and shared settings live: in the repo or outside it, as the project chooses (amends 0002 and 0042) |
