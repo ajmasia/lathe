@@ -123,7 +123,7 @@ export function wikiGate(
   approved: Set<string>,
   force: boolean,
   gate: PushGate,
-  warning?: string,
+  scanner: { warning?: string; unscanned?: string } = {},
 ): { stop: Result } | { stop?: undefined; ids: string[] } {
   const all = unpushed(cwd, tip);
   const again = `lth work push ${quoted(task.issue)}${force ? " --force" : ""}`;
@@ -159,9 +159,12 @@ export function wikiGate(
     : { ran: false as const, reason: "no agent to ask" };
   const past = versions.filter((v) => v.superseded).length;
   const warnings = [
-    ...(warning ? [warning] : []),
+    // Nothing was pushed: the push's own words for a scanner that failed do not hold here.
+    ...(scanner.unscanned ? [`${scanner.unscanned} it did not check these texts.`] : scanner.warning ? [scanner.warning] : []),
     ...(review && !review.ran
-      ? [`WARNING: the second review did not run (${review.reason}); nobody but the scanner checked these texts.`]
+      ? [
+          `WARNING: the second review did not run (${review.reason}); ${scanner.unscanned ? "nobody" : "nobody but the scanner"} checked these texts.`,
+        ]
       : []),
   ];
 

@@ -209,3 +209,27 @@ test("the user's git settings do not hide a text from the preview", (t) => {
     ["docs/wiki/raw/Research/Año.md"],
   );
 });
+
+test("a scanner that fails says in the preview that the texts were not scanned, and that the push went ahead only when it did", (t) => {
+  const c = kept(t);
+
+  c.put(PAGE, "# Forge\n");
+  // A gitleaks that fails leaves the outbound scan undone.
+  mkdirSync(join(c.home, "bin"), { recursive: true });
+  writeFileSync(join(c.home, "bin", "gitleaks"), "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+  process.env.PATH = `${join(c.home, "bin")}:${process.env.PATH}`;
+
+  const preview = c.push(false, undefined, () => {
+    throw new Error("no answer");
+  });
+
+  assert.equal(preview.code, 3);
+  assert.equal(c.pushed(), "");
+  assert.match(preview.data.warning, /scanner failed/);
+  assert.doesNotMatch(preview.data.warning, /went ahead|nobody but the scanner/);
+
+  const ok = c.push(false, preview.data.hash);
+
+  assert.equal(ok.code, 0, ok.error);
+  assert.match(ok.data.warning, /went ahead unchecked/);
+});

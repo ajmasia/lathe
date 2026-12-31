@@ -83,6 +83,8 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
 
   const tip = git(cwd, "rev-parse", "--verify", `refs/heads/${task.branch}`).out;
   let warning: string | undefined;
+  // Why the scanner did not run, if it did not: what is said of it depends on whether the push then goes.
+  let unscanned: string | undefined;
 
   try {
     // Unquoted when it needs no quotes: only a plain push is read from its branch alone.
@@ -106,11 +108,12 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
   } catch (e) {
     const why = e instanceof ScanError || e instanceof Error ? e.message : String(e);
 
-    warning = `WARNING: the outbound scanner failed (${why}); this push went ahead unchecked.`;
+    unscanned = `WARNING: the outbound scanner failed (${why});`;
+    warning = `${unscanned} this push went ahead unchecked.`;
     appendEvent(dir, { event: "scanner-failed", action: "push", error: why });
   }
 
-  const wiki = wikiGate(cwd, task, tip, approvedWiki(eventsOf(dir)), force, gate, warning);
+  const wiki = wikiGate(cwd, task, tip, approvedWiki(eventsOf(dir)), force, gate, { warning, unscanned });
 
   if (wiki.stop) return wiki.stop;
 
