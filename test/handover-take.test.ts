@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { answeredQueued, answerQueued, listDecisions, openQueued } from "../src/decisions.ts";
@@ -84,6 +84,30 @@ test("in a worktree of its own, taken up with --worktree", (t) => {
   assert.equal(r.code, 0, r.error);
   assert.equal(c.second.git("-C", r.data.task.worktree, "rev-parse", "HEAD"), c.head());
   assert.equal(c.second.git("symbolic-ref", "--short", "HEAD"), "main");
+});
+
+test("a take that needs a shared setup not accepted yet leaves nothing taken up", (t) => {
+  const c = twoMachines(t);
+
+  c.handed();
+
+  const { git, repo } = c.second;
+
+  git("switch", "-q", "-c", "settings");
+  mkdirSync(join(repo, "docs/wiki"), { recursive: true });
+  writeFileSync(join(repo, "docs/wiki/lathe.yaml"), "worktree:\n  setup: 'true'\n");
+  git("add", "docs");
+  git("commit", "-q", "-m", "settings");
+  git("push", "-q", "origin", "HEAD:main");
+  git("fetch", "-q", "origin");
+  git("switch", "-q", "main");
+
+  const stopped = c.second.take({ worktree: true, approve: c.second.take({ worktree: true }).data.hash });
+
+  assert.equal(stopped.code, 3);
+  assert.match(stopped.hint!, /lth config accept/);
+  assert.equal(existsSync(join(c.second.dir, "state.json")), false);
+  assert.equal(git("branch", "--list", "feat/*"), "");
 });
 
 test("taken back, a task goes on from what the first machine has; handed back, from what the second did", (t) => {

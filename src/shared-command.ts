@@ -3,17 +3,21 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getValue, readRepoConfig, recordEvent, setValue, updateConfigFile } from "./config.ts";
 import type { Check } from "./doctor.ts";
+import { shownValue } from "./env-local.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, fail, LthError, type Result } from "./output.ts";
 import { hashOf } from "./publish.ts";
-import { acceptCommands, isShared, SHARED_FILE, sharedReport, unreachable } from "./shared.ts";
+import { acceptCommands, isShared, isUnsafe, SHARED_FILE, sharedReport, unreachable } from "./shared.ts";
 import { vault } from "./vault.ts";
 import { linkAmong } from "./vault-index.ts";
 import { linked, offBranch } from "./vault-repo.ts";
 
-/** Why a key is not one a team shares, or undefined for one it does. */
-export const sharedSetProblem = (key: string): string | undefined =>
-  isShared(key) ? undefined : `${key} is not a setting a team shares: it is the user's own, or this machine's`;
+/** Why a key or its value is not one a team shares, or undefined for one it does. */
+export function sharedSetProblem(cwd: string, key: string, value: string): string | undefined {
+  if (!isShared(key)) return `${key} is not a setting a team shares: it is the user's own, or this machine's`;
+
+  return isUnsafe(cwd, key, value) ? `${key} ${JSON.stringify(value)} is one lathe would refuse from the shared settings` : undefined;
+}
 
 /**
  * `lth config set --shared <key> <value>`: writes it in `lathe.yaml` beside the wiki. In the repo, on the branch checked out,
@@ -79,10 +83,10 @@ export function setShared(cwd: string, key: string, value: string): Result {
 
   return done({
     key,
-    value,
+    value: shownValue(key, value),
     file,
     ...(root === undefined ? {} : { next: "commit it on this branch: it has effect once its pull request is merged" }),
-    ...(own === undefined || own === null || key === "risk.tier2" ? {} : { yours: own }),
+    ...(own === undefined || own === null || key === "risk.tier2" ? {} : { yours: shownValue(key, own) }),
   });
 }
 

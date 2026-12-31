@@ -8,7 +8,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Document } from "yaml";
-import { getValue, parseConfig, readRepoConfig, readUserConfig } from "./config.ts";
+import { getValue, parseConfig, readRepoConfig, readUserConfig, setValue } from "./config.ts";
 import { git, gitRaw } from "./git.ts";
 import { branchName, hasRef, isBranch, originHead, usualName } from "./gitbase.ts";
 import { repoIdentity } from "./identity.ts";
@@ -58,6 +58,13 @@ interface Shared extends Place {
 
 const given = (value: unknown): value is string => typeof value === "string" && value !== "";
 
+/** The branch the repo's shared settings are read from: the user's own base, else what git has as the default one, never the file's. */
+export function readBase(cwd: string): string | undefined {
+  const own = getValue(readRepoConfig(repoIdentity(cwd).id), "git.base");
+
+  return given(own) ? branchName(cwd, own) : (originHead(cwd) ?? usualName(cwd));
+}
+
 /**
  * Where the repo's shared settings are, by what the user set and never by the file: beside a wiki outside the repo; or in
  * the repo, also with no place chosen, so that a fresh clone finds them; nowhere for a user who wants no wiki.
@@ -75,8 +82,7 @@ export function sharedPlace(cwd: string): Place | undefined {
 
   if (!given(place) && given(vault) && given(project)) return { file: join(expand(vault), project, SHARED_FILE) };
 
-  const named = getValue(own, "git.base");
-  const base = given(named) ? branchName(cwd, named) : (originHead(cwd) ?? usualName(cwd));
+  const base = readBase(cwd);
 
   return base === undefined ? undefined : { file: REPO_FILE, base };
 }
@@ -153,14 +159,14 @@ function accepted(cwd: string): Record<string, string> {
 
 const isAccepted = (saved: Record<string, string>, key: string, value: unknown) => Object.hasOwn(saved, key) && saved[key] === value;
 
-/** Refuses a shared value lathe would have to trust before it can check it: a base no branch is called, a branch pattern a shell reads. */
-function refuseUnsafe(cwd: string, shared: Shared, key: string, value: unknown): void {
-  const bad =
-    (key === "git.base" && !isBranch(cwd, String(value))) ||
-    (key === "git.branch" && !/^[\p{L}\p{N}_./@+#=,%{}-]+$/u.test(String(value))) ||
-    (runs(key, value) && (typeof value !== "string" || visible(value) !== value));
+/** Whether lathe refuses a shared value it would have to trust before it can check it: a base no branch is called, a branch pattern a shell reads. */
+export const isUnsafe = (cwd: string, key: string, value: unknown): boolean =>
+  (key === "git.base" && !isBranch(cwd, String(value))) ||
+  (key === "git.branch" && !/^[\p{L}\p{N}_./@+#=,%{}-]+$/u.test(String(value))) ||
+  (runs(key, value) && (typeof value !== "string" || visible(value) !== value));
 
-  if (bad)
+function refuseUnsafe(cwd: string, shared: Shared, key: string, value: unknown): void {
+  if (isUnsafe(cwd, key, value))
     throw new LthError(
       `${key} in ${named(shared)} is ${JSON.stringify(value)}, which lathe does not use`,
       `fix it there, or set your own: lth config set ${key} <value>`,
@@ -250,6 +256,21 @@ export interface Pending {
   key: string;
   value: string;
   before?: string;
+}
+
+/** What the team shares under a key that holds others (`clickup.statuses`, `env`), as the file nests it; undefined for none. */
+export function sharedUnder(cwd: string, key: string): { value: Document; file: string } | undefined {
+  const report = sharedReport(cwd);
+  const keys = report?.keys.filter((k) => k.startsWith(`${key}.`)) ?? [];
+
+  if (report === undefined || keys.length === 0) return undefined;
+
+  const doc = parseConfig("", report.file, "");
+  const shared = readShared(cwd)!;
+
+  for (const k of keys) setValue(doc, k, String(getValue(shared.doc, k)));
+
+  return { value: doc, file: report.file };
 }
 
 export interface SharedReport {

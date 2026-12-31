@@ -53,7 +53,16 @@ export function envCommand(action: string | undefined, issue: string | undefined
  */
 const usesPort = (checkout: string) =>
   ["env.url", ...Object.values(ENV_COMMANDS)].some((key) => {
-    const value = config(checkout, key);
+    let value: unknown;
+
+    try {
+      value = config(checkout, key);
+    } catch (e) {
+      // A shared command not accepted yet stops only what runs it, and says so there.
+      if (e instanceof LthError) return false;
+
+      throw e;
+    }
 
     return typeof value === "string" && value.includes("{port}");
   });

@@ -6,7 +6,7 @@
  */
 import { resolve } from "node:path";
 import { git } from "./git.ts";
-import { localBase } from "./gitfacts.ts";
+import { guardedBases } from "./gitfacts.ts";
 import { Checkout, type Branch } from "./gitguard-branches.ts";
 import { repoIdentity } from "./identity.ts";
 import { commandSteps, gitSubcommand, type Joined, type Subcommand } from "./outbound.ts";
@@ -189,15 +189,13 @@ function baseProblem(push: Push | undefined, dir: string, branches: ReadonlySet<
   // A repo with no commit yet has no branch to work on but its first.
   if (!hasRef(dir, "HEAD")) return undefined;
 
-  const base = localBase(dir);
+  for (const base of guardedBases(dir)) {
+    const onBase = [...branches].filter((branch) => (push ? pushesBase(push, base, dir, branch) : branch === base));
 
-  if (base === undefined) return undefined;
+    if (onBase.length > 0) return (push ? pushToBase(base) : commitOnBase(base)) + (onBase.length < branches.size ? UNSURE : "");
+  }
 
-  const onBase = [...branches].filter((branch) => (push ? pushesBase(push, base, dir, branch) : branch === base));
-
-  if (onBase.length === 0) return undefined;
-
-  return (push ? pushToBase(base) : commitOnBase(base)) + (onBase.length < branches.size ? UNSURE : "");
+  return undefined;
 }
 
 /** Why a commit on the branch of a task handed over from this machine is refused (ADR 0047). */

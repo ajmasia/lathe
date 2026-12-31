@@ -20,6 +20,7 @@ import { act, done, LthError, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
 import { sensitiveOf } from "./risk.ts";
 import { taskSessionOf } from "./sessions.ts";
+import { setting } from "./shared.ts";
 import type { Ask } from "./subagent.ts";
 import {
   appendEvent,
@@ -307,6 +308,9 @@ export function takeTask(
   const inWorktree = opts.worktree === true || has || (existing?.worktree !== undefined && !existing.external);
 
   if (inWorktree && !has) checkLimit(repo);
+
+  // Before anything is brought: a shared setup not accepted yet leaves nothing half taken up.
+  if (inWorktree && !has) setting(cwd, "worktree.setup");
 
   bringBranch(cwd, handover.branch, tip);
 

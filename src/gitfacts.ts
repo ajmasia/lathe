@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chomp, git, gitRaw, mainWorktree } from "./git.ts";
 import { branchName, hasRef, originHead, usualName } from "./gitbase.ts";
 import { LthError } from "./output.ts";
-import { setting } from "./shared.ts";
+import { readBase, setting } from "./shared.ts";
 
 export interface GitFacts {
   /** The top of the working tree lathe was called from, as it is on disk. */
@@ -91,6 +91,23 @@ function resolveBase(cwd: string, option: string | undefined): Base {
 
 /** The base branch as `gitFacts` resolves it, but without asking the remote: for the hook, which must answer at once. */
 export const localBase = (cwd: string): string | undefined => (recordedBase(cwd) ?? usualBase(cwd))?.base;
+
+/**
+ * The branches nothing is written on but through a pull request: the base, and the one the team's settings are read from,
+ * when they name another. Settings that cannot be read leave the second guarded.
+ */
+export function guardedBases(cwd: string): string[] {
+  const read = readBase(cwd);
+  let base: string | undefined;
+
+  try {
+    base = localBase(cwd);
+  } catch (e) {
+    if (!(e instanceof LthError)) throw e;
+  }
+
+  return [...new Set([base, read])].filter((b) => b !== undefined);
+}
 
 /**
  * The merge base with the base, local or remote-tracking, whichever is newer: the remote one when the

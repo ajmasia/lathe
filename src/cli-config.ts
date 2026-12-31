@@ -1,4 +1,5 @@
 /** `lth config`: a repo's settings, this machine's own, and those a team shares. */
+import type { Document } from "yaml";
 import { approvalsSetProblem } from "./approvals.ts";
 import { forgeHere } from "./cli-work.ts";
 import { compactSetProblem } from "./compact.ts";
@@ -8,7 +9,7 @@ import { envSetProblem, shownValue } from "./env-local.ts";
 import { repoIdentity } from "./identity.ts";
 import { languageSetProblem } from "./language.ts";
 import { act, done, fail, type Result } from "./output.ts";
-import { sharedOf } from "./shared.ts";
+import { sharedOf, sharedUnder } from "./shared.ts";
 import { acceptShared, setShared, sharedSetProblem } from "./shared-command.ts";
 import { uiSetProblem } from "./ui.ts";
 import { vaultSetProblem } from "./vault.ts";
@@ -20,8 +21,17 @@ export const CONFIG_USAGE =
 /** The value in use, with where it comes from when its team shares it; a command not accepted yet says so, and is never hidden. */
 function shownRepo(cwd: string, key: string): Result {
   const own = getValue(readRepoConfig(repoIdentity(cwd).id), key);
-  const shared = sharedOf(cwd, key);
   const unset = own === undefined || own === null;
+  // The user's own value is read back whatever the shared file holds, unless the two add up.
+  const shared = unset || key === "risk.tier2" ? sharedOf(cwd, key) : undefined;
+  const under = unset || typeof own === "object" ? sharedUnder(cwd, key) : undefined;
+
+  // A key that holds others is taken one by one: the shared ones, the user's own over them.
+  if (under) {
+    const value = getValue(over(under.value, key, own), key);
+
+    return done({ key, value: shownValue(key, value), from: under.file, ...(unset ? {} : { yours: shownValue(key, own) }) });
+  }
 
   if (shared === undefined || (!unset && !shared.adds))
     return own === undefined
@@ -35,6 +45,16 @@ function shownRepo(cwd: string, key: string): Result {
     ...(unset ? {} : { shared: shared.value }),
     ...(unset && shared.pending ? { pending: true } : {}),
   });
+}
+
+/** The shared settings with the user's own under `key` put over them. */
+function over(doc: Document, key: string, own: unknown): Document {
+  if (own === null || typeof own !== "object" || Array.isArray(own))
+    return own === undefined || own === null ? doc : setValue(doc, key, String(own));
+
+  for (const [k, v] of Object.entries(own)) over(doc, `${key}.${k}`, v);
+
+  return doc;
 }
 
 /** Runs `lth config`; `session` is the task whose session calls it, if any. */
@@ -56,7 +76,7 @@ export function configCommand(cwd: string, args: string[], session: () => string
 
   if (args[0] === "set" && args[1] === "--shared" && args.length === 4) {
     const [, , key, value] = args as [string, string, string, string];
-    const unusable = sharedSetProblem(key) ?? setProblem(false, key, value);
+    const unusable = sharedSetProblem(cwd, key, value) ?? setProblem(false, key, value);
 
     if (unusable) return fail(unusable, "docs/configuration.md lists the settings a team shares");
 

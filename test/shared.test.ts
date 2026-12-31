@@ -268,6 +268,64 @@ test("a shared file that is not valid stops what reads it, and never counts as n
   assert.throws(() => sensitiveOf(c.repo), /not valid YAML/);
 });
 
+test("shared settings that cannot be used leave the default branch guarded", (t) => {
+  for (const bad of ["risk: [unclosed\n", 'git:\n  base: "x;y"\n']) {
+    const c = clone(t, bad);
+
+    assert.notEqual(gitGuardProblem("git commit -m x", c.repo), undefined, bad);
+    assert.notEqual(gitGuardProblem("git push origin main", c.repo), undefined, bad);
+  }
+});
+
+test("with a shared base that is not the default branch, both are guarded, and neither is written on", (t) => {
+  const c = clone(t, "git:\n  base: develop\n");
+
+  c.g("update-ref", "refs/remotes/origin/develop", "main");
+
+  for (const branch of ["main", "develop"]) {
+    if (branch !== "main") c.g("switch", "-q", "-c", branch);
+
+    assert.notEqual(gitGuardProblem("git commit -m x", c.repo), undefined, branch);
+    assert.notEqual(gitGuardProblem(`git push origin ${branch}`, c.repo), undefined, branch);
+    assert.equal(c.config("set", "--shared", "language", "es").code, 3, branch);
+  }
+
+  c.g("switch", "-q", "-c", "chore/x");
+  assert.equal(gitGuardProblem("git commit -m x", c.repo), undefined);
+  assert.equal(c.config("set", "--shared", "language", "es").code, 0);
+});
+
+test("the user's own value is read back whatever the shared file holds", (t) => {
+  const c = clone(t, 'git:\n  base: "x;y"\n');
+
+  c.mine("git.base", "main");
+  assert.equal(c.config("get", "git.base").data.value, "main");
+});
+
+test("a key that holds others is read with the team's under the user's own", (t) => {
+  const c = clone(t, "clickup:\n  statuses:\n    done: Hecho\n    in-progress: Haciendo\n");
+
+  assert.deepEqual(c.config("get", "clickup.statuses").data.value, { done: "Hecho", "in-progress": "Haciendo" });
+  c.mine("clickup.statuses.done", "Cerrado");
+  assert.deepEqual(c.config("get", "clickup.statuses").data.value, { done: "Cerrado", "in-progress": "Haciendo" });
+});
+
+test("a value lathe would refuse is not shared, and the user's own test data is never printed", (t) => {
+  const c = clone(t);
+
+  c.mine("vault.place", "repo");
+  c.mine("env.test_data", "ana / hunter2");
+  c.g("switch", "-q", "-c", "chore/settings");
+
+  assert.equal(c.config("set", "--shared", "git.base", "my base").code, 1);
+  assert.equal(c.config("set", "--shared", "git.branch", "{type}/{ticket} {slug}").code, 1);
+
+  const shared = c.config("set", "--shared", "env.test_data", "see the team's vault");
+
+  assert.equal(shared.code, 0);
+  assert.doesNotMatch(JSON.stringify(shared), /hunter2/);
+});
+
 test("config set --shared writes on a branch, never on the base, only what a team shares, and names the repo", (t) => {
   const c = clone(t);
 

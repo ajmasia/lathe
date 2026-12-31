@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { envCommand } from "../src/env.ts";
@@ -9,7 +9,7 @@ import { taskDir, writeState } from "../src/task.ts";
 import { alive, membersIn } from "../src/worktree-proc.ts";
 import { call, cycle, REPO_ID } from "./harness.ts";
 import { setup } from "./harness-tasks.ts";
-import { lth } from "./helpers.ts";
+import { git, lth } from "./helpers.ts";
 
 type T = Parameters<typeof cycle>[0];
 
@@ -174,6 +174,23 @@ test("lth env status, down and reset run their command and report its exit code 
     assert.equal(bad.data.exit, 4);
     assert.equal(bad.data.output, "broken");
   }
+});
+
+test("a shared env.reset not accepted yet stops lth env reset, and never lth env up", (t) => {
+  const e = env(t, { up: "sleep 60", status: "true", down: "true" });
+  const g = (...args: string[]) => git(e.repo, e.env, ...args);
+
+  g("switch", "-q", "-c", "settings", "main");
+  mkdirSync(join(e.repo, "docs/wiki"), { recursive: true });
+  writeFileSync(join(e.repo, "docs/wiki/lathe.yaml"), "env:\n  reset: touch reset\n");
+  g("add", "docs");
+  g("commit", "-q", "-m", "settings");
+  g("update-ref", "refs/remotes/origin/main", "HEAD");
+  g("switch", "-q", e.state().branch);
+
+  assert.equal(e.run("up").code, 0);
+  assert.equal(e.run("reset").code, 3);
+  assert.equal(existsSync(join(e.repo, "reset")), false);
 });
 
 test("a missing setting is named with how to set it, and nothing runs", (t) => {
