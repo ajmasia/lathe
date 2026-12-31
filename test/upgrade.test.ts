@@ -423,9 +423,19 @@ test("beside a colleague's wiki in the repo the user is asked for theirs, which 
   assert.equal((vault(c.repo) as { project: string }).project, c.old);
   assert.equal(c.own("language"), "es");
   assert.equal(c.run().data.branch, branch);
-  c.merge(branch);
+
+  // The review takes one of them out: it is told, and not proposed again.
+  c.g("switch", "-q", branch);
+  c.g("rm", "-q", "docs/wiki/raw/Features/1 - A shop.md");
+  c.g("commit", "-qam", "reviewed");
+  c.g("switch", "-q", "main");
+  c.merge(branch, true);
+  c.g("branch", "-q", "-D", branch);
 
   const over = c.yes();
+
+  assert.equal(over.data.branch, undefined);
+  assert.deepEqual(over.data.onlyThere, ["raw/Features/1 - A shop.md"]);
 
   assert.equal(over.data.mayRemove, c.old);
   assert.equal((vault(c.repo) as { root?: string }).root, c.repo);
