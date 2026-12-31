@@ -11,6 +11,7 @@ import { localBase } from "./gitfacts.ts";
 import { Checkout, type Branch } from "./gitguard-branches.ts";
 import { repoIdentity } from "./identity.ts";
 import { commandSteps, gitSubcommand, type Joined, type Subcommand } from "./outbound.ts";
+import { optionsOf, readPush, type Push } from "./outbound-refs.ts";
 import { repoConfigFile } from "./paths.ts";
 
 /** The checkouts a command's `git` has run in so far, by their top. */
@@ -38,30 +39,6 @@ function argumentsOf(words: string[]): string[] {
   const comment = words.findIndex((w) => w.startsWith("#"));
 
   return (comment < 0 ? words : words.slice(0, comment)).filter((w) => w !== "<<" && !w.startsWith("\0"));
-}
-
-/** Options that take the next word as their value, by subcommand: that word is never an option itself. */
-const VALUES: Record<string, RegExp> = {
-  commit:
-    /^(-[^-mFCctuS]*[mFCct]|--(message|file|author|date|template|fixup|squash|reuse-message|reedit-message|trailer|cleanup|pathspec-from-file))$/,
-  push: /^(-[^-o]*o|--(push-option|repo|receive-pack|exec))$/,
-};
-
-/** The options among a subcommand's words: no value of one, nothing after `--` or in a comment. */
-function optionsOf(name: string, words: string[]): string[] {
-  const options: string[] = [];
-
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i]!;
-
-    if (w === "--" || w.startsWith("#")) break;
-
-    if (w.startsWith("-")) options.push(w);
-
-    if (VALUES[name]?.test(w)) i++;
-  }
-
-  return options;
 }
 
 /** Whether these options make git change nothing: a request for help, or a dry run (`-n` is one only for `add` and `push`). */
@@ -110,27 +87,6 @@ function noteCreated(words: string[], { created }: Checkout): void {
   const name = words.find((w) => !w.startsWith("-"));
 
   if (name !== undefined && words.every((w) => !w.startsWith("-") || BRANCH_CREATES.test(w))) created.add(name);
-}
-
-interface Push {
-  options: string[];
-  /** The refspecs, after the remote. */
-  refspecs: string[];
-}
-
-/** A push's arguments told apart: its options from its refspecs. */
-function readPush(words: string[]): Push {
-  const names: string[] = [];
-
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i]!;
-
-    if (!w.startsWith("-")) names.push(w);
-
-    if (VALUES.push!.test(w)) i++;
-  }
-
-  return { options: optionsOf("push", words), refspecs: names.slice(1) };
 }
 
 const forces = ({ options, refspecs }: Push) =>

@@ -117,6 +117,20 @@ test("a push the scanner stops publishes nothing and says what it found", (t) =>
   assert.throws(() => git(c.bare, c.env, "rev-parse", BRANCH));
 });
 
+test("a finding on another task's branch does not stop the push of this one", (t) => {
+  const c = cycle(t);
+
+  c.built();
+  git(c.repo, c.env, "switch", "-q", "-c", "feat/7-other", "main");
+  c.commit("b.txt", `see ${c.home}/notes.txt\n`, "chore: b");
+  git(c.repo, c.env, "switch", "-q", BRANCH);
+
+  const r = c.push();
+
+  assert.equal(r.code, 0, JSON.stringify(r));
+  assert.equal(git(c.bare, c.env, "rev-parse", BRANCH), c.head());
+});
+
 test("a rewritten branch is pushed only with --force, as a lease", (t) => {
   const c = cycle(t);
 

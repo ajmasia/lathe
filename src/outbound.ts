@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
+import { carriedBy, keepsBranches } from "./outbound-refs.ts";
 import { blankAllowed, gitleaks, privateOf, scanChunk, type Chunk, type Finding, type Private } from "./scanner.ts";
 
 /** Commits more than this many unpushed are scanned up to it, with a warning. */
@@ -189,6 +190,8 @@ export interface GitCall {
   added?: { paths: string[]; untracked: boolean };
   /** A commit message given on stdin (`-F -`) by a heredoc. */
   message?: string;
+  /** Something before it, or its own global options, may change what it sends: a merge, a switch, `-c`, a script. */
+  unsure?: boolean;
 }
 
 /** When a part runs after the one before it: when it worked, when it failed, beside it in a pipe, or either way. */
@@ -321,6 +324,8 @@ export interface Subcommand {
   dir?: string;
   /** Its global options name the repo another way (`--git-dir`, `--work-tree`): `dir` does not say which. */
   elsewhere: boolean;
+  /** Its global options change git's settings for it (`-c`, `--config-env`). */
+  overrides: boolean;
 }
 
 /** The git subcommand of a program call, its global options skipped, `-C` kept; undefined when it is not git. */
@@ -330,6 +335,7 @@ export function gitSubcommand({ words, cd }: ProgramCall): Subcommand | undefine
   let i = 1;
   let dir: string | undefined;
   let elsewhere = false;
+  let overrides = false;
 
   while (i < words.length && words[i]!.startsWith("-")) {
     const w = words[i]!;
@@ -341,6 +347,8 @@ export function gitSubcommand({ words, cd }: ProgramCall): Subcommand | undefine
 
     if (/^--(git-dir|work-tree)(=|$)/.test(w)) elsewhere = true;
 
+    if (w === "-c" || w.startsWith("--config-env")) overrides = true;
+
     i += ["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(w) ? 2 : 1;
   }
 
@@ -348,16 +356,22 @@ export function gitSubcommand({ words, cd }: ProgramCall): Subcommand | undefine
 
   if (name === undefined) return undefined;
 
-  return { name, words: words.slice(i + 1), dir: dir === undefined ? cd : within(cd, dir), elsewhere };
+  return { name, words: words.slice(i + 1), dir: dir === undefined ? cd : within(cd, dir), elsewhere, overrides };
 }
 
 /** The `git commit` and `git push` a shell command runs, with what a `git add` before them stages. */
 export function gitActions(command: string): GitCall[] {
   const out: GitCall[] = [];
   let added: GitCall["added"];
+  const programs = programCalls(command).map((program) => ({ program, git: gitSubcommand(program) }));
+  // A loop's body also runs before its condition is read again.
+  const loops = commandWords(command).some((w) => w === "while" || w === "until");
+  let changed = loops && programs.some(({ program, git }) => git?.name !== "push" && !keepsBranches(program, git));
 
-  for (const program of programCalls(command)) {
-    const git = gitSubcommand(program);
+  for (const { program, git } of programs) {
+    const unsure = changed || git?.elsewhere || git?.overrides;
+
+    changed ||= !keepsBranches(program, git);
 
     if (!git) continue;
 
@@ -378,6 +392,7 @@ export function gitActions(command: string): GitCall[] {
       dir: git.dir,
       added,
       ...(stdin && body ? { message: body.slice(1) } : {}),
+      ...(unsure ? { unsure } : {}),
     });
   }
 
@@ -544,30 +559,53 @@ export function commitChunks(cwd: string, call: GitCall, deadline: number): Chun
   return [...chunks, ...messageChunks(cwd, call.words, call.message)];
 }
 
+/** A ref's short name: `v1` for `refs/tags/v1`. */
+const shortName = (ref: string) => ref.replace(/^(refs\/)?(heads|tags)\//, "");
+
 /** The local tags a push names or carries (`--tags`, `--follow-tags`, `--mirror`, `push.followTags`, or by name). */
-function pushedTags(cwd: string, words: string[]): string[] {
+function pushedTags(cwd: string, words: string[], names: string[]): string[] {
   const tags = run(cwd, "tag", "--list").split("\n").filter(Boolean);
 
   const follow = gitRaw(cwd, "config", "--bool", "push.followTags").out.trim() === "true";
 
   if (follow || words.some((w) => w === "--tags" || w === "--follow-tags" || w === "--mirror")) return tags;
 
-  const named = new Set(words.flatMap((w) => w.split(":")).map((w) => w.replace(/^\+?refs\/tags\//, "")));
+  const named = new Set(names.map((name) => name.replace(/^(refs\/)?tags\//, "")));
 
   return tags.filter((t) => named.has(t));
 }
 
+/** The local branches whose names a push of every branch creates: the current one, and those with a commit in `shas`. */
+function unpushedBranches(cwd: string, shas: string[]): string[] {
+  const tips = new Set(shas);
+  const refs = run(cwd, "for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads").split("\n").filter(Boolean);
+  const current = gitRaw(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out.trim();
+
+  return refs
+    .map((ref) => ({ sha: ref.slice(0, ref.indexOf(" ")), name: ref.slice(ref.indexOf(" ") + 1) }))
+    .filter(({ sha, name }) => tips.has(sha) || name === current)
+    .map(({ name }) => name);
+}
+
 /**
- * What a push would carry: every commit no remote has on a local branch, the current HEAD (detached
- * included) or a tag it pushes; the names of those branches and tags, annotated tag messages, and the
- * remote branch names its `src:dst` refspecs give (the first word, the remote, is never one).
+ * What a push would carry: every commit no remote has that it reaches, from the branches and tags it names, the current
+ * branch when it names none, or every local branch when it sends them all or that is in doubt; the names it creates, and
+ * annotated tag messages.
  */
 export function pushChunks(cwd: string, call: GitCall, deadline: number): { chunks: Chunk[]; truncated: boolean } {
-  const tags = pushedTags(cwd, call.words);
-  const starts = [...(hasHead(cwd) ? ["HEAD"] : []), "--branches", ...tags.map((t) => `refs/tags/${t}`)];
-  const shas = run(cwd, "rev-list", `--max-count=${MAX_COMMITS + 1}`, ...starts, "--not", "--remotes")
-    .split("\n")
-    .filter(Boolean);
+  const carried = carriedBy(cwd, call);
+
+  if (carried.nothing) return { chunks: [], truncated: false };
+
+  const tags = pushedTags(cwd, call.words, carried.tags);
+  const all = carried.every ? [...(hasHead(cwd) ? ["HEAD"] : []), "--branches"] : [];
+  const starts = [...all, ...carried.starts, ...tags.map((t) => `refs/tags/${t}`)];
+  const shas =
+    starts.length === 0
+      ? []
+      : run(cwd, "rev-list", `--max-count=${MAX_COMMITS + 1}`, ...starts, "--not", "--remotes")
+          .split("\n")
+          .filter(Boolean);
   let truncated = shas.length > MAX_COMMITS;
   const chunks: Chunk[] = [];
 
@@ -597,22 +635,10 @@ export function pushChunks(cwd: string, call: GitCall, deadline: number): { chun
     );
   }
 
-  const tips = new Set(shas);
-  const refs = run(cwd, "for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads").split("\n").filter(Boolean);
-  const current = gitRaw(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out.trim();
+  const names = [...carried.names.map(shortName), ...(carried.every ? unpushedBranches(cwd, shas) : [])];
 
-  for (const ref of refs) {
-    const [sha, name] = [ref.slice(0, ref.indexOf(" ")), ref.slice(ref.indexOf(" ") + 1)];
-
-    if (tips.has(sha) || name === current) chunks.push({ where: "a branch name", text: name });
-  }
-
-  const refspecs = call.words.filter((w) => !w.startsWith("-")).slice(1);
-
-  for (const w of refspecs) {
-    const colon = w.indexOf(":");
-
-    if (colon >= 0) chunks.push({ where: "a branch name", text: w.slice(colon + 1).replace(/^refs\/(heads|tags)\//, "") });
+  for (const name of new Set(names)) {
+    if (!tags.includes(name)) chunks.push({ where: "a branch name", text: name });
   }
 
   return { chunks, truncated };
