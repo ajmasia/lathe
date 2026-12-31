@@ -38,7 +38,7 @@ values, which win over the shared ones (ADR 0043) and would hide every later cha
 - **A setting the old file shared and the new one lacks becomes the user's own**, so that nobody loses one by leaving it out;
   a command they had not accepted does not.
 - **No file is removed**, and none is left out in silence. A finding of the scanner stops the move. Obsidian's settings and
-  bin, a `.git` of the wiki's own and `.DS_Store` stay out of a repo, and the preview says so; to another folder they go as they are.
+  bin, a `.git` of the wiki's own, `.DS_Store` and what the wiki's own `.gitignore` names stay out of a repo, and the preview says so; to another folder they go as they are.
 - **A repo others may read asks twice**, and the second preview holds every text with the second review (ADR 0046).
 - **A link that names the wiki by its folder** (`[[my-repo/wiki/page]]`) is rewritten as `[[wiki/page]]` when the folder's name
   changes. One that leads to another project of the vault cannot be kept, and is named before the move.
