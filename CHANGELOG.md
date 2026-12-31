@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-31
+
+### Added
+
+- A project's settings can be shared: `lathe.yaml` beside its wiki, in the repo or outside it, holds the tracker, the commands, the sensitive paths and the rest that a team has in common, and a fresh clone uses it with nothing set. Your own values win over it, and `risk.tier2` only adds up. In the repo it is read from the base branch, so a branch cannot change its own review (ADR 0049, #342).
+- A command from the shared settings, or an external adapter, runs only after `lth config accept` has shown it to you and you have accepted it on that machine, and again when it changes (#342).
+- `lth config set --shared <key> <value>` writes a shared setting, in the repo on a branch and never on the base, and `lth doctor` says which keys there have no effect and which commands wait for you (#342).
+- `lth setup upgrade` brings a project set up with an older lathe up to date: its wiki goes to the repo, stays where it is or goes to another folder, as you choose, and the settings your team shares go beside it in `lathe.yaml`. It shows every file and setting first, and does each step only on your yes. What goes into the repo is left on a branch for a pull request, and the old wiki stays in use until it is merged. No file is removed: lathe says what you may remove. Ask the agent to "bring this project up to date with lathe" (ADR 0050, #360).
+
+### Changed
+
+- `lth config get` gives the value in use, and says when it comes from the shared settings (#342).
+
 ## [0.5.0] - 2026-12-31
 
 ### Added
