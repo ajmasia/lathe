@@ -71,7 +71,8 @@ risk:
   (`lth repo` gives the id).
 
 `lth config set --shared <key> <value>` writes it: in the repo, on the branch you are on, never on the base, for you to
-commit; outside, in the folder.
+commit; outside, in the folder. To share at once the settings you already have, `lth setup upgrade` writes them all, less those
+you name with `--leave`, and takes out of yours the ones it shared ([guide](guide.md#set-a-repo-up-once)).
 
 | Shared | Not shared |
 |---|---|

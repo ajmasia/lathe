@@ -29,6 +29,13 @@ imports it. You see both texts, and on your yes `lth setup instructions` leaves 
 `docs/agent-instructions`, ready for a pull request. A repo that has either file keeps it as it is and is offered
 nothing. In a repo already set up, ask for them: "give this repo its agent instructions".
 
+**A project set up with an older lathe.** Ask the agent to "bring this project up to date with lathe". `lth setup upgrade`
+asks where its wiki lives (in the repo, where it is now, or in another folder) and which settings your team shares, and
+shows every file and setting before it does anything. Into the repo it takes two runs: the first leaves the wiki on the
+branch `chore/project-wiki`, and your old one stays in use; once you merge its pull request, the second uses the new
+place and takes out of your settings the values the team now shares. It removes no file: it says what you may remove
+([The knowledge vault](vault.md#where-it-lives), [ADR 0050](decisions/0050-an-existing-project-is-brought-up-to-date-in-steps.md)).
+
 Then run `lth doctor`: it says whether lathe can run here and what is still missing, such as `risk.tier2`, the paths
 whose changes get the security review.
 

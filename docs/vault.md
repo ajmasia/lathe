@@ -48,8 +48,13 @@ A value lathe cannot use (a relative path, a folder inside the repo, a project t
 folder outside the repo whose parent does not exist is an error: lathe never creates it, so a typo or a disk not mounted
 gets no folder made up for it.
 
-**Moving it.** The layout is the same, so moving a wiki is copying its whole folder, hidden files included, and setting
-`vault.place`.
+**Moving it.** From outside the repo, `lth setup upgrade --place repo` or `--place <folder>` moves it for you: it shows the
+files first, scans what would go in the repo, keeps the links, and leaves the old folder as it is. Into the repo it goes on a branch, and
+changes made in the old folder before the merge go on another one. It names the links that lead to other projects of the
+vault, which would lead nowhere. A finding of the scanner, such as a path of your home folder in an old note, stops it until you take it out.
+
+By hand, and always to take one out of the repo: the layout is the same, so moving a wiki is copying its whole folder,
+hidden files included, and setting `vault.place`.
 
 - **Out of the repo**: run `lth vault lint` first, so that the index and the log are up to date in the copy.
 - **Into the repo**, also one it came from: copy it on a branch and run `lth vault init` there. It adds what git leaves
