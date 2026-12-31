@@ -35,11 +35,18 @@ test("install backs up the settings first, says where, and keeps what was there"
   const entries = settings.hooks.PreToolUse;
 
   assert.equal(settings.model, "x");
-  assert.equal(entries.length, 2);
+  assert.equal(entries.length, 3);
   assert.equal(entries[0].hooks[0].command, "mine");
-  assert.match(entries[1].hooks[0].command, /hook pre-tool/);
-  assert.equal(entries[1].hooks[0].onFailure, "block");
-  assert.ok(entries[1].hooks[0].timeout <= 10);
+  assert.match(entries[2].hooks[0].command, /hook pre-tool/);
+  assert.equal(entries[2].hooks[0].onFailure, "block");
+  assert.ok(entries[2].hooks[0].timeout <= 10);
+
+  // The tools the read hook does not judge are only noted (#328): between the two, every tool, once.
+  assert.match(entries[1].hooks[0].command, /hook tool-call/);
+  assert.equal(entries[1].hooks[0].onFailure, undefined);
+
+  for (const tool of ["Read", "Bash", "Monitor", "NotebookEdit", "WebFetch", "mcp__db__Read", "Task"])
+    assert.notEqual(new RegExp(entries[1].matcher).test(tool), entries[2].matcher.split("|").includes(tool), tool);
 });
 
 test("install twice changes nothing the second time", (t) => {

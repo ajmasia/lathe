@@ -25,6 +25,21 @@ export interface HookEvent {
   writes?: string[];
 }
 
+/** What a hook of the agent says of its session: a call about to run, asking for permission or waiting at the prompt, or a turn. */
+export interface CallEvent {
+  cwd?: string;
+  /** The subagent that makes it; none for the session's main thread. */
+  agent?: string;
+  /** What names the call in the transcript, when the agent gives it. */
+  id?: string;
+  /** What it does, on one line: untrusted text, to show only. */
+  call?: string;
+  /** With a prompt that waits: the agent's own words. */
+  message?: string;
+  /** The file that agent writes its calls in. */
+  transcript?: string;
+}
+
 /** The answer the agent expects from a hook. */
 export interface HookAnswer {
   stdout: string;
@@ -89,6 +104,8 @@ export interface AgentAdapter {
   promptEvent(input: unknown): { cwd?: string; prompt: string };
   /** The answer of the hook a prompt runs that adds `context` to the turn it starts. */
   promptAnswer(context: string): string;
+  /** A call as any of the agent's hooks on it gives it; what the input lacks is left out. */
+  callEvent(input: unknown): CallEvent;
   /** The hook's input for a harmless call that reads `file` in `cwd`: what checks a copy of lathe loads (#111). */
   hookProbe(cwd: string, file: string): string;
   /** Whether a network sandbox contains the agent (in the repo of `cwd`, when given). */

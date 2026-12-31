@@ -18,6 +18,7 @@ import { LENSES, readReview } from "./review.ts";
 import { readReport } from "./sessions.ts";
 import { taskFiles, type TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
+import { lastCallAt, promptsOf } from "./worktree-ask.ts";
 import { alive } from "./worktree-proc.ts";
 import { reused, windowsOf } from "./worktree-window.ts";
 import { unread, waiting } from "./orchestrate-send.ts";
@@ -25,7 +26,10 @@ import { unread, waiting } from "./orchestrate-send.ts";
 /** How long a window session may leave a message unread, its task quiet, before the user hears of it (#210). */
 export const UNREAD_AFTER_MS = 10 * 60_000;
 
-type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled" | PullWait["reason"];
+/** How long a window session may do nothing before the user hears of it (#328): longer than a long test run or review. */
+export const QUIET_AFTER_MS = 20 * 60_000;
+
+type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled" | "permission" | "quiet" | "gone" | PullWait["reason"];
 
 /**
  * Where the user finds a task's session: its tmux window, its background session and log, or the worktree one lathe
@@ -167,7 +171,12 @@ const shown = (p: Publication): Shown => {
  */
 export function waitingOf(dir: string, task: TaskState): Found[] {
   const events = eventsOf(dir);
-  const found: Found[] = [];
+  // Its session stopped until the user answers in its window: lathe never does (ADR 0048).
+  const found: Found[] = promptsOf(dir).map((p) => ({
+    reason: "permission",
+    detail: `its window lth-${task.issue} waits at a permission prompt: ${p.asks}`,
+    key: `permission:${p.name}`,
+  }));
 
   if (task.state === "blocked") {
     const arrived = events.findLast((e) => e.event === "moved" && e.to === "blocked");
@@ -271,6 +280,23 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       detail: `its session ended with the task ${task.state} and nothing handed over: read its log ${join(dir, "session.log")}`,
       key: `stalled:${String(opened.pid)}:${opened.at}`,
     });
+
+  // A window session that does nothing, whatever the cause, or whose window is gone. In review, the task waits for the merge.
+  const last = Math.max(lastCallAt(dir), Date.parse(events.at(-1)?.at ?? "") || 0);
+  const idle = opened?.launcher === "tmux" && task.state !== "in_review" && last <= Date.now() - QUIET_AFTER_MS;
+
+  if (idle && found.length === 0 && !waiting(dir)) {
+    const isGone = task.worktree !== undefined && windowsOf(task.issue, task.worktree)?.length === 0;
+    const since = `for ${QUIET_AFTER_MS / 60_000} minutes, with the task ${task.state}`;
+
+    found.push({
+      reason: isGone ? "gone" : "quiet",
+      detail: isGone
+        ? `its window lth-${task.issue} is gone, and nothing was done ${since}: lth work open ${task.issue}`
+        : `its window lth-${task.issue} has done nothing ${since}`,
+      key: `${isGone ? "gone" : "quiet"}:${last}`,
+    });
+  }
 
   return found;
 }
@@ -472,8 +498,8 @@ export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 
 /**
  * `lth status --wait [--timeout <s>]`: returns once a task waits for the user with something not said
- * before (built, blocked, an open decision, a preview, its pull request merged or closed), and raises a
- * system notification naming each task and its window or session. Nothing new by the timeout: exit 3, to
+ * before (built, blocked, an open decision, a preview, a permission prompt, a window quiet or gone, its pull request
+ * merged or closed), and raises a system notification naming each task and its window or session. Nothing new by the timeout: exit 3, to
  * wait again. A forge that did not answer is a warning beside either.
  */
 export function waitStatus(repoId: string, opts: { timeout: number }, forgeOf: () => Forge): Result {
@@ -530,7 +556,9 @@ export function waitStatus(repoId: string, opts: { timeout: number }, forgeOf: (
       // Only what waits for the user interrupts them; milestones are for the orchestrating session to sum up.
       if (waits.length === 0) return done({ waits, progress, notified: false, reason: "nothing waits for the user", ...warned() });
 
-      const body = waits.map((w) => `task ${w.issue} (${w.reason}: ${w.detail}) in ${whereText(w.where)}`).join("\n");
+      // What a prompt asks may hold a path or a command: the notification says only that it waits.
+      const why = (w: Waiting) => (w.reason === "permission" ? w.reason : `${w.reason}: ${w.detail}`);
+      const body = waits.map((w) => `task ${w.issue} (${why(w)}) in ${whereText(w.where)}`).join("\n");
       const shown = notify(`lathe: ${waits.length === 1 ? "a task waits" : `${waits.length} tasks wait`} for you`, body);
 
       return done({ waits, progress, ...shown, ...warned() });

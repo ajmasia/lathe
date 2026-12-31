@@ -85,6 +85,15 @@ task and its window or session: `notify-send` on Linux, `osascript` on macOS. `n
 your own command instead (run without a shell), and `none` turns notifications off. A notification that fails is a
 warning, never an error.
 
+A session in a tmux window is also told of when it stops
+([ADR 0048](decisions/0048-a-permission-prompt-in-a-window-is-a-wait.md)):
+
+- **At a permission prompt**, some seven seconds after it appears. The notification names the task and its window;
+  what the prompt asks is in `lth status`, since it may hold paths or commands. You answer it in that window: lathe never
+  allows or denies anything. The wait ends once you have answered.
+- **When its window has done nothing for 20 minutes**, whatever the cause, unless its task already waits for you or the
+  session waits for a message. A window that is gone by then is said to be gone: `lth work open <n>` opens it again.
+
 ## Orca, T3 Code and Herdr
 
 A tool that makes the worktrees and runs the agents itself keeps doing so; lathe keeps the task, its state, its gates
@@ -107,9 +116,10 @@ and its messages ([ADR 0036](decisions/0036-a-task-in-another-tools-worktree.md)
 
 ## Traps
 
-- **A hook that asks for confirmation stops a task session.** In its own window no one answers, whatever its permission
-  mode, and nothing reaches lathe. Keep such plugins (ai-rig's git guard is one) out of the repos lathe works on;
-  `lth doctor` warns when the ai-rig plugin is enabled.
+- **A hook that asks for confirmation stops a task session.** In its own window it waits until you answer there,
+  whatever its permission mode; lathe tells you (see [Notifications](#notifications)). In the background nobody can
+  answer. Keep such plugins (ai-rig's git guard is one) out of the repos lathe works on; `lth doctor` warns when the
+  ai-rig plugin is enabled.
 - **Plugins load when a session starts.** To drop one from a task session, first let it end: a background session ends
   each time it hands something over, and a tmux one ends when you exit it in its window. `lth work open <n>` never ends
   one, so run it only then. With `background` it continues the session's conversation in the worktree; with `tmux` it
