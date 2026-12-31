@@ -27,7 +27,7 @@ installs the clone's dependencies with `npm ci`, then runs its `lth install`
 
 - copies the clone's last commit to a stable copy, so editing a checkout never changes the lathe that runs;
 - adds to Claude Code's user settings, after backing them up, the read hook with its git guard, the session-start
-  hook and the compaction hooks;
+  hook, the compaction hooks and the hooks that say a permission prompt waits;
 - installs the skills at user level;
 - puts `lth` in `~/.local/bin`, running that stable copy
   ([ADR 0030](decisions/0030-the-lth-on-the-path-runs-the-stable-copy.md)).

@@ -1,0 +1,53 @@
+# 0045. A permission prompt in a task's window is a wait, told by the hooks
+
+- Status: accepted · 2026-12-31 · amends ADR 0018 and 0035
+
+## Context
+lathe knew only what a task's session recorded with `lth`. One stopped at a permission prompt cannot run it, so the
+user was told nothing, and tasks stood still for minutes (#328). ADR 0018 has the user answer everything in the
+orchestrating session; a permission prompt can only be answered where it is.
+
+## Decision
+- **The agent's hooks say it.** One gives what is asked when the agent asks; another says the prompt has waited (Claude
+  Code sends it after about six seconds without a key). Together they make the wait `permission`, in `lth status` and
+  `lth status --wait`, with the task's window. Only the agent's adapter names them (ADR 0009).
+- **They decide nothing.** Both print nothing, exit 0 whatever happens, and record only for the window session `lth work
+  open` started in the task's worktree (ADR 0035). The user answers in that window; lathe neither answers nor types there.
+- **What it asks stays in lathe.** `lth status` shows the call, on one line and cut; the system notification names only
+  the task and its window, since a call may hold paths or commands.
+- **The wait ends with the answer.** No hook runs when a prompt is approved, or denied without a comment. But the agent
+  then writes the call in the session's transcript again: once the call's id appears there after the prompt was said to
+  wait, it was answered. lathe looks for that id and reads nothing else of the file. Without it, the next call, or the
+  end or start of a turn, of the same agent ends the wait: a subagent's prompt outlasts what the rest of its session does.
+- **A quiet window is a wait too.** A window session that made no call and logged nothing for 20 minutes is reported
+  as `quiet`, unless its task waits for something else, is in review, or the session waits in `lth work wait`.
+
+## Consequences
+- Each tool call of a window session writes a small file in the task's folder (`calls/`): its id, and its text cut to
+  300 characters. It is outside the repo and readable only by the user.
+- The transcript's format is not documented. If it changes, the wait ends later, with the agent's next call or turn; after
+  a denial with no comment, with the user's next message in that window.
+- A command approved for a subagent is written down only when it ends: until then its wait stays.
+- A single command that runs for more than 20 minutes makes its window quiet.
+- Sessions in the background cannot be asked, and those lathe did not open are left out.
+
+## The trial
+Claude Code 2.1.358, its terminal interface in auto mode, on a tmux server, settings and login folder of its own, with a
+local stand-in answering for the model, so that each call was known. Seen:
+
+| Prompt | Answer | What ran after it |
+|---|---|---|
+| Forced by an `ask` rule (`Bash(touch *)`) | none yet | the request at once, the notification 6.0 to 6.6 s later: "Claude needs your permission", no tool named |
+| Forced by another plugin's hook answering `ask` | approved | the same, then the call's own hooks when it ended |
+| `ask` rule | approved, a 9 s command | nothing until it ended; its id in the transcript within 0.6 s |
+| `ask` rule | "No", or Escape | no hook at all, even 70 s later; its id in the transcript within 0.6 s |
+| `ask` rule | "No" with a comment | the end of the turn |
+| Two in one turn | approved, approved | a request and a notification each |
+| A subagent's, in the default mode | none yet | the main thread's end and start of turn, and another subagent's calls, while it still waited |
+
+A request hook that answered nothing left every prompt as it was.
+
+Then with lathe's own hooks, as `lth install` writes them, on four tasks at once: an `ask` rule approved, one denied, the
+plugin's hook approved and a 9 s command approved. `lth status` and `lth status --wait` said each 11 to 12 s after the message
+that led to it was sent, on a busy machine; one notification named the four tasks and windows, and not what they asked;
+and each wait had ended within 2 s of its answer.

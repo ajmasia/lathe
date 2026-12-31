@@ -1,6 +1,6 @@
 # 0035. An idle window session is prompted to read its inbox
 
-- Status: accepted · 2026-12-29 · amends ADR 0018 · amended by ADR 0037
+- Status: accepted · 2026-12-29 · amends ADR 0018 · amended by ADR 0037 and 0045
 
 ## Context
 ADR 0018 has a session in a tmux window wait with `lth work wait`. One that ends its turn without it (#115) sits at
