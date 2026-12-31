@@ -4,6 +4,7 @@ import { commandProblem } from "./env-local.ts";
 import { git } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
+import { type Instructions, instructionsHere } from "./setup-instructions.ts";
 import { REPO_WIKI } from "./vault.ts";
 
 /** One proposed config value and where it came from, or null with why there is none. */
@@ -158,7 +159,7 @@ function wikiPlace(root: string): Proposal {
  * `lth setup detect`: what lathe can propose for a repo's config from the repo alone, reading only.
  * The setup skill confirms each value with the user before anything is written.
  */
-export function detect(cwd: string): { repo: string; proposals: Proposal[] } {
+export function detect(cwd: string): { repo: string; proposals: Proposal[]; instructions: Instructions } {
   const identity = repoIdentity(cwd);
   const proposals: Proposal[] = [];
   const onGitHub = identity.source === "remote" && identity.id.startsWith("github.com/");
@@ -200,5 +201,5 @@ export function detect(cwd: string): { repo: string; proposals: Proposal[] } {
   proposals.push("found" in read ? testChanged(read.found.test) : { key: "commands.test_changed", value: null, from: read.missing });
   proposals.push(worktreeSetup(identity.root), ...environment(identity.root, read));
 
-  return { repo: identity.id, proposals };
+  return { repo: identity.id, proposals, instructions: instructionsHere(cwd) };
 }

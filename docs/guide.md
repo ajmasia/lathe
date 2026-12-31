@@ -21,6 +21,12 @@ lathe uses that the tracker lacks, `type/feature`, `type/bug` and `type/docs`, a
 `lth setup labels --create` on your OK. Create an `area/*` label per component in the tracker yourself: they let
 lathe warn about tasks that overlap.
 
+When the repo has no instructions for coding agents, setup offers them: an `AGENTS.md` written from the repo (what the
+project is, its commands, its layout and its conventions), which is enough without lathe, and a `CLAUDE.md` that only
+imports it. You see both texts, and on your yes `lth setup instructions` leaves them on the branch
+`docs/agent-instructions`, ready for a pull request. A repo that has either file keeps it as it is and is offered
+nothing. In a repo already set up, ask for them: "give this repo its agent instructions".
+
 Then run `lth doctor`: it says whether lathe can run here and what is still missing, such as `risk.tier2`, the paths
 whose changes get the security review.
 

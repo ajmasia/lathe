@@ -83,9 +83,10 @@ its preview.
 ## Nothing in the repo
 
 lathe writes nothing in the repos it works on ([ADR 0002](decisions/0002-nothing-in-the-repo.md)): its config, the
-tasks' work files, state and event logs, and the scanner's lists live under your own directories. The one exception is
-a wiki the project chose to keep in its repo ([ADR 0043](decisions/0043-a-projects-wiki-and-shared-settings.md)): it goes
-in only through a pull request, and a public repo is asked about twice ([The knowledge vault](vault.md)).
+tasks' work files, state and event logs, and the scanner's lists live under your own directories. The exceptions are
+what the project chose to keep in its repo ([ADR 0043](decisions/0043-a-projects-wiki-and-shared-settings.md)), which goes
+in only through a pull request: its wiki, with a public repo asked about twice ([The knowledge vault](vault.md)), and the
+agent instructions setup offers when it has none, on a branch of their own once you approve their exact text.
 
 ## What it does not cover
 

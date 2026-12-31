@@ -8,18 +8,25 @@ export interface GitResult {
 }
 
 /**
- * Runs git and returns its output untouched (for -z output, where spaces belong to names); never throws.
+ * Runs git with `input` on its stdin and returns its output as bytes: a name in a tree may be in no encoding. Never throws.
  * Replace refs and grafts are ignored: they would let a checkout show lathe another history than the one it
  * names, and the forge never sees them (S5-1, S6-1).
  */
-export function gitRaw(cwd: string, ...args: string[]): GitResult {
+export function gitBytes(cwd: string, input: Buffer, ...args: string[]): Omit<GitResult, "out"> & { out: Buffer } {
   const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: devNull };
   // Room for a large diff: past Node's 1 MB default the output would be cut and the call fail (#180).
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", env, maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync("git", args, { cwd, env, input, maxBuffer: 256 * 1024 * 1024 });
 
-  if (r.error) return { ok: false, out: "", err: r.error.message };
+  if (r.error) return { ok: false, out: Buffer.alloc(0), err: r.error.message };
 
-  return { ok: r.status === 0, out: r.stdout, err: r.stderr.trim() };
+  return { ok: r.status === 0, out: r.stdout, err: r.stderr.toString("utf8").trim() };
+}
+
+/** Runs git and returns its output untouched (for -z output, where spaces belong to names); never throws. */
+export function gitRaw(cwd: string, ...args: string[]): GitResult {
+  const r = gitBytes(cwd, Buffer.alloc(0), ...args);
+
+  return { ...r, out: r.out.toString("utf8") };
 }
 
 /** Runs git and returns its trimmed output; never throws. */

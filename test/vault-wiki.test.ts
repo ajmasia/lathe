@@ -66,6 +66,8 @@ test("lth vault init writes the project's schema once, and never overwrites it",
   for (const part of ["raw/", "wiki/", "Sources", "Earlier sources", "- [[page]] — ", "(new|updated)"])
     assert.ok(schema.includes(part), part);
 
+  assert.match(schema.split("\n").slice(0, 4).join(" "), /guide to the project's wiki.*not the repo's instructions/);
+
   writeFileSync(join(c.project, "AGENTS.md"), "my own schema\n");
 
   assert.deepEqual(call(() => initVault(c.repo)).data, { schema: join(c.project, "AGENTS.md"), written: false });

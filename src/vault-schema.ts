@@ -5,6 +5,9 @@
  */
 export const SCHEMA = `# The project wiki
 
+This file is the guide to the project's wiki, for this folder only. It is not the repo's instructions, which are in
+the \`AGENTS.md\` at the repo's root when it has one.
+
 This folder is the project's knowledge, kept by agents as an LLM wiki: what each task taught, compiled into
 pages an agent reads before working. lathe writes it (\`lth vault wiki\`, \`lth vault source\`, \`lth work close\`, or
 \`lth vault note\` when this folder is in the repo); this file says how. lathe writes it once and never again: change it as you need.

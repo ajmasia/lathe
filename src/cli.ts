@@ -21,6 +21,7 @@ import { commentFrom, issueCreateFrom } from "./publications.ts";
 import { acceptDecisions, listDecisions } from "./decisions.ts";
 import { setupLabels } from "./labels.ts";
 import { detect } from "./setup.ts";
+import { proposeInstructions } from "./setup-instructions.ts";
 import { capture } from "./capture.ts";
 import { checkFlow } from "./check.ts";
 import { uiSetProblem } from "./ui.ts";
@@ -97,6 +98,8 @@ function sessionHere(): string | undefined {
     throw e;
   }
 }
+
+const SETUP_USAGE = "lth setup detect | lth setup labels [--create] | lth setup instructions --body-file <f> [--approve <hash>]";
 
 const commands: Command[] = [
   {
@@ -312,17 +315,28 @@ const commands: Command[] = [
   },
   {
     name: "setup",
-    usage: "lth setup detect | lth setup labels [--create]",
+    usage: SETUP_USAGE,
     summary:
-      "propose the repo's config (tracker, forge, base branch, commands, worktree setup, local environment) from the repo itself, reading only; list the labels lathe uses that the tracker lacks, and with --create create them",
+      "propose the repo's config (tracker, forge, base branch, commands, worktree setup, local environment) from the repo itself, reading only; list the labels lathe uses that the tracker lacks, and with --create create them; show an AGENTS.md for a repo with no agent instructions and the agent's own file that imports it, and with --approve leave them on a branch for a pull request",
+    values: ["body-file", "approve"],
     flags: ["create"],
     positional: 1,
     run: ([action], options) => {
       const create = options.flags.create === true;
+      const { "body-file": file, approve } = options.values;
 
-      if (action === "detect" && !create) return done(detect(process.cwd()));
+      if (action === "instructions" && file !== undefined && !create) {
+        // What steers every later agent is written from the session the user talks to (ADR 0017).
+        if (approve !== undefined) refuseInTaskSession(process.cwd(), "lth setup instructions --approve");
 
-      if (action !== "labels") return fail("wrong arguments for setup", "lth setup detect, or lth setup labels [--create]");
+        return proposeInstructions(process.cwd(), process.env.HOME || homedir(), { file, approve });
+      }
+
+      const plain = file === undefined && approve === undefined;
+
+      if (action === "detect" && !create && plain) return done(detect(process.cwd()));
+
+      if (action !== "labels" || !plain) return fail("wrong arguments for setup", SETUP_USAGE);
 
       // Writing in the tracker is the orchestrating session's, as every other write there is (ADR 0017).
       if (create) refuseInTaskSession(process.cwd(), "lth setup labels --create");

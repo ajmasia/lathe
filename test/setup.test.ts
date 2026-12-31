@@ -133,3 +133,11 @@ test("the setup skill asks for the local environment's settings", () => {
 
   for (const key of ["url", "up", "status", "down", "reset", "test_data", "timeout"]) assert.ok(text.includes(`\`env.${key}\``), key);
 });
+
+test("the setup skill shows the instructions' exact texts before the approved hash writes them, and offers them in a repo already set up", () => {
+  const text = readFileSync(join(skills, "setup", "SKILL.md"), "utf8").replace(/\s+/g, " ");
+  const part = text.slice(text.indexOf("## 5."), text.indexOf("## Rules"));
+
+  assert.ok(part.indexOf("exact text of each") > 0 && part.indexOf("exact text of each") < part.indexOf("`--approve <hash>`"));
+  assert.match(text, /the repo is set up already: section 5 alone/);
+});

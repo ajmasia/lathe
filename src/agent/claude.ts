@@ -288,6 +288,7 @@ export const claude: AgentAdapter = {
   runScratch: [".cc-writes"],
   // What Claude Code reads as its instructions, at any depth: its memory files and its project folder.
   instructionFiles: ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/**"],
+  projectInstructions: { file: "CLAUDE.md", text: "@AGENTS.md\n", also: [".claude/CLAUDE.md"] },
   /** In `HOME` and in the account's home from the user database, and under `CLAUDE_CONFIG_DIR`. */
   get credentialFiles() {
     const homes = [...new Set([home(), accountHome()].filter(Boolean))];
