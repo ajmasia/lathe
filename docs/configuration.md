@@ -1,6 +1,6 @@
 # Configuration
 
-lathe keeps its settings outside the repo ([ADR 0002](decisions/0002-nothing-in-the-repo.md)), in two YAML files
+lathe keeps your settings outside the repo ([ADR 0002](decisions/0002-nothing-in-the-repo.md)), in two YAML files
 in `~/.config/lathe` (`$XDG_CONFIG_HOME/lathe` when that is set):
 
 - **The repo's**: `repos/<host>/<owner>/<repo>.yaml`, keyed by the repo's remote, so every clone and worktree of
@@ -11,6 +11,9 @@ Read and write them with `lth config get <key>` and `lth config set <key> <value
 right after `config`: `lth config --user set <key> <value>`.
 A key with a dot is nested (`commands.test`). A task's own session may not set config: set it from the main
 checkout. Where a key is read from both files, the repo's wins.
+
+A project may also keep the settings its team has in common in a third file, `lathe.yaml`, beside its wiki: see
+[Shared with the team](#shared-with-the-team). Your own value wins over it.
 
 ## The repo
 
@@ -46,6 +49,53 @@ checkout. Where a key is read from both files, the repo's wins.
 
 `env.url` and the `env.*` commands may use `{port}`, the task's port (`worktree.port_base`), which the commands also
 get as `PORT`. A free port is one no other open task holds and nothing on this machine listens on. lathe refuses one aimed at a host that is not local ([Security](security.md)).
+
+## Shared with the team
+
+`lathe.yaml` lives beside the project's wiki, wherever that is ([The knowledge vault](vault.md)), so a colleague, or you on
+another machine, does not set the same things again
+([ADR 0049](decisions/0049-shared-settings-are-read-from-the-base.md)):
+
+```yaml
+repo: github.com/owner/repo
+tracker: github
+commands:
+  test: npm test
+risk:
+  tier2: "src/auth/**, .github/**"
+```
+
+- **In the repo** it is `docs/wiki/lathe.yaml`, read from the base branch as origin has it, never from your checkout: a
+  change has effect once it is merged. A fresh clone finds it with nothing set.
+- **Outside**, it is found once you set `vault.place` to the wiki's folder, and only when its `repo` names this repo
+  (`lth repo` gives the id).
+
+`lth config set --shared <key> <value>` writes it: in the repo, on the branch you are on, never on the base, for you to
+commit; outside, in the folder.
+
+| Shared | Not shared |
+|---|---|
+| `tracker`, `forge`, `forge.required_checks` | `approvals`, every key under [Yours](#yours) and the scanner's lists |
+| `git.base`, `git.branch`, `git.pr_title`, `git.subject_max`, `git.body_max_lines` | `vault.place`, `vault.project` |
+| `commands.*`, `worktree.setup` | `worktree.setup_timeout`, `worktree.port_base`, `test.timeout`, `tasks.max` |
+| `env.*` | The models and limits of the judge and the reviewers |
+| `risk.tier2`, `ui.paths`, `language`, `pr.draft`, `pr.reviewers` | `compact.*` |
+| `clickup.workspace`, `clickup.list`, `clickup.statuses.<step>` | The ClickUp token, and any other key |
+
+A key that is not shared has no effect in the file, and `lth doctor` names it.
+
+**Which value counts.** Yours, an empty one included: `lth config set env.down ''` turns a shared `env.down` off for you.
+Two keys differ: `risk.tier2` adds your paths to the shared ones and takes none away, and `clickup.statuses` is taken
+step by step. `lth config get <key>` gives the value in use and where it comes from.
+
+**Commands wait for your yes.** `commands.*`, `worktree.setup`, `env.up`, `env.status`, `env.down`, `env.reset`, and a
+`tracker` or `forge` that is `tool:<name>`, make lathe run something someone else wrote. Each stops what needs it until you
+accept it on this machine: `lth config accept` shows them, and runs again with `--approve <hash>` on your OK. One that
+changes is asked about again. A command you set yourself needs none of this.
+
+**A shared `git.base`** says where tasks start, not where the file is read: that is your own `git.base`, else the
+repo's default branch. A team that works on `develop` takes `lathe.yaml` to the default branch too, or a fresh clone does
+not find it; `lth doctor` says so.
 
 ## Yours
 
