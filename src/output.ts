@@ -7,6 +7,8 @@ export interface Result {
   data?: unknown;
   error?: string;
   hint?: string;
+  /** What the user should know beside the answer, said once. */
+  notice?: string;
 }
 
 export const done = (data?: unknown): Result => ({ ok: true, code: 0, data });

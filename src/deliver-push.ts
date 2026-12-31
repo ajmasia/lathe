@@ -6,6 +6,7 @@ import { repoIdentity } from "./identity.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
+import { settingsDir } from "./settings.ts";
 import { appendEvent, moveTask, readState, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 
 /** The task of the branch checked out, with its folder. */
@@ -75,6 +76,9 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
     return act(`the task is ${task.state}: only a built task is pushed`, toBuilt(task));
   }
 
+  // The scanner needs the user's lists: a push is refused, not left unchecked, while they cannot be brought over.
+  settingsDir();
+
   let warning: string | undefined;
 
   try {
@@ -93,7 +97,7 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
 
       return act(
         `This push would publish ${list}`,
-        `Recover: take it out (amend or rewrite the commit), then lth work push ${quoted(task.issue)} again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.`,
+        `Recover: take it out (amend or rewrite the commit), then lth work push ${quoted(task.issue)} again; if it is meant to be published, add the exact text as a line of ~/.config/lathe/scanner/allow.`,
       );
     }
   } catch (e) {

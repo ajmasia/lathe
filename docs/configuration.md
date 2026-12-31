@@ -1,11 +1,11 @@
 # Configuration
 
 lathe keeps its settings outside the repo ([ADR 0002](decisions/0002-nothing-in-the-repo.md)), in two YAML files
-under your config directory (`$XDG_CONFIG_HOME`, else `~/.config`):
+in `~/.config/lathe` (`$XDG_CONFIG_HOME/lathe` when that is set):
 
-- **The repo's**: `lth/repos/<host>/<owner>/<repo>.yaml`, keyed by the repo's remote, so every clone and worktree of
+- **The repo's**: `repos/<host>/<owner>/<repo>.yaml`, keyed by the repo's remote, so every clone and worktree of
   it finds the same settings. `lth repo` says which id and file a repo has.
-- **Yours**: `lth/config.yaml`, this machine's settings apart from any repo.
+- **Yours**: `config.yaml`, this machine's settings apart from any repo.
 
 Read and write them with `lth config get <key>` and `lth config set <key> <value>`; for your own file, put `--user`
 right after `config`: `lth config --user set <key> <value>`.
@@ -63,5 +63,19 @@ a `compact.hold_max` above it, kept below your model's context limit
 ## The scanner's lists
 
 The outbound scanner ([Security](security.md)) also reads two lists of your own, one entry per line, in
-`lth/scanner/` under the same config directory: `words`, strings that must never leave, and `allow`, strings it may
+`~/.config/lathe/scanner/`: `words`, strings that must never leave, and `allow`, strings it may
 let through. Keep them to yourself: they are never part of a repo.
+
+## From `~/.config/lth`
+
+Up to 0.3.4 the folder was `~/.config/lth`. The first `lth` command (or hook) that needs a setting copies `config.yaml`,
+`repos/` and `scanner/` from there to `~/.config/lathe`, with their permissions, and the next answer says so once, as
+`notice` ([ADR 0044](decisions/0044-settings-in-config-lathe.md)). From then on lathe reads and writes only the new folder.
+
+- The old folder is never changed or removed. `lth doctor`, under `settings folder`, says when you can remove it. A
+  session opened before you updated lathe still reads it: close those first.
+- A file that is in both folders with different content stops lathe, which names it and changes neither. Leave the
+  content you want in `~/.config/lathe`, move the other file out of `~/.config/lth`, and run `lth` again. Until then a
+  `git commit` or `git push` by the agent is denied, because the scanner would miss your lists.
+- A file that is a link out of the old folder, to your dotfiles say, stays a link to the same place.
+- `~/.local/share/lth` and `~/.local/state/lth` stay where they are, and the command is still `lth`.

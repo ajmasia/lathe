@@ -53,7 +53,7 @@ test("the ceiling must be above the window; without both, or below it, nothing i
   // A repo config lathe cannot read holds nothing.
   user("compact.hold_max", "700000");
   writeFileSync(
-    join(process.env.XDG_CONFIG_HOME ?? join(process.env.HOME!, ".config"), "lth", "repos", "github.com", "owner", "repo.yaml"),
+    join(process.env.XDG_CONFIG_HOME ?? join(process.env.HOME!, ".config"), "lathe", "repos", "github.com", "owner", "repo.yaml"),
     "a: [",
   );
   assert.throws(() => holdPolicy(cwd));

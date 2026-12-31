@@ -100,7 +100,7 @@ test("install takes back lathe's window once the setting is unset, and leaves th
   run("install");
   assert.equal(read().autoCompactWindow, 400000);
 
-  writeFileSync(join(home, ".config", "lth", "config.yaml"), "");
+  writeFileSync(join(home, ".config", "lathe", "config.yaml"), "");
   run("install");
   assert.equal(read().autoCompactWindow, 250000, "lathe's value goes with the setting, and the user's comes back");
 

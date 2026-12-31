@@ -121,8 +121,8 @@ test("the message a commit carries is checked: -m and -F", (t) => {
 test("the user's own words, kept outside the repo, are found", (t) => {
   const { home, env, repo } = setup(t);
 
-  mkdirSync(join(home, ".config", "lth", "scanner"), { recursive: true });
-  writeFileSync(join(home, ".config", "lth", "scanner", "words"), "# private names\nProject Falcon\n");
+  mkdirSync(join(home, ".config", "lathe", "scanner"), { recursive: true });
+  writeFileSync(join(home, ".config", "lathe", "scanner", "words"), "# private names\nProject Falcon\n");
   stage(env, repo, "docs/plan.md", "Notes for project falcon.\n");
 
   assert.match(bash(env, repo, "git commit -m plan").reason, /a word from the user's list in docs\/plan\.md:1/);
@@ -231,8 +231,8 @@ test("commits on a detached HEAD are checked at push", (t) => {
 test("the allow list applies to gitleaks too", (t) => {
   const { home, env, repo } = setup(t);
 
-  mkdirSync(join(home, ".config", "lth", "scanner"), { recursive: true });
-  writeFileSync(join(home, ".config", "lth", "scanner", "allow"), "EXAMPLEKEY123\n");
+  mkdirSync(join(home, ".config", "lathe", "scanner"), { recursive: true });
+  writeFileSync(join(home, ".config", "lathe", "scanner", "allow"), "EXAMPLEKEY123\n");
   stage(env, repo, "a.txt", "EXAMPLEKEY123\n");
 
   const dir = tempDir(t);

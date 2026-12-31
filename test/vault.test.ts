@@ -99,7 +99,7 @@ test("lth config --user keeps this machine's vault apart from any repo", (t) => 
   const set = lth(c.repo, c.env, "config", "--user", "set", "vault", "/tmp/vault");
 
   assert.equal(set.code, 0);
-  assert.ok(set.json.data.file.endsWith(join("lth", "config.yaml")));
+  assert.ok(set.json.data.file.endsWith(join("lathe", "config.yaml")));
   assert.equal(lth(c.repo, c.env, "config", "--user", "get", "vault").json.data.value, "/tmp/vault");
   assert.equal(lth(c.repo, c.env, "config", "get", "vault").code, 3, "not in the repo's config");
   assert.ok(!existsSync(join(c.repo, "lth")));

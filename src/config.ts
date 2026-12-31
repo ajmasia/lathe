@@ -15,7 +15,8 @@ import {
 import { dirname, join } from "node:path";
 import { Document, isAlias, isMap, isScalar, parseDocument } from "yaml";
 import { LthError } from "./output.ts";
-import { repoConfigFile, repoStateDir, userConfigFile } from "./paths.ts";
+import { repoStateDir } from "./paths.ts";
+import { repoConfigFile, userConfigFile } from "./settings.ts";
 
 const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 

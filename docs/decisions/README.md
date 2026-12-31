@@ -9,10 +9,10 @@ consequences.
 | # | Decision |
 |---|---|
 | [0001](0001-built-with-ai-rig.md) | lathe is built with ai-rig until it can build itself |
-| [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default (what a project may choose to keep in it added by 0043) |
+| [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default (what a project may choose to keep in it added by 0043; the settings folder amended by 0044) |
 | [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; amended by 0029: a git guard) |
 | [0004](0004-external-systems.md) | Writes to external systems go through the CLI's API calls |
-| [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract |
+| [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract (the settings folder amended by 0044) |
 | [0006](0006-task-state.md) | Task state: a work file, a state file and an event log |
 | [0007](0007-parallel-work-in-worktrees.md) | Parallel work in worktrees with a swappable launcher |
 | [0008](0008-typescript-on-node.md) | TypeScript on Node, without a build step |
@@ -51,3 +51,4 @@ consequences.
 | [0041](0041-plain-requests-are-routed-to-skills.md) | Plain requests are routed to lathe's skills by the hooks |
 | [0042](0042-the-knowledge-vault-and-its-project-wiki.md) | The knowledge vault and its project wiki: off by default, written through previews, read where it saves a question (its place, in the repo or outside it, amended by 0043) |
 | [0043](0043-a-projects-wiki-and-shared-settings.md) | Where a project's wiki and shared settings live: in the repo or outside it, as the project chooses (amends 0002 and 0042) |
+| [0044](0044-settings-in-config-lathe.md) | lathe's settings live in `~/.config/lathe`, copied once from `~/.config/lth` (amends 0002 and 0005) |

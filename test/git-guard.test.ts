@@ -6,7 +6,7 @@ import { claude } from "../src/agent/claude.ts";
 import { setValue, updateRepoConfig } from "../src/config.ts";
 import { preTool } from "../src/hook.ts";
 import { repoIdentity } from "../src/identity.ts";
-import { repoConfigFile } from "../src/paths.ts";
+import { repoConfigFile } from "../src/settings.ts";
 import { withEnv } from "./harness.ts";
 import { git, isolatedEnv, makeRepo, tempDir } from "./helpers.ts";
 

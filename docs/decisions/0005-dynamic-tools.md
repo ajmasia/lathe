@@ -1,6 +1,6 @@
 # 0005. Dynamic tools: declarative and executable, one contract
 
-- Status: accepted · 2026-12-14
+- Status: accepted · 2026-12-14 · the settings folder amended by ADR 0044
 
 ## Context
 A project often needs a tool lathe does not know: another tracker, an error service, an internal

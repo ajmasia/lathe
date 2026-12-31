@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 import { getValue, readRepoConfig } from "./config.ts";
 import { repoIdentity } from "./identity.ts";
-import { repoConfigFile } from "./paths.ts";
+import { repoConfigFile } from "./settings.ts";
 import { taskSessionOf } from "./sessions.ts";
 
 type Skill = "lth-grill" | "lth-build" | "lth-split" | "lth-orchestrate" | "lth-deliver" | "lth-setup" | "lth-lint";
