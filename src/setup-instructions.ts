@@ -3,13 +3,13 @@
  * agent's own file that only imports it, offered when the repo has neither. They go on a branch of the base, for a pull
  * request, on the user's OK to their exact text; the checkout and its index stay as they are.
  */
-import { lstatSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { adapterFor } from "./agent/index.ts";
-import { git, gitFed, gitRaw } from "./git.ts";
+import { git, gitBytes, gitRaw } from "./git.ts";
 import { localBase } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
-import { headingsIn } from "./markdown.ts";
+import { headingsIn, visibleLines } from "./markdown.ts";
 import { act, done, fail, LthError, type Result } from "./output.ts";
 import { hashOf, quoted, readBody, scan } from "./publish.ts";
 
@@ -32,17 +32,22 @@ export interface Instructions {
   branch?: string;
 }
 
-/** Whether the checkout has something at `path`, a link that leads nowhere included, whatever its case. */
+/** Whether the checkout has something at `path`, a link that leads nowhere included, whatever its case, through a linked folder too. */
 function inCheckout(root: string, path: string): boolean {
   try {
-    const folder = join(root, dirname(path));
     const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
 
-    return lstatSync(folder).isDirectory() && readdirSync(folder).some((f) => f.toLowerCase() === name);
+    return readdirSync(join(root, dirname(path))).some((f) => f.toLowerCase() === name);
   } catch {
     return false;
   }
 }
+
+/** Whether the commit has a file at `path` through a folder it links to another of its own, which its list of files does not say. */
+const throughLink = (root: string, ref: string, path: string) =>
+  / blob \d+$/m.test(
+    gitBytes(root, Buffer.from(`${ref}:${path}\n`), "cat-file", "--batch-check", "--follow-symlinks").out.toString("utf8"),
+  );
 
 /** The base as origin last had it, and the local one: the commits a file may already be in. */
 const basesOf = (cwd: string, base: string) =>
@@ -53,7 +58,9 @@ function read(cwd: string, bases: string[]): Instructions {
   const own = adapterFor().projectInstructions;
   const tracked = bases.flatMap((ref) => gitRaw(root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", ref).out.split("\0"));
   const names = new Set(tracked.map((f) => f.toLowerCase()));
-  const there = [FILE, ...(own ? [own.file, ...own.also] : [])].filter((f) => names.has(f.toLowerCase()) || inCheckout(root, f));
+  const there = [FILE, ...(own ? [own.file, ...own.also] : [])].filter(
+    (f) => names.has(f.toLowerCase()) || inCheckout(root, f) || bases.some((ref) => throughLink(root, ref, f)),
+  );
 
   if (there.length > 0) return { offer: false, there };
 
@@ -101,7 +108,8 @@ export function instructionsNote(cwd: string): { name: string; ok: boolean; deta
 
 /** What the text lacks to be enough for someone without lathe, if anything. */
 function lackOf(text: string): string | undefined {
-  const lines = text.split(/\r?\n/);
+  // An HTML comment shows nothing to who reads the file.
+  const lines = visibleLines(text).map((l) => l.replaceAll("\0", ""));
   const heads = headingsIn(text);
   const [title] = heads;
 
@@ -126,19 +134,22 @@ function lackOf(text: string): string | undefined {
 
 /** Commits the files on a new branch from `start`, with no checkout: neither the user's files nor their index are touched. */
 function commit(root: string, start: string, files: { file: string; text: string }[]): string {
-  const run = (input: string, ...args: string[]) => {
-    const r = gitFed(root, input, ...args);
+  const run = (input: string | Buffer, ...args: string[]) => {
+    const r = gitBytes(root, Buffer.from(input), ...args);
 
     if (!r.ok) throw new LthError(`git ${args[0]} failed, so there is no branch: ${r.err}`, "fix what git says, then run it again");
 
     return r.out;
   };
 
-  const entries = files.map(({ file, text }) => `100644 blob ${run(text, "hash-object", "-w", "--stdin").trim()}\t${file}\0`);
-  const tree = run(run("", "ls-tree", "-z", "--full-tree", start) + entries.join(""), "mktree", "-z", "--missing").trim();
+  const id = (out: Buffer) => out.toString("utf8").trim();
+  const entries = files.map(({ file, text }) => `100644 blob ${id(run(text, "hash-object", "-w", "--stdin"))}\t${file}\0`);
+  // The base's own entries go back byte for byte.
+  const all = Buffer.concat([run("", "ls-tree", "-z", "--full-tree", start), Buffer.from(entries.join(""))]);
+  const tree = id(run(all, "mktree", "-z", "--missing"));
   // `git commit` signs when the user asked for it; its plumbing has to be told.
   const sign = git(root, "config", "--type=bool", "commit.gpgsign").out === "true" ? ["-S"] : [];
-  const made = run(MESSAGE, "commit-tree", ...sign, "-p", start, tree).trim();
+  const made = id(run(MESSAGE, "commit-tree", ...sign, "-p", start, tree));
 
   // Only a new branch: one made meanwhile is not moved.
   run("", "update-ref", "-m", "lth setup instructions", `refs/heads/${BRANCH}`, made, "0".repeat(made.length));

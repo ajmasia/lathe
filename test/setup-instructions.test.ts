@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { notes } from "../src/doctor.ts";
@@ -108,6 +109,12 @@ test("a text that lacks a part, or that sends its reader to lathe, is not propos
     assert.equal(r.data?.hash, undefined, why);
   }
 
+  for (const [part, words] of [
+    ["its layout", "- `src/`: the server."],
+    ["what it is", "An online shop for second-hand books."],
+  ] as const)
+    assert.equal(run(AGENTS.replace(words, "<!-- TODO:\n\nsay it -->")).code, 1, `${part}, only in a comment`);
+
   assert.equal(run(AGENTS.replace("- `src/`: the server.", "### Server\n\n- `src/`")).code, 3, "a part may have parts");
 });
 
@@ -130,6 +137,20 @@ test("instructions already there, wherever they are, are never changed and nothi
     },
     // A link that leads nowhere is still the user's.
     "AGENTS.md as a link": (repo) => symlinkSync("missing.md", join(repo, "AGENTS.md")),
+    ".claude/CLAUDE.md through a linked folder": (repo) => {
+      mkdirSync(join(repo, ".agents"));
+      writeFileSync(join(repo, ".agents", "CLAUDE.md"), "mine\n");
+      symlinkSync(".agents", join(repo, ".claude"));
+    },
+    ".claude/CLAUDE.md through a linked folder on origin's base": (repo, env) => {
+      mkdirSync(join(repo, ".agents"));
+      writeFileSync(join(repo, ".agents", "CLAUDE.md"), "mine\n");
+      symlinkSync(".agents", join(repo, ".claude"));
+      git(repo, env, "add", ".");
+      git(repo, env, "commit", "-q", "-m", "docs: instructions");
+      git(repo, env, "update-ref", "refs/remotes/origin/main", "HEAD");
+      git(repo, env, "reset", "-q", "--hard", "HEAD^");
+    },
     // Merged on the forge, not in this checkout yet.
     "AGENTS.md on origin's base": (repo, env) => {
       writeFileSync(join(repo, "AGENTS.md"), "mine\n");
@@ -160,6 +181,22 @@ test("instructions already there, wherever they are, are never changed and nothi
 
     if (name === "CLAUDE.md") assert.equal(readFileSync(join(repo, "CLAUDE.md"), "utf8"), "mine\n");
   }
+});
+
+test("the commit changes no entry of the base but the two it adds, whatever bytes a name has", (t) => {
+  const { repo, env, run } = shop(t);
+
+  // A name in Latin-1, which is no UTF-8: a file system may refuse it, git's index does not.
+  const blob = git(repo, env, "hash-object", "-w", "--stdin");
+  const entry = Buffer.concat([Buffer.from(`100644 ${blob}\tcaf`), Buffer.from([0xe9]), Buffer.from(".txt\0")]);
+
+  spawnSync("git", ["update-index", "-z", "--index-info"], { cwd: repo, env, input: entry });
+  git(repo, env, "commit", "-q", "-m", "a legacy name");
+  git(repo, env, "update-ref", "refs/remotes/origin/main", "HEAD");
+  assert.match(git(repo, env, "ls-tree", "--name-only", "HEAD"), /caf\\351\.txt/);
+
+  assert.equal(run(AGENTS, run().data.hash).code, 0);
+  assert.equal(git(repo, env, "diff", "--name-status", "--no-renames", "origin/main", BRANCH), "A\tAGENTS.md\nA\tCLAUDE.md");
 });
 
 test("setup detect offers the instructions in a repo already set up, and doctor notes that they are missing without failing", (t) => {
