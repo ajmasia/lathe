@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import { detect } from "../src/setup.ts";
@@ -423,15 +423,18 @@ test("a wiki copied into the repo keeps the index and the log it had, for the ne
 });
 
 test("a wiki copied out of a repo and back keeps its index and its log, whatever was written outside or is left on the branch", (t) => {
-  for (const [written, entries] of [
-    [false, false],
-    [false, true],
-    [true, false],
-    [true, true],
+  for (const [written, entries, whole] of [
+    [false, false, true],
+    [false, true, true],
+    [true, false, true],
+    [true, true, true],
+    // Without its entries, one written outside still says by itself that it came from there.
+    [true, false, false],
+    [true, true, false],
   ] as const) {
     const c = placed(t, "repo");
     const outside = join(tempDir(t), "repo");
-    const what = `written outside: ${written}, entries on the branch: ${entries}`;
+    const what = `written outside: ${written}, entries on the branch: ${entries}, entries copied: ${whole}`;
 
     c.g("switch", "-q", "-c", "docs/1-wiki");
     c.source("Paging");
@@ -442,7 +445,7 @@ test("a wiki copied out of a repo and back keeps its index and its log, whatever
     // A page the branch it comes back to may lack.
     c.write("tracker", "# Tracker\n", "Paging");
     wikiIndex(c.repo);
-    cpSync(c.project, outside, { recursive: true, filter: (from) => !from.endsWith(".entries") });
+    cpSync(c.project, outside, { recursive: true, filter: (from) => whole || !from.endsWith(".entries") });
 
     if (written) {
       c.config("vault.place", outside);
@@ -473,6 +476,69 @@ test("a wiki copied out of a repo and back keeps its index and its log, whatever
     assert.match(c.read("wiki/index.md"), /\[\[judge\]\]/);
     assert.equal(c.read("wiki/log.md").match(/^- /gm)!.length, written ? 4 : 3, `each write logged once; ${what}`);
   }
+});
+
+test("an entry removed by hand keeps its text out, though its page stays and the index that had it is still on disk", (t) => {
+  for (const others of [true, false]) {
+    const c = placed(t, "repo");
+    const folder = join(c.project, "wiki", ".entries");
+
+    c.g("switch", "-q", "-c", "docs/1-wiki");
+    c.source("Paging");
+
+    if (others) c.write("tracker", "# Tracker\n", "Paging");
+
+    c.write("forge", "# Forge\n", "Paging", "Made for a customer");
+    rmSync(
+      join(
+        folder,
+        readdirSync(folder).find((f) => f.includes("-forge-"))!,
+      ),
+    );
+
+    const held = () =>
+      [...readdirSync(folder).map((f) => join(folder, f)), ...["index.md", "log.md"].map((f) => join(c.project, "wiki", f))]
+        .filter((f) => existsSync(f))
+        .map((f) => readFileSync(f, "utf8"))
+        .join("\n");
+
+    wikiIndex(c.repo);
+    assert.doesNotMatch(held(), /customer/, "after a read");
+    c.write("forge", "# Forge\n\nAgain.\n", "Paging", "How it works");
+    assert.doesNotMatch(held(), /customer/, "after the next write");
+    assert.match(c.read("wiki/index.md"), /\[\[forge\]\] — How it works/);
+    assert.equal(c.read("wiki/log.md").match(/\[\[forge\]\]/g)!.length, 1, "the removed write is not in the log either");
+  }
+});
+
+test("two branches that each took an entry out keep the entries of the pages merged before, and merge with git alone", (t) => {
+  const c = placed(t, "repo");
+  const folder = join(c.project, "wiki", ".entries");
+  const entry = (page: string) => readdirSync(folder).filter((f) => f.includes(`-${page}-`));
+
+  c.g("switch", "-q", "-c", "docs/1-wiki");
+  c.source("Paging");
+
+  for (const page of ["base", "forge", "tracker"]) c.write(page, `# ${page}\n`, "Paging");
+
+  c.commitWiki();
+  c.g("switch", "-q", "main");
+  c.g("merge", "-q", "docs/1-wiki");
+
+  for (const page of ["forge", "tracker"]) {
+    c.g("switch", "-q", "-c", `feat/${page}`, "main");
+    wikiIndex(c.repo);
+    rmSync(join(folder, entry(page)[0]!));
+    c.write(page, `# ${page}\n\nAgain.\n`, "Paging", `${page} said again`);
+    assert.deepEqual([entry("base").length, readdirSync(folder).filter((f) => f.startsWith("0-"))], [1, []], page);
+    c.commitWiki();
+  }
+
+  c.g("switch", "-q", "main");
+  c.g("merge", "-q", "--no-edit", "feat/forge");
+  c.g("merge", "-q", "--no-edit", "feat/tracker");
+  assert.match(readFileSync(wikiIndex(c.repo)!, "utf8"), /base is\n[\s\S]*said again\n[\s\S]*said again\n/);
+  assert.equal(call(() => lintVault(c.repo)).code, 0);
 });
 
 test("a page that changed since its preview is not overwritten, and lathe says so", (t) => {

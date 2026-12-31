@@ -14,11 +14,12 @@ push and its review again.
   its log line. These are committed with the page. Two branches never write the same one, so git merges them alone.
 - **`index.md` and `log.md` are rebuilt from those files**, in the order of their time, each time lathe reads or writes
   the wiki: `lth issue`, `lth resume` and `lth vault`. The folder's `.gitignore` leaves both out of git.
-- **A rebuilt file ends with a comment that says so.** Git does not take it away when the checkout changes branch. One
-  that lists only pages git took away is another branch's, and lathe rebuilds or removes it.
-- **A wiki copied into the repo keeps its index and its log**: those without the comment, or that list a page which is
-  there and in no entry. The first write in the repo copies them to `wiki/.entries/0-index.md` and `0-log.md`, where the
-  rebuild starts from, and removes the entries they already count. A read leaves them as they are.
+- **A rebuilt file ends with a comment that says so**, and lathe never takes one for more than its entries say. Git does
+  not take it away when the checkout changes branch, and it may hold a line whose entry was removed, so it is always
+  rebuilt, or removed when there are no entries.
+- **A wiki copied into the repo keeps its index and its log**: those without the comment, as any write outside leaves them.
+  The first write in the repo copies them to `wiki/.entries/0-index.md` and `0-log.md`, where the rebuild starts from, and
+  removes the entries they already count. A read leaves them as they are.
 - **Outside the repo nothing changes**: `index.md` and `log.md` are the files themselves, with no entries.
 - A page that two branches both change is still a conflict: its text needs a person or an agent to read both.
 
@@ -28,4 +29,6 @@ push and its review again.
   are there to read, plain Markdown, and the wiki's `AGENTS.md` says so.
 - An edit by hand of `index.md` in the repo is lost at the next rebuild. A line is changed by writing its page again, or
   taken out by removing its entry.
-- Copying a wiki out of the repo takes its index along only once lathe has rebuilt it there, and leaves the entries behind.
+- Copying a wiki out of the repo takes its index along only once lathe has rebuilt it there. Its entries go with it: one
+  copied back without them, and with no page written outside, loses its index and its log. A text taken out staying out
+  matters more than that.

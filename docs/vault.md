@@ -47,11 +47,15 @@ A value lathe cannot use (a relative path, a folder inside the repo, a project t
 folder outside the repo whose parent does not exist is an error: lathe never creates it, so a typo or a disk not mounted
 gets no folder made up for it.
 
-**Moving it.** The layout is the same, so moving a wiki is copying its folder and setting `vault.place`. Into the repo,
-copy it on a branch and run `lth vault init` there. It adds what git leaves out and keeps the index and the log it had,
-also when the wiki came from a repo before.
-Out of the repo, run `lth vault lint` first, so that the index is up to date in the copy, and leave `wiki/.entries/`
-behind.
+**Moving it.** The layout is the same, so moving a wiki is copying its whole folder, hidden files included, and setting
+`vault.place`.
+
+- **Out of the repo**: run `lth vault lint` first, so that the index and the log are up to date in the copy.
+- **Into the repo**, also one it came from: copy it on a branch and run `lth vault init` there. It adds what git leaves
+  out and keeps the index and the log it had.
+
+Without the hidden `wiki/.entries/`, a wiki copied out of a repo and back, with no page written outside in between, loses
+its index and its log. lathe cannot tell that index from an old one of its own, which may hold a text you took out.
 
 ## What lathe writes, and when
 
@@ -71,7 +75,9 @@ nothing more: its retro goes in the note, with `lth vault note --retro-file <fil
 **Two tasks at once never conflict on the index.** Each page written leaves its index and log lines in a file of its own
 in `wiki/.entries/`, committed with the page. Git merges them by itself, and lathe rebuilds the index and the log when it
 next reads the wiki ([ADR 0045](decisions/0045-the-index-of-a-wiki-in-the-repo-is-rebuilt.md)). Two branches that change
-the same page still conflict, as any file does. Do not edit `index.md` by hand there: the next rebuild undoes it.
+the same page still conflict, as any file does. Do not edit `index.md` by hand there: the next rebuild undoes it. To take a text out of the index and
+the log, remove its page's file from `wiki/.entries/` (or its line from `0-index.md` and `0-log.md` there), then write the
+page again with another line.
 
 **Outside the repo, a page that changed is not overwritten.** When a page is not as it was at its preview, because another
 session, another machine or you changed it, `lth vault wiki` writes nothing and says so. Its text is then read again and

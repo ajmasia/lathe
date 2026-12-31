@@ -121,24 +121,15 @@ function fromEntries(project: string, name: string): { index: string; log: strin
   return { index, log };
 }
 
-/** The pages an index lists. */
-const listedIn = (index: string) => [...index.matchAll(/^- \[\[([^[\]]+)\]\] /gm)].map((m) => m[1]!);
-
 /**
- * Whether the index on disk came with a wiki copied into the repo, so it says more than the entries do. One lathe did not
- * rebuild did; and so did one that lists a page which is on disk and in no entry. What another branch of this checkout
- * leaves behind lists only pages that git took away with it.
+ * Whether the index on disk came with a wiki copied into the repo, so it says more than the entries do: one lathe did not
+ * rebuild. One it did is never taken for that, whatever it lists: it may be another branch's, or hold a line whose entry
+ * was taken out by hand to keep its text from being published.
  */
-function broughtIn(project: string, name: string): boolean {
+function broughtIn(project: string): boolean {
   const index = own(join(project, "wiki", "index.md"));
 
-  if (index === "") return false;
-
-  if (!isRebuilt(index)) return true;
-
-  const known = new Set(listedIn(fromEntries(project, name).index));
-
-  return listedIn(index).some((page) => !known.has(page) && existsSync(join(project, "wiki", `${page}.md`)));
+  return index !== "" && !isRebuilt(index);
 }
 
 /** Writes the index and the log the entries give, where they are not that already, and removes one they give nothing for. */
@@ -151,7 +142,7 @@ function write(project: string, name: string): void {
     const marked = `${given[layer]}\n${REBUILT}\n`;
 
     if (given[layer] === "") {
-      // Rebuilt on another branch of this checkout, which git leaves on disk: not this one's.
+      // Rebuilt on another branch of this checkout, which git leaves on disk, or from entries taken out since.
       if (isRebuilt(now)) rmSync(path);
     } else if (now !== marked) writeFileSync(path, marked);
   }
@@ -162,7 +153,7 @@ function write(project: string, name: string): void {
  * the next clone would lose what they hold. The entries they already count go, so that nothing is said twice.
  */
 export function keepBefore(project: string, name: string): void {
-  if (linkAmong(wikiPaths(project)) || !broughtIn(project, name)) return;
+  if (linkAmong(wikiPaths(project)) || !broughtIn(project)) return;
 
   const folder = join(project, "wiki", ENTRIES);
   const log = unmarked(own(join(project, "wiki", "log.md")));
@@ -193,7 +184,7 @@ export function keepBefore(project: string, name: string): void {
  * are until its first write keeps them, as a read changes nothing git follows. Through a link nothing is written.
  */
 export function rebuildIndex(project: string, name: string): void {
-  if (linkAmong(wikiPaths(project)) || broughtIn(project, name)) return;
+  if (linkAmong(wikiPaths(project)) || broughtIn(project)) return;
 
   write(project, name);
 }
