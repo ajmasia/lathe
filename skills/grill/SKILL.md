@@ -91,6 +91,7 @@ is out) to a file outside the repo (a new temporary file, `mktemp`), and publish
    - `blocked`: what blocks it is the user's to solve; never move it yourself. Once they tell you
      it is back at `new`, read it again.
    - Any other state (already aligned or further on): say so and leave the task where it is.
+   A colleague's agreement on the issue counts for a started task once the user accepts it: `lth work accept <id>` gives its text and author for them to read. After their OK, the same with `--approve <hash>`.
    A refused move (exit 3) is shown to the user with its hint, never retried or done another way.
 
 ## 5. Write back what is worth keeping

@@ -16,7 +16,7 @@ checkout. Where a key is read from both files, the repo's wins.
 
 | Key | What it sets |
 |---|---|
-| `tracker`, `forge` | Where the issues and the pull requests live: `github`; `clickup` as tracker with `github` as forge; or `tool:<name>`, an external adapter run as `lth-tool-<name>` from your `PATH` |
+| `tracker`, `forge` | Where the issues and the pull requests live: `github`; `clickup` as tracker with `github` as forge; or `tool:<name>`, an external adapter run as `lth-tool-<name>` from your `PATH` (its `repo.can-write` operation, given an `author`, answers true or false; without it lathe says it cannot tell who can write) |
 | `git.base` | The base branch; otherwise the default branch git recorded for origin, then the one origin reports, then `main` or `master` |
 | `git.branch` | The branch name pattern, from `{type}`, `{ticket}` and `{slug}` |
 | `git.pr_title` | The pull request title pattern, from `{summary}` and `{ticket}`; Conventional Commits when unset |
