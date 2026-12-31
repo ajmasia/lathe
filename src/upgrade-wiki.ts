@@ -1,7 +1,8 @@
 /**
- * A project's wiki on its way to another place (#344, ADR 0050): the copy as it would be there, made in a folder of its own
+ * A project's wiki on its way to another place (#360, ADR 0050): the copy as it would be there, made in a folder of its own
  * so that nothing is written before the user's yes, and what of the old one that place still lacks.
  */
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -18,10 +19,9 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { getValue, readUserConfig } from "./config.ts";
-import { gitBytes, gitRaw } from "./git.ts";
+import { git, gitRaw } from "./git.ts";
 import { LthError } from "./output.ts";
 import { expand, REPO_WIKI, SHARED_FILE } from "./shared.ts";
-import { contentOf } from "./upgrade-record.ts";
 import { within } from "./vault.ts";
 import { linkTarget, notesIn, notesOf, type Targets, targets } from "./vault-links.ts";
 import { layOut } from "./vault-repo.ts";
@@ -132,6 +132,10 @@ export function copyOf(from: string | undefined, name: string, inRepo: boolean):
     }
 
     if (inRepo) {
+      // A log with no index would be left behind, as the index is what says that a wiki came with both.
+      if (existsSync(join(stage, "wiki", "log.md")) && !existsSync(join(stage, "wiki", "index.md")))
+        writeFileSync(join(stage, "wiki", "index.md"), `# ${name} wiki\n`);
+
       const wrong = layOut(stage, name);
 
       if (wrong) throw new LthError(wrong.error ?? "the wiki cannot be laid out", wrong.hint ?? "see lth vault lint", 3);
@@ -150,7 +154,8 @@ export function copyOf(from: string | undefined, name: string, inRepo: boolean):
 }
 
 /** What the user approves of a copy: every path with its content. */
-export const digestOf = (files: Map<string, Buffer>): string => JSON.stringify([...files].map(([path, bytes]) => [path, contentOf(bytes)]));
+export const digestOf = (files: Map<string, Buffer>): string =>
+  JSON.stringify([...files].map(([path, bytes]) => [path, createHash("sha256").update(bytes).digest("hex")]));
 
 /**
  * Writes the copy in a new folder: whole, checked against what was to be written, or not at all. A history of the wiki's own
@@ -233,8 +238,13 @@ const layersFiles = (project: string): [string, string][] =>
     notesIn(join(project, layer)).map((n): [string, string] => [relative(project, n.file), readFileSync(n.file, "utf8")]),
   );
 
-/** The content's id, as git would give it. */
-const blobOf = (cwd: string, bytes: Buffer) => gitBytes(cwd, bytes, "hash-object", "--no-filters", "--stdin").out.toString("utf8").trim();
+/** Every file with the id git gives its content, in this repo's own format. */
+export function idsOf(cwd: string, files: Map<string, Buffer>): Record<string, string> {
+  const format = git(cwd, "rev-parse", "--show-object-format").out === "sha256" ? "sha256" : "sha1";
+  const id = (bytes: Buffer) => createHash(format).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+
+  return Object.fromEntries([...files].map(([path, bytes]) => [path, id(bytes)]));
+}
 
 /** Every text of the wiki these commits and those before them hold, as `path@id`. */
 export function heldBy(cwd: string, refs: string[]): Set<string> {
@@ -271,8 +281,11 @@ export const wikiAt = (cwd: string, ref: string): string[] =>
  * The files of the copy that the repo never held as they are now: written in the old place since the wiki was copied. One
  * that the repo changed later is none, as its history has the text the old place still shows.
  */
-export const missingFrom = (cwd: string, files: Map<string, Buffer>, held: Set<string>): Map<string, Buffer> =>
-  new Map([...files].filter(([path, bytes]) => path !== SHARED_FILE && !held.has(`${REPO_WIKI}/${path}@${blobOf(cwd, bytes)}`)));
+export function missingFrom(cwd: string, files: Map<string, Buffer>, held: Set<string>): Map<string, Buffer> {
+  const ids = idsOf(cwd, files);
+
+  return new Map([...files].filter(([path]) => path !== SHARED_FILE && !held.has(`${REPO_WIKI}/${path}@${ids[path]}`)));
+}
 
 /** Whether a folder can take the wiki: not there yet, or empty. */
 export const isFree = (folder: string) => !existsSync(folder) || (statSync(folder).isDirectory() && readdirSync(folder).length === 0);

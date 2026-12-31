@@ -283,7 +283,16 @@ test("a page the pull request's review changed or took out is told, and its old 
   c.g("rm", "-q", "docs/wiki/raw/Features/1 - A shop.md");
   c.g("commit", "-qam", "reviewed");
   c.g("switch", "-q", "main");
-  c.merge(branch, true);
+
+  const reviewed = c.g("rev-parse", branch);
+
+  // Changed on the forge: the branch here is as lathe left it, and looks as one never merged.
+  c.g("branch", "-q", "-f", branch, `${reviewed}~1`);
+  c.merge(reviewed, true);
+  assert.equal(c.run().data.branch, branch);
+  assert.equal(c.run().data.hash, undefined);
+  assert.match(c.run().hint!, /delete the branch/);
+  assert.equal((vault(c.repo) as { project: string }).project, c.old);
   c.g("branch", "-q", "-D", branch);
 
   const over = c.yes();
@@ -380,66 +389,117 @@ test("Obsidian's folder and a history of the wiki's own stay out of the repo, an
   assert.ok(existsSync(join(to, ".obsidian/theme")));
 });
 
-test("pages only on a branch keep the old wiki in use, and nothing is said to be removable while it is there", (t) => {
-  const c = project(t);
-  const { branch } = c.yes({ place: "repo" }).data;
-
-  // A colleague's upgrade is merged first.
+/** A colleague's wiki of the same project, merged into the base. */
+function theirs(c: ReturnType<typeof project>): void {
   c.g("switch", "-q", "-C", "theirs", "refs/remotes/origin/main");
-  mkdirSync(join(c.repo, "docs/wiki/wiki"), { recursive: true });
-  writeFileSync(join(c.repo, "docs/wiki/lathe.yaml"), `repo: ${REPO_ID}\n`);
-  c.commit("docs/wiki/wiki/theirs.md", "# Theirs\n");
+
+  for (const [path, text] of Object.entries({ "lathe.yaml": `repo: ${REPO_ID}\n`, "wiki/stock.md": "# Stock\n\nTheirs.\n" })) {
+    mkdirSync(dirname(join(c.repo, "docs/wiki", path)), { recursive: true });
+    writeFileSync(join(c.repo, "docs/wiki", path), text);
+  }
+
   c.g("add", "docs");
-  c.g("commit", "-q", "-m", "settings");
+  c.g("commit", "-q", "-m", "theirs");
   c.g("update-ref", "refs/remotes/origin/main", "HEAD");
   c.g("switch", "-q", "main");
+}
 
-  const waits = c.run();
+test("a wiki in the repo that did not come from the user's stops it, before their own copy or after, and nothing changes", (t) => {
+  for (const copied of [false, true]) {
+    const c = project(t);
+    const branch = copied ? c.yes({ place: "repo" }).data.branch : undefined;
 
-  assert.equal(waits.code, 3);
-  assert.equal(waits.data.branch, branch);
-  assert.equal(waits.data.hash, undefined);
-  assert.equal(waits.data.mayRemove, undefined);
-  assert.equal((vault(c.repo) as { project: string }).project, c.old);
+    theirs(c);
 
-  // Given up: the pages that no repo has are told by name.
-  c.g("branch", "-q", "-D", branch);
-  assert.ok(c.yes().data.onlyThere.includes("wiki/stock.md"));
+    const before = state(c);
+    const plain = c.run();
+
+    assert.equal(plain.data.hash, undefined);
+    assert.ok(plain.data.onlyYours.includes("wiki/stock.md"));
+    assert.equal(c.run({ place: "repo" }).data.hash, undefined);
+    assert.match(c.run({ place: "repo" }).error!, /never mixes two wikis/);
+    assert.equal(state(c), before);
+
+    // Also with their own branch given up.
+    if (branch) c.g("branch", "-q", "-D", branch);
+
+    assert.match(c.run({ place: "repo" }).error!, /never mixes two wikis/);
+    assert.equal(c.run().data.mayRemove, undefined);
+    assert.equal((vault(c.repo) as { project: string }).project, c.old);
+
+    assert.equal(c.yes({ place: "keep" }).code, 0);
+    assert.equal(c.run().data.upToDate, true);
+  }
 });
 
-test("beside a colleague's wiki in the repo the user is asked for theirs, which stays in use until its own branch is merged", (t) => {
+test("on another machine of the user's, with nothing the repo lacks, the wiki changes over", (t) => {
   const c = project(t);
 
-  mkdirSync(join(c.repo, "docs/wiki/wiki"), { recursive: true });
-  writeFileSync(join(c.repo, "docs/wiki/lathe.yaml"), `repo: ${REPO_ID}\n`);
-  c.g("add", "docs");
-  c.commit("docs/wiki/wiki/theirs.md", "# Theirs\n");
-  c.g("update-ref", "refs/remotes/origin/main", "HEAD");
+  c.merge(c.yes({ place: "repo" }).data.branch);
+  // What this machine kept of the move is the other's.
+  rmSync(join(c.dir(), "../..", "wiki-moved.json"));
+  assert.equal(c.run().data.stays, `${c.old} stays as it is`);
 
-  assert.equal(c.run().data.hash, undefined, "the place is theirs to choose");
+  // Unless they choose to keep it outside.
+  c.yes({ place: "keep" });
+  assert.equal(c.run().data.upToDate, true);
+  assert.equal((vault(c.repo) as { project: string }).project, c.old);
+  assert.equal(c.yes({ place: "repo" }).data.mayRemove, c.old);
+});
 
+test("a colleague's branch on origin chooses nothing for a user who kept their wiki outside, nor for one who has not chosen", (t) => {
+  const c = project(t);
   const { branch } = c.yes({ place: "repo" }).data;
 
-  assert.equal((vault(c.repo) as { project: string }).project, c.old);
-  assert.equal(c.own("language"), "es");
-  assert.equal(c.run().data.branch, branch);
-
-  // The review takes one of them out: it is told, and not proposed again.
-  c.g("switch", "-q", branch);
-  c.g("rm", "-q", "docs/wiki/raw/Features/1 - A shop.md");
-  c.g("commit", "-qam", "reviewed");
-  c.g("switch", "-q", "main");
-  c.merge(branch, true);
+  c.g("update-ref", `refs/remotes/origin/${branch}`, branch);
   c.g("branch", "-q", "-D", branch);
+  rmSync(join(c.dir(), "../..", "wiki-moved.json"));
 
-  const over = c.yes();
+  assert.match(c.run().error!, /ask the user where/);
+  c.yes({ place: "keep" });
+  assert.equal(c.run().data.upToDate, true);
+});
 
-  assert.equal(over.data.branch, undefined);
-  assert.deepEqual(over.data.onlyThere, ["raw/Features/1 - A shop.md"]);
+test("a setting left out is remembered with a lathe.yaml there before, outside the repo and in it, until it is asked for", (t) => {
+  const c = project(t);
 
-  assert.equal(over.data.mayRemove, c.old);
-  assert.equal((vault(c.repo) as { root?: string }).root, c.repo);
-  assert.match(c.g("show", "refs/remotes/origin/main:docs/wiki/wiki/theirs.md"), /Theirs/);
+  c.put("lathe.yaml", `repo: ${REPO_ID}\nlanguage: es\n`);
+  updateRepoConfig(REPO_ID, (doc) => void doc.deleteIn(["language"]));
+
+  const leave = namesOf(c.run().data.settings).filter((k) => k !== "language");
+
+  assert.ok(leave.includes("commands.lint"));
+  assert.equal(c.run({ place: "keep", leave }).data.upToDate, true);
+  assert.equal(c.run().data.upToDate, true);
+
+  c.merge(c.yes({ place: "repo", leave }).data.branch);
+  c.yes();
+  assert.equal(c.run().data.upToDate, true);
+
+  const { branch } = c.yes({ share: ["commands.lint"] }).data;
+
+  assert.match(c.inBranch(branch, "lathe.yaml"), /language: es\n(.*\n)*.*lint: npm run lint/);
+});
+
+test("a log with no index goes into the repo too", (t) => {
+  const c = project(t);
+
+  rmSync(join(c.old, "wiki/index.md"));
+  assert.match(c.inBranch(c.yes({ place: "repo" }).data.branch, "wiki/.entries/0-log.md"), /\[\[prices\]\]/);
+});
+
+test("UTF-16 text is scanned, and what cannot be read is named", (t) => {
+  const c = project(t);
+  const secret = `token ghp_${"a1B2".repeat(9)}\n`;
+  const little = Buffer.from(secret, "utf16le");
+
+  for (const bytes of [little, Buffer.concat([Buffer.from([0xff, 0xfe]), little]), Buffer.from(little).swap16()]) {
+    writeFileSync(join(c.old, "raw/export.log"), bytes);
+    assert.match(c.run({ place: "repo" }).error!, /export\.log/);
+  }
+
+  rmSync(join(c.old, "raw/export.log"));
+  assert.match(c.run({ place: "repo" }).data.warning, /cannot read what is not text: docs\/wiki\/raw\/img\/shelf\.png/);
 });
 
 test("a setting left out is shared once the user asks for it", (t) => {

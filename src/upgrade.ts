@@ -1,5 +1,5 @@
 /**
- * `lth setup upgrade` (#344, ADR 0050): brings a project that already uses lathe to its places of now, its wiki where the user
+ * `lth setup upgrade` (#360, ADR 0050): brings a project that already uses lathe to its places of now, its wiki where the user
  * chooses and the settings its team shares beside it. It reads where things stand each time it so a run after the
  * pull request goes on from there, and one with everything in place finds nothing. Nothing changes before the user's yes.
  */
@@ -15,8 +15,20 @@ import { asText, hashOf, quoted, scanFiles, secondReview } from "./publish.ts";
 import { basesOf, instructionsHere } from "./setup-instructions.ts";
 import { expand, isShared, readBase, REPO_WIKI, SHARED_FILE } from "./shared.ts";
 import { listTasks } from "./worktree.ts";
-import { copyOf, digestOf, heldBy, isFree, linksOut, missingFrom, pathsIn, type WikiCopy, wikiAt, writeCopy } from "./upgrade-wiki.ts";
-import { contentOf, contentsOf, keepMoved, movedOf } from "./upgrade-record.ts";
+import {
+  copyOf,
+  digestOf,
+  heldBy,
+  idsOf,
+  isFree,
+  linksOut,
+  missingFrom,
+  pathsIn,
+  type WikiCopy,
+  wikiAt,
+  writeCopy,
+} from "./upgrade-wiki.ts";
+import { keepMoved, movedOf } from "./upgrade-record.ts";
 import { insideProblem, vault, vaultSettingProblem, within } from "./vault.ts";
 import {
   besideKeys,
@@ -31,6 +43,7 @@ import {
   toShare,
   type UpgradeNeeds,
   type UpgradeOptions,
+  withMore,
   yoursOnly,
 } from "./upgrade-settings.ts";
 
@@ -140,7 +153,14 @@ function outside(c: Context, to: string): Result {
   // With nothing to share no file says that the place was chosen: lathe keeps that it was.
   const chosen = text !== undefined || movedOf(id).to === to;
 
-  if (!moves && !written && chosen && repeats.out.length === 0) return nothing(c, { place: to, ...removable(before(c)) });
+  const { left } = ownSettings(c);
+
+  if (!moves && !written && chosen && repeats.out.length === 0) {
+    // Nothing to write, but the user said what they do not share: it is not asked again.
+    if (opts.leave?.length) keepMoved(id, { to, left });
+
+    return nothing(c, { place: to, ...removable(before(c)) });
+  }
 
   const copy: WikiCopy | undefined = moves ? copyOf(from, basename(to), false) : undefined;
 
@@ -167,8 +187,6 @@ function outside(c: Context, to: string): Result {
 
   if (stop) return stop;
 
-  const { left } = ownSettings(c);
-
   if (copy) writeCopy(copy, from, to);
   else if (written) {
     const file = join(to, SHARED_FILE);
@@ -178,7 +196,8 @@ function outside(c: Context, to: string): Result {
   }
 
   changeOver(c, repeats.out, moves ? to : undefined, keep);
-  keepMoved(id, { to, left });
+  // A branch left for the repo before no longer says where the wiki goes.
+  keepMoved(id, { to, left, copied: undefined, shared: undefined });
 
   return done({
     place: to,
@@ -329,6 +348,15 @@ function inside(c: Context): Result {
   // A file of settings the team shared first is no wiki: the user's own still has to go in.
   if (!onBase.ok || (from !== undefined && !pages)) return bringIn(c, base, start, onBase.ok ? onBase.out : undefined, pages);
 
+  const theirs = mixes(c, start);
+
+  if (theirs.length > 0)
+    return act(
+      `${base} already has a wiki that did not come from ${from}, which has ${theirs.length} files it lacks: lathe never mixes two wikis, and changed nothing`,
+      "keep yours where it is (lth setup upgrade --place keep), or take its pages to the repo by hand on a branch, then lth config set vault.place repo",
+      { from, base, onlyYours: theirs, ...c.notes },
+    );
+
   const left = unmerged(cwd, start);
 
   // The user's own pages may be only there: the old wiki stays in use until the base has them.
@@ -359,34 +387,6 @@ function inside(c: Context): Result {
       : { stillInRepo: gone, stillInRepoNote: "taken out or renamed in the old folder since the copy: the repo keeps them" }),
   };
 
-  // A wiki of the user's own that was never copied, beside one a colleague brought in: the first step is still theirs.
-  if (from !== undefined && newer.size > 0 && movedOf(id).copied === undefined) {
-    const both = [...newer.keys()].filter((path) => git(cwd, "cat-file", "-e", `${start}:${REPO_WIKI}/${path}`).ok);
-
-    return toBranch(
-      c,
-      `what the wiki in ${from} has and the repo's does not, on a branch for a pull request`,
-      came(cwd, start),
-      newer,
-      "docs: bring in the pages of another wiki of the project",
-      {
-        place: "repo",
-        base,
-        from,
-        stays: `${from} stays as it is, and in use until the branch is merged`,
-        ...(both.length > 0 ? { inBoth: both, inBothNote: "the repo has these with another text: git will ask which one stays" } : {}),
-        ...broken(from, undefined, newer),
-        ...openTasks(id),
-      },
-      "",
-      () => {
-        keepMoved(id, { copied: contentsOf(newer), shared: besideText(c) });
-
-        return {};
-      },
-    );
-  }
-
   if (newer.size > 0) {
     return toBranch(
       c,
@@ -399,10 +399,27 @@ function inside(c: Context): Result {
       () => {
         changeOver(c, repeats.out, place, keep);
         // As the first copy is: what this pull request's review takes out is not proposed again.
-        keepMoved(id, { copied: { ...movedOf(id).copied, ...contentsOf(newer) } });
+        keepMoved(id, { copied: { ...movedOf(id).copied, ...idsOf(cwd, newer) } });
 
         return leaving(repeats);
       },
+    );
+  }
+
+  const more = c.inRepo ? only.filter((key) => c.opts.share?.includes(key)) : [];
+
+  if (more.length > 0 && left.length === 0) {
+    const files = new Map([[SHARED_FILE, Buffer.from(withMore(id, onBase.out, more))]]);
+
+    return toBranch(
+      c,
+      "more settings for the team, on a branch for a pull request",
+      start,
+      files,
+      "chore: share more of the project's lathe settings",
+      { place: "repo", base, settings: more.map((key) => ({ key, value: getValue(readRepoConfig(id), key) })) },
+      "",
+      () => ({}),
     );
   }
 
@@ -444,6 +461,33 @@ function came(cwd: string, start: string): string {
 }
 
 /**
+ * What a wiki of the user's own has that the base's never had, when that one did not come from theirs: a colleague's. One is
+ * theirs when lathe copied it and the base has a page of that copy.
+ */
+function mixes(c: Context, start: string): string[] {
+  const { cwd, id, from } = c;
+
+  if (from === undefined) return [];
+
+  const held = heldBy(cwd, [start]);
+  const { copied } = movedOf(id);
+  const mine = (path: string) => ![SHARED_FILE, ...SCAFFOLD].includes(path);
+
+  if (copied !== undefined) {
+    const pages = Object.entries(copied).filter(([path]) => mine(path));
+
+    if (pages.length === 0 || pages.some(([path, blob]) => held.has(`${REPO_WIKI}/${path}@${blob}`))) return [];
+  }
+
+  return [...missingFrom(cwd, copyOf(from, basename(REPO_WIKI), true).files, held).keys()].filter(
+    (path) => mine(path) || existsSync(join(from, path)),
+  );
+}
+
+/** What lathe gives any wiki in a repo. */
+const SCAFFOLD = ["AGENTS.md", ".gitignore"];
+
+/**
  * What the old place has that the repo lacks: what was written since the copy, and what was copied but the pull request
  * changed or left out, which is told and never brought back. What lathe adds to a wiki in a repo is neither.
  */
@@ -454,13 +498,14 @@ function since(
 ): { newer: Map<string, Buffer>; dropped: string[]; gone: string[] } {
   const { files } = copyOf(old, basename(REPO_WIKI), true);
   const copied = movedOf(id).copied ?? {};
-  const mine = new Map([...files].filter(([path]) => !["AGENTS.md", ".gitignore"].includes(path) || existsSync(join(old, path))));
+  const mine = new Map([...files].filter(([path]) => !SCAFFOLD.includes(path) || existsSync(join(old, path))));
   const lacks = missingFrom(cwd, mine, heldBy(cwd, [start, ...waiting(cwd)]));
-  const isCopied = (path: string, bytes: Buffer) => Object.hasOwn(copied, path) && copied[path] === contentOf(bytes);
+  const ids = idsOf(cwd, lacks);
+  const isCopied = (path: string) => Object.hasOwn(copied, path) && copied[path] === ids[path];
 
   return {
-    newer: new Map([...lacks].filter(([path, bytes]) => !isCopied(path, bytes))),
-    dropped: [...lacks].filter(([path, bytes]) => isCopied(path, bytes)).map(([path]) => path),
+    newer: new Map([...lacks].filter(([path]) => !isCopied(path))),
+    dropped: [...lacks.keys()].filter(isCopied),
     // Taken out or renamed there since the copy, and still in the repo.
     gone: inRepo
       ? []
@@ -477,8 +522,10 @@ function bringIn(c: Context, base: string, start: string, shared: string | undef
 
   if (waits !== undefined)
     return act(
-      `the wiki waits on the branch ${waits} for its pull request, and stays where it was until then`,
-      `open its pull request, or delete the branch to start again; ${AFTER}`,
+      movedOf(id).copied !== undefined || c.inRepo
+        ? `the wiki waits on the branch ${waits} for its pull request, and stays where it was until then`
+        : `the branch ${waits} already brings a wiki to the repo, and not from here: a colleague's, or the user's own from another machine`,
+      `open its pull request, or delete the branch to start again if it is the user's; ${AFTER}`,
       { branch: waits, base, ...c.notes },
     );
 
@@ -491,7 +538,13 @@ function bringIn(c: Context, base: string, start: string, shared: string | undef
 
   const { text, settings } = shared === undefined ? toShare(c, true) : { text: shared, settings: { sharedAlready: REPO_FILE } };
 
-  if (pages && text === undefined) return nothing(c, { place: "repo" });
+  const { left } = ownSettings(c);
+
+  if (pages && text === undefined) {
+    if (c.opts.leave?.length) keepMoved(id, { to: "repo", left });
+
+    return nothing(c, { place: "repo" });
+  }
 
   const { files, leftOut } = pages ? { files: new Map<string, Buffer>(), leftOut: [] } : copyOf(from, basename(REPO_WIKI), true);
 
@@ -519,7 +572,12 @@ function bringIn(c: Context, base: string, start: string, shared: string | undef
     },
     "",
     () => {
-      if (!pages) keepMoved(id, { copied: contentsOf(files), shared: shared === undefined ? besideText(c) : undefined });
+      keepMoved(
+        id,
+        pages
+          ? { to: "repo", left }
+          : { to: undefined, left, copied: idsOf(cwd, files), shared: shared === undefined ? besideText(c) : undefined },
+      );
 
       return {};
     },
@@ -603,11 +661,17 @@ function placeNow(c: Context): string | undefined {
   const base = readBase(cwd);
   const [start] = base === undefined ? [] : basesOf(cwd, base);
 
-  // A colleague's wiki there chooses nothing for a user with pages of their own.
-  if (start !== undefined && from !== undefined && wikiIn(cwd, start).shared && wikiIn(cwd, start).pages)
-    if (movedOf(id).copied !== undefined || since(c, from, start).newer.size === 0) return "repo";
+  const copied = movedOf(id).copied !== undefined;
+  const chose = from !== undefined && movedOf(id).to === from;
 
-  if (start !== undefined && unmerged(cwd, start).length > 0) return "repo";
+  // A colleague's wiki there chooses nothing for a user with pages of their own, nor for one who kept theirs outside.
+  if (start !== undefined && (from !== undefined || copied) && !chose) {
+    const there = wikiIn(cwd, start);
+
+    if (there.shared && there.pages && mixes(c, start).length === 0) return "repo";
+
+    if (copied && unmerged(cwd, start).length > 0) return "repo";
+  }
 
   return from !== undefined && (existsSync(join(from, SHARED_FILE)) || movedOf(id).to === from) ? "keep" : undefined;
 }
@@ -620,13 +684,20 @@ function overview(c: Context, now: ReturnType<typeof vault>): Result {
     return nothing(c, { place: "none", why: "the user chose no wiki, and shared settings live beside one" });
 
   const { share, stay } = ownSettings(c);
+  const base = readBase(c.cwd);
+  const [start] = base === undefined ? [] : basesOf(c.cwd, base);
+  const there = start !== undefined && wikiIn(c.cwd, start);
+  const theirs = there && there.shared && there.pages ? mixes(c, start!) : [];
+  const places = [...(theirs.length > 0 ? [] : ["repo"]), ...(from === undefined ? [] : ["keep"])];
 
   return act(
-    "ask the user where the project's wiki lives, with the settings its team shares beside it: in the repo, in the folder it has now, or in another folder outside the repo; and which settings they do not share",
+    `ask the user where the project's wiki lives, with the settings its team shares beside it: ${theirs.length > 0 ? "" : "in the repo, "}in the folder it has now, or in another folder outside the repo; and which settings they do not share` +
+      (theirs.length > 0 ? `; ${base} already has a wiki that did not come from theirs (onlyYours), and lathe never mixes two` : ""),
     again(c, "") +
-      ` --place repo${from === undefined ? "" : " | keep"} | <folder>, with --leave <key,key> for what they do not share: it shows each step before doing it`,
+      ` --place ${places.join(" | ")} | <folder>, with --leave <key,key> for what they do not share: it shows each step before doing it`,
     {
       wiki: from ?? "none",
+      ...(theirs.length > 0 ? { onlyYours: theirs } : {}),
       ...(from === undefined ? {} : { files: pathsIn(from) }),
       settings: share.map((key) => ({ key, value: shownValue(key, getValue(readRepoConfig(id), key)) })),
       notShared: stay,

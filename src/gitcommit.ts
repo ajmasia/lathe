@@ -1,4 +1,4 @@
-/** A commit made with no checkout: neither the user's files nor their index are touched (#343, #344). */
+/** A commit made with no checkout: neither the user's files nor their index are touched (#343, #360). */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

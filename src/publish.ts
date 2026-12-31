@@ -67,14 +67,39 @@ export function scanParts(parts: { where: string; text: string }[], cwd: string,
   return { findings };
 }
 
+/** The bytes as UTF-16 text when they are that, by their mark or by a NUL beside nearly every letter; undefined otherwise. */
+function utf16(bytes: Buffer): string | undefined {
+  const pairs = Math.min(bytes.length >> 1, 2000);
+  let even = 0;
+  let odd = 0;
+
+  for (let i = 0; i < pairs; i++) {
+    if (bytes[2 * i] === 0) even++;
+
+    if (bytes[2 * i + 1] === 0) odd++;
+  }
+
+  const little = (bytes[0] === 0xff && bytes[1] === 0xfe) || (pairs > 1 && odd > 0.6 * pairs && even < 0.1 * pairs);
+  const big = (bytes[0] === 0xfe && bytes[1] === 0xff) || (pairs > 1 && even > 0.6 * pairs && odd < 0.1 * pairs);
+
+  if (!little && !big) return undefined;
+
+  const whole = Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2)));
+
+  return (little ? whole : whole.swap16()).toString("utf16le");
+}
+
 /**
- * A file as text, or undefined for an image and the like. One with a byte in no encoding is still text, and so is a note
- * whatever it holds: only what nobody could read as text goes unread.
+ * A file as text, or undefined for an image and the like, which nobody could read as text. One with a byte in no encoding
+ * is still text, and a note always is.
  */
 export function asText(file: string, bytes: Buffer): string | undefined {
-  const text = bytes.toString("utf8");
+  const text = utf16(bytes) ?? bytes.toString("utf8");
 
-  return text.includes("\0") && !/\.(md|ya?ml|txt|json|csv|html?)$/i.test(file) ? undefined : text;
+  if (!text.includes("\0")) return text;
+
+  // The NULs go, as one between two letters would hide a word from the scanner.
+  return /\.(md|ya?ml|txt|json|csv|html?)$/i.test(file) ? text.replaceAll("\0", "") : undefined;
 }
 
 /** How much text one run of gitleaks reads: it has 3 seconds, and a whole wiki may take longer. */

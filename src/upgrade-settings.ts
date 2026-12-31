@@ -1,5 +1,5 @@
 /**
- * The settings `lth setup upgrade` moves (#344, ADR 0050): which of the user's go in the shared file, which leave theirs once
+ * The settings `lth setup upgrade` moves (#360, ADR 0050): which of the user's go in the shared file, which leave theirs once
  * it is in use, and which come back to them when a new file does not have them.
  */
 import { lstatSync, readFileSync } from "node:fs";
@@ -54,13 +54,18 @@ const filled = (value: unknown) => value !== undefined && value !== null && valu
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The user's settings a team may share, split by what goes in the file and what stays only theirs, with why. */
-export function ownSettings({ cwd, id, opts, from }: Context): { left: string[]; share: string[]; stay: { key: string; why: string }[] } {
+export function ownSettings({ cwd, id, opts, from, inRepo }: Context): {
+  left: string[];
+  share: string[];
+  stay: { key: string; why: string }[];
+} {
   const own = readRepoConfig(id);
   const keys = keysIn(own.toJS()).filter((key) => isShared(key) && filled(getValue(own, key)));
 
   // What the user did not share in the place they chose is not asked about again.
   const kept = movedOf(id);
-  const before = from !== undefined && kept.to === from ? (kept.left ?? []) : [];
+  const here = inRepo ? "repo" : from;
+  const before = here !== undefined && kept.to === here ? (kept.left ?? []) : [];
   // What the user asks now wins over what they said before.
   const leave = [...before.filter((key) => !opts.share?.includes(key)), ...(opts.leave ?? [])];
 
@@ -124,7 +129,7 @@ export function changeOver(c: Context, out: string[], place?: string, keep: stri
     out.filter((key) => runs(key, getValue(own, key))).map((key) => ({ key, value: String(getValue(own, key)) })),
   );
 
-  if (place !== undefined && from !== undefined) keepMoved(id, { from });
+  if (place !== undefined && from !== undefined) keepMoved(id, { from, to: place });
 
   updateRepoConfig(id, (doc) => {
     if (place !== undefined) setValue(doc, "vault.place", place);
@@ -180,6 +185,23 @@ export function yoursOnly(id: string, text: string): string[] {
   return sharedKeys(own).filter((key) => filled(getValue(own, key)) && !filled(getValue(shared, key)));
 }
 
+function put(doc: Document, key: string, value: unknown): void {
+  setValue(doc, key, String(value));
+
+  // A list goes as the list it is.
+  if (Array.isArray(value)) doc.setIn(keyPath(key), doc.createNode(value));
+}
+
+/** A shared file with more of the user's settings. */
+export function withMore(id: string, text: string, keys: string[]): string {
+  const own = readRepoConfig(id);
+  const doc = parsed(text);
+
+  for (const key of keys) put(doc, key, getValue(own, key));
+
+  return doc.toString();
+}
+
 /**
  * What the shared file is to hold: what the one beside the wiki has, less what the user leaves out and, on its way to a
  * repo, what is shared only when asked for; and the user's own settings that it lacks.
@@ -200,14 +222,7 @@ export function toShare(c: Context, inRepo: boolean): { text?: string; written: 
 
   if (more.length > 0 && beside === undefined) setValue(doc, "repo", id);
 
-  for (const key of more) {
-    const value = getValue(own, key);
-
-    setValue(doc, key, String(value));
-
-    // A list goes as the list it is.
-    if (Array.isArray(value)) doc.setIn(keyPath(key), doc.createNode(value));
-  }
+  for (const key of more) put(doc, key, getValue(own, key));
 
   const text = beside === undefined && more.length === 0 ? undefined : more.length + out.length === 0 ? beside : doc.toString();
 
