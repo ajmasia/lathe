@@ -358,9 +358,11 @@ function toBranch(
   const paths = new Map([...files].map(([path, bytes]) => [`${REPO_WIKI}/${path}`, bytes]));
   const { findings, warning } = scanFiles(paths, cwd, needs.home);
 
+  const named = findings.map((f) => `${f.kind} in ${f.where}`);
+
   if (findings.length > 0)
     return act(
-      `nothing was moved: the scanner found ${findings.map((f) => `${f.kind} in ${f.where}`).join(", ")}, which would go in the repo`,
+      `nothing was moved: the scanner found ${named.slice(0, 5).join(", ")}${named.length > 5 ? ` and ${named.length - 5} more (findings)` : ""}, which would go in the repo`,
       "take it out of the wiki, or leave that setting out with --leave, then run it again; none is skipped",
       { findings, ...c.notes },
     );
