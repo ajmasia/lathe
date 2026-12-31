@@ -106,11 +106,28 @@ not find it; `lth doctor` says so.
 | `session.launcher` | How `lth work open` starts a task's session: `tmux`, `background`, `print` or `subagent` |
 | `session.permissions` | The permission mode a task's session runs with, in a tmux window or in the background |
 | `notify.command` | The command that notifies you when a task waits for you; `none` for no notification, the system's own when unset |
+| `read.allow` | The credential files the agent may read, exact paths split by commas ([below](#credential-files-the-agent-may-read)) |
 | `compact.window` | The context size, in tokens, at which the agent compacts; at least 100000. `lth install` writes it to the agent's settings |
 
 `compact.mid_task` and `compact.hold_max` may be set here too, for every repo. A hold needs both `compact.window` and
 a `compact.hold_max` above it, kept below your model's context limit
 ([ADR 0032](decisions/0032-lathe-sets-the-compaction.md)); `lth doctor` says when nothing can be held.
+
+## Credential files the agent may read
+
+The read hook ([Security](security.md#the-read-hook)) denies credential files in every session on this machine. To let the
+agent read one, such as a token you made for it, run this in a terminal of your own, outside the agent:
+
+```sh
+lth config --user set read.allow "~/.config/example/api-token"
+```
+
+It shows what is added and removed, and changes nothing until you type `yes`. It replaces the whole list: name the files
+already in it too, split by commas. An empty value clears it. A list written in the file by hand, or brought from another
+machine, is not used until you say yes to it this way.
+
+Each entry is the exact path of a file that exists: a glob, a folder or a link is refused. If one stops being usable, its
+file deleted say, nothing in the list is allowed until you fix it; `lth doctor` lists the files and says so.
 
 ## The scanner's lists
 

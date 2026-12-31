@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve, sep } from "node:path";
 
 export interface Where {
@@ -10,6 +10,8 @@ export interface Where {
   strict?: boolean;
   /** The environment, for the places tools' variables move their credentials to. */
   env?: NodeJS.ProcessEnv;
+  /** Files the user lets the agent read (`read.allow`), absolute: each exactly, and only while it is a file, not a link. */
+  allow?: string[];
 }
 
 interface Rule {
@@ -115,7 +117,7 @@ function expandVariable(path: string, where: Where): string {
   });
 }
 
-function absolute(path: string, where: Where): string {
+export function absolute(path: string, where: Where): string {
   const expanded = expandVariable(path.replaceAll("\\", "/"), where).replace(
     /^(~|\$HOME|\$\{HOME\}|\$env:HOME|\$env:USERPROFILE)(?=\/|$)/i,
     where.home,
@@ -140,17 +142,27 @@ function kindOf(path: string, where: Where): string | undefined {
   return movedPaths(where).find((m) => under(path, m.path))?.kind;
 }
 
+function isAllowed(path: string, where: Where): boolean {
+  if (!where.allow?.includes(path)) return false;
+
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** What kind of credential `path` is (as written, then where a symlink points), or undefined. */
 export function credentialReason(path: string, where: Where): string | undefined {
   const full = absolute(path, where);
-  const direct = kindOf(full, where);
+  const direct = isAllowed(full, where) ? undefined : kindOf(full, where);
 
   if (direct) return direct;
 
   try {
     const real = realpathSync(full);
 
-    return real === full ? undefined : kindOf(real, where);
+    return real === full || isAllowed(real, where) ? undefined : kindOf(real, where);
   } catch {
     return undefined;
   }
@@ -210,6 +222,13 @@ function named(name: string, dir: string): boolean {
   }
 }
 
+/** A shell command's words as plain text: split on spaces, quotes and shell punctuation. */
+export const commandWords = (command: string): string[] =>
+  command
+    .replace(/["']/g, "")
+    .split(/[\s`;|&()<>]+/)
+    .filter(Boolean);
+
 /**
  * The credential a shell command names as plain text, or undefined. Words are split on spaces, quotes
  * and shell punctuation, their braces expanded, and each judged as a path, whole and split on `@`, `:`
@@ -218,10 +237,7 @@ function named(name: string, dir: string): boolean {
  * threat model (ADR 0003).
  */
 export function commandCredential(command: string, where: Where): string | undefined {
-  const words = command
-    .replace(/["']/g, "")
-    .split(/[\s`;|&()<>]+/)
-    .filter(Boolean);
+  const words = commandWords(command);
   const dirs = [where.cwd];
   // Where a chain of cds may lead, each from every folder so far; past the cap, no code-shaped word is excused.
   const reach = new Set([where.cwd]);

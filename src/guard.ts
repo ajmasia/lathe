@@ -47,7 +47,7 @@ const escape = (c: string) => c.replace(/[.+^${}()|\\\][]/g, "\\$&");
  * A glob over full paths as ripgrep reads it: a `**` folder is any number of folders, none included; `*` and `?`
  * stay in one folder and match a leading dot too; character classes as written.
  */
-function globRegex(glob: string): RegExp {
+export function globRegex(glob: string): RegExp {
   let out = "";
 
   for (let i = 0; i < glob.length; i++) {
@@ -140,6 +140,8 @@ export function judge(request: ReadRequest, where: Where): string | undefined {
       return undefined;
 
     case "patterns": {
+      // A glob is never the exact path the user allowed: only a path of its own is.
+      const all = { ...where, allow: undefined };
       const base = resolve(where.cwd, (request.base ?? where.cwd).replace(/^~(?=\/|$)/, where.home));
 
       for (const path of request.paths ?? []) {
@@ -155,11 +157,11 @@ export function judge(request: ReadRequest, where: Where): string | undefined {
       if (!narrowed && !homes.some((h) => under(h, base))) {
         const held = credentialPaths(where).find((p) => p !== base && p.startsWith(base + "/"));
 
-        if (held) return credentialReason(held, where);
+        if (held) return credentialReason(held, all);
       }
 
       for (const pattern of request.patterns) {
-        const kind = patternReason(pattern.replace(/^~(?=\/|$)/, where.home), base, where);
+        const kind = patternReason(pattern.replace(/^~(?=\/|$)/, where.home), base, all);
 
         if (kind) return kind;
       }
@@ -176,5 +178,5 @@ export function judge(request: ReadRequest, where: Where): string | undefined {
 }
 
 export const RECOVER =
-  "Recover: lathe never lets the agent read credential files. If this file holds no secret, ask the user to rename it " +
+  "Recover: lathe does not let the agent read credential files. If this file holds no secret, ask the user to rename it " +
   "or to share the part you need; if it does, ask the user to do the step that needs it.";

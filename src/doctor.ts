@@ -6,6 +6,7 @@ import { captureNote } from "./capture.ts";
 import { approvals, describeApprovals } from "./approvals.ts";
 import { readRepoConfig } from "./config.ts";
 import { git } from "./git.ts";
+import { allowNote } from "./guard-allow.ts";
 import { repoIdentity } from "./identity.ts";
 import { labelsNote } from "./labels.ts";
 import { launcherNote } from "./launcher.ts";
@@ -64,13 +65,14 @@ function hookChecks(cwd: string, configured: boolean): Check[] {
   ];
 }
 
-/** What doctor tells without failing on it: whether a network sandbox contains the agent, whether the settings folder before this one can be removed, what the team's shared settings hold that is not in use, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, whether the repo has instructions for agents, and the labels the tracker lacks. */
+/** What doctor tells without failing on it: whether a network sandbox contains the agent, whether the settings folder before this one can be removed, which credential files the user lets the agent read, what the team's shared settings hold that is not in use, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, whether the repo has instructions for agents, and the labels the tracker lacks. */
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
   return [
     { name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail },
     settingsNote(),
+    allowNote(),
     ...sharedNote(cwd),
     riskNote(cwd),
     runtimeNote(),
