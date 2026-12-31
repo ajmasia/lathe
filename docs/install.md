@@ -17,7 +17,7 @@ installer fails, it removes the clone it made.
 Or clone the release yourself and run its installer, which is what the line above does:
 
 ```sh
-git clone --branch v0.6.0 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
+git clone --branch v0.6.1 https://github.com/ajmasia/lathe.git ~/.local/share/lth/source
 ~/.local/share/lth/source/scripts/install.sh
 ```
 
