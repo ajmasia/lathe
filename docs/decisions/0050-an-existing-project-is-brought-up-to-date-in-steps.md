@@ -28,6 +28,8 @@ values, which win over the shared ones (ADR 0043) and would hide every later cha
 - **A branch of lathe's with a page the base never had always counts as waiting**: the old wiki stays in use, or is not said to be
   removable, until that branch is merged or gone. From git alone, one merged with changes looks as one never merged, so the user deletes it
   to say that it is over; what only the old folder has is then named.
+- **A colleague's wiki in the repo chooses nothing for a user with one of their own**: they are asked for its place, and their pages go
+  on a branch of their own, with the old wiki in use until it is merged.
 - **A setting the old file shared and the new one lacks becomes the user's own**, so that nobody loses one by leaving it out;
   a command they had not accepted does not.
 - **No file is removed**, and none is left out in silence. A finding of the scanner stops the move. Obsidian's settings and
