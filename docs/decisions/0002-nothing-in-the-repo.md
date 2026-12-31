@@ -1,6 +1,6 @@
 # 0002. Nothing in the repo by default
 
-- Status: accepted · 2026-12-14 · amended by ADR 0043 (what a project may choose to keep in its repo)
+- Status: accepted · 2026-12-14 · amended by ADR 0043 (what a project may choose to keep in its repo) · the settings folder amended by ADR 0044
 
 ## Context
 ai-rig wrote into every repo it worked on: a `.rig/` folder, edits to `.gitignore`,
