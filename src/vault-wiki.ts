@@ -10,7 +10,7 @@ import { basename, join } from "node:path";
 import { act, done, fail, type Result } from "./output.ts";
 import { quoted, readBody, scanParts } from "./publish.ts";
 import { cleanName, type Place, vault } from "./vault.ts";
-import { addEntry, indexWith, linkAmong, logWith, rebuildIndex, wikiPaths } from "./vault-index.ts";
+import { addEntry, indexWith, linkAmong, logWith, rebuildIndex, unmarked, wikiPaths } from "./vault-index.ts";
 import { linkTarget, notesIn, notesOf, targets } from "./vault-links.ts";
 import { linked, offBranch, prepareRepo } from "./vault-repo.ts";
 import { SCHEMA } from "./vault-schema.ts";
@@ -271,8 +271,8 @@ export function wikiPage(
 
   mkdirSync(wiki, { recursive: true, mode: 0o700 });
   writeFileSync(file, text, { mode: 0o600 });
-  writeFileSync(index, indexWith(read(index), place.name, page, summary), { mode: 0o600 });
-  writeFileSync(log, logWith(read(log), logLine), { mode: 0o600 });
+  writeFileSync(index, indexWith(unmarked(read(index)), place.name, page, summary), { mode: 0o600 });
+  writeFileSync(log, logWith(unmarked(read(log)), logLine), { mode: 0o600 });
 
   return done(written);
 }

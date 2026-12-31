@@ -6,6 +6,7 @@ import { setValue, updateUserConfig } from "../src/config.ts";
 import { detect } from "../src/setup.ts";
 import { lintVault } from "../src/vault-lint.ts";
 import { branchNote, placeRefusal } from "../src/vault-repo.ts";
+import { unmarked } from "../src/vault-index.ts";
 import { vaultSetProblem, wikiIndex } from "../src/vault.ts";
 import { addSource, initVault, wikiPage } from "../src/vault-wiki.ts";
 import { resumeTask } from "../src/work.ts";
@@ -115,7 +116,10 @@ test("init, source, wiki, lint and the index answer the same with the wiki in th
       answers: [init, again, added, first.preview, first.written, broken, second.written, update.preview, update.written, clean].map(plain),
       twice: twice.code,
       index: relative(c.project, index!),
-      files: ["AGENTS.md", "raw/Research/How forges page.md", "wiki/forge.md", "wiki/index.md", "wiki/log.md"].map(c.read),
+      // In the repo the two that lathe rebuilds end saying so.
+      files: ["AGENTS.md", "raw/Research/How forges page.md", "wiki/forge.md", "wiki/index.md", "wiki/log.md"].map((f) =>
+        unmarked(c.read(f)),
+      ),
     };
   });
 
@@ -359,6 +363,40 @@ test("two branches that each add a page merge with git alone, and the index and 
   assert.equal(c.g("status", "--porcelain"), "", "rebuilding them changes nothing git follows");
 });
 
+test("what lathe rebuilt on one branch is never taken for another's: branches of one checkout merge with git alone, each line once", (t) => {
+  const c = placed(t, "repo");
+  const pages = ["forge", "tracker", "judge"];
+
+  for (const page of pages) {
+    c.g("switch", "-q", "main");
+    // The base has no wiki yet, whatever the branch before left on disk for git to ignore.
+    assert.equal(wikiIndex(c.repo), undefined, `before ${page}`);
+    assert.equal(call(() => lintVault(c.repo)).code, 0, `before ${page}`);
+    c.g("switch", "-q", "-c", `feat/${page}`);
+    c.source(`About ${page}`);
+    c.write(page, `# ${page}\n`, `About ${page}`);
+    c.commitWiki();
+    assert.equal(call(() => lintVault(c.repo)).code, 0, `${page} lists no page it lacks`);
+  }
+
+  // Straight from one branch with a wiki to a new one of the base, with nothing read in between.
+  c.g("switch", "-q", "-c", "feat/more", "main");
+  c.source("About more");
+  c.commitWiki();
+  c.g("switch", "-q", "main");
+
+  for (const branch of [...pages, "more"]) c.g("merge", "-q", "--no-edit", `feat/${branch}`);
+
+  const lines = [readFileSync(wikiIndex(c.repo)!, "utf8"), c.read("wiki/log.md")].map((text) =>
+    text.split("\n").filter((l) => /^- /.test(l)),
+  );
+
+  assert.deepEqual(
+    lines.map((l) => l.length),
+    [3, 3],
+  );
+});
+
 test("a wiki copied into the repo keeps the index and the log it had, for the next clone too", (t) => {
   const c = placed(t, "repo");
   const index = "# My wiki\n\n## Areas\n\n- [[forge]] — Old line\n- [[other]] — Other\n";
@@ -380,7 +418,7 @@ test("a wiki copied into the repo keeps the index and the log it had, for the ne
   rmSync(join(c.project, "wiki", "index.md"));
   rmSync(join(c.project, "wiki", "log.md"));
 
-  assert.equal(readFileSync(wikiIndex(c.repo)!, "utf8"), index.replace("Old line", "New line"));
+  assert.equal(unmarked(readFileSync(wikiIndex(c.repo)!, "utf8")), index.replace("Old line", "New line"));
   assert.match(c.read("wiki/log.md"), /2026-01-02 · \[\[forge\]\] · \[\[Old\]\] \(new\)\n- \d{4}/);
 });
 
