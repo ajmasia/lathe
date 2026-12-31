@@ -123,7 +123,8 @@ test("a push with no refspec is read from the current branch, or from all when g
   run("config", "--unset", "remote.origin.mirror");
 
   run("switch", "-q", "dirty");
-  stops("git push");
+  run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  stops("git push", "git push --recurse-submodules check origin", "git push --repo origin");
 });
 
 test("whenever what a push sends is in doubt, every branch is read", (t) => {
@@ -165,12 +166,27 @@ test("a command that may bring other commits in before the push makes every bran
   );
 });
 
-test("a push that only deletes carries nothing, whatever ran before it", (t) => {
+test("a commit that ends a merge, or whose message git writes itself, may bring in another branch", (t) => {
   const { run, passes, stops } = twoTasks(t);
+
+  run("switch", "-q", "dirty");
+  run("rm", "-q", "a.txt");
+  run("commit", "-q", "-m", "take the token out");
+  run("switch", "-q", "clean");
+
+  passes("git commit --amend --no-edit && git push origin clean", "git commit -am more && git push origin clean");
+  stops("git commit -C dirty~2 && git push origin clean", "git commit --no-edit && git push origin clean");
+
+  run("merge", "-q", "--no-commit", "--no-ff", "dirty");
+  passes("git push origin clean");
+  stops("git commit -m merged && git push origin clean", "git -C . commit -m merged && git push origin clean");
+});
+
+test("a push that only deletes carries no commit, whatever ran before it, but the tags it sends are read", (t) => {
+  const { run, found, passes, stops } = twoTasks(t);
 
   run("tag", "-a", "v1", "-m", TOKEN, "main");
   run("branch", "jane-roe", "dirty");
-  run("config", "push.followTags", "true");
 
   passes(
     "git push origin :jane-roe",
@@ -179,8 +195,14 @@ test("a push that only deletes carries nothing, whatever ran before it", (t) => 
     "git fetch -p && git push origin :refs/heads/jane-roe",
   );
 
-  run("config", "--unset", "push.followTags");
   stops("git push origin :jane-roe dirty");
+
+  const message = ["a GitHub token in tag v1 message"];
+
+  assert.deepEqual(found("git push origin --tags :old"), message);
+  assert.deepEqual(found("git push origin --follow-tags :old"), message);
+  run("config", "push.followTags", "true");
+  assert.deepEqual(found("git push origin :old"), message);
 });
 
 test("the names a push creates are checked, not those of the branches it leaves here", (t) => {

@@ -9,7 +9,7 @@ import type { GitCall, ProgramCall, Subcommand } from "./outbound.ts";
 const VALUES: Record<string, RegExp> = {
   commit:
     /^(-[^-mFCctuS]*[mFCct]|--(message|file|author|date|template|fixup|squash|reuse-message|reedit-message|trailer|cleanup|pathspec-from-file))$/,
-  push: /^(-[^-o]*o|--(push-option|repo|receive-pack|exec))$/,
+  push: /^(-[^-o]*o|--(push-option|recurse-submodules|repo|receive-pack|exec))$/,
 };
 
 /** The options among a subcommand's words: no value of one, nothing after `--` or in a comment. */
@@ -75,8 +75,20 @@ const READS = new Set([
 const LISTS = /^(-[avrl]+|--(all|list|remotes|show-current|verbose))$/;
 
 /**
- * Whether a program cannot change what a push after it sends: `cd`, `git add`, `git commit` (checked as a commit of its
- * own), a git command that only reads, or a comment. Any other may bring in another branch's commits, as a merge or a
+ * Whether a commit's message is in its words, or the one it amends already had. Any other is written by git, maybe from
+ * another branch's commits (`-C`, a squash merge), and the check of the commit does not see it.
+ */
+function givesMessage(words: string[]): boolean {
+  const options = optionsOf("commit", words);
+
+  if (options.some((o) => /^-[^-CcFmtuS]*[mF]/.test(o) || /^--(message|file)(=|$)/.test(o))) return true;
+
+  return options.includes("--amend") && options.includes("--no-edit") && !options.some((o) => /^(-[^-]*[Cc]|--re)/.test(o));
+}
+
+/**
+ * Whether a program cannot change what a push after it sends: `cd`, `git add`, `git commit` with its message (checked as a commit
+ * of its own), a git command that only reads, or a comment. Any other may bring in another branch's commits, as a merge or a
  * switch does.
  */
 export function keepsBranches({ words }: ProgramCall, git: Subcommand | undefined): boolean {
@@ -84,7 +96,9 @@ export function keepsBranches({ words }: ProgramCall, git: Subcommand | undefine
 
   if (git.name === "branch" || git.name === "remote") return git.words.every((w) => LISTS.test(w));
 
-  return git.name === "add" || git.name === "commit" || READS.has(git.name);
+  if (git.name === "commit") return givesMessage(git.words);
+
+  return git.name === "add" || READS.has(git.name);
 }
 
 /** What a push sends. */
@@ -97,8 +111,6 @@ export interface Carried {
   names: string[];
   /** Every name in its refspecs, either side: a tag of that name goes with its message. */
   tags: string[];
-  /** It only deletes. */
-  nothing: boolean;
 }
 
 /** A word the shell may turn into others, or that may start a comment or a heredoc: what git gets is not known. */
@@ -160,25 +172,23 @@ export function carriedBy(cwd: string, call: GitCall): Carried {
   const unread = call.words.some((w) => UNREAD.test(w)) || !push.options.every((o) => NARROW.test(o));
   const current = () => gitRaw(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out.trim();
 
+  // A commit just before it ends a merge under way, and so brings in the branch merged.
+  const merges = call.committed === true && gitRaw(cwd, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").ok;
+  const unsure = call.unsure === true || merges;
+
   if (push.refspecs.length === 0) {
     const head = commitOf(cwd, "HEAD");
 
     return {
-      every: unread || call.unsure === true || settingsSendMore(cwd),
+      every: unread || unsure || settingsSendMore(cwd),
       starts: head.ok ? [head.out.trim()] : [],
       names: [current()].filter(Boolean),
       tags: [],
-      nothing: false,
     };
   }
 
-  const carried: Carried = {
-    every: unread || call.unsure === true,
-    starts: [],
-    names: [],
-    tags: [],
-    nothing: !unread && specs.length === 0,
-  };
+  // One that only deletes sends no branch, whatever ran before it.
+  const carried: Carried = { every: unread || (unsure && specs.length > 0), starts: [], names: [], tags: [] };
 
   for (const spec of specs) {
     const commit = spec && commitOf(cwd, spec.src);

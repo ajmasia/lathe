@@ -192,6 +192,8 @@ export interface GitCall {
   message?: string;
   /** Something before it, or its own global options, may change what it sends: a merge, a switch, `-c`, a script. */
   unsure?: boolean;
+  /** A `git commit` runs before it in the same command. */
+  committed?: boolean;
 }
 
 /** When a part runs after the one before it: when it worked, when it failed, beside it in a pipe, or either way. */
@@ -369,7 +371,9 @@ export function gitActions(command: string): GitCall[] {
   let changed = loops && programs.some(({ program, git }) => git?.name !== "push" && !keepsBranches(program, git));
 
   for (const { program, git } of programs) {
-    const unsure = changed || git?.elsewhere || git?.overrides;
+    const commits = out.filter((call) => call.action === "commit");
+    // A commit made in another folder may be in another worktree of the repo, where a merge is not seen from here.
+    const unsure = changed || git?.elsewhere || git?.overrides || commits.some((call) => call.dir !== git?.dir);
 
     changed ||= !keepsBranches(program, git);
 
@@ -393,6 +397,7 @@ export function gitActions(command: string): GitCall[] {
       added,
       ...(stdin && body ? { message: body.slice(1) } : {}),
       ...(unsure ? { unsure } : {}),
+      ...(commits.length > 0 ? { committed: true } : {}),
     });
   }
 
@@ -594,8 +599,6 @@ function unpushedBranches(cwd: string, shas: string[]): string[] {
  */
 export function pushChunks(cwd: string, call: GitCall, deadline: number): { chunks: Chunk[]; truncated: boolean } {
   const carried = carriedBy(cwd, call);
-
-  if (carried.nothing) return { chunks: [], truncated: false };
 
   const tags = pushedTags(cwd, call.words, carried.tags);
   const all = carried.every ? [...(hasHead(cwd) ? ["HEAD"] : []), "--branches"] : [];
