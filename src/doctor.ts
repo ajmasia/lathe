@@ -13,6 +13,7 @@ import { LthError } from "./output.ts";
 import { configHome, runtimesDir } from "./paths.ts";
 import { hasRepoConfig, oldFolder, repoConfigFile, SettingsError, settingsProblem } from "./settings.ts";
 import { sensitiveOf } from "./risk.ts";
+import { instructionsNote } from "./setup-instructions.ts";
 import { installedRecord, runtimeNote } from "./runtime.ts";
 import { trackerFor } from "./trackers/index.ts";
 import { sessionNote } from "./worktree.ts";
@@ -62,7 +63,7 @@ function hookChecks(cwd: string, configured: boolean): Check[] {
   ];
 }
 
-/** What doctor tells without failing on it: whether a network sandbox contains the agent, whether the settings folder before this one can be removed, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, and the labels the tracker lacks. */
+/** What doctor tells without failing on it: whether a network sandbox contains the agent, whether the settings folder before this one can be removed, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, whether the repo has instructions for agents, and the labels the tracker lacks. */
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
@@ -77,6 +78,7 @@ export function notes(cwd: string): Check[] {
     { name: "overlapping skills", ...adapterFor().overlapStatus() },
     compactionNote(cwd),
     captureNote(),
+    instructionsNote(cwd),
     labelsNote(() => trackerFor(cwd)),
   ];
 }

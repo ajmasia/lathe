@@ -12,10 +12,13 @@ export interface GitResult {
  * Replace refs and grafts are ignored: they would let a checkout show lathe another history than the one it
  * names, and the forge never sees them (S5-1, S6-1).
  */
-export function gitRaw(cwd: string, ...args: string[]): GitResult {
+export const gitRaw = (cwd: string, ...args: string[]): GitResult => gitFed(cwd, "", ...args);
+
+/** `gitRaw` with `input` on its stdin. */
+export function gitFed(cwd: string, input: string, ...args: string[]): GitResult {
   const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: devNull };
   // Room for a large diff: past Node's 1 MB default the output would be cut and the call fail (#180).
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", env, maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env, input, maxBuffer: 256 * 1024 * 1024 });
 
   if (r.error) return { ok: false, out: "", err: r.error.message };
 

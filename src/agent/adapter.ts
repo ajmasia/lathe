@@ -60,6 +60,11 @@ export interface AgentAdapter {
   /** Globs of the agent's own instruction files: never documentation, so a change to them gets a review lens (#137). */
   instructionFiles: string[];
   /**
+   * The agent's own file of project instructions, when it does not read `AGENTS.md` by itself: where it goes, its text that
+   * only imports `AGENTS.md`, and the other paths the agent reads the same instructions from (#343).
+   */
+  projectInstructions?: { file: string; text: string; also: string[] };
+  /**
    * `hookBin`: the lth entry point the read hook runs, a stable copy (#111); this checkout's own when not given.
    * `compactWindow`: the tokens the agent compacts at (#241); unset, lathe's own value goes and the user's comes back.
    */
