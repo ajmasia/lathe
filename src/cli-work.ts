@@ -31,7 +31,7 @@ export function forgeHere(cwd: string): Forge | undefined {
 export const workCommand: Command = {
   name: "work",
   usage:
-    "lth work start <issue> [--after <issue> | --apart] [--worktree | --here] | lth work open <issue> [--launcher subagent|tmux|print|background|external] | lth work move <issue> <state> [--way deliver|fix] [--approve <hash>] | lth work push [<issue>] [--force] [--approve <hash>] | lth work report [<issue>] | lth work send <issue> [--file <f> [--queued <id>]...] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--retro-file <f>] [--approve <hash>] | lth work done <issue> [--stop] | lth work drop <issue> --reason <text> [--approve <hash> [--stop]] | lth work handover <issue> [--force] [--approve <hash>] | lth work take <issue> [--worktree] [--approve <hash>] | lth work accept <issue> [<comment>] [--approve <hash> | --reject]",
+    "lth work start <issue> [--after <issue> | --apart] [--worktree | --here] | lth work open <issue> [--launcher subagent|tmux|print|background|external] | lth work move <issue> <state> [--way deliver|fix] [--approve <hash>] | lth work push [<issue>] [--force] [--approve <hash>] | lth work report [<issue>] | lth work send <issue> [--file <f> [--queued <id>]...] [--ci] | lth work wait <issue> [--timeout <s>] | lth work publish <issue> <n> [--approve <hash> | --reject --file <why>] | lth work close <issue> [--summary-file <f>] [--retro-file <f>] [--approve <hash>] | lth work done <issue> [--stop] | lth work drop <issue> --reason <text> [--approve <hash> [--stop]] | lth work handover <issue> [--force] [--approve <hash>] | lth work take <issue> [<comment>] [--worktree] [--approve <hash>] | lth work accept <issue> [<comment>] [--approve <hash> | --reject]",
   summary:
     "start a task (its branch, work file, state and event log, outside the repo; --after stacks it, --worktree gives it its own worktree, prepared with the repo's worktree.setup, --here takes the worktree and branch another tool made), open its agent session (external: only the text to start it with in that tool), move it (a task the review parked, by the way the user chose), end a task session at built with its report, send a task's session the user's answer or a CI failure caused by the change (it goes back to building) and wait for it there, publish or turn down a comment or issue its session left pending, push its branch through the scanner, after a preview of the texts of a wiki it keeps in a repo others may read (from the orchestrating session, naming a task in its worktree), close it after the merge (a split parent once every child is merged, with no pull request), remove its worktree (one another tool made is left to it), drop a task given up, with its reason, through the user's OK, hand a task over to another machine or person (its criteria with their evidence, decisions, next step, branch and commit published on its issue through the scanner and the preview, and the branch pushed; it is not built here until taken back), take one up from its handover, or back, through the user's OK, or accept an agreement by someone else for a task, or stop counting it (ADR 0047)",
   values: ["after", "summary-file", "retro-file", "approve", "launcher", "file", "timeout", "reason", "way"],
@@ -123,10 +123,11 @@ export const workCommand: Command = {
         forge: forgeHere(cwd),
       });
 
-    if (action === "take" && issue !== undefined && state === undefined)
+    if (action === "take" && issue !== undefined)
       return takeTask(trackerFor(cwd), cwd, subagent(adapterFor()), issue, {
         approve: options.values.approve,
         worktree: options.flags.worktree === true,
+        comment: state,
       });
 
     if (action === "accept" && issue !== undefined)

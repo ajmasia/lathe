@@ -57,20 +57,23 @@ const IN_PROGRESS = "in-progress";
 
 const hasRef = (cwd: string, ref: string) => git(cwd, "rev-parse", "--verify", "--quiet", ref).ok;
 
-/** Switches to the task's branch, creating it from the base (its remote copy when there is one) the first time. */
-export function switchTo(cwd: string, branch: string, base: string): "created" | "switched" | "already" {
+/** Switches to the task's branch, creating it from the base (its remote copy when there is one) the first time; `again` is what to run after a refusal. */
+export function switchTo(
+  cwd: string,
+  branch: string,
+  base: string,
+  again = "run lth work start again",
+): "created" | "switched" | "already" {
   if (git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out === branch) return "already";
 
   const dirty = git(cwd, "status", "--porcelain", "--untracked-files=no");
 
-  if (dirty.out !== "")
-    throw new LthError("the working tree has uncommitted changes", "commit or stash them, then run lth work start again");
+  if (dirty.out !== "") throw new LthError("the working tree has uncommitted changes", `commit or stash them, then ${again}`);
 
   if (hasRef(cwd, `refs/heads/${branch}`)) {
     const r = git(cwd, "switch", "--quiet", branch);
 
-    if (!r.ok)
-      throw new LthError(`cannot switch to ${branch}: ${r.err.split("\n")[0]}`, "fix what git says, then run lth work start again");
+    if (!r.ok) throw new LthError(`cannot switch to ${branch}: ${r.err.split("\n")[0]}`, `fix what git says, then ${again}`);
 
     return "switched";
   }
@@ -78,8 +81,7 @@ export function switchTo(cwd: string, branch: string, base: string): "created" |
   const from = fromRef(cwd, base);
   const r = git(cwd, "switch", "--quiet", "--no-track", "-c", branch, from);
 
-  if (!r.ok)
-    throw new LthError(`cannot create ${branch} from ${from}: ${r.err.split("\n")[0]}`, "fix what git says, then run lth work start again");
+  if (!r.ok) throw new LthError(`cannot create ${branch} from ${from}: ${r.err.split("\n")[0]}`, `fix what git says, then ${again}`);
 
   return "created";
 }

@@ -18,6 +18,10 @@ agreement (#339, #345).
 - **`lth work take <issue>` takes it up**, on another machine or back on the first: the newest handover whose author can
   write, and the agreement. The task gets the branch as the remote has it, the agreement's criteria, and the handover's
   decisions and next step.
+- **One turned down hides none.** The preview names the other handovers on the issue, with whose each is, and
+  `lth work take <issue> <comment>` takes one of them up instead, also when the newest cannot be taken.
+- **Its names are only names.** A handover whose branch or base is no branch name, or holds what a shell reads as code, is
+  refused: both end up in commands lathe suggests.
 - **An answer comes back with the task.** A queued decision goes with the answer lathe recorded, or as open, whatever its
   line in the work file says. Taken up again where it was queued, the answer is recorded there.
 - **A stacked task needs its base.** When the branch it goes on is not on the remote, the handover's preview and the

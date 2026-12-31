@@ -84,7 +84,7 @@ export function twoMachines(t: T) {
       write: (text: string) => writeFileSync(join(dir, "work.md"), text),
       hand: (opts: { approve?: string; force?: boolean } = {}) =>
         on(() => call(() => handOver(hub, repo, home, screen, "6", { ...opts, forge: hub }))),
-      take: (opts: { approve?: string; worktree?: boolean } = {}, asked = screen) =>
+      take: (opts: { approve?: string; worktree?: boolean; comment?: string } = {}, asked = screen) =>
         on(() => call(() => takeTask(hub, repo, asked, "6", opts))),
       accept: (opts: { comment?: string; approve?: string; reject?: boolean } = {}) =>
         on(() => call(() => acceptTexts(hub, repo, screen, "6", opts))),

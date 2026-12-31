@@ -74,7 +74,7 @@ A task can go on on another machine, yours or a colleague's ([ADR 0047](decision
 2. On the other machine, in a clone of the repo that lathe is set up in, `lth work take <n>` (`--worktree` for a worktree
    of its own) shows the handover and the agreement with who wrote each. On your OK the task is there, in building, with its
    branch, criteria, decisions and next step. The evidence comes as the other machine's: the suite, the review and the
-   judge run again.
+   judge run again. If you turn that handover down, `lth work take <n> <comment>` takes up an earlier one from those listed.
 3. To go on here again, `lth work take <n>` takes it back. Nothing tells lathe whether someone took it up meanwhile: ask
    them first. If they handed it over again, you get what they left. If they finish it instead, `lth work drop <n>`
    ends it here.
