@@ -113,12 +113,15 @@ export function copyOf(from: string | undefined, name: string, inRepo: boolean):
 
   try {
     const { files, leftOut } = from === undefined ? { files: [], leftOut: [] } : filesUnder(from, LEFT_OUT);
-    const layers = from === undefined ? [] : layersOf(from);
     const old = from === undefined ? name : basename(from);
     const paths = new Set(files.map((path) => keyOf(path.split(sep).join("/"))));
 
-    // An image or a PDF is no note, and is named by its path with its extension.
-    const leads = (target: string) => layers.some((l) => notesOf(l, target).length > 0) || paths.has(keyOf(target.slice(old.length + 1)));
+    // By where it leads, not by whether that is there: a page taken out since would make those that link to it look changed.
+    const leads = (target: string) => {
+      const rest = target.slice(old.length + 1);
+
+      return /^(wiki|raw)\//i.test(rest) || paths.has(keyOf(rest));
+    };
 
     for (const path of files) {
       const bytes = readFileSync(join(from!, path));

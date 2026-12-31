@@ -11,7 +11,7 @@ import { git, gitRaw } from "./git.ts";
 import { commitApart } from "./gitcommit.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, fail, type Result } from "./output.ts";
-import { hashOf, quoted, scanFiles, secondReview } from "./publish.ts";
+import { asText, hashOf, quoted, scanFiles, secondReview } from "./publish.ts";
 import { basesOf, instructionsHere } from "./setup-instructions.ts";
 import { expand, isShared, readBase, REPO_WIKI, SHARED_FILE } from "./shared.ts";
 import { listTasks } from "./worktree.ts";
@@ -167,7 +167,7 @@ function outside(c: Context, to: string): Result {
 
   if (stop) return stop;
 
-  const left = ownSettings(c).stay.map(({ key }) => key);
+  const { left } = ownSettings(c);
 
   if (copy) writeCopy(copy, from, to);
   else if (written) {
@@ -242,8 +242,8 @@ function toBranch(
     );
 
   const branch = freeBranch(cwd);
-  const texts = others ? [...paths].map(([file, bytes]) => ({ file, ...readable(bytes) })) : [];
-  const unread = [...paths].filter(([, bytes]) => readable(bytes).text === undefined).map(([file]) => file);
+  const texts = others ? [...paths].map(([file, bytes]) => ({ file, ...shownText(file, bytes) })) : [];
+  const unread = [...paths].filter(([file, bytes]) => asText(file, bytes) === undefined).map(([file]) => file);
   const name = forge?.name ?? "the forge";
   const about = JSON.stringify([start === "" ? "" : branch, digestOf(paths), extra]);
   const go = opts.approve === hashOf("setup upgrade", id, what, about);
@@ -299,11 +299,12 @@ function toBranch(
   });
 }
 
-const readable = (bytes: Buffer): { text?: string; notText?: true } => {
-  const text = bytes.toString("utf8");
+/** A file's text for a preview, or that it has none. */
+function shownText(file: string, bytes: Buffer): { text?: string; notText?: true } {
+  const text = asText(file, bytes);
 
-  return /[\0\uFFFD]/.test(text) ? { notText: true } : { text };
-};
+  return text === undefined ? { notText: true } : { text };
+}
 
 function audience(forge: ReturnType<UpgradeNeeds["forge"]>): "public" | "private" | "unknown" {
   try {
@@ -358,15 +359,39 @@ function inside(c: Context): Result {
       : { stillInRepo: gone, stillInRepoNote: "taken out or renamed in the old folder since the copy: the repo keeps them" }),
   };
 
-  if (newer.size > 0) {
-    // From the commit the wiki came in with, so that git merges what changed since on both sides and says what conflicts.
-    const touched = gitRaw(cwd, "log", "--reverse", "--format=%H", "--first-parent", start, "--", `:(top)${REPO_WIKI}`).out.split("\n");
-    const came = touched.find((commit) => commit !== "" && wikiIn(cwd, commit).pages);
+  // A wiki of the user's own that was never copied, beside one a colleague brought in: the first step is still theirs.
+  if (from !== undefined && newer.size > 0 && movedOf(id).copied === undefined) {
+    const both = [...newer.keys()].filter((path) => git(cwd, "cat-file", "-e", `${start}:${REPO_WIKI}/${path}`).ok);
 
     return toBranch(
       c,
+      `what the wiki in ${from} has and the repo's does not, on a branch for a pull request`,
+      came(cwd, start),
+      newer,
+      "docs: bring in the pages of another wiki of the project",
+      {
+        place: "repo",
+        base,
+        from,
+        stays: `${from} stays as it is, and in use until the branch is merged`,
+        ...(both.length > 0 ? { inBoth: both, inBothNote: "the repo has these with another text: git will ask which one stays" } : {}),
+        ...broken(from, undefined, newer),
+        ...openTasks(id),
+      },
+      "",
+      () => {
+        keepMoved(id, { copied: contentsOf(newer), shared: besideText(c) });
+
+        return {};
+      },
+    );
+  }
+
+  if (newer.size > 0) {
+    return toBranch(
+      c,
       `what ${old} has that the repo never held, on another branch for a pull request${place ? ", and the wiki of the repo in use" : ""}`,
-      came ?? start,
+      came(cwd, start),
       newer,
       "docs: bring the wiki's later changes",
       { from: old, stays: `${old} stays as it is`, ...changes, ...reviewed, ...broken(old!, undefined, newer) },
@@ -406,6 +431,16 @@ function inside(c: Context): Result {
     next: `bring ${base} up to date in the checkout (git pull), so that the wiki's pages are there`,
     ...c.notes,
   });
+}
+
+/**
+ * The commit the wiki came into the base with: a branch from there lets git merge what changed since on both sides, and say
+ * what conflicts.
+ */
+function came(cwd: string, start: string): string {
+  const touched = gitRaw(cwd, "log", "--reverse", "--format=%H", "--first-parent", start, "--", `:(top)${REPO_WIKI}`).out.split("\n");
+
+  return touched.find((commit) => commit !== "" && wikiIn(cwd, commit).pages) ?? start;
 }
 
 /**
@@ -560,13 +595,17 @@ function takenBy({ from }: Context, to: string): string | undefined {
 }
 
 /** The place already chosen, by the user or by what the repo's base holds; undefined when it is theirs to choose. */
-function placeNow({ cwd, id, from, inRepo }: Context): string | undefined {
+function placeNow(c: Context): string | undefined {
+  const { cwd, id, from, inRepo } = c;
+
   if (inRepo) return "repo";
 
   const base = readBase(cwd);
   const [start] = base === undefined ? [] : basesOf(cwd, base);
 
-  if (start !== undefined && from !== undefined && wikiIn(cwd, start).shared && wikiIn(cwd, start).pages) return "repo";
+  // A colleague's wiki there chooses nothing for a user with pages of their own.
+  if (start !== undefined && from !== undefined && wikiIn(cwd, start).shared && wikiIn(cwd, start).pages)
+    if (movedOf(id).copied !== undefined || since(c, from, start).newer.size === 0) return "repo";
 
   if (start !== undefined && unmerged(cwd, start).length > 0) return "repo";
 

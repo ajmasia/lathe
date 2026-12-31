@@ -54,16 +54,18 @@ const filled = (value: unknown) => value !== undefined && value !== null && valu
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The user's settings a team may share, split by what goes in the file and what stays only theirs, with why. */
-export function ownSettings({ cwd, id, opts, from }: Context): { share: string[]; stay: { key: string; why: string }[] } {
+export function ownSettings({ cwd, id, opts, from }: Context): { left: string[]; share: string[]; stay: { key: string; why: string }[] } {
   const own = readRepoConfig(id);
   const keys = keysIn(own.toJS()).filter((key) => isShared(key) && filled(getValue(own, key)));
 
   // What the user did not share in the place they chose is not asked about again.
   const kept = movedOf(id);
-  const leave = opts.leave ?? (from !== undefined && kept.to === from ? kept.left : undefined);
+  const before = from !== undefined && kept.to === from ? (kept.left ?? []) : [];
+  // What the user asks now wins over what they said before.
+  const leave = [...before.filter((key) => !opts.share?.includes(key)), ...(opts.leave ?? [])];
 
   const why = (key: string) =>
-    leave?.includes(key)
+    leave.includes(key)
       ? "left out as asked"
       : isUnsafe(cwd, key, getValue(own, key))
         ? "lathe would refuse it from a shared file"
@@ -72,6 +74,7 @@ export function ownSettings({ cwd, id, opts, from }: Context): { share: string[]
           : undefined;
 
   return {
+    left: keys.filter((key) => leave.includes(key)),
     share: keys.filter((key) => why(key) === undefined),
     stay: keys.flatMap((key) => (why(key) === undefined ? [] : [{ key, why: why(key)! }])),
   };

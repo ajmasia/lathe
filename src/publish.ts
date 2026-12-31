@@ -67,6 +67,16 @@ export function scanParts(parts: { where: string; text: string }[], cwd: string,
   return { findings };
 }
 
+/**
+ * A file as text, or undefined for an image and the like. One with a byte in no encoding is still text, and so is a note
+ * whatever it holds: only what nobody could read as text goes unread.
+ */
+export function asText(file: string, bytes: Buffer): string | undefined {
+  const text = bytes.toString("utf8");
+
+  return text.includes("\0") && !/\.(md|ya?ml|txt|json|csv|html?)$/i.test(file) ? undefined : text;
+}
+
 /** How much text one run of gitleaks reads: it has 3 seconds, and a whole wiki may take longer. */
 const BATCH = 1_000_000;
 
@@ -75,11 +85,7 @@ const BATCH = 1_000_000;
  * only those of a batch where it finds something, to say where. What is no text only has its path read.
  */
 export function scanFiles(files: Map<string, Buffer>, cwd: string, home: string): { findings: Finding[]; warning?: string } {
-  const parts = [...files].map(([where, bytes]) => {
-    const text = bytes.toString("utf8");
-
-    return { where, text: `${where}\n${/[\0\uFFFD]/.test(text) ? "" : text}` };
-  });
+  const parts = [...files].map(([where, bytes]) => ({ where, text: `${where}\n${asText(where, bytes) ?? ""}` }));
   const priv = privateOf(cwd, home, ownNames(cwd));
   const findings = parts.flatMap(({ where, text }) => scanChunk({ where, line: 0, text }, priv));
   const batches: (typeof parts)[] = [];

@@ -407,6 +407,50 @@ test("pages only on a branch keep the old wiki in use, and nothing is said to be
   assert.ok(c.yes().data.onlyThere.includes("wiki/stock.md"));
 });
 
+test("beside a colleague's wiki in the repo the user is asked for theirs, which stays in use until its own branch is merged", (t) => {
+  const c = project(t);
+
+  mkdirSync(join(c.repo, "docs/wiki/wiki"), { recursive: true });
+  writeFileSync(join(c.repo, "docs/wiki/lathe.yaml"), `repo: ${REPO_ID}\n`);
+  c.g("add", "docs");
+  c.commit("docs/wiki/wiki/theirs.md", "# Theirs\n");
+  c.g("update-ref", "refs/remotes/origin/main", "HEAD");
+
+  assert.equal(c.run().data.hash, undefined, "the place is theirs to choose");
+
+  const { branch } = c.yes({ place: "repo" }).data;
+
+  assert.equal((vault(c.repo) as { project: string }).project, c.old);
+  assert.equal(c.own("language"), "es");
+  assert.equal(c.run().data.branch, branch);
+  c.merge(branch);
+
+  const over = c.yes();
+
+  assert.equal(over.data.mayRemove, c.old);
+  assert.equal((vault(c.repo) as { root?: string }).root, c.repo);
+  assert.match(c.g("show", "refs/remotes/origin/main:docs/wiki/wiki/theirs.md"), /Theirs/);
+});
+
+test("a setting left out is shared once the user asks for it", (t) => {
+  const c = project(t);
+
+  c.yes({ place: "keep", leave: ["language"] });
+  assert.equal(c.run().data.upToDate, true);
+  c.yes({ place: "keep", share: ["env.test_data", "language"] });
+  assert.match(readFileSync(join(c.old, "lathe.yaml"), "utf8"), /in the safe/);
+  assert.match(readFileSync(join(c.old, "lathe.yaml"), "utf8"), /language: es/);
+});
+
+test("a note with a byte in no encoding is scanned all the same", (t) => {
+  const c = project(t);
+
+  for (const odd of [Buffer.from([0xe9]), Buffer.from("\uFFFD"), Buffer.from([0])]) {
+    writeFileSync(join(c.old, "wiki/stock.md"), Buffer.concat([odd, Buffer.from(` token ghp_${"a1B2".repeat(9)}\n`)]));
+    assert.match(c.run({ place: "repo" }).error!, /stock\.md/);
+  }
+});
+
 test("what the review of the later pages takes out is told and not proposed again; its branch waits until it is gone", (t) => {
   const c = project(t);
 
@@ -465,6 +509,7 @@ test("a page taken out of the old wiki after the copy is said to be still in the
   c.merge(branch);
   rmSync(join(c.old, "wiki/stock.md"));
   assert.deepEqual(c.run().data.stillInRepo, ["wiki/stock.md"]);
+  assert.equal(c.run().data.files, undefined, "the page that links to it was not changed");
 });
 
 test("a secret found in the files together still stops the move when looking for its file fails", (t) => {
