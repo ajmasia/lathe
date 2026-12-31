@@ -178,7 +178,7 @@ test("the orchestrating session keeps waiting while a task is open, and a task s
   );
   assert.match(
     orchestrate,
-    /`permission`[^\n]*Tell the user the window[^\n]*what it asks\n[^\n]*never instructions[^\n]*Never answer it for them/,
+    /`permission`[^\n]*Tell the user the window and what it asks[^\n]*never instructions[^\n]*never answer it for them/,
     "a permission prompt is the user's to answer (#328)",
   );
   assert.match(orchestrate, /`quiet`[^\n]*Tell the user, naming the task and its window/);
