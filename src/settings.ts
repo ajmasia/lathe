@@ -272,6 +272,9 @@ function conflict(from: string, to: string, entries: Entry[]): SettingsError {
 
 /** What the first command after the copy tells the user; undefined once told, or with nothing copied. */
 export function movedNotice(): string | undefined {
+  // `lth update` drops what the install it runs answers: the user's next command tells them.
+  if (process.env.LTH_INSTALLER === "1") return undefined;
+
   try {
     const to = newDir();
 

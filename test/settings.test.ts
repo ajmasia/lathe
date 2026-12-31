@@ -108,6 +108,16 @@ function mkdirs(...path: string[]): string {
   return dir;
 }
 
+test("the install an update runs leaves the notice to the user's next command", (t) => {
+  const { home, env, to } = setup(t);
+  const inner = lth(home, { ...env, LTH_INSTALLER: "1" }, "config", "--user", "get", "vault");
+  const next = lth(home, env, "help");
+
+  assert.ok(existsSync(join(to, "config.yaml")));
+  assert.equal((inner.json as { notice?: string }).notice, undefined);
+  assert.ok((next.json as { notice?: string }).notice);
+});
+
 test("a new machine gets only the new folder, and nothing is said", (t) => {
   const { home, env, from, to } = setup(t, {});
   const repo = makeRepo(mkdirs(home, "r"), env, ORIGIN);
