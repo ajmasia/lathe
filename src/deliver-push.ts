@@ -78,7 +78,9 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
   let warning: string | undefined;
 
   try {
-    const results = checkOutbound(`git push origin ${quoted(task.branch)}`, cwd, home);
+    // Unquoted when it needs no quotes: only a plain push is read from its branch alone.
+    const branch = /^[\w./-]+$/.test(task.branch) ? task.branch : quoted(task.branch);
+    const results = checkOutbound(`git push origin ${branch}`, cwd, home);
     const findings = results.flatMap((r) => r.findings);
 
     if (results.some((r) => r.truncated)) {

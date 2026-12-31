@@ -558,13 +558,40 @@ function pushedTags(cwd: string, words: string[]): string[] {
 }
 
 /**
- * What a push would carry: every commit no remote has on a local branch, the current HEAD (detached
- * included) or a tag it pushes; the names of those branches and tags, annotated tag messages, and the
- * remote branch names its `src:dst` refspecs give (the first word, the remote, is never one).
+ * A command that is, whole, one push of one branch in its plainest form: nothing for the shell to change, and no option
+ * that sends more. A longer form is never told apart: it is read from every branch (#330).
  */
-export function pushChunks(cwd: string, call: GitCall, deadline: number): { chunks: Chunk[]; truncated: boolean } {
+const PLAIN_PUSH =
+  /^git push(?: (?:-u|--set-upstream|--force-with-lease|--force))* (?!-)[\w./-]+ (?!-)(?<branch>[\w./-]+)(?::(?<name>[\w./-]+))?$/;
+
+/** The one local branch a plain push sends, with the name it gets there; undefined when every branch is to be read. */
+function plainPush(command: string, cwd: string): { branch: string; name: string } | undefined {
+  const { branch, name } = PLAIN_PUSH.exec(command)?.groups ?? {};
+
+  if (branch === undefined || branch === "HEAD") return undefined;
+
+  // A name git could take for another ref too, a tag's above all, is not one branch.
+  const ref = gitRaw(cwd, "rev-parse", "--symbolic-full-name", branch).out.trim();
+
+  if (ref !== `refs/heads/${branch}` || gitRaw(cwd, "rev-parse", "--verify", "--quiet", `refs/tags/${branch}`).ok) return undefined;
+
+  return { branch, name: name ?? branch };
+}
+
+/**
+ * What a push would carry: every commit no remote has on `plain`'s branch or, without one, on a local branch or the
+ * current HEAD (detached included), or on a tag it pushes; the names of those branches and tags, annotated tag messages,
+ * and the remote branch names its `src:dst` refspecs give (the first word, the remote, is never one).
+ */
+export function pushChunks(
+  cwd: string,
+  call: GitCall,
+  deadline: number,
+  plain?: { branch: string; name: string },
+): { chunks: Chunk[]; truncated: boolean } {
   const tags = pushedTags(cwd, call.words);
-  const starts = [...(hasHead(cwd) ? ["HEAD"] : []), "--branches", ...tags.map((t) => `refs/tags/${t}`)];
+  const branches = plain ? [`refs/heads/${plain.branch}`] : [...(hasHead(cwd) ? ["HEAD"] : []), "--branches"];
+  const starts = [...branches, ...tags.map((t) => `refs/tags/${t}`)];
   const shas = run(cwd, "rev-list", `--max-count=${MAX_COMMITS + 1}`, ...starts, "--not", "--remotes")
     .split("\n")
     .filter(Boolean);
@@ -595,6 +622,12 @@ export function pushChunks(cwd: string, call: GitCall, deadline: number): { chun
         `commit ${short} `,
       ),
     );
+  }
+
+  if (plain) {
+    chunks.push({ where: "a branch name", text: plain.name.replace(/^refs\/(heads|tags)\//, "") });
+
+    return { chunks, truncated };
   }
 
   const tips = new Set(shas);
@@ -664,10 +697,12 @@ function gitleaksFindings(chunks: Chunk[], action: GitAction, priv: Private, dea
 }
 
 /** One git action checked in `dir`. Throws when it cannot finish and found nothing before. */
-function checkCall(call: GitCall, dir: string, home: string, deadline: number): Outbound {
+function checkCall(call: GitCall, command: string, dir: string, home: string, deadline: number): Outbound {
   const priv = privateOf(dir, home, ownNames(dir));
   const { chunks, truncated } =
-    call.action === "commit" ? { chunks: commitChunks(dir, call, deadline), truncated: false } : pushChunks(dir, call, deadline);
+    call.action === "commit"
+      ? { chunks: commitChunks(dir, call, deadline), truncated: false }
+      : pushChunks(dir, call, deadline, plainPush(command, dir));
   const findings: Finding[] = [];
 
   for (const chunk of chunks) {
@@ -727,7 +762,7 @@ export function checkOutbound(command: string, cwd: string, home: string): Outbo
     const dir = call.dir ? resolve(cwd, call.dir) : cwd;
 
     try {
-      out.push(checkCall(call, dir, home, deadline));
+      out.push(checkCall(call, command, dir, home, deadline));
     } catch (e) {
       // What an earlier action found still stops the command; only a command with nothing found fails open.
       if (out.some((o) => o.findings.length > 0)) break;
