@@ -56,11 +56,10 @@ own list ([Configuration](configuration.md)). A finding stops the publication an
 and where, without repeating it. If the scanner itself fails, the publication goes ahead with a loud warning,
 recorded in the task's event log.
 
-A push is read for what it carries: every unpushed commit reached from the branches and tags it names, or from the current
-branch when it names none and git's settings send only that one. Every local branch is read when the push sends them all
-(`--all`, `--mirror`, a pattern) or when what goes out is in doubt: a name git cannot resolve, a shell variable, or a
-command before the push that may bring in other commits, such as a merge, a switch or a commit whose message git
-writes itself. A push that only deletes carries no commit.
+A push is read from every local branch, as what a shell command sends is not always plain. Two are read only from the
+branch they name, with every unpushed commit it reaches: `lth work push`, and a command that is nothing but
+`git push <remote> <branch>` or `<branch>:<name>`, with at most `-u`, `--set-upstream`, `--force-with-lease` or
+`--force`. The tags git's settings add are read too.
 
 ## Nothing is published without your preview
 

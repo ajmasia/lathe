@@ -52,12 +52,6 @@ test("command words keep quoted text whole and mark the separators", () => {
   ]);
 });
 
-test("a comment is no word of a command, up to the end of its line; a # inside a word or quotes is one", () => {
-  const words = commandWords("# don't \\\ngit log a#b '#c' ;# it's\ncat <<EOF # d'oh\n# body\nEOF\n");
-
-  assert.deepEqual(words, ["\n", "git", "log", "a#b", "#c", ";", "\n", "cat", "<<", "\0# body\n", "\n"]);
-});
-
 test("redirections are no words of a command, their & separates nothing, and a backslash joins two lines", () => {
   const words = commandWords("git push 2>&1 &>\"a log\" >> b \\\n  origin 'x > y' <in & ls>out");
 

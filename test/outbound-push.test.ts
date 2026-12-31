@@ -57,161 +57,118 @@ function twoTasks(t: T) {
   return { run, found, passes, stops };
 }
 
-test("a push that names its branches is read from those only", (t) => {
+test("a command that is one plain push of a branch is read from that branch only", (t) => {
   const { run, passes, stops } = twoTasks(t);
 
   passes(
     "git push origin clean",
-    "git push -u origin HEAD",
-    "git push -o ci.skip --force-with-lease origin +clean",
-    "git push origin clean:refs/heads/other",
-    "git push origin refs/heads/clean main",
+    "git push -u origin clean",
+    "git push --set-upstream --force-with-lease origin clean",
+    "git push --force origin clean:refs/heads/other",
+    "git push . clean:other",
   );
-  stops(
-    "git push origin dirty",
-    "git push origin +dirty",
-    "git push origin dirty:other",
-    "git push origin dirty~1:refs/heads/other",
-    "git push origin clean dirty",
-    "git push origin stacked",
-  );
+  stops("git push origin dirty", "git push origin dirty:other", "git push -u origin stacked");
 
   run("switch", "-q", "dirty");
   passes("git push origin clean");
-  stops("git push origin @");
+  stops("git push origin dirty");
 });
 
-test("a push of every branch or of a pattern reads them all", (t) => {
+test("any other push is read from every branch", (t) => {
   const { stops } = twoTasks(t);
 
   stops(
-    "git push --all origin",
-    "git push --branches",
-    "git push --bran",
-    "git push --mirror origin",
-    "git push origin 'refs/heads/*'",
-    "git push origin 'refs/heads/*:refs/heads/*'",
-    "git push origin :",
-    "git push origin +:",
-  );
-});
-
-test("a push with no refspec is read from the current branch, or from all when git's settings may send more", (t) => {
-  const { run, passes, stops } = twoTasks(t);
-
-  passes("git push", "git push origin", "git push --repo origin");
-
-  for (const value of ["simple", "current", "upstream", "nothing"]) {
-    run("config", "push.default", value);
-    passes("git push");
-  }
-
-  run("config", "push.default", "matching");
-  stops("git push", "git push origin");
-  passes("git push origin clean");
-  run("config", "--unset", "push.default");
-  stops("git -c push.default=matching push");
-
-  run("config", "remote.origin.push", "refs/heads/*:refs/heads/*");
-  stops("git push");
-  run("config", "--unset", "remote.origin.push");
-
-  run("config", "remote.origin.mirror", "false");
-  passes("git push");
-  run("config", "remote.origin.mirror", "true");
-  stops("git push");
-  run("config", "--unset", "remote.origin.mirror");
-
-  run("switch", "-q", "dirty");
-  run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-  stops("git push", "git push --recurse-submodules check origin", "git push --repo origin");
-});
-
-test("whenever what a push sends is in doubt, every branch is read", (t) => {
-  const { stops } = twoTasks(t);
-
-  stops(
-    "git push origin gone",
+    "git push",
+    "git push origin",
+    "git push origin HEAD",
+    "git push origin +clean",
+    "git push origin clean~1:other",
+    "git push origin clean main",
+    "git push origin 'clean'",
     "git push origin $BRANCH",
     "git push origin clean:$BRANCH",
-    "git push $ARGS",
-    'git push origin "$(git branch --show-current)"',
-    "git push origin `cat branch`",
     "git push {origin,dirty}",
-    "git push origin clean '#x' --all",
-    "git push --some-new-option origin clean",
-    "git --git-dir=.git push origin clean",
-  );
-});
-
-test("a command that may bring other commits in before the push makes every branch be read", (t) => {
-  const { passes, stops } = twoTasks(t);
-
-  passes(
-    "git add d.txt && git commit -m 'more' && git push origin clean",
-    "cd . && git status && git log -1 && git branch --show-current && git push origin HEAD",
-    "# publish it\ngit push origin clean",
-    "git push origin clean && git merge dirty",
-    "git push # dirty",
-    "# don't merge\ngit push origin clean # it's ready",
-  );
-  stops(
+    "git push --all origin",
+    "git push --branches",
+    "git push --mirror origin",
+    "git push origin 'refs/heads/*'",
+    "git push origin :",
+    "git push origin :old",
+    "git push -o ci.skip origin clean",
+    "git push --atomic origin clean",
+    "git -c push.default=matching push origin clean",
+    "git -C . push origin clean",
+    "git push origin clean # done",
+    "git push origin clean\n",
+    "git push origin clean && true",
+    "cd . && git push origin clean",
     "git merge dirty && git push origin clean",
-    "git switch dirty && git push",
-    "git branch -f clean dirty; git push origin clean",
-    "git push . dirty:clean && git push origin clean",
-    "git sync && git push origin clean",
-    "./sync.sh && git push origin clean",
-    'X="$(git merge dirty)"; git push origin clean',
-    // An apostrophe in a comment opens no quote.
-    "# don't stop\ngit merge dirty\n# now it's ready\ngit push origin clean",
-    "git status # don't stop\ngit merge dirty # it's in\ngit push origin clean",
-    "# keep this \\\ngit merge dirty\ngit push origin clean",
-    "git log --grep $'don\\'t'\ngit merge dirty\ngit log --grep 'x'\ngit push origin clean",
+    "git switch dirty && git push origin clean",
     "until git push origin clean; do git merge dirty; done",
   );
 });
 
-test("a commit that ends a merge, or whose message git writes itself, may bring in another branch", (t) => {
-  const { run, passes, stops } = twoTasks(t);
+test("a name that is not only a local branch's makes every branch be read", (t) => {
+  const { run, stops } = twoTasks(t);
 
+  run("tag", "both", "clean");
+  run("branch", "both", "clean");
+  run("tag", "v1", "clean");
+  run("update-ref", "refs/remotes/origin/theirs", "main");
+  run("update-ref", "refs/heads/HEAD", "clean");
+
+  stops(
+    "git push origin both",
+    "git push origin v1",
+    "git push origin gone",
+    "git push origin origin/theirs",
+    "git push origin refs/heads/clean",
+    "git push origin HEAD",
+    `git push origin ${run("rev-parse", "clean")}:other`,
+  );
+});
+
+test("what the reviews found hidden in a longer command is read as every branch", (t) => {
+  const { run, stops } = twoTasks(t);
+
+  stops(
+    "# don't stop\ngit merge dirty\n# now it's ready\ngit push origin clean",
+    "git status # don't stop\ngit merge dirty # it's in\ngit push origin clean",
+    'git commit -m "$(echo "fix #12")" && git push origin dirty',
+    `git commit -m "$(cat <<'EOF'\nfix: handle "issue #330" in titles\nEOF\n)" && git push origin dirty`,
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=matching git push",
+    "git commit -C dirty && git push origin clean",
+  );
+
+  run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  run("switch", "-q", "stacked");
+  stops("git push --recurse-submodules check origin", "git commit -m more && git push origin HEAD~1:refs/heads/x");
+
+  // The merge ended by the commit brings in the token, which its own diff no longer has.
   run("switch", "-q", "dirty");
   run("rm", "-q", "a.txt");
   run("commit", "-q", "-m", "take the token out");
   run("switch", "-q", "clean");
-
-  passes("git commit --amend --no-edit && git push origin clean", "git commit -am more && git push origin clean");
-  stops("git commit -C dirty~2 && git push origin clean", "git commit --no-edit && git push origin clean");
-
   run("merge", "-q", "--no-commit", "--no-ff", "dirty");
-  passes("git push origin clean");
-  stops("git commit -m merged && git push origin clean", "git -C . commit -m merged && git push origin clean");
+  stops("git commit --no-edit && git push origin clean");
 });
 
-test("a push that only deletes carries no commit, whatever ran before it, but the tags it sends are read", (t) => {
-  const { run, found, passes, stops } = twoTasks(t);
+test("the tags a push sends are read, by name, by option or by git's settings", (t) => {
+  const { run, found } = twoTasks(t);
+  const message = /a GitHub token in tag v1 message/;
 
-  run("tag", "-a", "v1", "-m", TOKEN, "main");
-  run("branch", "jane-roe", "dirty");
+  run("tag", "-a", "v1", "-m", "release " + TOKEN, "main");
 
-  passes(
-    "git push origin :jane-roe",
-    "git push origin --delete jane-roe",
-    "git push -d origin v1",
-    "git fetch -p && git push origin :refs/heads/jane-roe",
-  );
+  for (const command of ["git push origin tag v1:v2", "git push origin --tags :old", "git push origin --follow-tags :old"]) {
+    assert.match(found(command).join("\n"), message, command);
+  }
 
-  stops("git push origin :jane-roe dirty");
-
-  const message = ["a GitHub token in tag v1 message"];
-
-  assert.deepEqual(found("git push origin --tags :old"), message);
-  assert.deepEqual(found("git push origin --follow-tags :old"), message);
   run("config", "push.followTags", "true");
-  assert.deepEqual(found("git push origin :old"), message);
+
+  for (const command of ["git push origin :old", "git push origin clean"]) assert.match(found(command).join("\n"), message, command);
 });
 
-test("the names a push creates are checked, not those of the branches it leaves here", (t) => {
+test("a plain push checks the name it creates, not those of the branches it leaves here", (t) => {
   const { run, found, passes } = twoTasks(t);
   const name = ["the user's identity in a branch name"];
 
@@ -220,23 +177,4 @@ test("the names a push creates are checked, not those of the branches it leaves 
   passes("git push origin clean", "git push origin jane-roe-clean:other");
   assert.deepEqual(found("git push origin jane-roe-main"), name, "also one whose commits are all pushed");
   assert.deepEqual(found("git push origin clean:jane-roe"), name);
-
-  run("switch", "-q", "jane-roe-main");
-  assert.deepEqual(found("git push origin HEAD"), name);
-  assert.deepEqual(found("git push"), name);
-});
-
-test("a tag named in a push is read with its message, by any of its names", (t) => {
-  const { run, found, passes, stops } = twoTasks(t);
-
-  run("tag", "-a", "v1", "-m", "release " + TOKEN, "clean");
-  run("tag", "v2", "dirty");
-  run("tag", "v3", "clean");
-
-  for (const spec of ["v1", "+v1", "tag v1", "tags/v1", "refs/tags/v1:refs/tags/v1"]) {
-    assert.deepEqual(found(`git push origin ${spec}`), ["a GitHub token in tag v1 message"], spec);
-  }
-
-  stops("git push origin v2", "git push origin tag v2");
-  passes("git push origin v3", "git push origin tag v3", "git push origin clean");
 });
