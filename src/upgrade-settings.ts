@@ -77,27 +77,6 @@ export function ownSettings({ cwd, id, opts, from }: Context): { share: string[]
   };
 }
 
-/** The shared file with these settings of the user's, as it would be written; none for a user with none to share. */
-function sharedText(id: string, keys: string[]): string | undefined {
-  if (keys.length === 0) return undefined;
-
-  const own = readRepoConfig(id);
-  const doc = new Document({}, { schema: "failsafe" });
-
-  setValue(doc, "repo", id);
-
-  for (const key of keys) {
-    const value = getValue(own, key);
-
-    setValue(doc, key, String(value));
-
-    // A list goes as the list it is.
-    if (Array.isArray(value)) doc.setIn(keyPath(key), doc.createNode(value));
-  }
-
-  return doc.toString();
-}
-
 /**
  * The user's values a shared file repeats, which leave their settings so that the team's later changes reach them; and
  * those that differ, which stay and win. A base that is not the default one stays: it says where the file is read from.
@@ -155,12 +134,6 @@ export function changeOver(c: Context, out: string[], place?: string, keep: stri
   recordEvent(id, { command: "setup upgrade", ...(place === undefined ? {} : { place }), from, out });
 }
 
-const shownSettings = (id: string, keys: string[]) => {
-  const own = readRepoConfig(id);
-
-  return keys.map((key) => ({ key, value: getValue(own, key) }));
-};
-
 /** What leaves the user's settings, for a preview. */
 export const leaving = ({ out, differ }: { out: string[]; differ: string[] }) => ({
   takenOut: out,
@@ -189,61 +162,90 @@ export function besideText({ id, from }: Context): string | undefined {
   return text;
 }
 
+const parsed = (text: string) => parseConfig(text, SHARED_FILE, "fix the shared settings, then run it again");
+
+const sharedKeys = (doc: Document) => keysIn(doc.toJS()).filter(isShared);
+
+/** The settings the file beside the old wiki shares. */
+export const besideKeys = (c: Context): string[] => sharedKeys(parsed(besideText(c) ?? ""));
+
+/** The user's settings a team may share that a shared file has not, for them to know. */
+export function yoursOnly(id: string, text: string): string[] {
+  const own = readRepoConfig(id);
+  const shared = parsed(text);
+
+  return sharedKeys(own).filter((key) => filled(getValue(own, key)) && !filled(getValue(shared, key)));
+}
+
 /**
  * What the shared file is to hold: what the one beside the wiki has, less what the user leaves out and, on its way to a
- * repo, what is shared only when asked for; with none there, the user's own settings.
+ * repo, what is shared only when asked for; and the user's own settings that it lacks.
  */
 export function toShare(c: Context, inRepo: boolean): { text?: string; written: boolean; settings: Record<string, unknown> } {
   const { id, opts } = c;
   const beside = besideText(c);
-
-  if (beside === undefined) {
-    const { share, stay } = ownSettings(c);
-    const text = sharedText(id, share);
-
-    return { text, written: text !== undefined, settings: { settings: shownSettings(id, share), notShared: stay } };
-  }
-
-  const doc = parseConfig(beside, SHARED_FILE, "fix the file, then run it again");
-  const out = keysIn(doc.toJS()).filter(
-    (key) => isShared(key) && (opts.leave?.includes(key) || (inRepo && ASKED.includes(key) && !opts.share?.includes(key))),
-  );
+  const doc = parsed(beside ?? "");
+  // Also one given as a map, which no key of the list names.
+  const asked = inRepo ? ASKED.filter((key) => !opts.share?.includes(key)) : [];
+  const out = [...new Set([...(opts.leave ?? []), ...asked])].filter((key) => filled(getValue(doc, key)));
 
   for (const key of out) remove(doc, key);
 
+  const { share, stay } = ownSettings(c);
+  const more = share.filter((key) => !filled(getValue(doc, key)));
+  const own = readRepoConfig(id);
+
+  if (more.length > 0 && beside === undefined) setValue(doc, "repo", id);
+
+  for (const key of more) {
+    const value = getValue(own, key);
+
+    setValue(doc, key, String(value));
+
+    // A list goes as the list it is.
+    if (Array.isArray(value)) doc.setIn(keyPath(key), doc.createNode(value));
+  }
+
+  const text = beside === undefined && more.length === 0 ? undefined : more.length + out.length === 0 ? beside : doc.toString();
+
   return {
-    text: out.length === 0 ? beside : doc.toString(),
-    written: false,
+    text,
+    written: more.length > 0,
     settings: {
       settings: keysIn(doc.toJS())
         .filter((key) => key !== "repo")
         .map((key) => ({ key, value: getValue(doc, key) })),
-      notShared: out.map((key) => ({ key, why: "it stays out of the file in the new place" })),
+      notShared: [
+        ...stay.filter(({ key }) => !filled(getValue(doc, key)) && !out.includes(key)),
+        ...out.map((key) => ({ key, why: "it stays out of the file in the new place" })),
+      ],
     },
   };
 }
 
 /**
- * The settings the file beside the old wiki shared and the new one does not, which would be lost to the user: they become
- * their own. A command not accepted yet is none, as it would then run without their yes.
+ * The settings the file beside the old wiki shared and the new one does not, or that changed there since it was copied: the
+ * user would lose the value they use, so they become their own. A command not accepted yet is none, as it would then run
+ * without their yes.
  */
 export function keptOwn(c: Context, text: string | undefined): string[] {
   const beside = besideText(c);
 
   if (beside === undefined) return [];
 
-  const old = parseConfig(beside, SHARED_FILE, "fix the file, then run it again");
-  const next = parseConfig(text ?? "", SHARED_FILE, "fix the shared settings, then run it again");
+  const old = parsed(beside);
+  const next = parsed(text ?? "");
   const own = readRepoConfig(c.id);
+  const copied = movedOf(c.id).shared;
+  const was = copied === undefined ? undefined : parsed(copied);
   const waits = new Set(sharedReport(c.cwd)?.pending.map(({ key }) => key));
 
-  return keysIn(old.toJS()).filter(
-    (key) =>
-      isShared(key) &&
-      !waits.has(key) &&
-      !isUnsafe(c.cwd, key, getValue(old, key)) &&
-      !isSet(getValue(own, key)) &&
-      !filled(getValue(next, key)),
+  const lost = (key: string) =>
+    !filled(getValue(next, key)) ||
+    (was !== undefined && !same(getValue(old, key), getValue(was, key)) && !same(getValue(old, key), getValue(next, key)));
+
+  return sharedKeys(old).filter(
+    (key) => !waits.has(key) && !isUnsafe(c.cwd, key, getValue(old, key)) && !isSet(getValue(own, key)) && lost(key),
   );
 }
 

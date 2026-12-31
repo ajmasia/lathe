@@ -3,6 +3,7 @@
  * so that nothing is written before the user's yes, and what of the old one that place still lacks.
  */
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -31,7 +32,7 @@ const LEFT_OUT = [".obsidian", ".trash", ".git", ".DS_Store"];
 export interface WikiCopy {
   /** Each file by its path in the wiki's folder, with its bytes. */
   files: Map<string, Buffer>;
-  /** What of the folder a repo does not get. */
+  /** What of the folder is no part of the wiki: a repo does not get it, and another folder gets it as it is. */
   leftOut: string[];
 }
 
@@ -52,8 +53,6 @@ function filesUnder(folder: string, skip: string[] = []): { files: string[]; lef
       const stat = lstatSync(join(folder, path));
 
       if (stat.isDirectory()) walk(path);
-      // A linked theme or a socket of git's is no page: it stays behind, and the preview says so.
-      else if (!stat.isFile() && path.split(sep).some((part) => LEFT_OUT.includes(part))) leftOut.push(path);
       else if (stat.isFile()) files.push(path);
       else
         throw new LthError(
@@ -73,7 +72,11 @@ function filesUnder(folder: string, skip: string[] = []): { files: string[]; lef
 const keyOf = (path: string) => path.normalize("NFC").toLowerCase();
 
 /** The paths of a wiki's files, with nothing read. */
-export const pathsIn = (project: string): string[] => filesUnder(project).files.map((path) => path.split(sep).join("/"));
+export function pathsIn(project: string): string[] {
+  const { files, leftOut } = filesUnder(project, LEFT_OUT);
+
+  return [...files, ...leftOut].map((path) => path.split(sep).join("/"));
+}
 
 /** A note's text, or undefined for bytes that are no text and go as they are. */
 function textOf(path: string, bytes: Buffer): string | undefined {
@@ -109,7 +112,7 @@ export function copyOf(from: string | undefined, name: string, inRepo: boolean):
   const stage = mkdtempSync(join(tmpdir(), "lth-wiki-"));
 
   try {
-    const { files, leftOut } = from === undefined ? { files: [], leftOut: [] } : filesUnder(from, inRepo ? LEFT_OUT : []);
+    const { files, leftOut } = from === undefined ? { files: [], leftOut: [] } : filesUnder(from, LEFT_OUT);
     const layers = from === undefined ? [] : layersOf(from);
     const old = from === undefined ? name : basename(from);
     const paths = new Set(files.map((path) => keyOf(path.split(sep).join("/"))));
@@ -146,8 +149,11 @@ export function copyOf(from: string | undefined, name: string, inRepo: boolean):
 /** What the user approves of a copy: every path with its content. */
 export const digestOf = (files: Map<string, Buffer>): string => JSON.stringify([...files].map(([path, bytes]) => [path, contentOf(bytes)]));
 
-/** Writes the copy in a new folder: whole, checked against what was to be written, or not at all. */
-export function writeCopy(files: Map<string, Buffer>, to: string): void {
+/**
+ * Writes the copy in a new folder: whole, checked against what was to be written, or not at all. A history of the wiki's own
+ * and Obsidian's settings go as they are, with their modes, links and empty folders.
+ */
+export function writeCopy({ files, leftOut }: WikiCopy, from: string | undefined, to: string): void {
   const stage = mkdtempSync(join(dirname(to), ".lathe-wiki-"));
 
   try {
@@ -163,6 +169,12 @@ export function writeCopy(files: Map<string, Buffer>, to: string): void {
         `the copy in ${dirname(to)} is not what it was made from, so the wiki stays where it was`,
         "check the disk, then run it again",
       );
+
+    // A socket of a running git's is nothing to copy.
+    const kept = (path: string) => !lstatSync(path).isSocket();
+
+    for (const path of from === undefined ? [] : leftOut)
+      cpSync(join(from!, path), join(stage, path), { recursive: true, verbatimSymlinks: true, filter: kept });
 
     // Whole or not at all, and only over an empty folder: a copy cut short leaves the old wiki in use.
     renameSync(stage, to);

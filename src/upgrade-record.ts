@@ -15,6 +15,8 @@ export interface Moved {
   to?: string;
   /** What went on a branch, each file with the content it had. */
   copied?: Record<string, string>;
+  /** The shared file beside the old wiki, as it was then. */
+  shared?: string;
   /** The settings the user did not share. */
   left?: string[];
 }

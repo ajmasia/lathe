@@ -3,7 +3,7 @@
  * chooses and the settings its team shares beside it. It reads where things stand each time it so a run after the
  * pull request goes on from there, and one with everything in place finds nothing. Nothing changes before the user's yes.
  */
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { getValue, readRepoConfig, recordEvent } from "./config.ts";
 import { shownValue } from "./env-local.ts";
@@ -19,6 +19,7 @@ import { copyOf, digestOf, heldBy, isFree, linksOut, missingFrom, pathsIn, type 
 import { contentOf, contentsOf, keepMoved, movedOf } from "./upgrade-record.ts";
 import { insideProblem, vault, vaultSettingProblem, within } from "./vault.ts";
 import {
+  besideKeys,
   besideText,
   changeOver,
   type Context,
@@ -30,6 +31,7 @@ import {
   toShare,
   type UpgradeNeeds,
   type UpgradeOptions,
+  yoursOnly,
 } from "./upgrade-settings.ts";
 
 const BRANCH = "chore/project-wiki";
@@ -68,23 +70,17 @@ const wikiIn = (cwd: string, ref: string) => ({
 });
 
 /**
- * Lathe's branches with a text of the wiki the base never had, by name: a squashed merge leaves none, as a merge does. The
- * one that brought the wiki in is done once the base has a wiki, whatever its review changed.
+ * Lathe's branches with a text of the wiki the base never had, by name: a merge leaves none, squashed or not. One merged
+ * with changes, or closed, looks as one that waits: only its removal says that it is over, and then what it had is told.
  */
 function unmerged(cwd: string, base: string): string[] {
-  const now = wikiIn(cwd, base);
-
-  const broughtIn = (ref: string) => {
-    const from = wikiIn(cwd, git(cwd, "merge-base", ref, base).out);
-
-    return now.shared && now.pages && !(from.shared && from.pages);
-  };
-
-  const refs = waiting(cwd).filter((ref) => !broughtIn(ref));
+  const refs = waiting(cwd);
   const held = refs.length > 0 ? heldBy(cwd, [base]) : new Set<string>();
 
   return [...new Set(refs.filter((ref) => wikiAt(cwd, ref).some((text) => !held.has(text))).map(shortName))];
 }
+
+const OVER = "if it was merged with changes, or closed, delete the branch here and on origin (git fetch --prune), then run it again";
 
 const AFTER = "once its pull request is merged: git fetch, then lth setup upgrade again";
 
@@ -129,10 +125,12 @@ function outside(c: Context, to: string): Result {
   const { cwd, id, from, opts } = c;
   const moves = to !== from;
 
-  if (!moves && besideText(c) !== undefined && (opts.leave?.length || opts.share?.length))
+  const theirs = moves ? [] : besideKeys(c).filter((key) => opts.leave?.includes(key));
+
+  if (theirs.length > 0)
     return act(
-      `${join(to, SHARED_FILE)} is there already: --leave and --share change nothing in it`,
-      "share one more with lth config set --shared <key> <value>, or take one out of the file by hand",
+      `${join(to, SHARED_FILE)} shares ${theirs.join(", ")} already: the team may be using it`,
+      "take it out of the file by hand if they are not",
       c.notes,
     );
 
@@ -159,11 +157,10 @@ function outside(c: Context, to: string): Result {
     {
       place: to,
       ...(moves && from !== undefined ? { from, stays: `${from} stays as it is` } : {}),
-      files: copy ? [...copy.files.keys()] : written ? [SHARED_FILE] : [],
+      files: copy ? [...copy.files.keys(), ...copy.leftOut] : written ? [SHARED_FILE] : [],
       ...settings,
       ...leaving(repeats),
       ...keeping(keep),
-      ...(copy && copy.leftOut.length > 0 ? { leftOut: copy.leftOut } : {}),
       ...(moves && from !== undefined ? broken(from, to) : {}),
     },
   );
@@ -172,8 +169,13 @@ function outside(c: Context, to: string): Result {
 
   const left = ownSettings(c).stay.map(({ key }) => key);
 
-  if (copy) writeCopy(copy.files, to);
-  else if (written) writeFileSync(join(to, SHARED_FILE), text!, { flag: "wx", mode: 0o644 });
+  if (copy) writeCopy(copy, from, to);
+  else if (written) {
+    const file = join(to, SHARED_FILE);
+
+    writeFileSync(`${file}.tmp`, text!, { flag: "wx", mode: 0o644 });
+    renameSync(`${file}.tmp`, file);
+  }
 
   changeOver(c, repeats.out, moves ? to : undefined, keep);
   keepMoved(id, { to, left });
@@ -326,44 +328,64 @@ function inside(c: Context): Result {
   // A file of settings the team shared first is no wiki: the user's own still has to go in.
   if (!onBase.ok || (from !== undefined && !pages)) return bringIn(c, base, start, onBase.ok ? onBase.out : undefined, pages);
 
+  const left = unmerged(cwd, start);
+
+  // The user's own pages may be only there: the old wiki stays in use until the base has them.
+  if (!c.inRepo && left.length > 0)
+    return act(
+      `the wiki stays where it was: the branch ${left[0]} has pages that ${base} never had`,
+      `merge its pull request, git fetch, then run it again; ${OVER}`,
+      { branch: left[0], base, ...c.notes },
+    );
+
   const repeats = repeated(cwd, id, onBase.out);
   const keep = c.inRepo ? [] : keptOwn(c, onBase.out);
   const old = from ?? before(c);
-  const { newer, dropped } = old === undefined ? { newer: new Map<string, Buffer>(), dropped: [] } : since(c, old, start);
+  const { newer, dropped, gone } = old === undefined ? { newer: new Map<string, Buffer>(), dropped: [], gone: [] } : since(c, old, start);
+  const only = c.inRepo ? yoursOnly(id, onBase.out) : [];
   const place = c.inRepo ? undefined : "repo";
   const changes = { place: "repo", ...leaving(repeats), ...keeping(keep), ...(place ? openTasks(id) : {}) };
 
-  const reviewed =
-    dropped.length === 0
+  const reviewed = {
+    ...(dropped.length === 0
       ? {}
       : {
           onlyThere: dropped,
           onlyThereNote: "copied, and changed or taken out before the repo had them: only the old folder has these texts",
-        };
+        }),
+    ...(gone.length === 0
+      ? {}
+      : { stillInRepo: gone, stillInRepoNote: "taken out or renamed in the old folder since the copy: the repo keeps them" }),
+  };
 
   if (newer.size > 0) {
     // From the commit the wiki came in with, so that git merges what changed since on both sides and says what conflicts.
-    const added = ["log", "-1", "--diff-filter=A", "--format=%H", "-m", "--first-parent", start, "--", `:(top)${REPO_FILE}`];
-    const came = gitRaw(cwd, ...added).out.trim();
+    const touched = gitRaw(cwd, "log", "--reverse", "--format=%H", "--first-parent", start, "--", `:(top)${REPO_WIKI}`).out.split("\n");
+    const came = touched.find((commit) => commit !== "" && wikiIn(cwd, commit).pages);
 
     return toBranch(
       c,
       `what ${old} has that the repo never held, on another branch for a pull request${place ? ", and the wiki of the repo in use" : ""}`,
-      came || start,
+      came ?? start,
       newer,
       "docs: bring the wiki's later changes",
       { from: old, stays: `${old} stays as it is`, ...changes, ...reviewed, ...broken(old!, undefined, newer) },
       JSON.stringify([repeats.out, keep]),
       () => {
         changeOver(c, repeats.out, place, keep);
+        // As the first copy is: what this pull request's review takes out is not proposed again.
+        keepMoved(id, { copied: { ...movedOf(id).copied, ...contentsOf(newer) } });
 
         return leaving(repeats);
       },
     );
   }
 
-  const left = old === undefined ? [] : unmerged(cwd, start);
-  const said = { ...reviewed, ...(left.length > 0 ? { waits: left } : removable(old)) };
+  const said = {
+    ...reviewed,
+    ...(only.length > 0 ? { yoursOnly: only } : {}),
+    ...(old !== undefined && left.length > 0 ? { waits: left, waitsNote: OVER } : removable(old)),
+  };
 
   if (place === undefined && repeats.out.length === 0) return nothing(c, { place: "repo", ...said });
 
@@ -390,7 +412,11 @@ function inside(c: Context): Result {
  * What the old place has that the repo lacks: what was written since the copy, and what was copied but the pull request
  * changed or left out, which is told and never brought back. What lathe adds to a wiki in a repo is neither.
  */
-function since({ cwd, id }: Context, old: string, start: string): { newer: Map<string, Buffer>; dropped: string[] } {
+function since(
+  { cwd, id, inRepo }: Context,
+  old: string,
+  start: string,
+): { newer: Map<string, Buffer>; dropped: string[]; gone: string[] } {
   const { files } = copyOf(old, basename(REPO_WIKI), true);
   const copied = movedOf(id).copied ?? {};
   const mine = new Map([...files].filter(([path]) => !["AGENTS.md", ".gitignore"].includes(path) || existsSync(join(old, path))));
@@ -400,6 +426,12 @@ function since({ cwd, id }: Context, old: string, start: string): { newer: Map<s
   return {
     newer: new Map([...lacks].filter(([path, bytes]) => !isCopied(path, bytes))),
     dropped: [...lacks].filter(([path, bytes]) => isCopied(path, bytes)).map(([path]) => path),
+    // Taken out or renamed there since the copy, and still in the repo.
+    gone: inRepo
+      ? []
+      : Object.keys(copied).filter(
+          (path) => path !== SHARED_FILE && !files.has(path) && git(cwd, "cat-file", "-e", `${start}:${REPO_WIKI}/${path}`).ok,
+        ),
   };
 }
 
@@ -452,7 +484,7 @@ function bringIn(c: Context, base: string, start: string, shared: string | undef
     },
     "",
     () => {
-      if (!pages) keepMoved(id, { copied: contentsOf(files) });
+      if (!pages) keepMoved(id, { copied: contentsOf(files), shared: shared === undefined ? besideText(c) : undefined });
 
       return {};
     },

@@ -67,23 +67,44 @@ export function scanParts(parts: { where: string; text: string }[], cwd: string,
   return { findings };
 }
 
+/** How much text one run of gitleaks reads: it has 3 seconds, and a whole wiki may take longer. */
+const BATCH = 1_000_000;
+
 /**
- * The scanner on files that go in a repo together, each named by its path. gitleaks reads them all in one run, and one by
- * one only when it finds something, to say where.
+ * The scanner on files that go in a repo together, each named by its path. gitleaks reads them in batches, and one by one
+ * only those of a batch where it finds something, to say where. What is no text only has its path read.
  */
 export function scanFiles(files: Map<string, Buffer>, cwd: string, home: string): { findings: Finding[]; warning?: string } {
-  const parts = [...files].map(([where, bytes]) => ({ where, text: `${where}\n${bytes.toString("utf8")}` }));
+  const parts = [...files].map(([where, bytes]) => {
+    const text = bytes.toString("utf8");
+
+    return { where, text: `${where}\n${/[\0\uFFFD]/.test(text) ? "" : text}` };
+  });
   const priv = privateOf(cwd, home, ownNames(cwd));
   const findings = parts.flatMap(({ where, text }) => scanChunk({ where, line: 0, text }, priv));
+  const batches: (typeof parts)[] = [];
+  let size = Infinity;
+
+  for (const part of parts) {
+    if (size + part.text.length > BATCH) {
+      batches.push([]);
+      size = 0;
+    }
+
+    batches.at(-1)!.push(part);
+    size += part.text.length;
+  }
 
   try {
-    if (gitleaks(parts.map(({ text }) => text).join("\n\n"))) {
+    for (const batch of batches) {
+      if (!gitleaks(batch.map(({ text }) => text).join("\n\n"))) continue;
+
       // Found already: a run that fails while looking for where never drops it.
-      const found = { kind: "a secret (gitleaks)", where: "one of the files" };
+      const found = { kind: "a secret (gitleaks)", where: `one of ${batch.length} files, from ${batch[0]!.where}` };
 
       findings.push(found);
 
-      const hits = parts.filter(({ text }) => gitleaks(text)).map(({ where }) => where);
+      const hits = batch.filter(({ text }) => gitleaks(text)).map(({ where }) => where);
 
       if (hits.length > 0) findings.splice(findings.indexOf(found), 1, ...hits.map((where) => ({ ...found, where })));
     }
