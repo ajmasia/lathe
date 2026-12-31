@@ -21,7 +21,12 @@ values, which win over the shared ones (ADR 0043) and would hide every later cha
   stays and wins, and so does a `git.base` that is not the default branch, as it says where the file is read from (ADR
   0049). The user's own commands among them count as accepted on that machine: they wrote them and saw them.
 - **Where things stand is read each time**, from the repo, the wiki and the settings, not from a record of steps: a run cut
-  short, a squashed merge or a colleague's upgrade leaves nothing to repair. Only where the wiki was is kept, to say what may be removed.
+  short, a squashed merge or a colleague's upgrade leaves nothing to repair. The machine keeps only where the wiki was and went,
+  what the user did not share, and the content of what was copied.
+- **What the pull request's review changed stays changed.** A text that was copied and that the repo never held was corrected
+  or taken out there: it is named, and never brought back.
+- **A setting the old file shared and the new one lacks becomes the user's own**, so that nobody loses one by leaving it out;
+  a command they had not accepted does not.
 - **No file is removed**, and none is left out in silence. A finding of the scanner stops the move. Obsidian's settings and
   bin, a `.git` of the wiki's own and `.DS_Store` stay out of a repo, and the preview says so.
 - **A repo others may read asks twice**, and the second preview holds every text with the second review (ADR 0046).
