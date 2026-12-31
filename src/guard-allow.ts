@@ -2,7 +2,7 @@
  * `read.allow` (ADR 0051): the credential files the user lets the agent read, kept in their own settings and changed only
  * with their yes in a terminal; and what the hook refuses so that the agent changes it no other way.
  */
-import { closeSync, lstatSync, openSync, readSync, writeSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { getValue, readUserConfig, setValue, updateUserConfig } from "./config.ts";
 import { absolute, commandWords, credentialReason, expandBraces, type Where } from "./credentials.ts";
@@ -10,7 +10,6 @@ import type { Check } from "./doctor.ts";
 import { globRegex } from "./guard.ts";
 import { act, done, fail, LthError, type Result } from "./output.ts";
 import { configHome, userHome } from "./paths.ts";
-import { throughLinks } from "./task.ts";
 
 export const ALLOW_KEY = "read.allow";
 
@@ -138,7 +137,7 @@ export function setAllowedReads(value: string, ask: (text: string) => boolean | 
   if (kept !== undefined)
     return fail(
       `${JSON.stringify(kept)} goes through a linked folder, and what it leads to would still be denied`,
-      `list its real path too: ${JSON.stringify(throughLinks(kept))}`,
+      `list its real path too: ${JSON.stringify(realpathSync(kept))}`,
     );
 
   const before = current();
@@ -163,45 +162,106 @@ export function setAllowedReads(value: string, ask: (text: string) => boolean | 
   return done({ key: ALLOW_KEY, value: paths.join(", "), file });
 }
 
-/** The settings file that holds the list, and the one it would be copied from (ADR 0044), as written and through links. */
-function settingsFiles(): Set<string> {
+/** Where a path leads through every link in it, the last one too, whether or not what it leads to is there. */
+function follower(): (path: string) => string {
+  const folders = new Map<string, string>();
+
+  const follow = (path: string, links: number): string => {
+    const up = dirname(path);
+
+    if (up === path) return path;
+
+    let folder = folders.get(up);
+
+    if (folder === undefined) folders.set(up, (folder = follow(up, links)));
+
+    const at = join(folder, basename(path));
+
+    try {
+      if (links < 40 && lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink())
+        return follow(resolve(folder, readlinkSync(at)), links + 1);
+    } catch {
+      // Not one that can be looked at: it stays as written.
+    }
+
+    return at;
+  };
+
+  return (path) => follow(path, 0);
+}
+
+/** The settings file that holds the list, and the one it would be copied from (ADR 0044): each as written and where it leads. */
+function settingsFiles(follow: (path: string) => string): string[] {
   let base: string;
 
   try {
     base = configHome();
   } catch {
     // With no usable home lathe reads no settings, so there is no list to guard.
-    return new Set();
+    return [];
   }
 
-  const files = ["lathe", "lth"].map((dir) => join(base, dir, "config.yaml"));
-
-  return new Set([...files, ...files.map(throughLinks)].map((f) => f.toLowerCase()));
+  return both(
+    ["lathe", "lth"].map((dir) => join(base, dir, "config.yaml")),
+    follow,
+  );
 }
+
+/** Paths as written and where they lead, in lower case: a file system may not tell `Config.yaml` from `config.yaml`. */
+const both = (paths: string[], follow: (path: string) => string) => [
+  ...new Set([...paths, ...paths.map(follow)].map((p) => p.toLowerCase())),
+];
 
 /** Whether a path is the user's settings file, through links and in any letter case. */
 export function isUserSettings(path: string, cwd: string): boolean {
-  const files = settingsFiles();
-  const full = resolve(cwd, path);
+  const follow = follower();
+  const files = settingsFiles(follow);
 
-  return files.has(full.toLowerCase()) || files.has(throughLinks(full).toLowerCase());
+  return both([resolve(cwd, path)], follow).some((p) => files.includes(p));
+}
+
+/** What moves, copies, links or removes a folder whole. */
+const MOVERS = /^(mv|cp|ln|rm|rsync|install|ditto|tar|unzip|move-item|copy-item|remove-item|new-item)$/i;
+
+/** `${NAME:-default}` and its like as the shell would read them: the variable when it is set, else the default. */
+function withDefaults(command: string, env: NodeJS.ProcessEnv): string {
+  let text = command;
+
+  for (let i = 0; i < 10; i++) {
+    const next = text.replace(/\$\{(\w+):?[-=]([^{}]*)\}/g, (_, name: string, other: string) => env[name] || other);
+
+    if (next === text) break;
+
+    text = next;
+  }
+
+  return text;
 }
 
 /**
- * Whether a shell command sets the list, or names the settings file: whole, by a glob, from a folder a `cd` leads to, or as
- * a `config.yaml` beside the name of its folder (`cp config.yaml <folder>`). Plain text, as the read hook reads commands.
+ * Whether a shell command sets the list, or could change the settings file: it names it, whole, by a glob or from a folder a
+ * `cd` leads to; it names a `config.yaml` beside the file's folder (`cp config.yaml <folder>`); or it moves, copies, links
+ * or removes that folder, or puts one of its name in the folder above. Plain text, as the read hook reads commands.
  */
 function commandChanges(command: string, where: Where): boolean {
-  const plain = command.replaceAll("\\\n", " ").replace(/["']/g, "");
+  const plain = withDefaults(command.replaceAll("\\\n", " ").replace(/["']/g, ""), where.env ?? {});
 
   if (/\bconfig\s+--user\s+set\s+read\.allow\b/.test(plain)) return true;
 
-  const files = settingsFiles();
-  const folders = new Set([...files].map((f) => dirname(f)));
-  const words = commandWords(command);
+  const follow = follower();
+  const files = settingsFiles(follow);
+  const folders = both(
+    files.map((f) => dirname(f)),
+    follow,
+  );
+  const above = folders.map((f) => dirname(f));
+  const words = commandWords(plain);
   const dirs = new Set([where.cwd]);
+  const moves = words.some((word) => MOVERS.test(basename(word)));
   let folder = false;
+  let parent = false;
   let named = false;
+  let namesake = false;
 
   for (let i = 0; i < words.length - 1; i++) {
     if (!/^(cd|pushd|chdir|Set-Location|sl)$/i.test(words[i]!)) continue;
@@ -209,28 +269,44 @@ function commandChanges(command: string, where: Where): boolean {
     for (const cwd of [...dirs]) if (dirs.size < 64) dirs.add(absolute(words[i + 1]!, { ...where, cwd }));
   }
 
-  for (const word of words) {
-    const value = word.slice(word.indexOf("=") + 1);
+  const names = new Set(
+    words.flatMap((word) => {
+      const value = word.slice(word.indexOf("=") + 1);
 
-    for (const name of new Set([word, value, ...value.split(/[@:,]/)].flatMap(expandBraces))) {
-      if (name === "") continue;
+      return [word, value, ...value.split(/[@:,]/)].flatMap(expandBraces);
+    }),
+  );
 
-      if (basename(name).toLowerCase() === "config.yaml") named = true;
+  names.delete("");
 
-      for (const cwd of dirs) {
-        const full = absolute(name, { ...where, cwd });
+  for (const name of names) {
+    const last = basename(name).toLowerCase();
 
-        if (isUserSettings(full, cwd)) return true;
+    if (last === "config.yaml") named = true;
 
-        if (folders.has(full.toLowerCase()) || folders.has(throughLinks(full).toLowerCase())) folder = true;
+    if (last === "lathe" || last === "lth") namesake = true;
 
-        // A shell's `**` is a `*` unless asked for more.
-        if (/[*?[]/.test(full) && [...files].some((f) => matches(full.replace(/\*+/g, "*"), f))) return true;
-      }
+    for (const full of new Set([...dirs].map((cwd) => absolute(name, { ...where, cwd })))) {
+      const paths = both([full], follow);
+
+      if (paths.some((p) => files.includes(p))) return true;
+
+      if (paths.some((p) => folders.includes(p))) folder = true;
+
+      if (paths.some((p) => above.includes(p))) parent = true;
+
+      if (!/[*?[]/.test(full)) continue;
+
+      // A shell's `**` is a `*` unless asked for more.
+      const glob = full.replace(/\*+/g, "*");
+
+      if (files.some((f) => matches(glob, f))) return true;
+
+      if (/\w/.test(last) && folders.some((f) => matches(glob, f))) folder = true;
     }
   }
 
-  return folder && named;
+  return (folder && (named || moves)) || (parent && namesake && moves);
 }
 
 function matches(glob: string, file: string): boolean {

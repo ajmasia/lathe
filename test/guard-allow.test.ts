@@ -249,14 +249,32 @@ test("the settings file is not the agent's to write, nor to name in a command, t
     "tee ~/.config/lathe/{config,x}.yaml",
     `tee ${dotfiles}`,
     "tee conf/config.yaml",
+    'tee "${XDG_CONFIG_HOME:-$HOME/.config}/lathe/config.yaml"',
+    "mv /tmp/l ~/.config/lathe",
+    "rm -rf ~/.config/lathe",
+    "ln -sfn /tmp/l ~/.config/lath?",
+    "cp -R /tmp/lathe ~/.config/",
+    "cd ~/.config && cp -R /tmp/lathe .",
   ])
     assert.equal(s.bash(command), "deny", command);
 
   assert.equal(s.read(s.settings), undefined);
   assert.equal(written(join(s.home, "project", "config.yaml")), undefined);
 
-  for (const command of ["ls ~/.config/lathe", "cat config.yaml", "cat ~/.config/lathe/scanner/words", "ls *"])
+  for (const command of [
+    "ls ~/.config/lathe",
+    "cat config.yaml",
+    "cat ~/.config/lathe/scanner/words",
+    "ls *",
+    "cp -R /tmp/nvim ~/.config/",
+    "ls ~/.config; ls ~/lathe",
+  ])
     assert.equal(s.bash(command), undefined, command);
+
+  // A link whose target is not there yet: writing the target would give the settings what it holds.
+  rmSync(dotfiles);
+  assert.equal(written(dotfiles), "deny");
+  assert.equal(s.bash(`tee ${dotfiles}`), "deny");
 
   process.env.HOME = "";
   assert.equal(s.bash("ls"), undefined, "with no home there is no settings file, and an ordinary command still runs");

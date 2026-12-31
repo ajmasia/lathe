@@ -24,8 +24,9 @@ an invitation to change it.
   comes, and waits for a typed yes. An agent's commands have no terminal: there it changes nothing and gives the command
   for the user to run. This is the one approval in the terminal, for this setting alone.
 - **The hook closes the plain ways round it**: it denies a command that sets `read.allow` (a tool can fake a terminal), a file
-  tool that would write the settings file, and a shell command that names it, to read it too. This holds with no
-  list, or the first entry could be added so. Settings are read with `lth config --user get`.
+  tool that would write the settings file, and a shell command that names it, to read it too, or that moves, copies over,
+  links or removes its folder. This holds with no list, or the first entry could be added so. Settings are read with
+  `lth config --user get`.
 
 ## Consequences
 - The list is as strong as the read hook, not stronger: a script that hides what it does can change the file, but it could
