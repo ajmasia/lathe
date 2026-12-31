@@ -8,8 +8,10 @@ import { getValue, readRepoConfig } from "./config.ts";
 import type { RawIssue, Tracker } from "./contract.ts";
 import { git, gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
+import { flatten, visible } from "./others.ts";
 import { act, LthError, type Result } from "./output.ts";
-import { criteriaOf, readState, taskDir, type TaskState } from "./task.ts";
+import { changedSince, countsAs, isAgreement } from "./accepted.ts";
+import { type Accepted, criteriaOf, readState, refuseHandedOver, taskDir, type TaskState } from "./task.ts";
 
 /**
  * What the judge (ADR 0012) and the reviewer (ADR 0013) share: a clean-context subagent started
@@ -25,37 +27,69 @@ const DEFAULT_TIMEOUT_S = 600;
 
 export const config = (cwd: string, key: string): unknown => getValue(readRepoConfig(repoIdentity(cwd).id), key);
 
-/** The issue's criteria, numbered, and the agreement: only the user's own comments headed so. */
-export function specOf(issue: RawIssue, viewer: string): { criteria: string[]; agreement: string; byOthers: boolean } {
+/** What a task is built and checked against. */
+export interface Spec {
+  criteria: string[];
+  agreement: string;
+  byOthers: boolean;
+  /** What the user accepted that reads otherwise now: nothing goes on until they accept it again (ADR 0047). */
+  changed: Accepted[];
+}
+
+/**
+ * The issue's criteria, numbered, and the agreement: the user's own comments headed so, and those by others the user
+ * accepted for this task, while they read as accepted (ADR 0047).
+ */
+export function specOf(issue: RawIssue, viewer: string, accepted: Accepted[] = []): Spec {
   const mine = (author: string) => author.toLowerCase() === viewer.toLowerCase();
-  const agreements = issue.comments.filter(
-    (c) => mine(c.author) && /^#{1,3}\s*(agreement|changes to the agreement|acuerdo|cambios (en el|al|del) acuerdo)\b/i.test(c.body.trim()),
-  );
+  // Another's words count as the user read them, without the characters that hide text from people.
+  const read = (author: string, body: string) => (mine(author) ? body : visible(body));
+  const agreements = issue.comments
+    .filter((c) => isAgreement(c) && (mine(c.author) || countsAs(accepted, "agreement", c)))
+    .map((c) => ({ body: read(c.author, c.body) }));
   const agreement = agreements.map((c) => c.body.trim()).join("\n\n");
   const byOthers = !mine(issue.author);
   // The criteria as last agreed: the user's latest agreement comment with a "## Criteria" section wins (#113). Without
-  // one, the issue's own; an issue someone else wrote is data (ADR 0003), so it has none until the user restates them.
+  // one, the issue's own; an issue someone else wrote is data (ADR 0003), so it has none until the user restates or
+  // accepts them.
   const agreed = [...agreements].reverse().find((c) => criteriaOf(c.body).length > 0)?.body;
-  const source = agreed ?? (byOthers ? "" : issue.body);
+  const source = agreed ?? (byOthers && !countsAs(accepted, "issue", issue) ? "" : read(issue.author, issue.body));
   const criteria = criteriaOf(source).map((l) => l.replace(/^- \[ \] /, ""));
 
-  return { criteria, agreement, byOthers };
+  return { criteria, agreement, byOthers, changed: changedSince(accepted, issue, agreed === undefined) };
 }
 
-/** Why a spec cannot be judged, or undefined. */
-export function specProblem(spec: ReturnType<typeof specOf>, issue: string): Result | undefined {
+/** The task's spec as its tracker has it now, with what the user accepted for it. */
+export const specFor = (tracker: Tracker, dir: string, issue: string): Spec =>
+  specOf(tracker.fetchIssue(issue), tracker.viewer(), readState(dir)?.accepted);
+
+/** Refuses to go on from an agreement or a handover edited after the user accepted it. */
+export function refuseChanged(spec: Spec, issue: string): Spec {
+  if (spec.changed.length === 0) return spec;
+
+  throw new LthError(
+    `edited since the user accepted it: ${spec.changed.map((c) => `the ${c.kind === "issue" ? "issue's criteria" : c.kind} by ${flatten(c.author, 60)} (${c.id})`).join(", ")}`,
+    `show the user the text as it is now, to accept it again: lth work accept ${issue}; or stop counting it, on their word: lth work accept ${issue} <id> --reject`,
+    3,
+  );
+}
+
+/** Why a spec cannot be judged, or undefined; one edited since it was accepted is refused. */
+export function specProblem(spec: Spec, issue: string): Result | undefined {
+  refuseChanged(spec, issue);
+
   if (spec.criteria.length > 0) return undefined;
 
   return spec.byOthers
     ? act(
         `issue ${issue} was written by someone else, and the user has not restated its criteria`,
-        "ask the user to confirm them: they go under a ## Criteria section of the user's own Agreement comment",
+        `ask the user to confirm them: they go under a ## Criteria section of the user's own Agreement comment; or the user accepts them as they are: lth work accept ${issue}`,
       )
     : act(`issue ${issue} has no criteria`, "add a ## Criteria section with - [ ] lines to the issue");
 }
 
 /** The hash of an issue's criteria and agreement as they are now. */
-export const specHash = (tracker: Tracker, issue: string) => hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
+export const specHash = (tracker: Tracker, dir: string, issue: string) => hashOf(refuseChanged(specFor(tracker, dir, issue), issue));
 
 export const hashOf = (spec: { criteria: string[]; agreement: string }) =>
   createHash("sha256")
@@ -68,6 +102,9 @@ export function taskOf(cwd: string, issue: string): { dir: string; task: TaskSta
   const task = readState(dir);
 
   if (!task) throw new LthError(`no task for ${issue}`, `start it with lth work start ${issue}`, 3);
+
+  // The tests, the review and the judge all come through here.
+  refuseHandedOver(task);
 
   return { dir, task };
 }

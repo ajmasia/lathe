@@ -169,6 +169,7 @@ test("the agreement is only the user's own comments headed so", () => {
     criteria: ["A.", "B."],
     agreement: "## Agreement\nMine.\n\n## Changes to the agreement\nMore.",
     byOthers: false,
+    changed: [],
   });
 
   // Someone else's issue: its criteria only as the user restated them in their own agreement.
@@ -214,5 +215,6 @@ test("an agreement in Spanish counts, and its criteria restate a task someone el
     criteria: ["Se pega la imagen."],
     agreement: "## Acuerdo\nVale.\n\n## Criterios\n- [ ] Se pega la imagen.\n\n## Cambios en el acuerdo\nAlgo más.",
     byOthers: true,
+    changed: [],
   });
 });

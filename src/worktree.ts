@@ -8,7 +8,7 @@ import { git, mainWorktree } from "./git.ts";
 import { downBeforeRemoval } from "./env-settings.ts";
 import { LthError } from "./output.ts";
 import { worktreeDir, repoStateDir } from "./paths.ts";
-import { appendEvent, readState, taskDir, taskFiles, writeState, type TaskState } from "./task.ts";
+import { appendEvent, readState, refuseHandedOver, taskDir, taskFiles, writeState, type TaskState } from "./task.ts";
 import { alive, inFolder, isLthOrAncestor, membersIn, procStat, runsInside, signal, startOf, waitEnded } from "./worktree-proc.ts";
 import { type Left, leaveExternal } from "./worktree-external.ts";
 import { closeWindow, UNKNOWN_PANES, waitSessions, windowSessions, type WindowSessions } from "./worktree-window.ts";
@@ -257,6 +257,8 @@ export function openTask(
   const task = readState(dir);
 
   if (!task) throw new LthError(`no task for ${issue}`, `start it with lth work start ${issue} --worktree`, 3);
+
+  refuseHandedOver(task);
 
   if (!task.worktree || !existsSync(task.worktree)) {
     throw new LthError(`task ${issue} has no worktree`, `start it in one: lth work start ${issue} --worktree`, 3);

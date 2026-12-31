@@ -70,6 +70,24 @@ remove in the tool. An answer waits in the task's inbox: any prompt you give tha
 `lth status --wait` says when one has been left unread. [Parallel work](parallel.md) has the detail: each launcher,
 tmux, notifications, permissions and the traps.
 
+## Handing a task over
+
+A task can go on on another machine, yours or a colleague's ([ADR 0047](decisions/0047-others-agreements-and-handovers.md)):
+
+1. `lth work handover <n>` shows you what it would publish on the issue: the criteria with their evidence, the decisions,
+   the next step, the branch and its commit. On your OK it pushes the branch and posts it. From then on the task is not
+   built on this machine.
+2. On the other machine, in a clone of the repo that lathe is set up in, `lth work take <n>` (`--worktree` for a worktree
+   of its own) shows the handover and the agreement with who wrote each. On your OK the task is there, in building, with its
+   branch, criteria, decisions and next step. The evidence comes as the other machine's: the suite, the review and the
+   judge run again. If you turn that handover down, `lth work take <n> <comment>` takes up an earlier one from those listed.
+3. To go on here again, `lth work take <n>` takes it back. Nothing tells lathe whether someone took it up meanwhile: ask
+   them first. If they handed it over again, you get what they left. If they finish it instead, `lth work drop <n>`
+   ends it here.
+
+A colleague's agreement on a task you already have counts after `lth work accept <n>` and your OK; `lth work accept <n>
+<comment> --reject` stops counting it.
+
 ## Day to day
 
 - `lth resume [<n>]`: where a task stands and what comes next.

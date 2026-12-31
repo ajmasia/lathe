@@ -10,7 +10,7 @@ consequences.
 |---|---|
 | [0001](0001-built-with-ai-rig.md) | lathe is built with ai-rig until it can build itself |
 | [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default (what a project may choose to keep in it added by 0043; the settings folder amended by 0044) |
-| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; amended by 0029: a git guard) |
+| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; amended by 0029: a git guard; text by others the user accepts, by 0047) |
 | [0004](0004-external-systems.md) | Writes to external systems go through the CLI's API calls |
 | [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract (the settings folder amended by 0044) |
 | [0006](0006-task-state.md) | Task state: a work file, a state file and an event log |
@@ -36,7 +36,7 @@ consequences.
 | [0026](0026-one-verdict-per-change.md) | One verdict per change: the judge's holds while the task's change is the same (amends 0012 and 0021) |
 | [0027](0027-the-merge-never-takes-a-blocker-away.md) | The lenses' merge never takes a blocker away: look-alike blockers are linked (amends 0025) |
 | [0028](0028-work-done-ends-the-tasks-own-window-session.md) | `lth work done` ends the task's own window session (amends 0019) |
-| [0029](0029-a-git-guard-in-the-hook.md) | A git guard in the hook, matched as plain text (amends 0003) |
+| [0029](0029-a-git-guard-in-the-hook.md) | A git guard in the hook, matched as plain text (amends 0003; a task handed over added by 0047) |
 | [0030](0030-the-lth-on-the-path-runs-the-stable-copy.md) | The `lth` on the PATH runs the stable copy (amends 0009) |
 | [0031](0031-installing-and-updating-lathe.md) | Installing and updating lathe: a clone, its releases and a previewed update |
 | [0032](0032-lathe-sets-the-compaction.md) | lathe sets the agent's compaction window, and may hold a compaction mid-task (amends 0009) |
@@ -54,4 +54,5 @@ consequences.
 | [0044](0044-settings-in-config-lathe.md) | lathe's settings live in `~/.config/lathe`, copied once from `~/.config/lth` (amends 0002 and 0005) |
 | [0045](0045-the-index-of-a-wiki-in-the-repo-is-rebuilt.md) | The index and log of a wiki in the repo are rebuilt by lathe from one file per write, never committed (builds on 0043) |
 | [0046](0046-a-wiki-others-may-read-is-shown-before-its-push.md) | The wiki of a repo others may read is shown to the user before its push (amends 0043) |
+| [0047](0047-others-agreements-and-handovers.md) | A text by someone else counts once the user accepts it: handovers and agreements (amends 0003 and 0029) |
 | [0048](0048-a-permission-prompt-in-a-window-is-a-wait.md) | A permission prompt in a task's window is a wait, told by the hooks (amends 0018 and 0035) |

@@ -3,7 +3,19 @@ import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import type { Forge, Tracker } from "./contract.ts";
 import { git } from "./git.ts";
-import { checkoutOf, diffOf, hashOf, quoteProblem, repoPath, specOf, specProblem, squash, taskOf, watchedRun } from "./inspect.ts";
+import {
+  checkoutOf,
+  diffOf,
+  hashOf,
+  quoteProblem,
+  repoPath,
+  specFor,
+  specHash,
+  specProblem,
+  squash,
+  taskOf,
+  watchedRun,
+} from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { changedFilesFrom } from "./risk.ts";
 import { answerObject, reason } from "./subagent.ts";
@@ -163,7 +175,7 @@ export function reviewPlan(tracker: Tracker, issue: string, cwd: string, forge?:
   const { dir, task } = taskOf(cwd, issue);
   const checkout = checkoutOf(cwd, task, "lth review");
   const head = git(checkout, "rev-parse", "HEAD").out;
-  const spec = hashOf(specOf(tracker.fetchIssue(issue), tracker.viewer()));
+  const spec = specHash(tracker, dir, issue);
   const { tier, why, lenses, fetch } = lensPlan(forge, checkout, task);
   const uiPathsChanged = heldUi(task, checkout).changed;
 
@@ -233,7 +245,7 @@ export function reviewTask(
   const checkout = checkoutOf(cwd, task, "lth review");
   const seq = (readReview(taskOf(cwd, issue).dir, lens)?.seq ?? 0) + 1;
   const head = git(checkout, "rev-parse", "HEAD").out;
-  const spec = specOf(tracker.fetchIssue(issue), tracker.viewer());
+  const spec = specFor(tracker, dir, issue);
   const unusable = specProblem(spec, issue);
 
   if (unusable) return unusable;

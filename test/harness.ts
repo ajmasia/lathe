@@ -71,6 +71,8 @@ export function memHub(
     { id: "jroe", name: "jroe", label: "jroe" },
     { id: "someone-else", name: "someone-else", label: "someone-else" },
   ];
+  /** Who can write to the repo, by author; one not here, the tracker cannot tell. */
+  const writers: Record<string, boolean | undefined> = {};
   const statuses: { id: string; status: string }[] = [];
   const closed: string[] = [];
   const pulls: Pull[] = [];
@@ -180,6 +182,7 @@ export function memHub(
       return [...found.labels];
     },
     members: () => structuredClone(people),
+    canWrite: (author) => writers[author],
     assign(id, { add, remove }) {
       issue(id);
       assignees[id] = [
@@ -317,6 +320,7 @@ export function memHub(
     milestoneOf,
     assignees,
     people,
+    writers,
     blockedBy,
     parentOf,
   };

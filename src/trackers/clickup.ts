@@ -507,6 +507,9 @@ export function clickupTracker({
         }));
     },
 
+    /** ClickUp knows who sees its tasks, not who can write to the repo. */
+    canWrite: () => undefined,
+
     assign(id, { add, remove }) {
       call("PUT", task(id), { assignees: { add: add.map(userId), rem: remove.map(userId) } }, true);
 

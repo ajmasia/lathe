@@ -53,6 +53,8 @@ export interface State {
   repoLabels?: Record<string, string[]>;
   /** The users that can be assigned, by `owner/name`; missing, the login and `someone-else`. */
   assignable?: Record<string, string[]>;
+  /** What each login may do in a repo; missing, GitHub refuses to say (HTTP 403, as to a user who cannot write). */
+  permissions?: Record<string, string>;
   /** Required checks by `owner/name@branch`; a branch missing here has no protection (404). */
   protection?: Record<string, string[]>;
   /** Compares by `owner/name@base...head`: the base's last commit and how far behind the head is; missing, 404. */
@@ -506,6 +508,16 @@ if (
   state.issues[key] = issue;
   save();
   out({ number: issue.number, assignees: issue.assignees.map((login) => ({ login })) });
+}
+
+const permissionMatch = rest.length === 1 ? /^repos\/[^/]+\/[^/]+\/collaborators\/([^/]+)\/permission$/.exec(rest[0]!) : null;
+
+if (permissionMatch) {
+  const permission = state.permissions?.[decodeURIComponent(permissionMatch[1]!)];
+
+  if (permission === undefined) die(1, "gh: Must have push access to view collaborator permission. (HTTP 403)");
+
+  out({ permission });
 }
 
 const assigneesMatch =

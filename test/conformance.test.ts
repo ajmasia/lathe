@@ -276,6 +276,12 @@ function conformance(name: string, make: (t: T) => Subject, writable: boolean, l
     assert.equal(typeof tracker.textMentions, "boolean");
   });
 
+  test(`${name}: says whether an author can write to the repo, or that it cannot tell`, (t) => {
+    const { tracker } = make(t);
+
+    assert.ok([true, false, undefined].includes(tracker.canWrite("someone-else")));
+  });
+
   test(`${name}: ${writable ? "assigns and unassigns people, and mentions one in a comment" : "refuses to assign"}`, (t) => {
     const { tracker, issue } = make(t);
     const someone = tracker.members().at(-1)!.id;

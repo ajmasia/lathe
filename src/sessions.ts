@@ -12,7 +12,18 @@ import { repoIdentity } from "./identity.ts";
 import { carried, readVerdict } from "./judge.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { ESTIMATE, flowsMoved, lensPlan, readReview } from "./review.ts";
-import { appendEvent, headingLines, readState, section, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
+import {
+  appendEvent,
+  ELSEWHERE,
+  headingLines,
+  readState,
+  refuseHandedOver,
+  section,
+  taskDir,
+  taskFiles,
+  taskOfBranch,
+  type TaskState,
+} from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
 /** What a task session leaves for the orchestrating session when it ends at built. */
@@ -48,7 +59,7 @@ const inside = (path: string, folder: string) => {
 export const reportFile = (dir: string) => join(dir, "report.json");
 
 /** The work file's own sections: a `##` heading of any other name belongs to the one above it. */
-const WORK_SECTIONS = ["intent", "criteria", "evidence", "decisions", "next", "summary", "pull request"];
+const WORK_SECTIONS = ["intent", "criteria", "evidence", ELSEWHERE.toLowerCase(), "decisions", "next", "summary", "pull request"];
 
 /**
  * The work file's `## Pull request`: the draft's title, then its description, whose own `##` headings
@@ -196,6 +207,8 @@ export function reportTask(cwd: string, issue?: string, forge?: Forge): Result {
 
     return done({ report, file: reportFile(dir) });
   }
+
+  refuseHandedOver(task);
 
   if (branch !== task.branch)
     return act(`this checkout is on ${branch || "(detached)"}, not ${task.branch}`, "report from the task's own checkout");

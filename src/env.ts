@@ -34,7 +34,7 @@ export function checkoutOf(cwd: string, task: TaskState): string {
 export function envCommand(action: string | undefined, issue: string | undefined, cwd: string): Result {
   if (!isAction(action)) return fail("wrong arguments for env", "lth env up|status|down|reset [<issue>]");
 
-  const found = currentTask(cwd, issue);
+  const found = currentTask(cwd, issue, true);
   const { dir } = found;
   const checkout = checkoutOf(cwd, found.task);
   // Only up gives one, as it starts the app, and only to an app its settings put on one (#288).

@@ -500,7 +500,7 @@ export function createPr(
 
   // The lenses of the change's tier first, then the judge, in the build skill's order. The tier comes from
   // the same files as the Risk section: against the pull request's base, or the one it will open against.
-  const spec = specHash(tracker, task.issue);
+  const spec = specHash(tracker, dir, task.issue);
   const stacked: { line?: string; base: string } = adopting ? { base: existing.base } : stackedOn(forge, cwd, task.base);
   const { risk, lenses, files, tier2Changed, uiPathsChanged } = prRisk(forge, cwd, task, stacked.base, head);
   const point = forgePoint(forge, cwd, stacked.base, head);

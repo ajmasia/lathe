@@ -3,7 +3,19 @@ import { join } from "node:path";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import type { Tracker } from "./contract.ts";
 import { git } from "./git.ts";
-import { checkoutOf, diffOf, hashOf, quoteProblem, specOf, specProblem, startsWithCommand, taskOf, watchedRun } from "./inspect.ts";
+import {
+  checkoutOf,
+  diffOf,
+  hashOf,
+  quoteProblem,
+  refuseChanged,
+  type Spec,
+  specFor,
+  specProblem,
+  startsWithCommand,
+  taskOf,
+  watchedRun,
+} from "./inspect.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { answerObject, reason, type Ask } from "./subagent.ts";
 import { greenRunOn, testChangedOf, testCommandOf, type TestRun } from "./testrun.ts";
@@ -78,7 +90,7 @@ const unresolved = (check: CriteriaCheck) => check.flagged.filter((f) => !check.
 /** `lth judge criteria <issue>`: the light pass, written in the task's folder; `accept` records the user's own call on flagged ones. */
 export function checkCriteria(tracker: Tracker, issue: string, cwd: string, ask: Ask, accept: number[] = []): Result {
   const { dir } = taskOf(cwd, issue);
-  const spec = specOf(tracker.fetchIssue(issue), tracker.viewer());
+  const spec = specFor(tracker, dir, issue);
   const previous = readCheck(dir);
 
   if (accept.length > 0) {
@@ -159,12 +171,12 @@ function readCheck(dir: string): CriteriaCheck | undefined {
 }
 
 /** Refuses a move to aligned until the light pass found every criterion checkable, or the user accepted the rest. */
-export function alignedGate(dir: string, issue: string, tracker: Tracker): ReturnType<typeof specOf> {
+export function alignedGate(dir: string, issue: string, tracker: Tracker): Spec {
   const check = readCheck(dir);
 
   if (!check) throw new LthError("the criteria were not checked yet", `run the light pass first: lth judge criteria ${issue}`, 3);
 
-  const spec = specOf(tracker.fetchIssue(issue), tracker.viewer());
+  const spec = refuseChanged(specFor(tracker, dir, issue), issue);
 
   if (check.hash !== hashOf(spec)) {
     throw new LthError("the criteria or the agreement changed since the light pass", `check them again: lth judge criteria ${issue}`, 3);
@@ -233,7 +245,7 @@ export function judgeTask(
 
   const checkout = checkoutOf(cwd, task, "lth judge");
   const head = git(checkout, "rev-parse", "HEAD").out;
-  const spec = specOf(tracker.fetchIssue(issue), tracker.viewer());
+  const spec = specFor(tracker, dir, issue);
 
   const unusable = specProblem(spec, issue);
 

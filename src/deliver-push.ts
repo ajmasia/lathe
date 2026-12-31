@@ -8,10 +8,10 @@ import { act, done, LthError, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
 import { settingsDir } from "./settings.ts";
 import { approvedWiki, type PushGate, wikiGate } from "./vault-push.ts";
-import { appendEvent, moveTask, readState, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
+import { appendEvent, moveTask, readState, refuseHandedOver, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 
-/** The task of the branch checked out, with its folder. */
-export function currentTask(cwd: string, issue?: string): { dir: string; task: TaskState } {
+/** The task of the branch checked out, with its folder; one handed over is refused unless `handed` allows it. */
+export function currentTask(cwd: string, issue?: string, handed = false): { dir: string; task: TaskState } {
   const { id } = repoIdentity(cwd);
   const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out;
   const name = issue ?? (branch ? taskOfBranch(id, branch) : undefined);
@@ -22,6 +22,8 @@ export function currentTask(cwd: string, issue?: string): { dir: string; task: T
   const task = readState(dir);
 
   if (!task) throw new LthError(`no task for ${name}`, `start it with lth work start ${name}`, 3);
+
+  if (!handed) refuseHandedOver(task);
 
   return { dir, task };
 }
@@ -78,78 +80,19 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
     return act(`the task is ${task.state}: only a built task is pushed`, toBuilt(task));
   }
 
-  // The scanner needs the user's lists: a push is refused, not left unchecked, while they cannot be brought over.
-  settingsDir();
-
+  const again = `lth work push ${quoted(task.issue)}`;
   const tip = git(cwd, "rev-parse", "--verify", `refs/heads/${task.branch}`).out;
-  let warning: string | undefined;
-  // Why the scanner did not run, if it did not: what is said of it depends on whether the push then goes.
-  let unscanned: string | undefined;
+  const { refused, warning, unscanned } = scanPush(dir, task, cwd, home, again);
 
-  try {
-    // Unquoted when it needs no quotes: only a plain push is read from its branch alone.
-    const branch = /^[\w./-]+$/.test(task.branch) ? task.branch : quoted(task.branch);
-    const results = checkOutbound(`git push origin ${branch}`, cwd, home);
-    const findings = results.flatMap((r) => r.findings);
-
-    if (results.some((r) => r.truncated)) {
-      warning = "WARNING: the outbound scanner checked only the newest unpushed commits of this push; the rest went unchecked.";
-      appendEvent(dir, { event: "scanner-partial", action: "push" });
-    }
-
-    if (findings.length > 0) {
-      const list = findings.map((f) => `${f.kind} in ${f.where}`).join("; ");
-
-      return act(
-        `This push would publish ${list}`,
-        `Recover: take it out (amend or rewrite the commit), then lth work push ${quoted(task.issue)} again; if it is meant to be published, add the exact text as a line of ~/.config/lathe/scanner/allow.`,
-      );
-    }
-  } catch (e) {
-    const why = e instanceof ScanError || e instanceof Error ? e.message : String(e);
-
-    unscanned = `WARNING: the outbound scanner failed (${why});`;
-    warning = `${unscanned} this push went ahead unchecked.`;
-    appendEvent(dir, { event: "scanner-failed", action: "push", error: why });
-  }
+  if (refused) return refused;
 
   const wiki = wikiGate(cwd, task, tip, approvedWiki(eventsOf(dir)), force, gate, { warning, unscanned });
 
   if (wiki.stop) return wiki.stop;
 
-  // A commit added meanwhile, by the task's own session say, was neither scanned nor shown.
-  if (git(cwd, "rev-parse", "--verify", `refs/heads/${task.branch}`).out !== tip)
-    return act(`${task.branch} changed while it was checked, so nothing was pushed`, `lth work push ${quoted(task.issue)} again`);
+  const failed = sendBranch(cwd, task, tip, force, again);
 
-  const args = [
-    "push",
-    "--quiet",
-    "--set-upstream",
-    ...(force ? ["--force-with-lease", "--force-if-includes"] : []),
-    "origin",
-    task.branch,
-  ];
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
-
-  if (r.status !== 0) {
-    const first =
-      (r.stderr || "")
-        .trim()
-        .split("\n")
-        .find((l) => /rejected|error|fatal/.test(l)) ?? r.stderr.trim();
-
-    // A rewrite or a stale lease; a server hook or rule refusing the push (`remote rejected`) is not one.
-    if (/non-fast-forward|fetch first|stale info/.test(r.stderr) && !/remote rejected/.test(r.stderr)) {
-      return act(
-        `the push was refused: ${first}`,
-        force
-          ? "the remote has commits this branch never saw: fetch, look at them, and rebase on them before pushing again"
-          : `the branch was rewritten or is behind its remote: after a rebase, lth work push ${quoted(task.issue)} --force`,
-      );
-    }
-
-    throw new LthError(`git push failed: ${first}`, `fix what git says, then lth work push ${quoted(task.issue)} again`);
-  }
+  if (failed) return failed;
 
   const moved = task.state === "built" ? moveTask(dir, "delivering") : task;
   const behind = behindBase(cwd, task.base);
@@ -175,6 +118,94 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
     ...(behind ? { note: `${task.branch} is ${behind} commit(s) behind ${task.base}: rebase on it before the pull request merges` } : {}),
     ...(warning ? { warning } : {}),
   });
+}
+
+/**
+ * What a push of the task's branch would publish, through the scanner; `again` is the command that pushes it. `unscanned`
+ * says why the scanner did not run, if it did not: what is said of it depends on whether the push then goes.
+ */
+export function scanPush(
+  dir: string,
+  task: TaskState,
+  cwd: string,
+  home: string,
+  again: string,
+): { refused?: Result; warning?: string; unscanned?: string } {
+  // The scanner needs the user's lists: a push is refused, not left unchecked, while they cannot be brought over.
+  settingsDir();
+
+  let warning: string | undefined;
+  let unscanned: string | undefined;
+
+  try {
+    // Unquoted when it needs no quotes: only a plain push is read from its branch alone.
+    const branch = /^[\w./-]+$/.test(task.branch) ? task.branch : quoted(task.branch);
+    const results = checkOutbound(`git push origin ${branch}`, cwd, home);
+    const findings = results.flatMap((r) => r.findings);
+
+    if (results.some((r) => r.truncated)) {
+      warning = "WARNING: the outbound scanner checked only the newest unpushed commits of this push; the rest went unchecked.";
+      appendEvent(dir, { event: "scanner-partial", action: "push" });
+    }
+
+    if (findings.length > 0) {
+      const list = findings.map((f) => `${f.kind} in ${f.where}`).join("; ");
+
+      return {
+        refused: act(
+          `This push would publish ${list}`,
+          `Recover: take it out (amend or rewrite the commit), then ${again} again; if it is meant to be published, add the exact text as a line of ~/.config/lathe/scanner/allow.`,
+        ),
+      };
+    }
+  } catch (e) {
+    const why = e instanceof ScanError || e instanceof Error ? e.message : String(e);
+
+    unscanned = `WARNING: the outbound scanner failed (${why});`;
+    warning = `${unscanned} this push went ahead unchecked.`;
+    appendEvent(dir, { event: "scanner-failed", action: "push", error: why });
+  }
+
+  return { warning, unscanned };
+}
+
+/** Pushes the task's branch, once `tip` was scanned and shown: nothing when it went, or the refusal the user's next step answers. */
+export function sendBranch(cwd: string, task: TaskState, tip: string, force: boolean, again: string): Result | undefined {
+  // A commit added meanwhile, by the task's own session say, was neither scanned nor shown.
+  if (git(cwd, "rev-parse", "--verify", `refs/heads/${task.branch}`).out !== tip)
+    return act(`${task.branch} changed while it was checked, so nothing was pushed`, `${again} again`);
+
+  const args = [
+    "push",
+    "--quiet",
+    "--set-upstream",
+    ...(force ? ["--force-with-lease", "--force-if-includes"] : []),
+    "origin",
+    task.branch,
+  ];
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+
+  if (r.status !== 0) {
+    const first =
+      (r.stderr || "")
+        .trim()
+        .split("\n")
+        .find((l) => /rejected|error|fatal/.test(l)) ?? r.stderr.trim();
+
+    // A rewrite or a stale lease; a server hook or rule refusing the push (`remote rejected`) is not one.
+    if (/non-fast-forward|fetch first|stale info/.test(r.stderr) && !/remote rejected/.test(r.stderr)) {
+      return act(
+        `the push was refused: ${first}`,
+        force
+          ? "the remote has commits this branch never saw: fetch, look at them, and rebase on them before pushing again"
+          : `the branch was rewritten or is behind its remote: after a rebase, ${again} --force`,
+      );
+    }
+
+    throw new LthError(`git push failed: ${first}`, `fix what git says, then ${again} again`);
+  }
+
+  return undefined;
 }
 
 /** How many pushes answering a red CI the deliver loop takes before the task goes to the user. */

@@ -1,6 +1,6 @@
 # 0029. A git guard in the hook, matched as plain text
 
-- Status: accepted · 2026-12-28 · amends ADR 0003
+- Status: accepted · 2026-12-28 · amends ADR 0003 · amended by ADR 0047 (a task handed over)
 
 ## Context
 `lth` guards what it publishes, but the agent can still run `git` and `gh` itself: commit or push on the base

@@ -24,6 +24,8 @@ import {
   moveTask,
   nextStep,
   readState,
+  refuseHandedOver,
+  ELSEWHERE,
   section,
   taskDir,
   taskFiles,
@@ -55,20 +57,23 @@ const IN_PROGRESS = "in-progress";
 
 const hasRef = (cwd: string, ref: string) => git(cwd, "rev-parse", "--verify", "--quiet", ref).ok;
 
-/** Switches to the task's branch, creating it from the base (its remote copy when there is one) the first time. */
-function switchTo(cwd: string, branch: string, base: string): "created" | "switched" | "already" {
+/** Switches to the task's branch, creating it from the base (its remote copy when there is one) the first time; `again` is what to run after a refusal. */
+export function switchTo(
+  cwd: string,
+  branch: string,
+  base: string,
+  again = "run lth work start again",
+): "created" | "switched" | "already" {
   if (git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out === branch) return "already";
 
   const dirty = git(cwd, "status", "--porcelain", "--untracked-files=no");
 
-  if (dirty.out !== "")
-    throw new LthError("the working tree has uncommitted changes", "commit or stash them, then run lth work start again");
+  if (dirty.out !== "") throw new LthError("the working tree has uncommitted changes", `commit or stash them, then ${again}`);
 
   if (hasRef(cwd, `refs/heads/${branch}`)) {
     const r = git(cwd, "switch", "--quiet", branch);
 
-    if (!r.ok)
-      throw new LthError(`cannot switch to ${branch}: ${r.err.split("\n")[0]}`, "fix what git says, then run lth work start again");
+    if (!r.ok) throw new LthError(`cannot switch to ${branch}: ${r.err.split("\n")[0]}`, `fix what git says, then ${again}`);
 
     return "switched";
   }
@@ -76,8 +81,7 @@ function switchTo(cwd: string, branch: string, base: string): "created" | "switc
   const from = fromRef(cwd, base);
   const r = git(cwd, "switch", "--quiet", "--no-track", "-c", branch, from);
 
-  if (!r.ok)
-    throw new LthError(`cannot create ${branch} from ${from}: ${r.err.split("\n")[0]}`, "fix what git says, then run lth work start again");
+  if (!r.ok) throw new LthError(`cannot create ${branch} from ${from}: ${r.err.split("\n")[0]}`, `fix what git says, then ${again}`);
 
   return "created";
 }
@@ -167,6 +171,8 @@ export function startTask(
   if (existing) {
     // A done task is not reopened: no branch to switch to, no worktree to build again.
     if (existing.state === "done") return act(`task ${issue} is done`, "start another issue, or look at it with lth resume " + issue);
+
+    refuseHandedOver(existing);
 
     const here = inHere ? hereOf(cwd, id, issue, existing, holderOf(id, issue, cwd)) : undefined;
     const wantsWorktree = inWorktree || existing.worktree !== undefined;
@@ -326,7 +332,7 @@ function branchName(cwd: string, repoId: string, ticket: string, title: string, 
 }
 
 /** The task's worktree, created and prepared the first time; answers what its setup came to, when one ran. */
-function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState): ReturnType<typeof prepare> {
+export function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState): ReturnType<typeof prepare> {
   if (task.worktree && existsSync(task.worktree)) return undefined;
 
   const port = task.port ?? pickPort(repoId);
@@ -352,7 +358,7 @@ function parentBranch(repoId: string, after: string): string {
 }
 
 /** Moves the issue to in progress and records it; a failure is a warning, and starting again retries it. */
-function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | undefined {
+export function moveIssue(tracker: Tracker, dir: string, state: TaskState): string | undefined {
   // A tracker that says it is read-only is never written to, and there is nothing to retry.
   if (tracker.readOnly) {
     appendEvent(dir, { event: "status-skipped", status: IN_PROGRESS, reason: "read-only tracker" });
@@ -622,7 +628,9 @@ export function resumeTask(issue: string | undefined, cwd: string, options: { ma
     files,
     criteria: criteria.map((l) => ({ text: l.replace(/^\s*[-*]\s+\[[ xX]\]\s+/, ""), met: /\[[xX]\]/.test(l) })),
     evidence: section(work, "Evidence"),
-    next: section(work, "Next") || nextStep(state),
+    // What a handover brought: its author's claims, never this machine's evidence (ADR 0047).
+    ...(section(work, ELSEWHERE) ? { evidenceElsewhere: section(work, ELSEWHERE) } : {}),
+    next: (!state.handedOver && section(work, "Next")) || nextStep(state),
     step: nextStep(state),
     // The command for the tests the change touches, for the build skill to run while working; or why there is none to run.
     ...(changed.command ? { testChanged: changed.command } : {}),

@@ -22,7 +22,8 @@ The same hook refuses, in a repo lathe is set up in ([ADR 0029](decisions/0029-a
 - a commit or a push on the base branch;
 - a force push without a lease;
 - merging a pull request: only you merge;
-- `git add --force`.
+- `git add --force`;
+- a commit on the branch of a task handed over from this machine, until it is taken back.
 
 It reads commands as plain text, follows a `cd`, `git -C` and a switch of branch joined by `&&` earlier in the same
 command, and fails open: a command it cannot read goes through. A repo with no lathe config is not guarded.
@@ -77,7 +78,10 @@ approved. With the repo's
 
 What other people wrote in an issue and its comments reaches the agent through `lth issue` only as a summary made in
 a clean context, with anything that reads like an instruction flagged. The agent never acts on a flagged part
-without your OK. What goes to a public destination or another audience gets a second review the same way before
+without your OK. An agreement or a handover by someone else is the exception, since you accept its exact words: you see it
+whole, with its author and what was flagged, and it counts for that one task only after your yes. An author who cannot
+write to the repo is refused, lathe says when it cannot tell, and a text edited after your yes needs another
+([ADR 0047](decisions/0047-others-agreements-and-handovers.md)). What goes to a public destination or another audience gets a second review the same way before
 its preview.
 
 ## Nothing in the repo

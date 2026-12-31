@@ -340,10 +340,10 @@ function writeSeen(repoId: string, seen: Set<string>): void {
   writeFileSync(seenFile(repoId), JSON.stringify({ milestones: true, seen: [...seen] }, null, 2) + "\n", { mode: 0o600 });
 }
 
-/** The repo's open tasks, in order. */
+/** The repo's open tasks, in order; one handed over is another machine's, and waits for nothing here. */
 const openTasks = (repoId: string) =>
   listTasks(repoId)
-    .filter(({ task }) => task.state !== "done")
+    .filter(({ task }) => task.state !== "done" && !task.handedOver)
     .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }));
 
 type NewWait = Waiting & { key: string; dir: string };

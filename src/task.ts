@@ -36,6 +36,17 @@ const NEXT: Record<State, string> = {
   blocked: "solve what blocks it, then lth work move <issue> <the state it came from>",
 };
 
+/** A text the user accepted for one task (ADR 0047): it counts only while its author and words are the ones accepted. */
+export interface Accepted {
+  /** `issue`: the criteria in the body of an issue someone else wrote. */
+  kind: "agreement" | "handover" | "issue";
+  /** The comment's id, or the issue's. */
+  id: string;
+  author: string;
+  hash: string;
+  at: string;
+}
+
 export interface TaskState {
   issue: string;
   title: string;
@@ -68,10 +79,25 @@ export interface TaskState {
   uiPaths?: string[];
   /** The issue's `area/*` labels when it started, to warn about overlapping tasks. */
   areas?: string[];
+  /** The texts by others the user accepted for this task, and the handover it was taken up from. */
+  accepted?: Accepted[];
+  /** Handed over from this machine and not taken back: nothing builds it here. `hash` is the published text's. */
+  handedOver?: { at: string; commit: string; url: string; hash: string };
   updatedAt: string;
 }
 
 export const isState = (s: string): s is State => (STATES as readonly string[]).includes(s);
+
+/** Refuses to go on with a task handed over from this machine, until it is taken back (ADR 0047). */
+export function refuseHandedOver(task: TaskState): void {
+  if (!task.handedOver) return;
+
+  throw new LthError(
+    `task ${task.issue} was handed over at ${task.handedOver.commit.slice(0, 7)}: it is not built on this machine until it is taken back`,
+    `take it back, through the user's OK: lth work take ${task.issue}`,
+    3,
+  );
+}
 
 /** The states a task in `from` may move to. */
 export function allowedMoves(from: State, before?: State): State[] {
@@ -202,6 +228,8 @@ export function moveTask(dir: string, to: string): TaskState {
 
   if (!current) throw new LthError("no such task", "start it with lth work start <issue>");
 
+  refuseHandedOver(current);
+
   if (!isState(to)) throw new LthError(`unknown state: ${to}`, `use one of: ${STATES.join(", ")}`);
 
   const allowed = allowedMoves(current.state, current.before);
@@ -236,7 +264,10 @@ export function toDone(dir: string, task: TaskState): TaskState {
   return next;
 }
 
-export const nextStep = (s: TaskState) => NEXT[s.state].replaceAll("<issue>", s.issue);
+export const nextStep = (s: TaskState) =>
+  s.handedOver
+    ? `nothing here: it was handed over; to build it on this machine again, lth work take ${s.issue}`
+    : NEXT[s.state].replaceAll("<issue>", s.issue);
 
 /** The criteria lines of an issue's `## Criteria` (or Spanish `## Criterios`) section, as `- [ ]` lines. */
 export function criteriaOf(body: string): string[] {
@@ -279,6 +310,9 @@ export function withCriteria(work: string, criteria: string[]): string {
 
   return [...lines.slice(0, at + 1), "", ...criteria, "", ...lines.slice(end)].join("\n");
 }
+
+/** The work file's section with the evidence a handover brought: shown, never taken as this machine's (ADR 0047). */
+export const ELSEWHERE = "Evidence from another machine";
 
 /** The template's own lines, which stand for nothing written yet. */
 const PLACEHOLDERS = {
