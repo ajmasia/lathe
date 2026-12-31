@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Added
+
+- `lth status` and `lth status --wait` say when a task's session in a tmux window stops at a permission prompt: its window and what the prompt asks. The system notification names only the task and the window. You answer in that window, as before; lathe never allows or denies anything, and the wait ends once you have answered. Run `lth install` for its hooks (#328).
+- A window session that has done nothing for 20 minutes is reported too, with no message unread needed; one whose window is gone is said to be gone, with the command to open it again (#328).
+- A project's wiki can live in its repo: `lth config set vault.place repo` keeps it in `docs/wiki/`, a folder outside the repo or `none` are the other places, and `lth-setup` asks which. A public repo, or one whose readers lathe cannot tell, is asked about twice. With nothing set, a vault set with `vault` and `vault.project` works as before (#341).
+- With the wiki in the repo, a task's note (`lth vault note`, new) and its pages are commits of its branch, made before the review. The pull request's preview lists them, and closing the task writes nothing more to the wiki. Its index and log are rebuilt by lathe from one file per write, so two branches that each add a page merge by themselves (ADR 0045, #341).
+- In a repo that is not private, or whose readers the forge does not say, `lth work push` first shows each text of the wiki its unpushed commits hold, with a second review, and pushes only with `--approve <hash>` (ADR 0046, #341).
+- Setup offers a repo with no agent instructions an `AGENTS.md` written from it (what the project is, its commands, its layout and its conventions, enough without lathe) and a `CLAUDE.md` that only imports it. `lth setup instructions` shows both texts and, on your yes, leaves them on a branch ready for a pull request. A file already there is never changed (#343).
+- `lth doctor` notes a repo with no `AGENTS.md`, without failing (#343).
+- `lth work handover <issue>` hands a task over to another machine or person: its criteria with their evidence, its decisions, its next step, its branch and its commit are published on the issue through the scanner and your OK, and the branch is pushed. The task is then not built on this machine until it is taken back (#345).
+- `lth work take <issue>` takes a task up from its handover, or back, once you accept what it shows. Evidence from the other machine is kept apart, and the suite, the review and the judge run again (#345).
+- An agreement by someone else counts for a task once you accept it with `lth work accept <issue>`, if its author can write to the repo; when the tracker cannot tell, lathe says so first. A text edited after you accepted it has to be accepted again (#345).
+
+### Changed
+
+- `lth vault wiki` writes nothing over a page that changed since its preview, and says so (#341).
+- The `AGENTS.md` lathe writes in a new wiki says first that it is the wiki's guide, not the repo's instructions (#343).
+
 ## [0.4.0] - 2026-12-31
 
 ### Added
