@@ -54,4 +54,4 @@ consequences.
 | [0044](0044-settings-in-config-lathe.md) | lathe's settings live in `~/.config/lathe`, copied once from `~/.config/lth` (amends 0002 and 0005) |
 | [0045](0045-the-index-of-a-wiki-in-the-repo-is-rebuilt.md) | The index and log of a wiki in the repo are rebuilt by lathe from one file per write, never committed (builds on 0043) |
 | [0046](0046-a-wiki-others-may-read-is-shown-before-its-push.md) | The wiki of a repo others may read is shown to the user before its push (amends 0043) |
-| [0045](0045-a-permission-prompt-in-a-window-is-a-wait.md) | A permission prompt in a task's window is a wait, told by the hooks (amends 0018 and 0035) |
+| [0048](0048-a-permission-prompt-in-a-window-is-a-wait.md) | A permission prompt in a task's window is a wait, told by the hooks (amends 0018 and 0035) |

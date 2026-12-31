@@ -58,7 +58,7 @@ import { update, version } from "./update.ts";
 import { runSessionStart } from "./session-start.ts";
 import { compactSetProblem } from "./compact.ts";
 import { runPreCompact, runStop } from "./compact-hold.ts";
-import { runPromptSubmit } from "./worktree-wake.ts";
+import { runPromptSubmit, runToolCall } from "./worktree-wake.ts";
 
 interface Command {
   name: string;
@@ -425,7 +425,7 @@ const commands: Command[] = [
     name: "status",
     usage: "lth status [--local] [--wait [--timeout <s>]]",
     summary:
-      "every task at a glance: its state, worktree (external when another tool made it), pull request, CI, the open issues that block it and whether it waits for the user; --local skips the forge and the tracker; --wait returns once a task waits for the user with something new (built, blocked, an open decision, a preview, a permission prompt, a window quiet for 20 minutes, its pull request merged or closed) and notifies them, naming its window or session",
+      "every task at a glance: its state, worktree (external when another tool made it), pull request, CI, the open issues that block it and whether it waits for the user; --local skips the forge and the tracker; --wait returns once a task waits for the user with something new (built, blocked, an open decision, a preview, a permission prompt, a window gone or quiet for 20 minutes, its pull request merged or closed) and notifies them, naming its window or session",
     flags: ["local", "wait"],
     values: ["timeout"],
     run: (_args, options) => {
@@ -744,6 +744,8 @@ function main(argv: string[]): Result {
   if (argv[0] === "hook" && argv[1] === "stop") runStop(process.env.LTH_AGENT);
 
   if (argv[0] === "hook" && argv[1] === "prompt-submit") runPromptSubmit(process.env.LTH_AGENT);
+
+  if (argv[0] === "hook" && argv[1] === "tool-call") runToolCall(process.env.LTH_AGENT);
 
   if (argv[0] === "hook" && (argv[1] === "permission-request" || argv[1] === "notification")) runAsk(argv[1], process.env.LTH_AGENT);
 

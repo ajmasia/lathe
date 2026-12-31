@@ -26,7 +26,7 @@ const ENTER_MS = 300;
  * window session of the task whose worktree holds `cwd`: any other session there says nothing of it. `call` is the
  * call that says it works, when one does.
  */
-export function recordTurn(cwd: string, pid: number, ended: boolean, call: Partial<CallEvent> = {}): void {
+export function recordTurn(cwd: string, pid: number, ended: boolean, call: CallEvent = {}): void {
   const dir = windowTask(cwd, pid);
 
   if (!dir) return;
@@ -97,16 +97,32 @@ export function unreadNote(cwd: string): string | undefined {
 export function runPromptSubmit(agent?: string): never {
   try {
     const adapter = adapterFor(agent);
-    const { cwd, prompt } = adapter.promptEvent(JSON.parse(readFileSync(0, "utf8")));
+    const input: unknown = JSON.parse(readFileSync(0, "utf8"));
+    const { cwd, prompt } = adapter.promptEvent(input);
     const pid = Number(adapter.agentSession());
 
-    if (cwd && pid > 0) recordTurn(cwd, pid, false);
+    if (cwd && pid > 0) recordTurn(cwd, pid, false, adapter.callEvent(input));
 
     const note = cwd ? (unreadNote(cwd) ?? routeNote(cwd, prompt)) : undefined;
 
     if (note) process.stdout.write(adapter.promptAnswer(note));
   } catch {
     // Fail open: the turn starts as usual.
+  }
+
+  process.exit(0);
+}
+
+/** `lth hook tool-call`: a call the read hook does not judge says its session works; it decides nothing, and says nothing. */
+export function runToolCall(agent?: string): never {
+  try {
+    const adapter = adapterFor(agent);
+    const call = adapter.callEvent(JSON.parse(readFileSync(0, "utf8")));
+    const pid = Number(adapter.agentSession());
+
+    if (call.cwd && pid > 0) recordTurn(call.cwd, pid, false, call);
+  } catch {
+    // Fail open: the call goes on as usual.
   }
 
   process.exit(0);

@@ -148,13 +148,14 @@ export function runPreCompact(agent?: string): never {
 export function runStop(agent?: string): never {
   try {
     const adapter = adapterFor(agent);
-    const event = adapter.stopEvent(JSON.parse(readFileSync(0, "utf8")));
+    const input: unknown = JSON.parse(readFileSync(0, "utf8"));
+    const event = adapter.stopEvent(input);
     const reason = event.cwd && !event.active ? askOnce(event.cwd, event.session) : undefined;
 
     const pid = Number(adapter.agentSession());
 
     if (reason) process.stdout.write(adapter.stopAnswer(reason));
-    else if (event.cwd && pid > 0) recordTurn(event.cwd, pid, true);
+    else if (event.cwd && pid > 0) recordTurn(event.cwd, pid, true, adapter.callEvent(input));
   } catch {
     // Fail open: the turn ends as usual.
   }

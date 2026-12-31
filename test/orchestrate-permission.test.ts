@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { waitingDir } from "../src/orchestrate-send.ts";
 import { board } from "../src/status.ts";
 import { appendEvent, taskFiles } from "../src/task.ts";
+import { reviewFile } from "../src/review.ts";
 import { callsDir } from "../src/worktree-ask.ts";
 import { startOf } from "../src/worktree-proc.ts";
 import { REPO_ID } from "./harness.ts";
@@ -74,7 +75,11 @@ function windowed(t: T) {
 
   mkdirSync(join(o.home, "session", "subagents"), { recursive: true });
 
-  return { ...o, transcript, own, answer, hook, prompt, shown, asks, row };
+  /** Whether what a prompt asked is still in the task's folder. */
+  const kept = (what: string) =>
+    readdirSync(callsDir(o.dir("6"))).some((f) => readFileSync(join(callsDir(o.dir("6")), f), "utf8").includes(what));
+
+  return { ...o, windows, kept, transcript, own, answer, hook, prompt, shown, asks, row };
 }
 
 test("a session at a permission prompt waits for the user, with its window and what it asks; the notification names only task and window", (t) => {
@@ -221,8 +226,42 @@ test("only the task's own window session is noted: nothing outside its worktree,
   assert.equal(o.row(), null);
 });
 
+test("what a prompt asked is deleted once it is answered, whether lathe is asked or the session goes on", (t) => {
+  const o = windowed(t);
+
+  o.prompt("curl secret-one", "toolu_1");
+  assert.ok(o.kept("secret-one"));
+  o.answer("toolu_1");
+  o.row();
+  assert.equal(o.kept("secret-one"), false);
+
+  // A subagent's, which then ends with no other call: the main thread's next turn takes it away.
+  o.prompt("curl secret-two", "toolu_2", { agent_id: "a1" });
+  appendFileSync(o.own("a1"), '{"toolUseId":"toolu_2"}\n');
+  o.hook("stop", {});
+  assert.equal(o.kept("secret-two"), false);
+});
+
+test("a prompt of a tool the read hook does not judge, answered at once, is not shown by a later one", (t) => {
+  const o = windowed(t);
+  const call = { agent_id: "a1", tool_name: "mcp__db__drop", tool_input: { table: "early" } };
+
+  o.hook("tool-call", { tool_use_id: "toolu_1", ...call });
+  o.hook("permission-request", call);
+  appendFileSync(o.own("a1"), '{"id":"toolu_1"}\n{"toolUseId":"toolu_1"}\n');
+  o.prompt("touch late", "toolu_2");
+  assert.deepEqual(
+    o.asks().map((w: { detail: string }) => w.detail.replace(/.*prompt: /, "")),
+    ["Bash: touch late"],
+  );
+});
+
 /** Makes all the task knows of its session `minutes` older. */
 function age(o: ReturnType<typeof windowed>, minutes: number): void {
+  const old = new Date(Date.now() - minutes * 60_000);
+
+  utimesSync(o.transcript, old, old);
+
   const file = taskFiles(o.dir("6")).events;
   const then = (s: string) => new Date(Date.parse(s) - minutes * 60_000);
   const lines = readFileSync(file, "utf8").trim().split("\n");
@@ -278,4 +317,42 @@ test("a quiet window is not said while the session waits for a message, or its t
     o.waits().map((w: { reason: string }) => w.reason),
     ["decision"],
   );
+});
+
+test("a session that works only with tools the read hook does not judge is not quiet", (t) => {
+  const o = windowed(t);
+
+  age(o, 21);
+  o.hook("tool-call", { tool_use_id: "toolu_1", tool_name: "WebFetch", tool_input: { url: "https://example.com" } });
+  assert.deepEqual(quiets(o), []);
+});
+
+test("a window is not quiet while a decision its review raised waits for the user", (t) => {
+  const o = windowed(t);
+  const decision = { id: "C1-1", title: "who may read it", severity: "should-fix", kind: "decision" };
+
+  writeFileSync(reviewFile(o.dir("6"), "code"), JSON.stringify({ lens: "code", round: 1, findings: [decision] }));
+  age(o, 21);
+  assert.deepEqual(
+    o.waits().map((w: { reason: string }) => w.reason),
+    ["decision"],
+  );
+  assert.equal(o.row(), null);
+});
+
+test("a window that is gone is said to be gone, with how to open it again, not quiet", (t) => {
+  const o = windowed(t);
+
+  writeFileSync(o.windows, "");
+  assert.deepEqual(o.waits(), [], "it may be opened again at once");
+  age(o, 21);
+
+  const waits = o.waits();
+
+  assert.deepEqual(
+    waits.map((w: { reason: string }) => w.reason),
+    ["gone"],
+  );
+  assert.match(waits[0].detail, /gone.*lth work open 6/);
+  assert.match(o.row() ?? "", /lth work open 6/);
 });

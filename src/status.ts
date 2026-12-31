@@ -34,9 +34,9 @@ function launcherOf(dir: string, task: TaskState): string | null {
 /** Whether the task's work file holds a decision that blocks it (a queued one with its proposal does not). */
 const blockingDecision = (dir: string): boolean => taskDecisions(dir).blocking.length > 0;
 
-/** What the task's window session waits for: an answer at a permission prompt, or a look at a window that does nothing. */
+/** What the task's window session waits for: an answer at a permission prompt, or a look at a window that does nothing or is gone. */
 const sessionWait = (dir: string, task: TaskState): string | undefined =>
-  task.state === "done" ? undefined : waitingOf(dir, task).find((w) => w.reason === "permission" || w.reason === "quiet")?.detail;
+  task.state === "done" ? undefined : waitingOf(dir, task).find((w) => ["permission", "quiet", "gone"].includes(w.reason))?.detail;
 
 /** Why a task waits for the user: something only they can do next. */
 function waits(dir: string, task: TaskState, ci: string | null): string | null {

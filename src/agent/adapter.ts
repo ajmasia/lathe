@@ -25,7 +25,7 @@ export interface HookEvent {
   writes?: string[];
 }
 
-/** A call of the agent, as its hooks give it: about to run, asking for permission, or waiting at the prompt. */
+/** What a hook of the agent says of its session: a call about to run, asking for permission or waiting at the prompt, or a turn. */
 export interface CallEvent {
   cwd?: string;
   /** The subagent that makes it; none for the session's main thread. */

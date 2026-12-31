@@ -29,7 +29,7 @@ export const UNREAD_AFTER_MS = 10 * 60_000;
 /** How long a window session may do nothing before the user hears of it (#328): longer than a long test run or review. */
 export const QUIET_AFTER_MS = 20 * 60_000;
 
-type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled" | "permission" | "quiet" | PullWait["reason"];
+type Reason = "built" | "blocked" | "decision" | "preview" | "unread" | "stalled" | "permission" | "quiet" | "gone" | PullWait["reason"];
 
 /**
  * Where the user finds a task's session: its tmux window, its background session and log, or the worktree one lathe
@@ -171,7 +171,7 @@ const shown = (p: Publication): Shown => {
  */
 export function waitingOf(dir: string, task: TaskState): Found[] {
   const events = eventsOf(dir);
-  // Its session stopped until the user answers in its window: lathe never does (ADR 0045).
+  // Its session stopped until the user answers in its window: lathe never does (ADR 0048).
   const found: Found[] = promptsOf(dir).map((p) => ({
     reason: "permission",
     detail: `its window lth-${task.issue} waits at a permission prompt: ${p.asks}`,
@@ -281,21 +281,22 @@ export function waitingOf(dir: string, task: TaskState): Found[] {
       key: `stalled:${String(opened.pid)}:${opened.at}`,
     });
 
-  // A window session that does nothing, whatever the cause. In review, the task waits for the user's merge.
+  // A window session that does nothing, whatever the cause, or whose window is gone. In review, the task waits for the merge.
   const last = Math.max(lastCallAt(dir), Date.parse(events.at(-1)?.at ?? "") || 0);
+  const idle = opened?.launcher === "tmux" && task.state !== "in_review" && last <= Date.now() - QUIET_AFTER_MS;
 
-  if (
-    opened?.launcher === "tmux" &&
-    task.state !== "in_review" &&
-    found.length === reviewDecisions.length &&
-    last <= Date.now() - QUIET_AFTER_MS &&
-    !waiting(dir)
-  )
+  if (idle && found.length === 0 && !waiting(dir)) {
+    const isGone = task.worktree !== undefined && windowsOf(task.issue, task.worktree)?.length === 0;
+    const since = `for ${QUIET_AFTER_MS / 60_000} minutes, with the task ${task.state}`;
+
     found.push({
-      reason: "quiet",
-      detail: `its window lth-${task.issue} has done nothing for ${QUIET_AFTER_MS / 60_000} minutes, with the task ${task.state}`,
-      key: `quiet:${last}`,
+      reason: isGone ? "gone" : "quiet",
+      detail: isGone
+        ? `its window lth-${task.issue} is gone, and nothing was done ${since}: lth work open ${task.issue}`
+        : `its window lth-${task.issue} has done nothing ${since}`,
+      key: `${isGone ? "gone" : "quiet"}:${last}`,
     });
+  }
 
   return found;
 }
@@ -497,7 +498,7 @@ export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 
 /**
  * `lth status --wait [--timeout <s>]`: returns once a task waits for the user with something not said
- * before (built, blocked, an open decision, a preview, a permission prompt, a quiet window, its pull request
+ * before (built, blocked, an open decision, a preview, a permission prompt, a window quiet or gone, its pull request
  * merged or closed), and raises a system notification naming each task and its window or session. Nothing new by the timeout: exit 3, to
  * wait again. A forge that did not answer is a warning beside either.
  */

@@ -26,6 +26,8 @@ const COMPACT = "hook pre-compact";
 const STOP = "hook stop";
 /** The words of the hook that says a turn starts (#237). */
 const PROMPT = "hook prompt-submit";
+/** The words of the hook that notes the calls the read hook does not judge (#328). */
+const CALL = "hook tool-call";
 /** The words of the hooks that say a permission prompt waits (#328). */
 const ASK = "hook permission-request";
 const NOTIFY = "hook notification";
@@ -120,19 +122,20 @@ const isOurStart = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.inc
 type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop" | "UserPromptSubmit" | "PermissionRequest" | "Notification";
 
 /** Each hook event lathe installs, by the words its command carries. */
-const OURS: Record<Event, string> = {
-  PreToolUse: MARK,
-  SessionStart: START,
-  PreCompact: COMPACT,
-  Stop: STOP,
-  UserPromptSubmit: PROMPT,
-  PermissionRequest: ASK,
-  Notification: NOTIFY,
+const OURS: Record<Event, string[]> = {
+  PreToolUse: [MARK, CALL],
+  SessionStart: [START],
+  PreCompact: [COMPACT],
+  Stop: [STOP],
+  UserPromptSubmit: [PROMPT],
+  PermissionRequest: [ASK],
+  Notification: [NOTIFY],
 };
 
 /** lathe's own entry for `event`: a command that runs lathe's entry point with that hook, never another tool's. */
 const ourEntry = (event: Event) => (entry: HookEntry) =>
-  entry.hooks?.some((h) => h.command !== undefined && /lth\.js'? /.test(h.command) && h.command.endsWith(` ${OURS[event]}`)) ?? false;
+  entry.hooks?.some(({ command = "" }) => /lth\.js'? /.test(command) && OURS[event].some((words) => command.endsWith(` ${words}`))) ??
+  false;
 
 function entriesOf(json: Json, event: Event): HookEntry[] {
   const list = (json.hooks as Json | undefined)?.[event];
@@ -313,7 +316,7 @@ export const claude: AgentAdapter = {
 
     next.hooks = {
       ...((next.hooks as Json | undefined) ?? {}),
-      PreToolUse: [...preToolEntries(next), entry],
+      PreToolUse: [...preToolEntries(next), { matcher: `^(?!(${MATCHER})$)`, hooks: hook(CALL) }, entry],
       SessionStart: [...entriesOf(next, "SessionStart"), start],
       PreCompact: [...entriesOf(next, "PreCompact"), { matcher: "auto", hooks: hook(COMPACT) }],
       Stop: [...entriesOf(next, "Stop"), { hooks: hook(STOP) }],
@@ -444,7 +447,7 @@ export const claude: AgentAdapter = {
       (event) =>
         entriesOf(json, event)
           .find(ourEntry(event))
-          ?.hooks?.find((h) => h.command?.endsWith(` ${OURS[event]}`))?.command,
+          ?.hooks?.find((h) => h.command?.endsWith(` ${OURS[event][0]}`))?.command,
     );
 
     if (commands.some((c) => c === undefined)) return { ok: false, detail: "the compaction hooks are not installed: run lth install" };

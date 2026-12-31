@@ -86,13 +86,13 @@ your own command instead (run without a shell), and `none` turns notifications o
 warning, never an error.
 
 A session in a tmux window is also told of when it stops
-([ADR 0045](decisions/0045-a-permission-prompt-in-a-window-is-a-wait.md)):
+([ADR 0048](decisions/0048-a-permission-prompt-in-a-window-is-a-wait.md)):
 
 - **At a permission prompt**, some seven seconds after it appears. The notification names the task and its window;
   what the prompt asks is in `lth status`, since it may hold paths or commands. You answer it in that window: lathe never
   allows or denies anything. The wait ends once you have answered.
 - **When its window has done nothing for 20 minutes**, whatever the cause, unless its task already waits for you or the
-  session waits for a message.
+  session waits for a message. A window that is gone by then is said to be gone: `lth work open <n>` opens it again.
 
 ## Orca, T3 Code and Herdr
 
