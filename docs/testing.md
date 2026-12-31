@@ -31,6 +31,9 @@ What does not deserve a test of its own:
   test file** (start, criteria, build, push, judge, review, pull request) to prove the pieces are wired together.
   `test/cycle.ts` and `test/helpers.ts` (`lth()`) run them.
 
+No test runs on the user's own home: `test/helpers.ts` gives each test process an empty one, since a function that
+reads a setting there would copy the user's old settings folder ([ADR 0044](decisions/0044-settings-in-config-lathe.md)).
+
 Each `lth` a test starts costs hundreds of milliseconds (a node process, and the fake `gh` it starts in turn); the
 function costs a few milliseconds plus its git.
 When a test checks a rule through the process, move it in-process and keep the process for the cycle.

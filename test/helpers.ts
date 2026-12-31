@@ -6,6 +6,15 @@ import type { TestContext } from "node:test";
 
 const cli = join(import.meta.dirname, "..", "src", "cli.ts");
 
+// No test runs on the user's own home: reading a setting there would copy their old settings folder (ADR 0044).
+const ownHome = realpathSync(mkdtempSync(join(tmpdir(), "lth-home-")));
+
+process.env.HOME = ownHome;
+
+for (const name of ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"]) delete process.env[name];
+
+process.on("exit", () => rmSync(ownHome, { recursive: true, force: true }));
+
 /** A temporary directory removed when the test ends. */
 export function tempDir(t: TestContext): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lth-test-")));
