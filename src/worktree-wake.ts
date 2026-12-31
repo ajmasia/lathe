@@ -5,43 +5,33 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { CallEvent } from "./agent/adapter.ts";
 import { adapterFor } from "./agent/index.ts";
 import { repoIdentity } from "./identity.ts";
 import { unread } from "./orchestrate-send.ts";
 import { routeNote } from "./route.ts";
 import { taskSessionOf } from "./sessions.ts";
 import { taskDir } from "./task.ts";
-import { alive, procStat } from "./worktree-proc.ts";
-import { openedInWindow, type Opened, panesOf, reused } from "./worktree-window.ts";
+import { recordCall, windowTask } from "./worktree-ask.ts";
+import { alive } from "./worktree-proc.ts";
+import { isWindows, type Opened, panesOf, windowSession } from "./worktree-window.ts";
 
 const endedFile = (dir: string) => join(dir, "turn-ended.json");
 
 /** Between the text and its Enter: sent at once, the agent's prompt may take both as a paste and submit nothing. */
 const ENTER_MS = 300;
 
-/** The session `lth work open` started last in the task's window, while it runs. */
-function windowSession(dir: string): Opened | undefined {
-  const opened = openedInWindow(dir).at(-1);
-
-  return opened && alive(opened.pid) && !reused(opened) ? opened : undefined;
-}
-
-/** Whether `pid` is the window's own agent: the pane's process or, under a shell that stays, its child; never one it started. */
-const isWindows = (pid: number, opened: Opened) => pid === opened.pid || procStat(pid)?.ppid === opened.pid;
-
 /**
  * Records that the turn of the agent session `pid`, in `cwd`, ended, or forgets it as another starts. Only for the
- * window session of the task whose worktree holds `cwd`: any other session there says nothing of it.
+ * window session of the task whose worktree holds `cwd`: any other session there says nothing of it. `call` is the
+ * call that says it works, when one does.
  */
-export function recordTurn(cwd: string, pid: number, ended: boolean): void {
-  const issue = taskSessionOf(cwd);
+export function recordTurn(cwd: string, pid: number, ended: boolean, call: Partial<CallEvent> = {}): void {
+  const dir = windowTask(cwd, pid);
 
-  if (issue === undefined) return;
+  if (!dir) return;
 
-  const dir = taskDir(repoIdentity(cwd).id, issue);
-  const opened = windowSession(dir);
-
-  if (!opened || !isWindows(pid, opened)) return;
+  recordCall(dir, pid, call);
 
   if (ended) writeFileSync(endedFile(dir), JSON.stringify({ pid, at: new Date().toISOString() }) + "\n", { mode: 0o600 });
   else forgetTurn(dir);

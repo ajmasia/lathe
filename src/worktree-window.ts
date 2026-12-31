@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { AgentAdapter } from "./agent/adapter.ts";
 import { taskFiles } from "./task.ts";
-import { alive, inFolder, membersIn, runsInside, sidOf, startOf } from "./worktree-proc.ts";
+import { alive, inFolder, membersIn, procStat, runsInside, sidOf, startOf } from "./worktree-proc.ts";
 
 /** A session `lth work open` started in a tmux window: its pane's process, and when that started. */
 export type Opened = { pid: number; started: string };
@@ -32,6 +32,16 @@ export function openedInWindow(dir: string): Opened[] {
 
 /** Whether the recorded pid was given to another process since: whatever goes by it is not the task's. */
 export const reused = ({ pid, started }: Opened) => alive(pid) && startOf(pid) !== started;
+
+/** The session `lth work open` started last in the task's window, while it runs. */
+export function windowSession(dir: string): Opened | undefined {
+  const opened = openedInWindow(dir).at(-1);
+
+  return opened && alive(opened.pid) && !reused(opened) ? opened : undefined;
+}
+
+/** Whether `pid` is the window's own agent: the pane's process or, under a shell that stays, its child; never one it started. */
+export const isWindows = (pid: number, opened: Opened) => pid === opened.pid || procStat(pid)?.ppid === opened.pid;
 
 /** The agent sessions lathe opened in the task's window (#207). */
 export interface WindowSessions {

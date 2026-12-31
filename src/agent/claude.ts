@@ -9,6 +9,7 @@ import type { ReadRequest } from "../guard.ts";
 import { installSkills, uninstallSkills } from "./claude-skills.ts";
 import { compactEventOf, withWindow } from "./claude-compact.ts";
 import { pluginOverlap } from "./claude-plugins.ts";
+import { promptEvents } from "./claude-prompt.ts";
 
 type Json = Record<string, unknown>;
 
@@ -25,6 +26,9 @@ const COMPACT = "hook pre-compact";
 const STOP = "hook stop";
 /** The words of the hook that says a turn starts (#237). */
 const PROMPT = "hook prompt-submit";
+/** The words of the hooks that say a permission prompt waits (#328). */
+const ASK = "hook permission-request";
+const NOTIFY = "hook notification";
 const MATCHER = "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|Bash|Monitor|PowerShell";
 const bin = join(import.meta.dirname, "..", "..", "bin", "lth.js");
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
@@ -113,7 +117,7 @@ function setCreated(files: string[]): void {
 const isOurs = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(MARK)) ?? false;
 const isOurStart = (entry: HookEntry) => entry.hooks?.some((h) => h.command?.includes(START)) ?? false;
 
-type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop" | "UserPromptSubmit";
+type Event = "PreToolUse" | "SessionStart" | "PreCompact" | "Stop" | "UserPromptSubmit" | "PermissionRequest" | "Notification";
 
 /** Each hook event lathe installs, by the words its command carries. */
 const OURS: Record<Event, string> = {
@@ -122,6 +126,8 @@ const OURS: Record<Event, string> = {
   PreCompact: COMPACT,
   Stop: STOP,
   UserPromptSubmit: PROMPT,
+  PermissionRequest: ASK,
+  Notification: NOTIFY,
 };
 
 /** lathe's own entry for `event`: a command that runs lathe's entry point with that hook, never another tool's. */
@@ -312,6 +318,8 @@ export const claude: AgentAdapter = {
       PreCompact: [...entriesOf(next, "PreCompact"), { matcher: "auto", hooks: hook(COMPACT) }],
       Stop: [...entriesOf(next, "Stop"), { hooks: hook(STOP) }],
       UserPromptSubmit: [...entriesOf(next, "UserPromptSubmit"), { hooks: hook(PROMPT) }],
+      PermissionRequest: [...entriesOf(next, "PermissionRequest"), { hooks: hook(ASK) }],
+      Notification: [...entriesOf(next, "Notification"), { matcher: "permission_prompt", hooks: hook(NOTIFY) }],
     };
 
     if (JSON.stringify(next) === JSON.stringify(json)) {
@@ -454,18 +462,7 @@ export const claude: AgentAdapter = {
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } });
   },
 
-  promptEvent(input: unknown): { cwd?: string; prompt: string } {
-    const json = (input ?? {}) as Json;
-
-    return {
-      ...(typeof json.cwd === "string" && json.cwd !== "" ? { cwd: json.cwd } : {}),
-      prompt: typeof json.prompt === "string" ? json.prompt : "",
-    };
-  },
-
-  promptAnswer(context: string): string {
-    return JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: context } });
-  },
+  ...promptEvents,
 
   hookProbe(cwd: string, file: string): string {
     return JSON.stringify({ hook_event_name: "PreToolUse", cwd, tool_name: "Read", tool_input: { file_path: file } });

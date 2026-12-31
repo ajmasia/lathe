@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
 import { ciState } from "./deliver-ci.ts";
 import { taskDecisions } from "./decisions.ts";
-import { eventsOf, lastOpened } from "./orchestrate-wait.ts";
+import { eventsOf, lastOpened, waitingOf } from "./orchestrate-wait.ts";
 import type { TaskState } from "./task.ts";
 import { listTasks } from "./worktree.ts";
 
@@ -34,9 +34,17 @@ function launcherOf(dir: string, task: TaskState): string | null {
 /** Whether the task's work file holds a decision that blocks it (a queued one with its proposal does not). */
 const blockingDecision = (dir: string): boolean => taskDecisions(dir).blocking.length > 0;
 
+/** What the task's window session waits for: an answer at a permission prompt, or a look at a window that does nothing. */
+const sessionWait = (dir: string, task: TaskState): string | undefined =>
+  task.state === "done" ? undefined : waitingOf(dir, task).find((w) => w.reason === "permission" || w.reason === "quiet")?.detail;
+
 /** Why a task waits for the user: something only they can do next. */
-function waits(task: TaskState, ci: string | null, blocking: boolean): string | null {
-  if (blocking) return "a blocking decision in its work file";
+function waits(dir: string, task: TaskState, ci: string | null): string | null {
+  const session = sessionWait(dir, task);
+
+  if (session) return session;
+
+  if (blockingDecision(dir)) return "a blocking decision in its work file";
 
   if (task.state === "new") return "the agreement on the task";
 
@@ -105,7 +113,7 @@ export function board(forge: Forge | undefined, repoId: string, trackerOf?: () =
         external: task.external === true,
         pr,
         ci,
-        waits: waits(task, ci, blockingDecision(dir)),
+        waits: waits(dir, task, ci),
         launcher: task.state === "done" ? null : launcherOf(dir, task),
         blockers,
       };

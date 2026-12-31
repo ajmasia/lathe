@@ -133,7 +133,7 @@ function works(adapter: AgentAdapter, input: unknown): void {
   try {
     const pid = Number(adapter.agentSession());
 
-    if (pid > 0) recordTurn(adapter.hookEvent(input).cwd, pid, false);
+    if (pid > 0) recordTurn(adapter.hookEvent(input).cwd, pid, false, adapter.callEvent(input));
   } catch {
     // The record stays as it was: the call is judged all the same.
   }

@@ -200,6 +200,9 @@ test("install adds the compaction hooks and uninstall removes them; doctor says 
   assert.match(hooks.PreCompact.at(-1).hooks[0].command, /hook pre-compact/);
   assert.match(hooks.Stop.at(-1).hooks[0].command, /hook stop/);
   assert.match(hooks.UserPromptSubmit.at(-1).hooks[0].command, /hook prompt-submit/);
+  assert.match(hooks.PermissionRequest.at(-1).hooks[0].command, /hook permission-request/);
+  assert.equal(hooks.Notification.at(-1).matcher, "permission_prompt");
+  assert.match(hooks.Notification.at(-1).hooks[0].command, /hook notification/);
   assert.match(note().detail, /without both compact.window and compact.hold_max/);
 
   user("compact.window", "400000");
