@@ -53,7 +53,8 @@ function windowed(t: T) {
 
     hook("pre-tool", { hook_event_name: "PreToolUse", tool_use_id: id, ...call }, pid);
     hook("permission-request", { hook_event_name: "PermissionRequest", ...call }, pid);
-    writeFileSync(transcript, `{"type":"assistant","id":"${id}"}\n`, { flag: "a" });
+    // The agent writes its call down only about now.
+    appendFileSync(more.agent_id ? own(String(more.agent_id)) : transcript, `{"type":"assistant","id":"${id}"}\n`);
     shown(pid, more.cwd ? { cwd: more.cwd } : {});
   };
 
@@ -67,7 +68,13 @@ function windowed(t: T) {
   const asks = () => o.waits().filter((w: { reason: string }) => w.reason === "permission");
   const row = () => board(undefined, REPO_ID).tasks.find((r) => r.issue === "6")!.waits;
 
-  return { ...o, transcript, hook, prompt, shown, asks, row };
+  /** The transcript a subagent writes, beside the session's. */
+  const own = (agent: string) => join(o.home, "session", "subagents", `agent-${agent}.jsonl`);
+  const answer = (id: string) => appendFileSync(transcript, `{"toolUseId":"${id}"}\n`);
+
+  mkdirSync(join(o.home, "session", "subagents"), { recursive: true });
+
+  return { ...o, transcript, own, answer, hook, prompt, shown, asks, row };
 }
 
 test("a session at a permission prompt waits for the user, with its window and what it asks; the notification names only task and window", (t) => {
@@ -138,6 +145,50 @@ test("without the call's id the wait ends with the session's next call, turn or 
   // A prompt no request came before (the sandbox's network): the agent's own words.
   o.shown();
   assert.match(o.row() ?? "", /needs your permission/);
+});
+
+test("a prompt answered at once is not taken for waiting when another prompt's notification comes", (t) => {
+  const o = windowed(t);
+  const call = { agent_id: "a1", tool_name: "Bash", tool_input: { command: "touch early" } };
+
+  o.hook("pre-tool", { tool_use_id: "toolu_1", ...call });
+  o.hook("permission-request", call);
+  appendFileSync(o.own("a1"), '{"id":"toolu_1"}\n{"toolUseId":"toolu_1"}\n');
+
+  // The subagent is done; the main thread asks for something else.
+  o.prompt("touch late", "toolu_2");
+  assert.deepEqual(
+    o.asks().map((w: { detail: string }) => w.detail.replace(/.*Bash: /, "")),
+    ["touch late"],
+  );
+  o.answer("toolu_2");
+  assert.equal(o.row(), null);
+});
+
+test("a subagent's prompt with no id known ends once its own transcript goes on, not the session's", (t) => {
+  const o = windowed(t);
+
+  appendFileSync(o.own("a1"), '{"type":"assistant"}\n');
+  o.hook("permission-request", { agent_id: "a1", tool_name: "WebFetch", tool_input: { url: "https://example.com" } });
+  o.shown();
+  assert.match(o.row() ?? "", /WebFetch: https:\/\/example\.com/);
+
+  const later = new Date(Date.now() + 10_000);
+
+  utimesSync(o.transcript, later, later);
+  assert.ok(o.row(), "the rest of the session went on");
+  utimesSync(o.own("a1"), later, later);
+  assert.equal(o.row(), null);
+});
+
+test("a prompt answered after a long wait does not make its window quiet", (t) => {
+  const o = windowed(t);
+
+  o.prompt("touch x", "toolu_1");
+  age(o, 21);
+  o.answer("toolu_1");
+  assert.equal(o.row(), null);
+  assert.deepEqual(quiets(o), []);
 });
 
 test("a subagent's prompt still waits while the rest of the session works, and ends with its own next call", (t) => {

@@ -33,10 +33,12 @@ interface Call {
   call?: string;
   /** When the agent asked for permission. */
   asked?: string;
-  /** Where the agent writes the session down. */
-  transcripts?: string[];
-  /** Once the agent said the prompt waits: how long each transcript was then. */
-  sizes?: number[];
+  /** Where that agent writes its calls down, how much of it there was then, and how many of those lines named this one. */
+  transcript?: string;
+  from?: number;
+  named?: number;
+  /** Whether the agent said the prompt waits. */
+  shown?: boolean;
 }
 
 /** A prompt the task's session waits at: which one, and what it asks. */
@@ -95,38 +97,8 @@ export function recordCall(dir: string, pid: number, { agent, id, call }: Partia
   writeCall(dir, nameOf(agent), { pid, ...(id ? { id } : {}), ...(call ? { digest: digestOf(call) } : {}) });
 }
 
-/** An agent of the session asks for permission; its last call, when the same, gives the id the request does not carry. */
-function recordAsk(dir: string, pid: number, { agent, call, transcripts }: CallEvent): void {
-  const last = readCall(dir, nameOf(agent));
-  const id = last?.pid === pid && call && last.digest === digestOf(call) ? last.id : undefined;
-
-  writeCall(dir, nameOf(agent), { pid, ...(id ? { id } : {}), ...(call ? { call } : {}), asked: new Date().toISOString(), transcripts });
-}
-
-const sizeOf = (file: string) => {
-  try {
-    return statSync(file).size;
-  } catch {
-    return 0;
-  }
-};
-
-/** The agent says a prompt waits, not whose: every one asked and not said yet. With none, one no request came before. */
-function recordWaits(dir: string, pid: number, { message }: CallEvent): void {
-  const asked = names(dir).flatMap((name) => {
-    const call = readCall(dir, name);
-
-    return call?.asked && call.pid === pid ? [{ name, call }] : [];
-  });
-
-  if (asked.length === 0) writeCall(dir, MAIN, { pid, call: message ?? "", asked: new Date().toISOString(), sizes: [] });
-
-  for (const { name, call } of asked.filter((a) => !a.call.sizes))
-    writeCall(dir, name, { ...call, sizes: (call.transcripts ?? []).map(sizeOf) });
-}
-
-/** Whether `file` names `id` after its first `from` bytes. */
-function namedSince(file: string, from: number, id: string): boolean {
+/** The whole lines `file` has from byte `from`: how many name `id`, and where they end. */
+function linesNaming(file: string, id: string, from = 0): { named: number; end: number } {
   let fd: number | undefined;
 
   try {
@@ -136,24 +108,77 @@ function namedSince(file: string, from: number, id: string): boolean {
 
     readSync(fd, added, 0, added.length, from);
 
-    return added.includes(`"${id}"`);
+    const whole = added.subarray(0, added.lastIndexOf("\n") + 1);
+    const named = whole
+      .toString("utf8")
+      .split("\n")
+      .filter((l) => l.includes(`"${id}"`)).length;
+
+    return { named, end: from + whole.length };
   } catch {
-    return false;
+    return { named: 0, end: from };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
 }
 
-/** No hook runs when a prompt is answered, but the agent then writes the call down again, by its id: started or declined. */
-const answered = ({ id, transcripts = [], sizes = [] }: Call) =>
-  id !== undefined && transcripts.some((file, i) => namedSince(file, sizes[i] ?? 0, id));
+/** An agent of the session asks for permission; its last call, when the same, gives the id the request does not carry. */
+function recordAsk(dir: string, pid: number, { agent, call, transcript }: CallEvent): void {
+  const last = readCall(dir, nameOf(agent));
+  const id = last?.pid === pid && call && last.digest === digestOf(call) ? last.id : undefined;
+  const before = id && transcript ? linesNaming(transcript, id) : undefined;
+
+  writeCall(dir, nameOf(agent), {
+    pid,
+    ...(call ? { call } : {}),
+    ...(transcript ? { transcript } : {}),
+    ...(before ? { id, named: before.named, from: before.end } : {}),
+    asked: new Date().toISOString(),
+  });
+}
+
+/** When a file was last written; 0 for one that is not there. */
+const writtenAt = (file: string | undefined) => (file ? (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) : 0);
+
+/** How long the agent may take to write down the call it asks for: less than it takes to say that the prompt waits. */
+const WRITES_MS = 5000;
+
+/**
+ * No hook runs when a prompt is answered, but the agent then writes the call down a second time, started or declined.
+ * With no id to look for, whatever that agent writes later says it went on: it writes nothing while its prompt waits.
+ */
+function answered({ id, transcript, from, named = 0, asked }: Call): boolean {
+  if (!transcript || !asked) return false;
+
+  return id ? named + linesNaming(transcript, id, from).named > 1 : writtenAt(transcript) > Date.parse(asked) + WRITES_MS;
+}
+
+/** The agent says a prompt waits, not whose: every one asked and not answered. With none, one no request came before. */
+function recordWaits(dir: string, pid: number, { message, transcript }: CallEvent): void {
+  const open = names(dir).flatMap((name) => {
+    const call = readCall(dir, name);
+
+    return call?.asked && call.pid === pid && !answered(call) ? [{ name, call }] : [];
+  });
+
+  if (open.length === 0)
+    writeCall(dir, MAIN, {
+      pid,
+      call: message ?? "",
+      asked: new Date().toISOString(),
+      ...(transcript ? { transcript } : {}),
+      shown: true,
+    });
+
+  for (const { name, call } of open.filter((o) => !o.call.shown)) writeCall(dir, name, { ...call, shown: true });
+}
 
 /** The permission prompts the task's window session waits at now. */
 export function promptsOf(dir: string): Prompt[] {
   const waits = names(dir).flatMap((name) => {
     const call = readCall(dir, name);
 
-    return call?.asked && call.sizes ? [{ name, call }] : [];
+    return call?.shown ? [{ name, call }] : [];
   });
 
   if (waits.length === 0) return [];
@@ -165,9 +190,9 @@ export function promptsOf(dir: string): Prompt[] {
     .map(({ name, call }) => ({ name: `${name}:${call.asked}`, asks: call.call ?? "" }));
 }
 
-/** When the task's window session last made a call or started or ended a turn; 0 when it is not known. */
+/** When the task's window session last did something: a call, a turn's start or end, or what it wrote after it asked; 0 when not known. */
 export const lastCallAt = (dir: string): number =>
-  names(dir).reduce((last, name) => Math.max(last, statSync(fileOf(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0), 0);
+  Math.max(0, ...names(dir).flatMap((name) => [writtenAt(fileOf(dir, name)), writtenAt(readCall(dir, name)?.transcript)]));
 
 /** `lth hook permission-request` and `lth hook notification`: records the prompt; never answers it, and says nothing. */
 export function runAsk(kind: "permission-request" | "notification", agent?: string): never {

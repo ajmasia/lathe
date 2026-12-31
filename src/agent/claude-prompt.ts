@@ -45,10 +45,10 @@ export const promptEvents: Pick<AgentAdapter, "promptEvent" | "promptAnswer" | "
       json.message,
       json.transcript_path,
     ].map(text);
-    const event: CallEvent = { transcripts: main ? [main] : [] };
+    const event: CallEvent = {};
 
     // A subagent's calls are written in a file of its own, beside the session's (seen in 2.1.358).
-    if (main && agent) event.transcripts.push(`${main.replace(/\.jsonl$/, "")}/subagents/agent-${agent}.jsonl`);
+    if (main) event.transcript = agent ? `${main.replace(/\.jsonl$/, "")}/subagents/agent-${agent}.jsonl` : main;
 
     if (cwd) event.cwd = cwd;
 

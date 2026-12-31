@@ -16,10 +16,12 @@ orchestrating session; a permission prompt can only be answered where it is.
 - **What it asks stays in lathe.** `lth status` shows the call, on one line and cut; the system notification names only
   the task and its window, since a call may hold paths or commands.
 - **The wait ends with the answer.** No hook runs when a prompt is approved, or denied without a comment. But the agent
-  then writes the call in the session's transcript again: once the call's id appears there after the prompt was said to
-  wait, it was answered. lathe looks for that id and reads nothing else of the file. Without it, the next call, or the
-  end or start of a turn, of the same agent ends the wait: a subagent's prompt outlasts what the rest of its session does.
-- **A quiet window is a wait too.** A window session that made no call and logged nothing for 20 minutes is reported
+  writes each call in its transcript once when it makes it and again when it is started or declined: once the call's id
+  is there twice, it was answered. lathe looks for that id and reads nothing else of the file. For a call whose id it does
+  not have (a tool the read hook does not judge, the sandbox's network), the file written again well after the request
+  says so. The same agent's next call, or the end or start of its turn, ends the wait too; what the rest of the
+  session does never ends a subagent's.
+- **A quiet window is a wait too.** A window session that made no call, answered no prompt and logged nothing for 20 minutes is reported
   as `quiet`, unless its task waits for something else, is in review, or the session waits in `lth work wait`.
 
 ## Consequences

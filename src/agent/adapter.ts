@@ -30,14 +30,14 @@ export interface CallEvent {
   cwd?: string;
   /** The subagent that makes it; none for the session's main thread. */
   agent?: string;
-  /** What names the call in the transcripts, when the agent gives it. */
+  /** What names the call in the transcript, when the agent gives it. */
   id?: string;
   /** What it does, on one line: untrusted text, to show only. */
   call?: string;
   /** With a prompt that waits: the agent's own words. */
   message?: string;
-  /** The files the agent writes the call in. */
-  transcripts: string[];
+  /** The file that agent writes its calls in. */
+  transcript?: string;
 }
 
 /** The answer the agent expects from a hook. */
