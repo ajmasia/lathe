@@ -2,7 +2,6 @@
  * A project's wiki on its way to another place (#344, ADR 0050): the copy as it would be there, made in a folder of its own
  * so that nothing is written before the user's yes, and what of the old one that place still lacks.
  */
-import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -21,6 +20,7 @@ import { getValue, readUserConfig } from "./config.ts";
 import { gitBytes, gitRaw } from "./git.ts";
 import { LthError } from "./output.ts";
 import { expand, REPO_WIKI, SHARED_FILE } from "./shared.ts";
+import { contentOf } from "./upgrade-record.ts";
 import { within } from "./vault.ts";
 import { linkTarget, notesIn, notesOf, type Targets, targets } from "./vault-links.ts";
 import { layOut } from "./vault-repo.ts";
@@ -52,6 +52,8 @@ function filesUnder(folder: string, skip: string[] = []): { files: string[]; lef
       const stat = lstatSync(join(folder, path));
 
       if (stat.isDirectory()) walk(path);
+      // A linked theme or a socket of git's is no page: it stays behind, and the preview says so.
+      else if (!stat.isFile() && path.split(sep).some((part) => LEFT_OUT.includes(part))) leftOut.push(path);
       else if (stat.isFile()) files.push(path);
       else
         throw new LthError(
@@ -66,6 +68,12 @@ function filesUnder(folder: string, skip: string[] = []): { files: string[]; lef
 
   return { files, leftOut };
 }
+
+/** What a link's path is compared by, as Obsidian does: any case, in NFC. */
+const keyOf = (path: string) => path.normalize("NFC").toLowerCase();
+
+/** The paths of a wiki's files, with nothing read. */
+export const pathsIn = (project: string): string[] => filesUnder(project).files.map((path) => path.split(sep).join("/"));
 
 /** A note's text, or undefined for bytes that are no text and go as they are. */
 function textOf(path: string, bytes: Buffer): string | undefined {
@@ -103,8 +111,11 @@ export function copyOf(from: string | undefined, name: string, inRepo: boolean):
   try {
     const { files, leftOut } = from === undefined ? { files: [], leftOut: [] } : filesUnder(from, inRepo ? LEFT_OUT : []);
     const layers = from === undefined ? [] : layersOf(from);
-    const leads = (target: string) => layers.some((l) => notesOf(l, target).length > 0);
     const old = from === undefined ? name : basename(from);
+    const paths = new Set(files.map((path) => keyOf(path.split(sep).join("/"))));
+
+    // An image or a PDF is no note, and is named by its path with its extension.
+    const leads = (target: string) => layers.some((l) => notesOf(l, target).length > 0) || paths.has(keyOf(target.slice(old.length + 1)));
 
     for (const path of files) {
       const bytes = readFileSync(join(from!, path));
@@ -133,8 +144,7 @@ export function copyOf(from: string | undefined, name: string, inRepo: boolean):
 }
 
 /** What the user approves of a copy: every path with its content. */
-export const digestOf = (files: Map<string, Buffer>): string =>
-  JSON.stringify([...files].map(([path, bytes]) => [path, createHash("sha256").update(bytes).digest("hex")]));
+export const digestOf = (files: Map<string, Buffer>): string => JSON.stringify([...files].map(([path, bytes]) => [path, contentOf(bytes)]));
 
 /** Writes the copy in a new folder: whole, checked against what was to be written, or not at all. */
 export function writeCopy(files: Map<string, Buffer>, to: string): void {
@@ -179,7 +189,7 @@ export function linksOut(project: string, to: string | undefined): { file: strin
   if (vault === undefined || (to !== undefined && within(vault, to))) return [];
 
   const layers = layersOf(project);
-  const mine = new Set(filesUnder(project).files.map((f) => basename(f).toLowerCase()));
+  const mine = new Set(filesUnder(project, LEFT_OUT).files.map((f) => keyOf(basename(f))));
   const others = new Map<string, true>();
 
   for (const path of readdirSync(vault, { recursive: true, encoding: "utf8" })) {
@@ -188,7 +198,7 @@ export function linksOut(project: string, to: string | undefined): { file: strin
     const parts = path.split(sep);
 
     for (let i = 0; i < parts.length; i++) {
-      const name = parts.slice(i).join("/").toLowerCase();
+      const name = parts.slice(i).join("/").normalize("NFC").toLowerCase();
 
       others.set(name, true).set(name.replace(/\.md$/, ""), true);
     }
@@ -198,7 +208,7 @@ export function linksOut(project: string, to: string | undefined): { file: strin
     [...text.matchAll(/\[\[([^[\]\n]+)\]\]/g)]
       .map((m) => linkTarget(m[1]!))
       .filter((target) => target !== "" && !layers.some((l) => notesOf(l, target).length > 0))
-      .filter((target) => !mine.has(target.toLowerCase()) && others.has(target.normalize("NFC").toLowerCase()))
+      .filter((target) => !mine.has(keyOf(target)) && others.has(keyOf(target)))
       .map((link) => ({ file, link })),
   );
 }

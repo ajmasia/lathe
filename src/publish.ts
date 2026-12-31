@@ -78,9 +78,14 @@ export function scanFiles(files: Map<string, Buffer>, cwd: string, home: string)
 
   try {
     if (gitleaks(parts.map(({ text }) => text).join("\n\n"))) {
+      // Found already: a run that fails while looking for where never drops it.
+      const found = { kind: "a secret (gitleaks)", where: "one of the files" };
+
+      findings.push(found);
+
       const hits = parts.filter(({ text }) => gitleaks(text)).map(({ where }) => where);
 
-      findings.push(...(hits.length > 0 ? hits : ["the files together"]).map((where) => ({ kind: "a secret (gitleaks)", where })));
+      if (hits.length > 0) findings.splice(findings.indexOf(found), 1, ...hits.map((where) => ({ ...found, where })));
     }
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);

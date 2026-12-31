@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync
 import { dirname, join } from "node:path";
 import { getValue, readRepoConfig, setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
 import { sharedReport, setting } from "../src/shared.ts";
-import { upgrade, type UpgradeOptions } from "../src/upgrade.ts";
+import { scanFiles } from "../src/publish.ts";
+import { upgrade } from "../src/upgrade.ts";
+import type { UpgradeOptions } from "../src/upgrade-settings.ts";
 import { vault } from "../src/vault.ts";
 import { lintVault } from "../src/vault-lint.ts";
 import { branchNote } from "../src/vault-repo.ts";
@@ -270,6 +272,118 @@ test("settings already beside the wiki go with it into the repo", (t) => {
 
   c.yes({ place: "keep" });
   assert.match(c.inBranch(c.yes({ place: "repo" }).data.branch, "lathe.yaml"), /language: es/);
+});
+
+test("a page the pull request's review changed or took out is told, and its old text never comes back", (t) => {
+  const c = project(t);
+  const { branch } = c.yes({ place: "repo" }).data;
+
+  c.g("switch", "-q", branch);
+  writeFileSync(join(c.repo, "docs/wiki/wiki/stock.md"), "# Stock\n\nReviewed.\n");
+  c.g("rm", "-q", "docs/wiki/raw/Features/1 - A shop.md");
+  c.g("commit", "-qam", "reviewed");
+  c.g("switch", "-q", "main");
+  c.merge(branch, true);
+  c.g("branch", "-q", "-D", branch);
+
+  const over = c.yes();
+
+  assert.equal(over.data.branch, undefined);
+  assert.deepEqual(over.data.onlyThere.sort(), ["raw/Features/1 - A shop.md", "wiki/stock.md"]);
+  assert.equal(c.run().data.upToDate, true);
+});
+
+test("with only the team's settings in the repo the user is asked for the place, and the old wiki stays in use until its own merge", (t) => {
+  const c = project(t);
+
+  mkdirSync(join(c.repo, "docs/wiki"), { recursive: true });
+  c.commit("docs/wiki/lathe.yaml", `repo: ${REPO_ID}\nlanguage: fr\n`);
+  c.g("update-ref", "refs/remotes/origin/main", "HEAD");
+  assert.equal(c.run().data.hash, undefined);
+
+  const { branch } = c.yes({ place: "repo" }).data;
+
+  assert.equal((vault(c.repo) as { project: string }).project, c.old);
+  assert.match(c.inBranch(branch, "lathe.yaml"), /language: fr/, "the team's file is not written over");
+  assert.match(c.inBranch(branch, "wiki/stock.md"), /Stock/);
+  c.merge(branch);
+  assert.equal(c.yes().code, 0);
+  assert.equal(c.own("language"), "es", "theirs differs, and stays");
+});
+
+test("an image named by the wiki's folder is relinked, and a page changed later has its links out named", (t) => {
+  const c = project(t);
+
+  mkdirSync(join(c.notes, "other"));
+  writeFileSync(join(c.notes, "other/taxes.md"), "# Taxes\n");
+  c.put("wiki/stock.md", "![[shop/raw/img/shelf.png]]\n");
+
+  const { branch } = c.yes({ place: "repo" }).data;
+
+  assert.equal(c.inBranch(branch, "wiki/stock.md"), "![[raw/img/shelf.png]]");
+  c.merge(branch);
+  c.put("wiki/stock.md", "[[other/taxes]]\n");
+  assert.deepEqual(c.run().data.brokenLinks, [{ file: "wiki/stock.md", link: "other/taxes" }]);
+});
+
+test("--leave and test data count for settings already beside the wiki too, and what the new file lacks stays the user's", (t) => {
+  const c = project(t);
+
+  c.yes({ place: "keep", share: ["env.test_data"] });
+  assert.equal(c.run({ place: "keep", leave: ["language"] }).code, 3);
+  assert.equal(c.own("env.test_data"), undefined);
+
+  const { branch } = c.yes({ place: "repo", leave: ["language"] }).data;
+
+  assert.doesNotMatch(c.inBranch(branch, "lathe.yaml"), /in the safe|language/);
+  assert.match(c.inBranch(branch, "lathe.yaml"), /npm run lint/);
+  c.merge(branch);
+  assert.deepEqual(c.yes().data.becomeYours.sort(), ["env.test_data", "language"]);
+  assert.equal(setting(c.repo, "language"), "es");
+  assert.equal(setting(c.repo, "env.test_data"), "ana, in the safe");
+});
+
+test("with nothing shared the place chosen is remembered, and the folder in use is never one to remove", (t) => {
+  const c = project(t);
+  const to = join(tempDir(t), "bookshop");
+  const leave = [...namesOf(c.run().data.settings), "env.test_data"];
+
+  assert.equal(c.yes({ place: to, leave }).code, 0);
+  assert.equal(existsSync(join(to, "lathe.yaml")), false);
+  assert.equal(c.run().data.upToDate, true);
+  assert.equal(c.run().data.mayRemove, c.old);
+
+  c.mine("vault.place", c.old);
+  assert.equal(c.yes({ place: "keep", leave }).code, 0);
+  assert.equal(c.run().data.upToDate, true);
+  assert.equal(c.run().data.mayRemove, undefined);
+});
+
+test("a link in Obsidian's own folder stops nothing, and is said to stay behind", (t) => {
+  const c = project(t);
+  const to = join(tempDir(t), "bookshop");
+
+  symlinkSync(c.home, join(c.old, ".obsidian/theme"));
+  assert.ok(c.run().data.files.includes("wiki/stock.md"));
+  assert.ok(c.run({ place: "repo" }).data.hash);
+  assert.deepEqual(c.run({ place: to }).data.leftOut, [".obsidian/theme"]);
+});
+
+test("a secret found in the files together still stops the move when looking for its file fails", (t) => {
+  const c = project(t);
+  const bin = join(tempDir(t), "bin");
+
+  // It finds something once, then breaks.
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gitleaks"), `#!/bin/sh\ncat >/dev/null\n[ -e ${bin}/ran ] && exit 9\ntouch ${bin}/ran\nexit 3\n`, {
+    mode: 0o755,
+  });
+
+  const path = process.env.PATH;
+
+  process.env.PATH = `${bin}:${path}`;
+  t.after(() => (process.env.PATH = path));
+  assert.equal(scanFiles(new Map([["a.md", Buffer.from("a")]]), c.repo, c.home).findings.length, 1);
 });
 
 test("a base that says where the shared file is read from stays the user's", (t) => {
