@@ -20,7 +20,7 @@ export const hashOf = (tracker: string, repo: string, issue: string, text: strin
 export const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 export const RECOVER =
-  "Recover: take it out of the text and preview again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.";
+  "Recover: take it out of the text and preview again; if it is meant to be published, add the exact text as a line of ~/.config/lathe/scanner/allow.";
 
 /** The scanner on text that would be published (ADR 0003); gitleaks failing with nothing else found is a warning, not a stop. */
 export function scan(text: string, cwd: string, home: string, where = "the comment"): { findings: Finding[]; warning?: string } {

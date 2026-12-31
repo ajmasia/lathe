@@ -582,7 +582,7 @@ test("lth setup detect reads the package at the repo's top from a subfolder, eve
 test("lth repo says where the repo's config lives, for the setup skill to tell the user", (t) => {
   const { home, env, repo } = setup(t);
 
-  assert.equal(lth(repo, env, "repo").json.data.config, join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"));
+  assert.equal(lth(repo, env, "repo").json.data.config, join(home, ".config", "lathe", "repos", "github.com", "owner", "repo.yaml"));
 });
 
 test("after a merge, the deliver skill installs by policy only what the user merged", () => {

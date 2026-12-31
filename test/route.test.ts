@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { repoConfigFile } from "../src/paths.ts";
+import { repoConfigFile } from "../src/settings.ts";
 import { routeNote, routing, skillsFor } from "../src/route.ts";
 import { CAP, startContext } from "../src/session-start.ts";
 import { REPO_ID } from "./harness.ts";

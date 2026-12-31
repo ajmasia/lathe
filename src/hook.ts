@@ -7,6 +7,7 @@ import { recordEvent } from "./events.ts";
 import { gitGuardProblem } from "./gitguard.ts";
 import { judge, RECOVER } from "./guard.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
+import { settingsProblem } from "./settings.ts";
 import { isLthOwned } from "./task.ts";
 import { recordTurn } from "./worktree-wake.ts";
 
@@ -22,7 +23,7 @@ function accountHome(): string {
 }
 
 const OUTBOUND_RECOVER =
-  "Recover: take it out (git restore --staged <file>, or amend the commit) and run the command again; if it is meant to be published, add the exact text as a line of ~/.config/lth/scanner/allow.";
+  "Recover: take it out (git restore --staged <file>, or amend the commit) and run the command again; if it is meant to be published, add the exact text as a line of ~/.config/lathe/scanner/allow.";
 
 /** Records a scanner failure in the repo's event log, and says where (or that it could not). */
 function logFailure(cwd: string, why: string): string {
@@ -36,9 +37,12 @@ function logFailure(cwd: string, why: string): string {
 /**
  * The outbound check on a shell command's git commits and pushes (ADR 0003). A finding denies; when
  * the scanner itself fails, the command goes ahead with a warning the user sees and an event in the
- * repo's log, never in silence.
+ * repo's log, never in silence. Without the user's lists, not yet in lathe's settings folder, it denies (ADR 0044).
  */
 function outbound(adapter: AgentAdapter, command: string, cwd: string, home: string): HookAnswer {
+  // Asked first: the scan then either has the user's lists or is known to lack them.
+  const unsettled = settingsProblem();
+
   try {
     const results = checkOutbound(command, cwd, home);
     const findings = results.flatMap((r) => r.findings.map((f) => ({ ...f, action: r.action })));
@@ -61,6 +65,9 @@ function outbound(adapter: AgentAdapter, command: string, cwd: string, home: str
 
     return adapter.allow();
   } catch (e) {
+    if (unsettled)
+      return adapter.deny(`lathe's outbound scanner cannot read the user's lists: ${unsettled.message}. Recover: ${unsettled.hint}`);
+
     const why = e instanceof Error ? e.message.split("\n")[0]! : String(e);
 
     return adapter.warn(

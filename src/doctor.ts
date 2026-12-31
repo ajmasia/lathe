@@ -1,4 +1,5 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { compactWindow, holdPolicy } from "./compact.ts";
 import { adapterFor } from "./agent/index.ts";
 import { captureNote } from "./capture.ts";
@@ -9,9 +10,10 @@ import { repoIdentity } from "./identity.ts";
 import { labelsNote } from "./labels.ts";
 import { launcherNote } from "./launcher.ts";
 import { LthError } from "./output.ts";
-import { configHome, repoConfigFile } from "./paths.ts";
+import { configHome, runtimesDir } from "./paths.ts";
+import { oldFolder, repoConfigFile } from "./settings.ts";
 import { sensitiveOf } from "./risk.ts";
-import { runtimeNote } from "./runtime.ts";
+import { installedRecord, runtimeNote } from "./runtime.ts";
 import { trackerFor } from "./trackers/index.ts";
 import { sessionNote } from "./worktree.ts";
 
@@ -58,12 +60,13 @@ function hookChecks(cwd: string, configured: boolean): Check[] {
   ];
 }
 
-/** What doctor tells without failing on it: whether a network sandbox contains the agent, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, and the labels the tracker lacks. */
+/** What doctor tells without failing on it: whether a network sandbox contains the agent, whether the settings folder before this one can be removed, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, and the labels the tracker lacks. */
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
   return [
     { name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail },
+    settingsNote(),
     riskNote(cwd),
     runtimeNote(),
     launcherNote(),
@@ -74,6 +77,53 @@ export function notes(cwd: string): Check[] {
     captureNote(),
     labelsNote(() => trackerFor(cwd)),
   ];
+}
+
+/** Whether an installed copy of lathe, the one the hooks run, still reads its settings from the old folder. */
+function olderInstalled(): boolean {
+  const { current } = installedRecord();
+  const copy = current && join(runtimesDir(), current, "src");
+
+  return copy !== undefined && existsSync(join(copy, "cli.ts")) && !existsSync(join(copy, "settings.ts"));
+}
+
+/** Whether the settings folder lathe used before can be removed (ADR 0044): lathe never does it. */
+function settingsNote(): Check {
+  const name = "settings folder";
+  let old;
+
+  try {
+    old = oldFolder();
+  } catch (e) {
+    return { name, ok: false, detail: e instanceof LthError ? `${e.message}: ${e.hint}` : e instanceof Error ? e.message : String(e) };
+  }
+
+  if (!old) return { name, ok: true, detail: "lathe keeps its settings in lathe/ under the config directory, and nowhere else" };
+
+  const { from, to } = old;
+
+  if (old.same) return { name, ok: true, detail: `${from} and ${to} are the same folder: keep it` };
+
+  if (old.linked.length > 0)
+    return {
+      name,
+      ok: false,
+      detail: `keep ${from}: in ${to}, ${old.linked.join(", ")} leads into it; put a copy there in place of the link`,
+    };
+
+  if (olderInstalled())
+    return { name, ok: false, detail: `keep ${from} for now: the installed lathe still reads it; run lth install from this version first` };
+
+  if (old.changed.length > 0)
+    return {
+      name,
+      ok: false,
+      detail: `changed in ${from} after lathe copied it, and not read from there: ${old.changed.join(", ")}; carry what you need to ${to}, then remove ${from}`,
+    };
+
+  const other = old.other.length > 0 ? `; it also holds what lathe does not use, so look at it first: ${old.other.join(", ")}` : "";
+
+  return { name, ok: true, detail: `lathe no longer reads ${from}: you can remove it${other}` };
 }
 
 /** Whether the repo names its sensitive paths, `risk.tier2`: without them no change is tier 2, and none gets the security lens. */

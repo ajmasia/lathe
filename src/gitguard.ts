@@ -4,14 +4,13 @@
  * plain forms in a command's words, as the outbound scanner does, and parses no shell. What it cannot read goes through,
  * and so does everything in a repo lathe is not set up in.
  */
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { git } from "./git.ts";
 import { localBase } from "./gitfacts.ts";
 import { Checkout, type Branch } from "./gitguard-branches.ts";
 import { repoIdentity } from "./identity.ts";
 import { commandSteps, gitSubcommand, type Joined, type Subcommand } from "./outbound.ts";
-import { repoConfigFile } from "./paths.ts";
+import { hasRepoConfig } from "./settings.ts";
 
 /** The checkouts a command's `git` has run in so far, by their top. */
 type Checkouts = Map<string, Checkout>;
@@ -237,7 +236,7 @@ function mergesPull(words: string[]): boolean {
 /** Whether lathe is set up in the repo of `dir`: the guard holds only there. */
 function configured(dir: string): boolean {
   try {
-    return existsSync(repoConfigFile(repoIdentity(dir).id));
+    return hasRepoConfig(repoIdentity(dir).id);
   } catch {
     return false;
   }

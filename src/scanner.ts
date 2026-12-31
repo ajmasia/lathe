@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
-import { configHome } from "./paths.ts";
+import { scannerDir } from "./settings.ts";
 
 /** A piece of text that would leave, and where it comes from (a file and line, a commit message, a branch name). */
 export interface Chunk {
@@ -170,9 +170,6 @@ function listFile(file: string): string[] {
     return [];
   }
 }
-
-/** Where the user keeps their words and allowed strings: outside any repo. */
-export const scannerDir = (env: NodeJS.ProcessEnv = process.env) => join(configHome(env), "lth", "scanner");
 
 /** The user's identity, home and lists, as this machine knows them; strings shorter than 3 characters are left out. */
 export function privateOf(cwd: string, home: string, allow: string[] = []): Private {

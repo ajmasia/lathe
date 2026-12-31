@@ -23,7 +23,7 @@ test("credential files in the home are recognised", () => {
     "/home/u/.config/gh/hosts.yml",
     "/home/u/.config/ai-rig/clickup-token",
     "/home/u/.config/lathe/clickup-token",
-    "/home/u/.config/lth/tools/jira/secret",
+    "/home/u/.config/lathe/tools/jira/secret",
     "/home/u/.bash_history",
   ];
 
@@ -43,7 +43,7 @@ test("ordinary files and public keys are not credentials", () => {
     "/home/u/project/.env.sample",
     "/home/u/.ssh/id_ed25519.pub",
     "/home/u/.ssh/known_hosts",
-    "/home/u/.config/lth/repos/github.com/o/r.yaml",
+    "/home/u/.config/lathe/repos/github.com/o/r.yaml",
     "/home/u/project/README.md",
     "/home/u/project/docs/keys.md",
   ];

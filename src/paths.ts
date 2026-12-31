@@ -85,16 +85,7 @@ export function mergedDir(id: string, env?: NodeJS.ProcessEnv): string {
   return join(dataHome(env), "lth", "merged", ...id.split("/"), "checkouts");
 }
 
-/** This machine's own settings, apart from any repo (the vault folder). */
-export function userConfigFile(env?: NodeJS.ProcessEnv): string {
-  return join(configHome(env), "lth", "config.yaml");
-}
-
-/** Where a repo's config and state live: outside the repo, keyed by its id (ADR 0002). */
-export function repoConfigFile(id: string, env?: NodeJS.ProcessEnv): string {
-  return join(configHome(env), "lth", "repos", ...id.split("/")) + ".yaml";
-}
-
+/** Where a repo's state lives: outside the repo, keyed by its id (ADR 0002). Its config is in `settings.ts`. */
 export function repoStateDir(id: string, env?: NodeJS.ProcessEnv): string {
   return join(stateHome(env), "lth", "repos", ...id.split("/"));
 }

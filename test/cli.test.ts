@@ -43,7 +43,7 @@ test("every answer is JSON with a typed exit code; lth repo gives the id from th
     { id: ok.json.data.id, source: ok.json.data.source, root: ok.json.data.root },
     { id: "github.com/owner/repo", source: "remote", root: repo },
   );
-  assert.equal(ok.json.data.config, join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"));
+  assert.equal(ok.json.data.config, join(home, ".config", "lathe", "repos", "github.com", "owner", "repo.yaml"));
   assert.doesNotMatch(JSON.stringify(ok.json), /token/);
 
   const bad = lth(repo, env, "no-such-command");
@@ -132,7 +132,7 @@ test("config lives in the user's config directory and state in the state directo
 
   assert.equal(set.code, 0);
 
-  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  const file = join(home, ".config", "lathe", "repos", "github.com", "owner", "repo.yaml");
 
   assert.match(readFileSync(file, "utf8"), /kind: github/);
   assert.ok(existsSync(join(home, ".local", "state", "lth", "repos", "github.com", "owner", "repo", "events.jsonl")));
@@ -240,7 +240,7 @@ test("review 1: config set keeps comments and leaves other values as written", (
 
   set("tracker.kind", "github");
 
-  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  const file = join(home, ".config", "lathe", "repos", "github.com", "owner", "repo.yaml");
 
   writeFileSync(file, "# my notes\ntracker:\n  kind: github # inline\nnode: 1.10\nzip: 0123\nflag: false\n");
   assert.equal(set("other", "x").code, 0);
@@ -260,7 +260,7 @@ test("review 1: a broken config file gets a fix-the-file hint, and doctor is not
 
   lth(repo, env, "config", "set", "a", "b");
 
-  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  const file = join(home, ".config", "lathe", "repos", "github.com", "owner", "repo.yaml");
 
   writeFileSync(file, "a: [\n");
 
@@ -327,7 +327,7 @@ test("review 2: an empty or relative HOME is refused, so nothing lands in the re
 
 test("review 2: an unreadable config file keeps doctor's report and gets a fix hint", (t) => {
   const { home, env, repo } = setup(t, "git@github.com:owner/repo.git");
-  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  const file = join(home, ".config", "lathe", "repos", "github.com", "owner", "repo.yaml");
 
   mkdirSync(file, { recursive: true });
 
@@ -345,7 +345,7 @@ test("review 2: an unreadable config file keeps doctor's report and gets a fix h
 
 test("review 2: a file of comments only keeps them, a list on the way is refused, a symlink is written through", (t) => {
   const { home, set } = inProcess(t, "git@github.com:owner/repo.git");
-  const dir = join(home, ".config", "lth", "repos", "github.com", "owner");
+  const dir = join(home, ".config", "lathe", "repos", "github.com", "owner");
 
   mkdirSync(dir, { recursive: true });
 
@@ -417,7 +417,7 @@ test("review 3: parallel config set calls keep every key", async (t) => {
 
   assert.deepEqual(await Promise.all(runs), Array(10).fill(0));
 
-  const text = readFileSync(join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml"), "utf8");
+  const text = readFileSync(join(home, ".config", "lathe", "repos", "github.com", "owner", "repo.yaml"), "utf8");
 
   for (let i = 0; i < 10; i++) assert.match(text, new RegExp(`^k${i}: v$`, "m"));
 });
@@ -427,7 +427,7 @@ test("review 3: YAML aliases resolve on get and are refused on the way of a set"
 
   set("a", "b");
 
-  const file = join(home, ".config", "lth", "repos", "github.com", "owner", "repo.yaml");
+  const file = join(home, ".config", "lathe", "repos", "github.com", "owner", "repo.yaml");
 
   writeFileSync(file, "base: &b\n  kind: github\nother: *b\nscalar: &s hello\nref: *s\n");
   assert.deepEqual(get("other"), { kind: "github" });

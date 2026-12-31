@@ -10,7 +10,8 @@ import { runHook } from "./hook.ts";
 import { repoIdentity } from "./identity.ts";
 import { markIssue } from "./others.ts";
 import { act, done, emit, fail, LthError, type Result } from "./output.ts";
-import { repoConfigFile, repoStateDir } from "./paths.ts";
+import { repoStateDir } from "./paths.ts";
+import { movedNotice, repoConfigFile } from "./settings.ts";
 import { assignIssue, editIssue, labelIssue, listIssues } from "./publish-edit.ts";
 import { screenedIssue, testAdapter } from "./publish.ts";
 import { blockIssue, parentIssue, relationsOf } from "./blockers.ts";
@@ -793,4 +794,7 @@ function main(argv: string[]): Result {
   }
 }
 
-emit(main(process.argv.slice(2)));
+const result = main(process.argv.slice(2));
+const notice = movedNotice();
+
+emit(notice ? { ...result, notice } : result);

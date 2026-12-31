@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, lth } from "./helpers.ts";
 import { BODY as CYCLE_BODY, built } from "./cycle.ts";
@@ -129,6 +129,28 @@ test("a finding on another task's branch does not stop the push of this one", (t
 
   assert.equal(r.code, 0, JSON.stringify(r));
   assert.equal(git(c.bare, c.env, "rev-parse", BRANCH), c.head());
+});
+
+test("a push is refused, never left unchecked, while the settings folders disagree on the scanner's lists", (t) => {
+  const c = cycle(t);
+
+  c.built();
+
+  for (const [folder, words] of [
+    ["lathe", "Project Heron"],
+    ["lth", "Project Falcon"],
+  ]) {
+    const dir = join(c.home, ".config", folder!, "scanner");
+
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "words"), words + "\n");
+  }
+
+  const r = c.push();
+
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /scanner\/words/);
+  assert.equal(git(c.bare, c.env, "branch", "--list", BRANCH), "");
 });
 
 test("a rewritten branch is pushed only with --force, as a lease", (t) => {
