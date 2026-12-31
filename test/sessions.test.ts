@@ -98,6 +98,8 @@ test("each publishing command refuses from a task's worktree, saying to run it f
     // The wiki steers every later agent: only the orchestrating session writes it, after the user's OK.
     ["vault", "wiki", "forge", "--body-file", body, "--summary", "x", "--source", "y", "--approve", "0".repeat(64)],
     ["vault", "source", "x", "--body-file", body],
+    // It changes the settings every task is gated by.
+    ["setup", "upgrade"],
   ]) {
     const r = lth(c.wt, c.env, ...args);
 

@@ -47,14 +47,13 @@ export function offBranch(cwd: string, place: Place): Result | undefined {
 
 /** Makes a wiki in the repo ready for a write: its schema, what git leaves out of it, and an index it had before; or why it cannot. */
 export function prepareRepo(cwd: string, place: Place): Result | undefined {
-  const { project, root } = place;
+  if (place.root === undefined) return undefined;
 
-  if (root === undefined) return undefined;
+  return offBranch(cwd, place) ?? layOut(place.project, place.name);
+}
 
-  const refused = offBranch(cwd, place);
-
-  if (refused) return refused;
-
+/** Gives a wiki's folder what one in a repo has: its schema, what git leaves out, and the index and the log it had, as entries. */
+export function layOut(project: string, name: string): Result | undefined {
   const schema = join(project, "AGENTS.md");
   const ignore = join(project, ".gitignore");
   const link = linkAmong([schema, ignore, join(project, "wiki"), join(project, "wiki", ".entries")]);
@@ -70,7 +69,7 @@ export function prepareRepo(cwd: string, place: Place): Result | undefined {
 
   if (missing.length > 0) writeFileSync(ignore, `${has}${has === "" || has.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`);
 
-  keepBefore(project, place.name);
+  keepBefore(project, name);
 
   return undefined;
 }

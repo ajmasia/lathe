@@ -18,7 +18,7 @@ const WORK: Record<Skill, string> = {
   "lth-split": "splitting a feature too large for one pull request",
   "lth-orchestrate": "several issues at once, or work in parallel",
   "lth-deliver": "delivering a built task: its push, pull request and CI, and closing it once the user merged",
-  "lth-setup": "setting the repo up for lathe",
+  "lth-setup": "setting the repo up for lathe, or bringing one set up earlier up to date",
   "lth-lint": "checking the project wiki",
 };
 
