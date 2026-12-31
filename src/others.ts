@@ -47,6 +47,9 @@ export function flatten(text: string, max = INLINE_MAX): string {
   return cut.replace(MENTION, "$1\uFF20");
 }
 
+/** Text by others for the user to read in full: as written, without the characters that hide text from people. */
+export const visible = (text: string): string => text.replace(/\r\n?/g, "\n").replace(UNSAFE, (c) => (c === "\n" || c === "\t" ? c : ""));
+
 const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function mark<T extends { author: string; body: string }>(item: T, viewer: string): T & { byOthers: boolean; inline?: string } {

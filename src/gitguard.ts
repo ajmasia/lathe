@@ -11,6 +11,7 @@ import { Checkout, type Branch } from "./gitguard-branches.ts";
 import { repoIdentity } from "./identity.ts";
 import { commandSteps, gitSubcommand, type Joined, type Subcommand } from "./outbound.ts";
 import { hasRepoConfig } from "./settings.ts";
+import { readState, taskDir, taskOfBranch } from "./task.ts";
 
 /** The checkouts a command's `git` has run in so far, by their top. */
 type Checkouts = Map<string, Checkout>;
@@ -198,6 +199,20 @@ function baseProblem(push: Push | undefined, dir: string, branches: ReadonlySet<
   return (push ? pushToBase(base) : commitOnBase(base)) + (onBase.length < branches.size ? UNSURE : "");
 }
 
+/** Why a commit on the branch of a task handed over from this machine is refused (ADR 0047). */
+function handedOverOn(dir: string, branches: ReadonlySet<Branch>): string | undefined {
+  const { id } = repoIdentity(dir);
+
+  for (const branch of branches) {
+    const issue = branch === null ? undefined : taskOfBranch(id, branch);
+
+    if (issue !== undefined && readState(taskDir(id, issue))?.handedOver)
+      return `This would commit on ${branch}, the branch of task ${issue}, which was handed over from this machine. Recover: have the user take it back first with lth work take ${issue}, or commit on another branch.`;
+  }
+
+  return undefined;
+}
+
 /** What the guard makes of one git subcommand: why it is refused, or the branch it switches to. */
 interface Reading {
   problem?: string;
@@ -220,6 +235,9 @@ function readSubcommand({ name, words: all }: Subcommand, dir: string, checkout:
   if (name !== "commit" && name !== "push") return {};
 
   const push = name === "push" ? readPush(words) : undefined;
+  const handed = push ? undefined : handedOverOn(dir, checkout.at(joined));
+
+  if (handed) return { problem: handed };
 
   if (push && forces(push)) return { problem: FORCE_PUSH };
 

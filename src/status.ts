@@ -16,6 +16,8 @@ export interface Row {
   ci: string | null;
   /** Why the task waits for the user, or null when it does not. */
   waits: string | null;
+  /** When it was handed over from this machine, while it is not taken back (ADR 0047). */
+  handedOver?: string;
   /** Whether another tool made its worktree and runs its session (ADR 0036). */
   external: boolean;
   /** How its session was opened in its worktree (subagent, background, tmux, print, external), or null when none was (ADR 0019, 0037). */
@@ -40,6 +42,8 @@ const sessionWait = (dir: string, task: TaskState): string | undefined =>
 
 /** Why a task waits for the user: something only they can do next. */
 function waits(dir: string, task: TaskState, ci: string | null): string | null {
+  if (task.handedOver) return null;
+
   const session = sessionWait(dir, task);
 
   if (session) return session;
@@ -114,6 +118,7 @@ export function board(forge: Forge | undefined, repoId: string, trackerOf?: () =
         pr,
         ci,
         waits: waits(dir, task, ci),
+        ...(task.handedOver ? { handedOver: task.handedOver.at } : {}),
         launcher: task.state === "done" ? null : launcherOf(dir, task),
         blockers,
       };

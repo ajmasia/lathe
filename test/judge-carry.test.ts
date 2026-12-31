@@ -109,7 +109,7 @@ test("from a folder below the top, a commit changing code still needs the judge 
   c.commit("src/b.ts", "export const b = 1;\n");
   green(c);
 
-  const below = verdictGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), { checkout: join(c.repo, "src"), base: "main" });
+  const below = verdictGate(c.dir(), "6", c.head(), specHash(c.mem.hub, c.dir(), "6"), { checkout: join(c.repo, "src"), base: "main" });
 
   assert.match(below.problem ?? "", /not this commit/);
 });

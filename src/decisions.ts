@@ -152,7 +152,7 @@ export function answeredQueued(dir: string): Answered[] {
             proposal: q.proposal,
             by: a.by,
             at: a.at,
-            ...(a.by === "send" && a.answer ? { answer: a.answer } : {}),
+            ...((a.by === "send" || a.by === "handover") && a.answer ? { answer: a.answer } : {}),
           },
         ]
       : [];
@@ -181,10 +181,10 @@ export function openQueued(dir: string, note = true): Queued[] {
 
 /**
  * Records the user's answer to queued decisions, by id (`by`: the preview's OK, an acceptance with
- * `lth decisions --accept` or a different answer with `lth work send`), and
+ * `lth decisions --accept`, a different answer with `lth work send`, or the one a handover brought back), and
  * marks their lines `[answered]` in the work file for whoever reads it; the rest of the file is left.
  */
-export function answerQueued(dir: string, ids: string[], answer: string, by: "preview" | "accept" | "send"): void {
+export function answerQueued(dir: string, ids: string[], answer: string, by: "preview" | "accept" | "send" | "handover"): void {
   if (ids.length === 0) return;
 
   // An id named twice is one answer.
@@ -245,10 +245,10 @@ export function queuedRefusal(dir: string, issue: string, merged = false): Resul
 export const mergedHint = (issue: string) =>
   `the pull request is merged, and what was merged stays as it is: bring them to the user (lth decisions); a different answer becomes a follow-up issue with it (lth issue create, through its preview), then accept the proposal so the task can close: lth decisions --accept ${issue} <id>`;
 
-/** `lth decisions`: the queued decisions of every task not done, each with its task and proposal. Reads only. */
+/** `lth decisions`: the queued decisions of every task not done nor handed over, each with its task and proposal. Reads only. */
 export function listDecisions(repoId: string): { decisions: (Queued & { issue: string; title: string })[] } {
   const decisions = listTasks(repoId)
-    .filter(({ task }) => task.state !== "done")
+    .filter(({ task }) => task.state !== "done" && !task.handedOver)
     .sort((a, b) => a.task.issue.localeCompare(b.task.issue, undefined, { numeric: true }))
     .flatMap(({ dir, task }) => openQueued(dir, false).map((q) => ({ issue: task.issue, title: task.title, ...q })));
 

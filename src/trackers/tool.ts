@@ -282,6 +282,17 @@ export function toolTracker(
       return answer.map(({ id, name, email, label }) => ({ id, name, label, ...(email === undefined ? {} : { email }) }));
     },
 
+    /** An adapter that does not know the operation, or answers neither true nor false, cannot tell. */
+    canWrite(author) {
+      try {
+        const answer = call("repo.can-write", { author });
+
+        return typeof answer === "boolean" ? answer : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+
     assign(id, { add, remove }) {
       const answer = call("issue.assign", { id, add: JSON.stringify(add), remove: JSON.stringify(remove) });
 

@@ -366,6 +366,22 @@ export function githubTracker({ host, repo, env = process.env }: Options): Track
       });
     },
 
+    /** GitHub answers it only to someone who can write themselves; a login it does not know, or no answer, tells nothing. */
+    canWrite(author) {
+      let permission: unknown;
+
+      try {
+        permission = (gh([`repos/${repo}/collaborators/${segment(author)}/permission`]) as { permission?: unknown }).permission;
+      } catch {
+        return undefined;
+      }
+
+      // `maintain` is answered as write and `triage` as read.
+      if (permission === "admin" || permission === "write") return true;
+
+      return permission === "read" || permission === "none" ? false : undefined;
+    },
+
     /** GitHub drops an assignee it does not accept without failing: the answer is who is assigned after. */
     assign(id, { add, remove }) {
       const n = number(id);

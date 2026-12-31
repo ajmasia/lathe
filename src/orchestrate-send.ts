@@ -13,7 +13,7 @@ import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { taskSessionOf } from "./sessions.ts";
-import { moveTask, readState, taskDir, type TaskState } from "./task.ts";
+import { moveTask, readState, refuseHandedOver, taskDir, type TaskState } from "./task.ts";
 import { alive } from "./worktree-proc.ts";
 import { forgetTurn } from "./worktree-wake.ts";
 import { post } from "./orchestrate-publish.ts";
@@ -141,6 +141,8 @@ export function sendTo(
   const { dir, task } = taskOf(cwd, issue);
 
   if (task.state === "done") return act(`task ${issue} is done: its session is gone`, "nothing to send");
+
+  refuseHandedOver(task);
 
   if (!opts.ci && opts.file === undefined) throw new LthError("an answer needs its text", `lth work send ${issue} --file <f>`);
 

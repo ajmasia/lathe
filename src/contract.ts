@@ -86,6 +86,11 @@ export interface Tracker {
   changeLabels(id: string, change: { add: string[]; remove: string[] }): string[];
   /** Who can be mentioned or assigned: GitHub's assignable users, the members of ClickUp's list. */
   members(): Person[];
+  /**
+   * Whether someone, by the name `fetchIssue` gives an author, can write to the repo; undefined when the tracker cannot
+   * tell, which lathe says to the user before they accept that author's text (ADR 0047).
+   */
+  canWrite(author: string): boolean | undefined;
   /** Adds and removes assignees by `members()` id; answers the ids assigned after. */
   assign(id: string, change: { add: string[]; remove: string[] }): string[];
   /** The repo's milestones by title, open or closed. */
@@ -240,6 +245,7 @@ export type Operation =
   | "issue.block"
   | "issue.parent"
   | "repo.members"
+  | "repo.can-write"
   | "repo.milestones"
   | "repo.labels"
   | "repo.label.create"

@@ -75,6 +75,8 @@ else if (request.op === "issue.fetch") {
       { id: "u2", name: "Second", email: "second@example.invalid", label: "second" },
     ],
   });
+} else if (request.op === "repo.can-write" && process.env.STANDIN_WRITERS !== undefined) {
+  answer({ ok: true, data: process.env.STANDIN_WRITERS.split(",").includes(request.args.author!) });
 } else if (["issue.relations", "issue.block", "issue.parent"].includes(request.op) && process.env.STANDIN_NO_RELATIONS === "1") {
   answer({ ok: false, error: `unknown operation ${request.op}` });
 } else if (request.op === "issue.relations") {

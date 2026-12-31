@@ -25,7 +25,7 @@ function headProblem(
   head: string,
   { lenses }: Pick<ReturnType<typeof prRisk>, "lenses">,
 ): string | undefined {
-  const spec = specHash(tracker, task.issue);
+  const spec = specHash(tracker, dir, task.issue);
   const reviewed = reviewGate(dir, task.issue, head, spec, lenses);
 
   if (reviewed.problem) return reviewed.problem;

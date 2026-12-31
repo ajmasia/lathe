@@ -136,7 +136,7 @@ test("the preview lists a question of a lens the tier does not ask for as a note
   c.review("code");
   c.review("security", [finding({ kind: "question", severity: "should-fix", title: "is the world the user?" })]);
 
-  const gate = reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), ["code"]);
+  const gate = reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, c.dir(), "6"), ["code"]);
 
   assert.deepEqual(
     gate.notes?.map((n) => [n.title, n.note]),

@@ -32,7 +32,7 @@ function judged(t: T) {
   const sealed = (lens: string) => c.sealed(`review-${lens}.json`);
   const ids = (lens: string) => sealed(lens).findings.map((f: { id: string }) => f.id);
   const dropped = (lens: string) => sealed(lens).dropped.map((d: { why: string }) => d.why);
-  const gate = () => reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), ["code", "security"]);
+  const gate = () => reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, c.dir(), "6"), ["code", "security"]);
   // A lens run again on the commit it reviewed, with nothing declined, gets a commit of its own first: a lens is
   // not run again on a commit it already reviewed (ADR 0025).
   let n = 0;

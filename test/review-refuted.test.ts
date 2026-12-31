@@ -46,7 +46,7 @@ test("a blocker refuted in one round is in the preview after a later round, with
   c.review("code");
   c.review("security");
 
-  const gate = reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), ["code", "security"]);
+  const gate = reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, c.dir(), "6"), ["code", "security"]);
 
   assert.deepEqual(
     gate.notes?.map((n) => [n.id, n.note]),
@@ -81,7 +81,7 @@ test("the preview lists the refuted and unproven findings of a lens the tier doe
     FAKE_VERIFY: JSON.stringify({ "a.txt greets the wrong world": "refuted", "unproven one": "unproven" }),
   });
 
-  const gate = reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, "6"), ["code"]);
+  const gate = reviewGate(c.dir(), "6", c.head(), specHash(c.mem.hub, c.dir(), "6"), ["code"]);
 
   assert.deepEqual(gate.notes?.map((n) => [n.id, n.note]).sort(), [
     ["S1-1", "refuted: the verifier: refuted"],
