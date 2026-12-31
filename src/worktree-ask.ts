@@ -15,6 +15,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import type { CallEvent } from "./agent/adapter.ts";
 import { adapterFor } from "./agent/index.ts";
@@ -27,6 +28,8 @@ import { isWindows, windowSession } from "./worktree-window.ts";
 interface Call {
   pid: number;
   id?: string;
+  /** The digest of what the call does: its text, which may hold a secret, is kept only for one that asks. */
+  digest?: string;
   call?: string;
   /** When the agent asked for permission. */
   asked?: string;
@@ -47,6 +50,8 @@ export const callsDir = (dir: string) => join(dir, "calls");
 const MAIN = "main";
 const nameOf = (agent: string | undefined) => (agent === undefined ? MAIN : `agent-${agent.replace(/[^\w-]/g, "_")}`);
 const fileOf = (dir: string, name: string) => join(callsDir(dir), `${name}.json`);
+
+const digestOf = (call: string) => createHash("sha256").update(call, "utf8").digest("hex");
 
 function readCall(dir: string, name: string): Call | undefined {
   try {
@@ -87,13 +92,13 @@ export function windowTask(cwd: string, pid: number): string | undefined {
 
 /** An agent of the session makes a call, or its main thread starts or ends a turn: it is at no prompt. */
 export function recordCall(dir: string, pid: number, { agent, id, call }: Partial<CallEvent>): void {
-  writeCall(dir, nameOf(agent), { pid, ...(id ? { id } : {}), ...(call ? { call } : {}) });
+  writeCall(dir, nameOf(agent), { pid, ...(id ? { id } : {}), ...(call ? { digest: digestOf(call) } : {}) });
 }
 
 /** An agent of the session asks for permission; its last call, when the same, gives the id the request does not carry. */
 function recordAsk(dir: string, pid: number, { agent, call, transcripts }: CallEvent): void {
   const last = readCall(dir, nameOf(agent));
-  const id = last?.pid === pid && last.call === call ? last.id : undefined;
+  const id = last?.pid === pid && call && last.digest === digestOf(call) ? last.id : undefined;
 
   writeCall(dir, nameOf(agent), { pid, ...(id ? { id } : {}), ...(call ? { call } : {}), asked: new Date().toISOString(), transcripts });
 }

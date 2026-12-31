@@ -23,8 +23,9 @@ orchestrating session; a permission prompt can only be answered where it is.
   as `quiet`, unless its task waits for something else, is in review, or the session waits in `lth work wait`.
 
 ## Consequences
-- Each tool call of a window session writes a small file in the task's folder (`calls/`): its id, and its text cut to
-  300 characters. It is outside the repo and readable only by the user.
+- Each tool call of a window session writes a small file in the task's folder (`calls/`): its id and a
+  digest of what it does. Its text, cut to 300 characters, is kept only while it asks for permission. The folder is outside
+  the repo and readable only by the user.
 - The transcript's format is not documented. If it changes, the wait ends later, with the agent's next call or turn; after
   a denial with no comment, with the user's next message in that window.
 - A command approved for a subagent is written down only when it ends: until then its wait stays.

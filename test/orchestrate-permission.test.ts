@@ -94,6 +94,7 @@ test("a prompt answered before the agent says it waits is never a wait", (t) => 
   const o = windowed(t);
 
   o.hook("pre-tool", { tool_use_id: "toolu_1", tool_name: "Bash", tool_input: { command: "ls" } });
+  assert.doesNotMatch(readFileSync(join(callsDir(o.dir("6")), "main.json"), "utf8"), /ls/, "a call's text is kept only once it asks");
   o.hook("permission-request", { tool_name: "Bash", tool_input: { command: "ls" } });
   assert.deepEqual(o.asks(), []);
 });
