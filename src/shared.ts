@@ -56,6 +56,9 @@ interface Shared extends Place {
   foreign?: string;
 }
 
+/** Whether the user set a key a team may share: one that only holds others (`forge.required_checks` under `forge`) says nothing of its own. */
+export const isSet = (own: unknown): boolean => own !== undefined && own !== null && (typeof own !== "object" || Array.isArray(own));
+
 const given = (value: unknown): value is string => typeof value === "string" && value !== "";
 
 /** The branch the repo's shared settings are read from: the user's own base, else what git has as the default one, never the file's. */
@@ -161,9 +164,10 @@ const isAccepted = (saved: Record<string, string>, key: string, value: unknown) 
 
 /** Whether lathe refuses a shared value it would have to trust before it can check it: a base no branch is called, a branch pattern a shell reads. */
 export const isUnsafe = (cwd: string, key: string, value: unknown): boolean =>
-  (key === "git.base" && !isBranch(cwd, String(value))) ||
-  (key === "git.branch" && !/^[\p{L}\p{N}_./@+#=,%{}-]+$/u.test(String(value))) ||
-  (runs(key, value) && (typeof value !== "string" || visible(value) !== value));
+  value !== "" &&
+  ((key === "git.base" && !isBranch(cwd, String(value))) ||
+    (key === "git.branch" && !/^[\p{L}\p{N}_./@+#=,%{}-]+$/u.test(String(value))) ||
+    (runs(key, value) && (typeof value !== "string" || visible(value) !== value)));
 
 function refuseUnsafe(cwd: string, shared: Shared, key: string, value: unknown): void {
   if (isUnsafe(cwd, key, value))
@@ -196,7 +200,7 @@ function sharedValue(cwd: string, key: string): { value: unknown; shared: Shared
 export function setting(cwd: string, key: string): unknown {
   const own = getValue(readRepoConfig(repoIdentity(cwd).id), key);
 
-  if ((own !== undefined && own !== null) || !isShared(key)) return own;
+  if (isSet(own) || !isShared(key)) return own;
 
   const found = sharedValue(cwd, key);
 
@@ -258,19 +262,32 @@ export interface Pending {
   before?: string;
 }
 
-/** What the team shares under a key that holds others (`clickup.statuses`, `env`), as the file nests it; undefined for none. */
-export function sharedUnder(cwd: string, key: string): { value: Document; file: string } | undefined {
-  const report = sharedReport(cwd);
-  const keys = report?.keys.filter((k) => k.startsWith(`${key}.`)) ?? [];
+/** What the team shares under a key that holds others (`clickup.statuses`, `env`), as the file nests it, with the commands there that wait for the user; undefined for none. */
+export function sharedUnder(cwd: string, key: string): { value: Document; file: string; pending: string[] } | undefined {
+  const shared = readShared(cwd);
 
-  if (report === undefined || keys.length === 0) return undefined;
+  if (shared === undefined || shared.foreign !== undefined) return undefined;
 
-  const doc = parseConfig("", report.file, "");
-  const shared = readShared(cwd)!;
+  const keys = keysIn(shared.doc.toJS()).filter((k) => isShared(k) && k.startsWith(`${key}.`));
 
-  for (const k of keys) setValue(doc, k, String(getValue(shared.doc, k)));
+  if (keys.length === 0) return undefined;
 
-  return { value: doc, file: report.file };
+  const doc = parseConfig("", named(shared), "");
+  const own = readRepoConfig(repoIdentity(cwd).id);
+  const saved = accepted(cwd);
+  const pending: string[] = [];
+
+  for (const k of keys) {
+    const value = getValue(shared.doc, k);
+
+    if (value !== "") refuseUnsafe(cwd, shared, k, value);
+
+    setValue(doc, k, String(value));
+
+    if (value !== "" && runs(k, value) && !isSet(getValue(own, k)) && !isAccepted(saved, k, value)) pending.push(k);
+  }
+
+  return { value: doc, file: named(shared), pending };
 }
 
 export interface SharedReport {
@@ -281,6 +298,8 @@ export interface SharedReport {
   keys: string[];
   /** Keys with no effect there: personal, of each machine, or not lathe's. */
   ignored: string[];
+  /** Keys whose value lathe refuses to use, which stop what reads them. */
+  refused: string[];
   pending: Pending[];
 }
 
@@ -292,24 +311,23 @@ export function sharedReport(cwd: string): SharedReport | undefined {
 
   const file = named(shared);
 
-  if (shared.foreign !== undefined) return { file, foreign: shared.foreign, keys: [], ignored: [], pending: [] };
+  if (shared.foreign !== undefined) return { file, foreign: shared.foreign, keys: [], ignored: [], refused: [], pending: [] };
 
   const all = keysIn(shared.doc.toJS()).filter((k) => k !== "repo");
   const own = readRepoConfig(repoIdentity(cwd).id);
   const saved = accepted(cwd);
+  const refused = all.filter((key) => isShared(key) && isUnsafe(cwd, key, getValue(shared.doc, key)));
   const pending = all
-    .filter((key) => isShared(key) && (getValue(own, key) ?? undefined) === undefined)
+    .filter((key) => isShared(key) && !refused.includes(key) && !isSet(getValue(own, key)))
     .flatMap((key) => {
       const value = getValue(shared.doc, key);
 
       if (value === "" || !runs(key, value) || isAccepted(saved, key, value)) return [];
 
-      refuseUnsafe(cwd, shared, key, value);
-
       return [{ key, value: String(value), ...(Object.hasOwn(saved, key) ? { before: saved[key]! } : {}) }];
     });
 
-  return { file, keys: all.filter(isShared), ignored: all.filter((k) => !isShared(k)), pending };
+  return { file, keys: all.filter(isShared), ignored: all.filter((k) => !isShared(k)), refused, pending };
 }
 
 /** Keeps the user's yes to these commands, on this machine. */

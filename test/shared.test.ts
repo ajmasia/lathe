@@ -269,11 +269,12 @@ test("a shared file that is not valid stops what reads it, and never counts as n
 });
 
 test("shared settings that cannot be used leave the default branch guarded", (t) => {
-  for (const bad of ["risk: [unclosed\n", 'git:\n  base: "x;y"\n']) {
+  for (const bad of ["risk: [unclosed\n", 'git:\n  base: "x;y"\n', "risk:\n  tier2: **/auth/**\n"]) {
     const c = clone(t, bad);
 
     assert.notEqual(gitGuardProblem("git commit -m x", c.repo), undefined, bad);
     assert.notEqual(gitGuardProblem("git push origin main", c.repo), undefined, bad);
+    assert.equal(notes(c.repo).find(({ name }) => name === "shared settings")!.ok, false, bad);
   }
 });
 
@@ -308,6 +309,46 @@ test("a key that holds others is read with the team's under the user's own", (t)
   assert.deepEqual(c.config("get", "clickup.statuses").data.value, { done: "Hecho", "in-progress": "Haciendo" });
   c.mine("clickup.statuses.done", "Cerrado");
   assert.deepEqual(c.config("get", "clickup.statuses").data.value, { done: "Cerrado", "in-progress": "Haciendo" });
+});
+
+test("the user's own required checks do not hide the forge the team shares", (t) => {
+  const c = clone(t, "forge: github\n");
+
+  c.mine("forge.required_checks", "build");
+  assert.equal(setting(c.repo, "forge"), "github");
+  assert.equal(setting(c.repo, "forge.required_checks"), "build");
+});
+
+test("a shared command lathe refuses stops no other key, nor the acceptance of the rest", (t) => {
+  const c = clone(t, 'language: es\ncommands:\n  lint: npm run lint\n  test: "npm test\\u202e"\n');
+
+  assert.equal(c.config("get", "language").data.value, "es");
+  assert.equal(c.config("get", "vault.project").code, 3);
+  assert.deepEqual(c.config("accept").data.pending, [{ key: "commands.lint", value: "npm run lint" }]);
+  assert.deepEqual(c.config("accept").data.refused, ["commands.test"]);
+});
+
+test("commands read together say which still wait for the user", (t) => {
+  const c = clone(t, "commands:\n  lint: npm run lint\n  test: npm test\n");
+
+  c.mine("commands.test", "node --test");
+
+  const { value, pending } = c.config("get", "commands").data;
+
+  assert.deepEqual(value, { lint: "npm run lint", test: "node --test" });
+  assert.deepEqual(pending, ["commands.lint"]);
+});
+
+test("config set --shared with no value is a usage error, and an empty one clears a shared base", (t) => {
+  const c = clone(t);
+
+  assert.equal(c.config("set", "--shared", "language").code, 1);
+  assert.equal(getValue(readRepoConfig(REPO_ID), "--shared"), undefined);
+
+  c.mine("vault.place", "repo");
+  assert.match(c.config("set", "--shared", "language", "es").hint!, /git switch -c/);
+  c.g("switch", "-q", "-c", "chore/settings");
+  assert.equal(c.config("set", "--shared", "git.base", "").code, 0);
 });
 
 test("a value lathe would refuse is not shared, and the user's own test data is never printed", (t) => {

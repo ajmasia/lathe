@@ -9,7 +9,7 @@ import { envSetProblem, shownValue } from "./env-local.ts";
 import { repoIdentity } from "./identity.ts";
 import { languageSetProblem } from "./language.ts";
 import { act, done, fail, type Result } from "./output.ts";
-import { sharedOf, sharedUnder } from "./shared.ts";
+import { isSet, sharedOf, sharedUnder } from "./shared.ts";
 import { acceptShared, setShared, sharedSetProblem } from "./shared-command.ts";
 import { uiSetProblem } from "./ui.ts";
 import { vaultSetProblem } from "./vault.ts";
@@ -22,15 +22,22 @@ export const CONFIG_USAGE =
 function shownRepo(cwd: string, key: string): Result {
   const own = getValue(readRepoConfig(repoIdentity(cwd).id), key);
   const unset = own === undefined || own === null;
+  const waits = !isSet(own);
   // The user's own value is read back whatever the shared file holds, unless the two add up.
-  const shared = unset || key === "risk.tier2" ? sharedOf(cwd, key) : undefined;
-  const under = unset || typeof own === "object" ? sharedUnder(cwd, key) : undefined;
+  const shared = waits || key === "risk.tier2" ? sharedOf(cwd, key) : undefined;
+  const under = waits ? sharedUnder(cwd, key) : undefined;
 
   // A key that holds others is taken one by one: the shared ones, the user's own over them.
   if (under) {
     const value = getValue(over(under.value, key, own), key);
 
-    return done({ key, value: shownValue(key, value), from: under.file, ...(unset ? {} : { yours: shownValue(key, own) }) });
+    return done({
+      key,
+      value: shownValue(key, value),
+      from: under.file,
+      ...(unset ? {} : { yours: shownValue(key, own) }),
+      ...(under.pending.length > 0 ? { pending: under.pending } : {}),
+    });
   }
 
   if (shared === undefined || (!unset && !shared.adds))
@@ -74,7 +81,9 @@ export function configCommand(cwd: string, args: string[], session: () => string
   if (args[0] === "accept" && (args.length === 1 || (args.length === 3 && args[1] === "--approve")))
     return refused("lth config accept") ?? acceptShared(cwd, args[2]);
 
-  if (args[0] === "set" && args[1] === "--shared" && args.length === 4) {
+  if (args[0] === "set" && args[1] === "--shared") {
+    if (args.length !== 4) return fail("a shared setting takes a key and a value", "lth config set --shared <key> <value>");
+
     const [, , key, value] = args as [string, string, string, string];
     const unusable = sharedSetProblem(cwd, key, value) ?? setProblem(false, key, value);
 

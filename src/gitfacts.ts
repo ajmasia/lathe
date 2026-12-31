@@ -102,8 +102,8 @@ export function guardedBases(cwd: string): string[] {
 
   try {
     base = localBase(cwd);
-  } catch (e) {
-    if (!(e instanceof LthError)) throw e;
+  } catch {
+    // Whatever went wrong with it, the branch git names stays guarded.
   }
 
   return [...new Set([base, read])].filter((b) => b !== undefined);

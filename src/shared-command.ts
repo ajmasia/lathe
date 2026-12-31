@@ -36,7 +36,9 @@ export function setShared(cwd: string, key: string, value: string): Result {
 
   const refused = offBranch(cwd, place);
 
-  if (refused) return refused;
+  // Not a task's to write, as a page of the wiki is: it takes a branch of its own.
+  if (refused)
+    return { ...refused, hint: "from the main checkout, on a branch for it: git switch -c chore/shared-settings, then run it again" };
 
   const { project, root } = place;
   const file = join(project, SHARED_FILE);
@@ -99,12 +101,16 @@ export function acceptShared(cwd: string, approve?: string): Result {
 
   if (report === undefined) return done({ skipped: "this repo has no shared settings" });
 
-  const { file, foreign, pending } = report;
+  const { file, foreign, pending, refused } = report;
+  const bad = refused.length > 0 ? { refused } : {};
 
   if (foreign !== undefined)
     return act(`${file} names ${foreign}, not this repo: none of it is used`, "point vault.place at this repo's wiki");
 
-  if (pending.length === 0) return done({ file, pending });
+  if (pending.length === 0)
+    return refused.length > 0
+      ? act(`lathe refuses these values in ${file}, and nothing else waits: ${refused.join(", ")}`, "fix them there, or set your own", bad)
+      : done({ file, pending });
 
   const { id } = repoIdentity(cwd);
   const hash = hashOf("lathe", id, "shared commands", JSON.stringify(pending.map(({ key, value }) => [key, value])));
@@ -120,7 +126,7 @@ export function acceptShared(cwd: string, approve?: string): Result {
     (approve === undefined ? "" : "the approved hash is not this preview's, so nothing was accepted; ") +
       "preview: these commands come from the team's shared settings and lathe would run them on this machine: show the user each one (pending), and what it was before when it changed",
     `after the user's OK: lth config accept --approve ${hash}`,
-    { file, pending, hash },
+    { file, pending, ...bad, hash },
   );
 }
 
@@ -162,6 +168,7 @@ export function sharedNote(cwd: string): Check[] {
       report.ignored.length > 0
         ? `no effect there, as each is the user's own, this machine's or not a setting: ${report.ignored.join(", ")}`
         : undefined,
+      report.refused.length > 0 ? `lathe refuses these values, and what reads them stops: ${report.refused.join(", ")}` : undefined,
       report.pending.length > 0
         ? `not run until the user accepts them (lth config accept): ${report.pending.map(({ key }) => key).join(", ")}`
         : undefined,

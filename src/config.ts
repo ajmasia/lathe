@@ -70,6 +70,16 @@ export function parseConfig(text: string, what: string, fix: string): Document {
 
   if (!isMap(doc.contents)) throw new LthError(`${what} is not a mapping`, fix);
 
+  // An alias with no anchor is no parse error, and fails only once read: a glob left unquoted (`**/auth/**`) is one.
+  try {
+    doc.toJS();
+  } catch (e) {
+    throw new LthError(
+      `${what} cannot be read: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`,
+      `quote a value that starts with *, such as "**/auth/**"; ${fix}`,
+    );
+  }
+
   return doc;
 }
 
