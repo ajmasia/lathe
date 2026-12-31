@@ -6,6 +6,7 @@ import { commitMessageProblem } from "./commitmsg.ts";
 import { recordEvent } from "./events.ts";
 import { gitGuardProblem } from "./gitguard.ts";
 import { judge, RECOVER } from "./guard.ts";
+import { allowedReads, allowGuard, allowHint } from "./guard-allow.ts";
 import { checkOutbound, ScanError } from "./outbound.ts";
 import { settingsProblem } from "./settings.ts";
 import { isLthOwned } from "./task.ts";
@@ -107,11 +108,32 @@ function answer(result: HookAnswer): never {
 export function preTool(adapter: AgentAdapter, input: unknown): HookAnswer {
   const event = adapter.hookEvent(input);
   const homes = new Set([process.env.HOME || homedir(), accountHome()].filter(Boolean));
-  let reason: string | undefined;
+  const where = { cwd: event.cwd, agent: adapter.credentialFiles, env: process.env };
 
-  for (const home of homes) reason ??= judge(event.request, { home, cwd: event.cwd, agent: adapter.credentialFiles, env: process.env });
+  const judged = (allow?: string[]) => {
+    for (const home of homes) {
+      const reason = judge(event.request, { ...where, home, allow });
 
-  if (reason) return adapter.deny(`This would read ${reason}. ${RECOVER}`);
+      if (reason) return reason;
+    }
+
+    return undefined;
+  };
+
+  // The user's list is read only for what would be denied without it, and lets a tool that writes nothing through.
+  if (judged()) {
+    const allowed = allowedReads();
+    const reason = judged(event.writes?.length ? undefined : allowed.paths);
+
+    if (reason) return adapter.deny(`This would read ${reason}. ${RECOVER}${allowHint(allowed)}`);
+  }
+
+  const settings = allowGuard(
+    { command: event.request.kind === "command" ? event.request.command : undefined, writes: event.writes },
+    { ...where, home: process.env.HOME || homedir() },
+  );
+
+  if (settings) return adapter.deny(settings);
 
   if (event.writes?.some((path) => isLthOwned(path, event.cwd))) {
     return adapter.deny(

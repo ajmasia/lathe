@@ -15,6 +15,13 @@ In a shell command, a word such as `event.key` or `items[0].key` is taken for co
 names is in the current folder or one a `cd` of the command leads to. The hook does not parse the shell, so a key with
 such a name can still be read after a `cd` it cannot follow, or through `find`.
 
+You can let the agent read files you choose with `read.allow`
+([Configuration](configuration.md#credential-files-the-agent-may-read), [ADR 0051](decisions/0051-the-user-allows-chosen-credential-files.md)).
+Only you can change that list: it asks for a yes typed in a terminal, which the agent's commands do not have, and the hook
+denies the agent a command that sets it, a file tool that would write `~/.config/lathe/config.yaml` and a shell command that
+names that file. An allowed path covers that file alone, never what it could be linked to, and a file tool still cannot write
+it. A script that hides what it does can get round this, as it can round the read hook itself.
+
 ## The git guard
 
 The same hook refuses, in a repo lathe is set up in ([ADR 0029](decisions/0029-a-git-guard-in-the-hook.md)):

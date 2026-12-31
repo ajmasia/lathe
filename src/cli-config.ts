@@ -6,6 +6,7 @@ import { compactSetProblem } from "./compact.ts";
 import { getValue, readRepoConfig, readUserConfig, recordEvent, setValue, updateRepoConfig, updateUserConfig } from "./config.ts";
 import { prSetProblem } from "./deliver-reviewers.ts";
 import { envSetProblem, shownValue } from "./env-local.ts";
+import { ALLOW_KEY, readSetProblem, setAllowedReads } from "./guard-allow.ts";
 import { repoIdentity } from "./identity.ts";
 import { languageSetProblem } from "./language.ts";
 import { act, done, fail, type Result } from "./output.ts";
@@ -116,6 +117,9 @@ export function configCommand(cwd: string, args: string[], session: () => string
 
     if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 
+    // The user's yes, in a terminal: the one setting the agent may not write (ADR 0051).
+    if (user && key === ALLOW_KEY) return setAllowedReads(value);
+
     if (user) return done({ key, value, file: updateUserConfig((doc) => setValue(doc, key, value)) });
 
     const place = key === "vault.place" ? placeRefusal(cwd, value, told, () => forgeHere(cwd)) : undefined;
@@ -141,4 +145,5 @@ const setProblem = (user: boolean, key: string, value: string): string | undefin
   prSetProblem(user, key, value) ??
   languageSetProblem(user, key, value) ??
   envSetProblem(user, key, value) ??
-  uiSetProblem(user, key);
+  uiSetProblem(user, key) ??
+  readSetProblem(user, key);

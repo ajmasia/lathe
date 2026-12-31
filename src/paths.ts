@@ -14,7 +14,7 @@ export function withoutRelativeXdg(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** The user's home, refused when empty or relative: it would resolve inside the repo. */
-function home(env: NodeJS.ProcessEnv): string {
+export function userHome(env: NodeJS.ProcessEnv = process.env): string {
   const value = env.HOME ?? homedir();
 
   if (!value || !isAbsolute(value)) {
@@ -29,15 +29,15 @@ function home(env: NodeJS.ProcessEnv): string {
 
 /** XDG base directories, with their defaults. */
 export function configHome(env: NodeJS.ProcessEnv = process.env): string {
-  return xdg(env.XDG_CONFIG_HOME) ?? join(home(env), ".config");
+  return xdg(env.XDG_CONFIG_HOME) ?? join(userHome(env), ".config");
 }
 
 export function stateHome(env: NodeJS.ProcessEnv = process.env): string {
-  return xdg(env.XDG_STATE_HOME) ?? join(home(env), ".local", "state");
+  return xdg(env.XDG_STATE_HOME) ?? join(userHome(env), ".local", "state");
 }
 
 export function dataHome(env: NodeJS.ProcessEnv = process.env): string {
-  return xdg(env.XDG_DATA_HOME) ?? join(home(env), ".local", "share");
+  return xdg(env.XDG_DATA_HOME) ?? join(userHome(env), ".local", "share");
 }
 
 /** Where the installer's clone of lathe lives, the one `lth update` moves between versions (#219). */
@@ -52,7 +52,7 @@ export function runtimesDir(env?: NodeJS.ProcessEnv): string {
 
 /** Where the user's own commands go, on PATH in most distributions; the XDG spec gives it no variable. */
 export function binHome(env: NodeJS.ProcessEnv = process.env): string {
-  return join(home(env), ".local", "bin");
+  return join(userHome(env), ".local", "bin");
 }
 
 /** The first program of this name the shell would run, as PATH names it. */

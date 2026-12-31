@@ -440,8 +440,8 @@ export function branchFor(ticket: string, title: string, labels: string[], patte
 /** Whether a path is a task's state or an event log under lathe's state folder: only lth writes those. */
 export function isLthOwned(path: string, cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
   // Through links and in any letter case: a file system may not tell `State.json` from `state.json`.
-  const full = real(resolve(cwd, path)).toLowerCase();
-  const roots = [join(stateHome(env), "lth"), real(join(stateHome(env), "lth"))].map((r) => r.toLowerCase() + sep);
+  const full = throughLinks(resolve(cwd, path)).toLowerCase();
+  const roots = [join(stateHome(env), "lth"), throughLinks(join(stateHome(env), "lth"))].map((r) => r.toLowerCase() + sep);
 
   if (!roots.some((root) => full.startsWith(root))) return false;
 
@@ -449,7 +449,7 @@ export function isLthOwned(path: string, cwd: string, env: NodeJS.ProcessEnv = p
 }
 
 /** A path with its deepest existing folder resolved through links; the rest as written. */
-function real(path: string): string {
+export function throughLinks(path: string): string {
   let dir = path;
   const rest: string[] = [];
 
