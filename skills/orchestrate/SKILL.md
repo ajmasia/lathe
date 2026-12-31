@@ -62,7 +62,7 @@ a task needs, the user answers here.
   `lth work send <id> --file <f> --queued <id>` (section 3): back to building.
   `waits` lists each task that waits for the user, why and where. Act on each:
   - `built`: `report` holds what its session handed over on the branch's HEAD: `summary`, the pull request's draft (`pullRequest`) and the open decisions.
-    With a fresh report, prepare its delivery without waiting for the user's word (section 4): push it; behind its base, `lth pr create` tests it merged with the base in a throwaway checkout outside the repo first (run it in the background; a conflict or a red suite goes to the user instead of a preview; one that needs `--force` stops the preparation and asks the user). A scanner finding at push, or a gate that refuses the preview, goes to the user too: never rewrite commits or go back to building on your own.
+    With a fresh report, prepare its delivery without waiting for the user's word (section 4): push it (a preview of the wiki's texts, in a repo others may read, goes to the user first); behind its base, `lth pr create` tests it merged with the base in a throwaway checkout outside the repo first (run it in the background; a conflict or a red suite goes to the user instead of a preview; one that needs `--force` stops the preparation and asks the user). A scanner finding at push, or a gate that refuses the preview, goes to the user too: never rewrite commits or go back to building on your own.
     Then bring what was done with the pull request's preview, and open it only on their OK. Several built: in the order they came, a preview each, each opened on its own OK.
   - `decision`: show the user the decision, from `lth resume <id>` and the task's work file; take the answer back (section 3).
   - `preview` with a `publication`: a comment or an issue the task's session wants published, already
@@ -106,7 +106,7 @@ or a rerun just started are not sent: they are refused.
 ## 5. After the merge
 
 On a `merged` wait, or once the user says it is merged, as the deliver skill says: the closing summary and the retro with `lth work close <id>`, the base up to date and `lth install` (as `node bin/lth.js install` there; `policy`: they
-go ahead, then tell the user; `all`: ask first), the note ingested into the wiki in one preview, then `lth work done <id>` (it closes the task's window or session and removes its worktree).
+go ahead, then tell the user; `all`: ask first), the note ingested into the wiki in one preview (nothing with the wiki in the repo: it came with the branch), then `lth work done <id>` (it closes the task's window or session and removes its worktree).
 If it says processes still run there, show the user the list; `--stop` stops the task's window session
 and this session's, and is run only with their OK. Anything else only they stop. That frees a place for the next task the user names.
 

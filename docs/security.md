@@ -65,9 +65,13 @@ branch they name, with every unpushed commit it reaches: `lth work push`, and a 
 
 Every comment, issue, pull request and closing note is first a preview of its exact text and where it goes. It
 answers with a hash, and only the same command with `--approve <hash>` publishes it: a changed text needs a new
-preview. A push goes through the scanner, not a preview: the pull request that shows it does. With the repo's
+preview. A push goes through the scanner, not a preview: the pull request that shows it does. The exception is a wiki
+kept in a repo that is public, or whose readers the forge does not say
+([ADR 0046](decisions/0046-a-wiki-others-may-read-is-shown-before-its-push.md)): `lth work push` first shows each text of
+it that any unpushed commit holds, one taken out later included, with the second review, and pushes only with the hash you
+approved. With the repo's
 `approvals` set to `policy`, lathe publishes a merged pull request's closing summary itself and reports it
-([ADR 0023](decisions/0023-an-approval-policy.md)); everything else still waits for you.
+([ADR 0023](decisions/0023-an-approval-policy.md)); everything else still waits for you, the wiki's texts included.
 
 ## Text written by others
 
@@ -79,10 +83,15 @@ its preview.
 ## Nothing in the repo
 
 lathe writes nothing in the repos it works on ([ADR 0002](decisions/0002-nothing-in-the-repo.md)): its config, the
-tasks' work files, state and event logs, and the scanner's lists live under your own directories.
+tasks' work files, state and event logs, and the scanner's lists live under your own directories. The one exception is
+a wiki the project chose to keep in its repo ([ADR 0043](decisions/0043-a-projects-wiki-and-shared-settings.md)): it goes
+in only through a pull request, and a public repo is asked about twice ([The knowledge vault](vault.md)).
 
 ## What it does not cover
 
 What is already in the agent's context can still leave through channels lathe does not see; only a sandbox with
 restricted network stops that, and `lth doctor` says where there is none. A script, an alias or a variable can get
 round the git guard: it guards against accidents, not against a determined agent.
+
+A `git push` by hand, by you or the agent, goes through the scanner but not through the preview of a public repo's wiki:
+only `lth work push` shows it. What such a push carried counts as published from then on.

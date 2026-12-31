@@ -103,7 +103,8 @@ quotes, a `'` in it as `'\''`: in double quotes the shell runs what an issue's t
 the exact text; only after their OK, run it again with `--approve <hash>`. The source is the note in
 `raw/` the answer comes from; with none, propose its text too, and after their OK add it with
 `lth vault source '<name>' --body-file <file>`, then preview the page.
-What this task will decide or build is not written back here: its note is ingested when it closes.
+With the wiki in the repo nothing is written on the base branch: give the answer in the agreement instead, for the task's branch to write.
+What this task will decide or build is not written back here: its note is ingested when it closes, or on its branch in the repo.
 
 ## Rules
 

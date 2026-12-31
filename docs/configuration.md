@@ -41,7 +41,8 @@ checkout. Where a key is read from both files, the repo's wins.
 | `pr.reviewers` | Reviewers to propose in a pull request's preview, beside CODEOWNERS and recent reviewers |
 | `compact.mid_task`, `compact.hold_max` | What happens to an automatic compaction while a task builds: `ask`, `defer` or `auto`, up to a ceiling in tokens |
 | `clickup.workspace`, `clickup.list`, `clickup.statuses.<step>` | For ClickUp: the workspace, the list and the list's status for each step (`in-progress`, `done`) |
-| `vault.project` | The repo's folder in your knowledge vault; with `vault`, it turns the vault on ([The knowledge vault](vault.md)) |
+| `vault.place` | Where the project's wiki lives: `repo` (`docs/wiki/`, through pull requests), an absolute folder outside the repo, or `none`. It wins over `vault` and `vault.project` ([The knowledge vault](vault.md)) |
+| `vault.project` | The repo's folder in your knowledge vault, when `vault.place` is not set; with `vault`, it turns the vault on |
 
 `env.url` and the `env.*` commands may use `{port}`, the task's port (`worktree.port_base`), which the commands also
 get as `PORT`. A free port is one no other open task holds and nothing on this machine listens on. lathe refuses one aimed at a host that is not local ([Security](security.md)).

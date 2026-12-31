@@ -7,7 +7,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, done, fail, type Result } from "./output.ts";
 import { linkTarget, notesIn, notesOf, type Note, type Targets, targets } from "./vault-links.ts";
-import { linkAmong, projectOf } from "./vault-wiki.ts";
+import { linkAmong, rebuildIndex, wikiPaths } from "./vault-index.ts";
+import { placeOf } from "./vault-wiki.ts";
 
 /** A page's lines outside its fenced code blocks. */
 function prose(text: string): string[] {
@@ -45,15 +46,20 @@ const INDEX_LINE = /^\s*[-*] \[\[/;
  * its links are not checked; `raw/` keeps every closed task's note, so one no page links is no problem.
  */
 export function lintVault(cwd: string): Result {
-  const project = projectOf(cwd);
+  const place = placeOf(cwd);
 
-  if (typeof project !== "string") return project;
+  if (!("project" in place)) return place;
+
+  const { project } = place;
 
   const wiki = join(project, "wiki");
   const index = join(wiki, "index.md");
-  const link = linkAmong([wiki, index]);
+  const link = linkAmong(place.root === undefined ? [wiki, index] : wikiPaths(project));
 
   if (link) return fail(`${link} is a link: lathe keeps no wiki through one`, "replace the link with the file or folder itself");
+
+  // In the repo git does not carry the index: what is checked is the one its entries give.
+  if (place.root !== undefined) rebuildIndex(project, place.name);
 
   const files = notesIn(wiki);
   const pages = files.filter((f) => f.name !== "index" && f.name !== "log");

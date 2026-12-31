@@ -1,32 +1,38 @@
 /**
  * The project wiki kept as Karpathy's LLM wiki (#152): its schema written once, a page written after its
  * preview with its source, the index and the log, and a source that is not a task added to `raw/`. Every
- * text goes through the scanner; nothing is written outside `<vault>/<project>/`.
+ * text goes through the scanner; nothing is written outside the wiki's folder. In the repo (ADR 0043) they are files of
+ * the task's branch, which the user approves in its pull request.
  */
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { act, done, fail, type Result } from "./output.ts";
 import { quoted, readBody, scanParts } from "./publish.ts";
-import { cleanName, vault } from "./vault.ts";
+import { cleanName, type Place, vault } from "./vault.ts";
+import { addEntry, indexWith, linkAmong, logWith, rebuildIndex, unmarked, wikiPaths } from "./vault-index.ts";
 import { linkTarget, notesIn, notesOf, targets } from "./vault-links.ts";
+import { linked, offBranch, prepareRepo } from "./vault-repo.ts";
 import { SCHEMA } from "./vault-schema.ts";
 
-const NO_VAULT = "no vault set for this repo: lth config --user set vault <path>, then lth config set vault.project <name>";
+const NO_VAULT = "no vault set for this repo: lth config set vault.place repo, or the absolute folder of a wiki outside it";
 
-/** The repo's vault project, its folder there, or the answer that ends the command: skipped with no vault, refused with an unusable one. */
-export function projectOf(cwd: string): string | Result {
+/** Where the repo's wiki is, or the answer that ends the command: skipped with no vault, refused with an unusable one. */
+export function placeOf(cwd: string): Place | Result {
   const found = vault(cwd);
 
   if ("problem" in found) return fail(found.problem, "fix the setting with lth config set");
 
   if (!("project" in found)) return done({ skipped: NO_VAULT });
 
-  // The vault's folder must be there: a typo or a disk not mounted gets no folder made up for it.
-  if (!isDir(join(found.project, "..")))
-    return fail(`the vault folder ${join(found.project, "..")} does not exist`, "check lth config --user get vault");
+  // The folder it goes in must be there: a typo or a disk not mounted gets no folder made up for it.
+  if (found.root === undefined && !isDir(join(found.project, "..")))
+    return fail(
+      `the vault folder ${join(found.project, "..")} does not exist`,
+      "check lth config get vault.place, or lth config --user get vault",
+    );
 
-  return found.project;
+  return found;
 }
 
 const isDir = (path: string) => {
@@ -45,36 +51,25 @@ const isFile = (path: string) => {
   }
 };
 
-/**
- * The first of these paths that is a link, if one is: a write through it would land wherever it points, outside the
- * vault's project folder, and the preview would not show that file.
- */
-export function linkAmong(paths: string[]): string | undefined {
-  return paths.find((p) => {
-    try {
-      return lstatSync(p).isSymbolicLink();
-    } catch {
-      return false;
-    }
-  });
-}
-
-const linked = (path: string) =>
-  fail(`${path} is a link: lathe writes nothing through one`, "replace the link with the file or folder itself");
-
 /** `lth vault init`: the project's schema, `AGENTS.md`, written once; one already there is never overwritten. */
 export function initVault(cwd: string): Result {
-  const project = projectOf(cwd);
+  const place = placeOf(cwd);
 
-  if (typeof project !== "string") return project;
+  if (!("project" in place)) return place;
 
+  const { project } = place;
   const schema = join(project, "AGENTS.md");
-
   const link = linkAmong([schema]);
 
   if (link) return linked(link);
 
-  if (existsSync(schema)) return done({ schema, written: false });
+  const had = existsSync(schema);
+  // In the repo it writes the schema too, with what git leaves out.
+  const refused = prepareRepo(cwd, place);
+
+  if (refused) return refused;
+
+  if (existsSync(schema)) return done({ schema, written: !had });
 
   mkdirSync(project, { recursive: true, mode: 0o700 });
   writeFileSync(schema, SCHEMA, { flag: "wx", mode: 0o600 });
@@ -154,21 +149,7 @@ export function pageText(project: string, body: string, source: string, before: 
   return { text, dropped: named.filter((s) => !inRaw(s)) };
 }
 
-/** The index with the page's line set: replaced where the page has one, added at the end otherwise. */
-export function indexWith(index: string, project: string, page: string, summary: string): string {
-  const line = `- [[${page}]] — ${summary}`;
-  const text = index === "" ? `# ${basename(project)} wiki\n\nOne line per page: \`- [[page]] — what it answers\`.\n\n` : index;
-  const lines = text.split("\n");
-  const at = lines.findIndex((l) => l.startsWith(`- [[${page}]] `));
-
-  if (at >= 0) {
-    lines[at] = line;
-
-    return lines.join("\n");
-  }
-
-  return `${text.trimEnd()}\n${line}\n`;
-}
+const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
 const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
@@ -183,9 +164,15 @@ export function wikiPage(
   page: string,
   opts: { file: string; summary: string; source: string; approve?: string },
 ): Result {
-  const project = projectOf(cwd);
+  const place = placeOf(cwd);
 
-  if (typeof project !== "string") return project;
+  if (!("project" in place)) return place;
+
+  const { project } = place;
+
+  const refused = offBranch(cwd, place);
+
+  if (refused) return refused;
 
   if (page === "index" || page === "log")
     return fail(`the page ${page} would overwrite the wiki's ${page}.md, which lathe keeps`, "give the page another name");
@@ -207,12 +194,16 @@ export function wikiPage(
 
   const body = readBody(opts.file, "the page");
   const file = join(project, "wiki", `${page}.md`);
-  const link = linkAmong([join(project, "wiki"), file, join(project, "wiki", "index.md"), join(project, "wiki", "log.md")]);
+  const link = linkAmong([file, ...wikiPaths(project)]);
 
   if (link) return linked(link);
 
+  // In the repo the index is what the entries say, another branch's included once merged.
+  if (place.root !== undefined) rebuildIndex(project, place.name);
+
+  const before = read(file);
   const status = existsSync(file) ? "updated" : "new";
-  const { text, dropped } = pageText(project, body, source, read(file));
+  const { text, dropped } = pageText(project, body, source, before);
   const { findings, warning } = scanParts(
     [
       { where: "the page", text },
@@ -232,38 +223,58 @@ export function wikiPage(
   const index = join(project, "wiki", "index.md");
 
   // A page approved again, or proposed as it is, changes nothing: no write, and no log line for it.
-  if (status === "updated" && read(file) === text && read(index).split("\n").includes(indexLine))
+  if (status === "updated" && before === text && read(index).split("\n").includes(indexLine))
     return done({ page: file, status: "unchanged", ...(warning ? { warning } : {}) });
 
   const logLine = `- ${new Date().toISOString().slice(0, 10)} · [[${page}]] · [[${source}]] (${status})`;
-  const hash = createHash("sha256").update(JSON.stringify({ project, page, status, text, summary, source }), "utf8").digest("hex");
+  // The hash names the page it replaces too, so one that changed since its preview is told apart and never overwritten.
+  const replaces = sha(status === "new" ? "new" : `was\0${before}`).slice(0, 16);
+  const hash = `${sha(JSON.stringify({ project, page, status, text, summary, source }))}-${replaces}`;
   const droppedSources = dropped.length > 0 ? { droppedSources: dropped } : {};
   const preview = { page: file, status, text, ...droppedSources, indexLine, logLine, hash, ...(warning ? { warning } : {}) };
   const again = `lth vault wiki ${page} --body-file ${quoted(opts.file)} --summary ${quoted(summary)} --source ${quoted(opts.source)}`;
+
+  if (opts.approve?.includes("-") && !opts.approve.endsWith(`-${replaces}`))
+    return act(
+      `the page ${page} changed since lathe read it for its preview, by another session, another machine or by hand: nothing was written`,
+      `read ${file} again, keep what it has now in your text, and preview it again`,
+      { ...preview, changed: true },
+    );
 
   if (opts.approve !== hash)
     return act(
       opts.approve === undefined
         ? `preview of the wiki page ${page} (${status})`
         : "the approved hash is not this preview's: nothing was written",
-      `after the user's OK: ${again} --approve ${hash}`,
+      `${place.root === undefined ? "after the user's OK" : "in the repo the user approves it in the pull request, so write it on this branch"}: ${again} --approve ${hash}`,
       preview,
     );
 
   const wiki = join(project, "wiki");
   const log = join(wiki, "log.md");
+  const written = { page: file, status, index, log, logLine, ...(warning ? { warning } : {}) };
+
+  if (place.root !== undefined) {
+    const unready = prepareRepo(cwd, place);
+
+    if (unready) return unready;
+
+    mkdirSync(wiki, { recursive: true });
+    writeFileSync(file, text);
+
+    const entry = addEntry(project, page, summary, logLine);
+
+    rebuildIndex(project, place.name);
+
+    return done({ ...written, entry });
+  }
 
   mkdirSync(wiki, { recursive: true, mode: 0o700 });
   writeFileSync(file, text, { mode: 0o600 });
-  writeFileSync(index, indexWith(read(index), project, page, summary), { mode: 0o600 });
+  writeFileSync(index, indexWith(unmarked(read(index)), place.name, page, summary), { mode: 0o600 });
+  writeFileSync(log, logWith(unmarked(read(log)), logLine), { mode: 0o600 });
 
-  if (!existsSync(log)) writeFileSync(log, "# Log\n\nWhat entered the wiki and where it came from, newest last.\n\n", { mode: 0o600 });
-
-  const logged = read(log);
-
-  appendFileSync(log, `${logged.endsWith("\n") ? "" : "\n"}${logLine}\n`);
-
-  return done({ page: file, status, index, log, logLine, ...(warning ? { warning } : {}) });
+  return done(written);
 }
 
 const KINDS = { research: "Research", decision: "Decisions" } as const;
@@ -273,9 +284,15 @@ const KINDS = { research: "Research", decision: "Decisions" } as const;
  * `raw/Research` (by default) or `raw/Decisions` through the scanner; one already there is never overwritten.
  */
 export function addSource(cwd: string, home: string, name: string, opts: { file: string; kind?: string }): Result {
-  const project = projectOf(cwd);
+  const place = placeOf(cwd);
 
-  if (typeof project !== "string") return project;
+  if (!("project" in place)) return place;
+
+  const { project } = place;
+
+  const refused = offBranch(cwd, place);
+
+  if (refused) return refused;
 
   const kind = opts.kind ?? "research";
 
@@ -307,8 +324,14 @@ export function addSource(cwd: string, home: string, name: string, opts: { file:
   if (findings.length > 0)
     return fail(`the source would write ${findings.map((f) => f.kind).join(", ")} to the vault`, "take it out and add it again");
 
-  mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
-  writeFileSync(file, text, { flag: "wx", mode: 0o600 });
+  const unready = prepareRepo(cwd, place);
+
+  if (unready) return unready;
+
+  const inRepo = place.root !== undefined;
+
+  mkdirSync(join(file, ".."), { recursive: true, ...(inRepo ? {} : { mode: 0o700 }) });
+  writeFileSync(file, text, { flag: "wx", ...(inRepo ? {} : { mode: 0o600 }) });
 
   return done({ source: file, link: `[[${basename(file, ".md")}]]`, ...(warning ? { warning } : {}) });
 }
