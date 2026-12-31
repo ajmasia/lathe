@@ -10,7 +10,7 @@ consequences.
 |---|---|
 | [0001](0001-built-with-ai-rig.md) | lathe is built with ai-rig until it can build itself |
 | [0002](0002-nothing-in-the-repo.md) | Nothing in the repo by default (what a project may choose to keep in it added by 0043; the settings folder amended by 0044) |
-| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; amended by 0029: a git guard; text by others the user accepts, by 0047) |
+| [0003](0003-security-model.md) | Security against accidents: four small pieces (preview amended by 0023; amended by 0029: a git guard; text by others the user accepts, by 0047; credential files the user allows, by 0051) |
 | [0004](0004-external-systems.md) | Writes to external systems go through the CLI's API calls |
 | [0005](0005-dynamic-tools.md) | Dynamic tools: declarative and executable, one contract (the settings folder amended by 0044) |
 | [0006](0006-task-state.md) | Task state: a work file, a state file and an event log |
@@ -58,3 +58,4 @@ consequences.
 | [0048](0048-a-permission-prompt-in-a-window-is-a-wait.md) | A permission prompt in a task's window is a wait, told by the hooks (amends 0018 and 0035) |
 | [0049](0049-shared-settings-are-read-from-the-base.md) | How shared settings are found, written and accepted (amends 0043) |
 | [0050](0050-an-existing-project-is-brought-up-to-date-in-steps.md) | A project set up earlier is brought up to date in steps, each on the user's yes (builds on 0043 and 0049) |
+| [0051](0051-the-user-allows-chosen-credential-files.md) | The user lets the agent read chosen credential files, with a yes typed in a terminal (amends 0003) |
