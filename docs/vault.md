@@ -56,6 +56,8 @@ gets no folder made up for it.
 
 Without the hidden `wiki/.entries/`, a wiki copied out of a repo and back, with no page written outside in between, loses
 its index and its log. lathe cannot tell that index from an old one of its own, which may hold a text you took out.
+For the same reason, a line you add by hand to the copy's index is lost on the way back unless lathe wrote a page outside
+first. The page stays, and `lth vault lint` names it as missing from the index.
 
 ## What lathe writes, and when
 
