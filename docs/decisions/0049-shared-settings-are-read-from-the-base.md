@@ -32,4 +32,4 @@ external adapter is a command, how the yes is given, and who writes the file.
 - A shared file that is not valid stops what reads a setting, since taking it as empty would drop the sensitive paths.
 - Each setting read in a repo costs a few more git calls.
 - The yes is kept on trust, as every approval is: it guards against accidents, not against an agent set on getting round it.
-- Bringing a project that already uses lathe to a `lathe.yaml` is #344.
+- Bringing a project that already uses lathe to a `lathe.yaml` is #360 (ADR 0050).

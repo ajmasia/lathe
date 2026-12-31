@@ -107,7 +107,7 @@ or the `branch` they wait on, and say when `AGENTS.md` is the one missing. A fil
 `lth setup upgrade` changes nothing without `--approve`. Show what it gives (`wiki`, `settings`, `notShared`), ask where the wiki lives and what they do
 not share, then run its hint with `--place` and `--leave`. Show the preview whole: files, settings, what leaves theirs (`takenOut`), `brokenLinks`, `tasks`,
 `texts`; `--public` only on a second yes. After their OK, `--approve <hash>`; push its `branch` and open the pull request only if they ask. Once merged, run it again
-until `upToDate`. Say what they may remove (`mayRemove`), first naming what only the old folder has (`onlyThere`), and remove nothing. Missing `instructions`: section 5.
+until `upToDate`. Say what they may remove (`mayRemove`), first naming what only the old folder has (`onlyThere`), and remove nothing. With `onlyYours` the repo has a wiki of a colleague's: never mix the two. Missing `instructions`: section 5.
 
 ## Rules
 
