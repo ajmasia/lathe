@@ -6,24 +6,20 @@
  * `raw/<Category>/` for task notes and `wiki/index.md` for the wiki.
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
 import { mainWorktree } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { readVerdict } from "./judge.ts";
 import { scan } from "./publish.ts";
+import { expand, impliedInRepo, REPO_WIKI } from "./shared.ts";
 import { LENSES, readReview } from "./review.ts";
 import { section, taskFiles, type TaskState } from "./task.ts";
 import { linkAmong, outsideName, rebuildIndex, wikiPaths } from "./vault-index.ts";
 
-/** The vault's folder as lathe takes it: `~/…` as ai-rig takes it, the user's home, never a folder named `~`. */
-const expand = (value: string) => (/^~(\/|$)/.test(value) ? join(homedir(), value.slice(1)) : value);
-
 const PLACES = "repo, none or the absolute folder of a wiki outside the repo";
 
-/** Where a wiki kept in its repo lives (ADR 0043). */
-export const REPO_WIKI = "docs/wiki";
+export { REPO_WIKI };
 
 /**
  * Why lathe cannot use a value of `vault`, `vault.place` or `vault.project`, or nothing when it can (or the key is neither):
@@ -99,8 +95,23 @@ export function vault(cwd: string): Place | { problem: string } | { none: true }
 
     if (place === "none") return { none: true };
 
-    if (place !== "repo") return outside(expand(String(place)));
+    return place === "repo" ? inRepo() : outside(expand(String(place)));
+  }
 
+  const folder = getValue(readUserConfig(), "vault");
+  const project = getValue(config, "vault.project");
+
+  if (folder === undefined || folder === null || project === undefined || project === null)
+    // A clone of a repo that shares its settings: its wiki is beside them, with nothing set (#342).
+    return impliedInRepo(cwd) ? inRepo() : { none: true };
+
+  const problem = vaultSettingProblem("vault", folder) ?? vaultSettingProblem("vault.project", project);
+
+  if (problem) return { problem };
+
+  return outside(join(expand(String(folder)), String(project)));
+
+  function inRepo(): Place | { problem: string } {
     const project = join(root, REPO_WIKI);
     // A branch by others could turn the folder into a link: lathe would read and write wherever it points.
     const link = linkAmong([join(project, ".."), project]);
@@ -109,17 +120,6 @@ export function vault(cwd: string): Place | { problem: string } | { none: true }
 
     return { project, name: id.startsWith("root/") ? basename(mainWorktree(cwd) ?? root) : basename(id), root };
   }
-
-  const folder = getValue(readUserConfig(), "vault");
-  const project = getValue(config, "vault.project");
-
-  if (folder === undefined || folder === null || project === undefined || project === null) return { none: true };
-
-  const problem = vaultSettingProblem("vault", folder) ?? vaultSettingProblem("vault.project", project);
-
-  if (problem) return { problem };
-
-  return outside(join(expand(String(folder)), String(project)));
 }
 
 const outside = (project: string): Place => ({ project, name: outsideName(project) });

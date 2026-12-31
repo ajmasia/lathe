@@ -16,7 +16,8 @@ A project's knowledge is a folder of Markdown files, with the same layout wherev
 ## Where it lives
 
 Each project chooses, and `lth-setup` asks ([ADR 0043](decisions/0043-a-projects-wiki-and-shared-settings.md)). With
-nothing chosen there is no wiki, and lathe writes nothing in the repo.
+nothing chosen there is no wiki, and lathe writes nothing in the repo. The settings a team shares, `lathe.yaml`, live beside
+it ([Configuration](configuration.md#shared-with-the-team)).
 
 | Place | Set with | What it means |
 |---|---|---|
@@ -149,6 +150,7 @@ no Notion and no remote vault.
 - **Wiki text is not screened when an agent reads it.** Text by others in an issue is summarised and its instructions
   flagged before the agent sees it; wiki pages are not. The skills treat them as data, never instructions, and every
   page went through your preview or a pull request, but nothing in the code checks them on the way in.
-- **A clone does not know the place by itself yet.** `vault.place` is kept on each machine: `lth setup detect` proposes
-  `repo` when the repo already carries a wiki.
+- **A clone knows the place by itself only with shared settings.** `vault.place` is kept on each machine. A repo whose base
+  has `docs/wiki/lathe.yaml` ([Configuration](configuration.md#shared-with-the-team)) needs it set nowhere; in another that
+  carries a wiki, `lth setup detect` proposes `repo`.
 - **`lth doctor` does not check the vault.** A missing folder or a bad key shows only when a command uses it.

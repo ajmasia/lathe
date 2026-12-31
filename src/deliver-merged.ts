@@ -100,7 +100,7 @@ export function testMerged(cwd: string, dir: string, task: TaskState, on: { head
     }
 
     const log = join(dir, "merged-setup.log");
-    const prepared = runSetup(repoIdentity(cwd).id, path, log, task.port);
+    const prepared = runSetup(cwd, path, log, task.port);
 
     if (prepared?.why !== undefined) {
       return {

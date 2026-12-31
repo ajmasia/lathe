@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { getValue, readRepoConfig } from "./config.ts";
 import { chomp, git, gitRaw, mainWorktree } from "./git.ts";
-import { repoIdentity } from "./identity.ts";
+import { branchName, hasRef, originHead, usualName } from "./gitbase.ts";
 import { LthError } from "./output.ts";
+import { readBase, setting } from "./shared.ts";
 
 export interface GitFacts {
   /** The top of the working tree lathe was called from, as it is on disk. */
@@ -52,38 +52,21 @@ function remoteDefault(cwd: string): string | undefined {
   return /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(r.stdout)?.[1];
 }
 
-const hasRef = (cwd: string, ref: string) => git(cwd, "show-ref", "--verify", "--quiet", ref).ok;
-
-/** `origin/main` as `main` when it names the remote branch and no local branch is called that. */
-function branchName(cwd: string, name: string): string {
-  const rest = name.startsWith("origin/") ? name.slice("origin/".length) : undefined;
-
-  if (rest && !hasRef(cwd, `refs/heads/${name}`) && hasRef(cwd, `refs/remotes/origin/${rest}`)) return rest;
-
-  return name;
-}
-
 type Base = Pick<GitFacts, "base" | "baseSource">;
 
-/** The base the repo's config names, or else the default branch git recorded for origin. */
+/** The base the repo's settings name, the user's or its team's, or else the default branch git recorded for origin. */
 function recordedBase(cwd: string): Base | undefined {
-  const configured = getValue(readRepoConfig(repoIdentity(cwd).id), "git.base");
+  const configured = setting(cwd, "git.base");
 
   if (typeof configured === "string" && configured !== "") return { base: branchName(cwd, configured), baseSource: "config" };
 
-  // Full ref names: --short turns them ambiguous when a branch or tag shares the name.
-  const head = git(cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD");
+  const head = originHead(cwd);
 
-  if (head.ok && head.out.startsWith("refs/remotes/origin/")) {
-    return { base: head.out.slice("refs/remotes/origin/".length), baseSource: "origin/HEAD" };
-  }
-
-  return undefined;
+  return head === undefined ? undefined : { base: head, baseSource: "origin/HEAD" };
 }
 
-/** `main` or `master`, whichever the repo has. */
 function usualBase(cwd: string): Base | undefined {
-  const name = ["main", "master"].find((n) => hasRef(cwd, `refs/remotes/origin/${n}`) || hasRef(cwd, `refs/heads/${n}`));
+  const name = usualName(cwd);
 
   return name === undefined ? undefined : { base: name, baseSource: "local" };
 }
@@ -108,6 +91,23 @@ function resolveBase(cwd: string, option: string | undefined): Base {
 
 /** The base branch as `gitFacts` resolves it, but without asking the remote: for the hook, which must answer at once. */
 export const localBase = (cwd: string): string | undefined => (recordedBase(cwd) ?? usualBase(cwd))?.base;
+
+/**
+ * The branches nothing is written on but through a pull request: the base, and the one the team's settings are read from,
+ * when they name another. Settings that cannot be read leave the second guarded.
+ */
+export function guardedBases(cwd: string): string[] {
+  const read = readBase(cwd);
+  let base: string | undefined;
+
+  try {
+    base = localBase(cwd);
+  } catch {
+    // Whatever went wrong with it, the branch git names stays guarded.
+  }
+
+  return [...new Set([base, read])].filter((b) => b !== undefined);
+}
 
 /**
  * The merge base with the base, local or remote-tracking, whichever is newer: the remote one when the

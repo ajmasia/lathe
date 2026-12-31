@@ -6,7 +6,7 @@ import { checkoutFor } from "./sessions.ts";
 import { type GlobsChanged, changedFilesAt, heldTier2, type Risk, riskOf, riskText, withRisk } from "./risk.ts";
 import { existsSync, readFileSync } from "node:fs";
 import type { Forge, Tracker } from "./contract.ts";
-import { getValue, readRepoConfig } from "./config.ts";
+import { setting } from "./shared.ts";
 import { git } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { answeredQueued, answerQueued, openQueued, type Answered, type Queued } from "./decisions.ts";
@@ -52,7 +52,7 @@ const PR_TITLE = "{summary}";
 
 /** The repo's pull request title pattern (`git.pr_title`), with `{summary}` (the title given) and `{ticket}`. */
 function titlePattern(cwd: string): string {
-  const set = getValue(readRepoConfig(repoIdentity(cwd).id), "git.pr_title");
+  const set = setting(cwd, "git.pr_title");
 
   return typeof set === "string" && set !== "" ? checkPattern("git.pr_title", set, ["summary", "ticket"], "summary") : PR_TITLE;
 }

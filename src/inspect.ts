@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { AgentAdapter, JudgeRun } from "./agent/adapter.ts";
-import { getValue, readRepoConfig } from "./config.ts";
+import { setting } from "./shared.ts";
 import type { RawIssue, Tracker } from "./contract.ts";
 import { git, gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
@@ -25,7 +25,8 @@ export const DIFF_MAX = 200_000;
 /** How long a subagent may take unless the repo's config says otherwise. */
 const DEFAULT_TIMEOUT_S = 600;
 
-export const config = (cwd: string, key: string): unknown => getValue(readRepoConfig(repoIdentity(cwd).id), key);
+/** A repo's setting, the user's own or its team's (ADR 0043). */
+export const config = setting;
 
 /** What a task is built and checked against. */
 export interface Spec {

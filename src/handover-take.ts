@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { RawIssue, Tracker } from "./contract.ts";
 import { answerQueued, openQueued } from "./decisions.ts";
 import { git } from "./git.ts";
+import { isBranch } from "./gitbase.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { answerIn, elsewhereText, type Handover, isHandover, readHandover, sealText, withSection } from "./handover-text.ts";
 import { acceptedFrom, agreementsOffered, type Offer, offerer, refusal, type Refused, showOffers, withAccepted } from "./handover-offer.ts";
@@ -19,6 +20,7 @@ import { act, done, LthError, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
 import { sensitiveOf } from "./risk.ts";
 import { taskSessionOf } from "./sessions.ts";
+import { setting } from "./shared.ts";
 import type { Ask } from "./subagent.ts";
 import {
   appendEvent,
@@ -81,13 +83,6 @@ const otherOf = ({ found: { comment, byOthers, canWrite } }: Read) => ({
   canWrite: canWrite ?? "unknown",
   at: comment.createdAt,
 });
-
-/**
- * Whether git takes `name` as a branch's name, as it is written (`@{-1}` names another), and a shell reads nothing in it
- * as code: git allows `x;y` and `$(z)`, and a task's branch and base end up in commands lathe suggests.
- */
-const isBranch = (cwd: string, name: string) =>
-  /^[\p{L}\p{N}_./@+#=,%-]+$/u.test(name) && git(cwd, "check-ref-format", "--branch", name).out === name;
 
 const tipOf = (cwd: string, ref: string) => git(cwd, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).out;
 
@@ -313,6 +308,9 @@ export function takeTask(
   const inWorktree = opts.worktree === true || has || (existing?.worktree !== undefined && !existing.external);
 
   if (inWorktree && !has) checkLimit(repo);
+
+  // Before anything is brought: a shared setup not accepted yet leaves nothing half taken up.
+  if (inWorktree && !has) setting(cwd, "worktree.setup");
 
   bringBranch(cwd, handover.branch, tip);
 

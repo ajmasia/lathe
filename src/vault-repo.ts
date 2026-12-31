@@ -8,7 +8,7 @@ import { getValue, readRepoConfig } from "./config.ts";
 import type { Forge } from "./contract.ts";
 import { currentTask } from "./deliver-push.ts";
 import { git, gitRaw } from "./git.ts";
-import { localBase } from "./gitfacts.ts";
+import { guardedBases } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, done, fail, type Result } from "./output.ts";
 import { readBody, scan } from "./publish.ts";
@@ -35,13 +35,13 @@ export function offBranch(cwd: string, place: Place): Result | undefined {
   if (place.root === undefined) return undefined;
 
   const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD").out;
-  const base = localBase(cwd);
+  const bases = guardedBases(cwd);
 
-  if (branch !== "" && base !== undefined && branch !== base) return undefined;
+  if (branch !== "" && bases.length > 0 && !bases.includes(branch)) return undefined;
 
   return act(
     `the wiki is in the repo, and what goes in it goes through a pull request: nothing is written on ${branch || "a detached HEAD"}`,
-    base === undefined ? "set the base first: lth config set git.base <branch>" : "write it from a task's branch, before its review",
+    bases.length === 0 ? "set the base first: lth config set git.base <branch>" : "write it from a task's branch, before its review",
   );
 }
 

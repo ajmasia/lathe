@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { homedir } from "node:os";
-import { getValue, readRepoConfig, readUserConfig, recordEvent, setValue, updateRepoConfig, updateUserConfig } from "./config.ts";
 import { adapterFor } from "./agent/index.ts";
 import { health, notes, readiness, readinessHint } from "./doctor.ts";
 import { gitFacts } from "./gitfacts.ts";
@@ -23,15 +22,12 @@ import { detect } from "./setup.ts";
 import { proposeInstructions } from "./setup-instructions.ts";
 import { capture } from "./capture.ts";
 import { checkFlow } from "./check.ts";
-import { uiSetProblem } from "./ui.ts";
 import { envCommand } from "./env.ts";
-import { envSetProblem, shownValue } from "./env-local.ts";
 import { subagent } from "./subagent.ts";
 import { parseOptions, type Parsed } from "./text.ts";
 import { createPr } from "./deliver-pr.ts";
 import { editPr } from "./deliver-edit.ts";
 import { readyPr } from "./deliver-ready.ts";
-import { prSetProblem } from "./deliver-reviewers.ts";
 import { prChecks } from "./deliver-ci.ts";
 import { checkCriteria, judgeTask } from "./judge.ts";
 import { testTask } from "./testrun.ts";
@@ -42,17 +38,15 @@ import { board } from "./status.ts";
 import { waitStatus } from "./orchestrate-wait.ts";
 import { refuseInTaskSession, taskSessionOf } from "./sessions.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
+import { CONFIG_USAGE, configCommand } from "./cli-config.ts";
 import { forgeHere, workCommand } from "./cli-work.ts";
 import { resumeTask } from "./work.ts";
-import { vaultSetProblem, wikiIndex } from "./vault.ts";
+import { wikiIndex } from "./vault.ts";
 import { VAULT_USAGE, vaultCommand } from "./vault-command.ts";
-import { placeRefusal } from "./vault-repo.ts";
-import { approvalsSetProblem } from "./approvals.ts";
-import { languageSetProblem, publishedLanguage } from "./language.ts";
+import { publishedLanguage } from "./language.ts";
 import { install, uninstall } from "./runtime.ts";
 import { update, version } from "./update.ts";
 import { runSessionStart } from "./session-start.ts";
-import { compactSetProblem } from "./compact.ts";
 import { runPreCompact, runStop } from "./compact-hold.ts";
 import { runPromptSubmit, runToolCall } from "./worktree-wake.ts";
 
@@ -104,62 +98,11 @@ const commands: Command[] = [
   },
   {
     name: "config",
-    usage:
-      "lth config get <key> | lth config set <key> <value> [--public] | lth config --user get <key> | lth config --user set <key> <value>",
+    usage: CONFIG_USAGE,
     summary:
-      "read or write the current repo's config, kept outside the repo; with --user, this machine's own settings, apart from any repo (vault: the knowledge vault's folder); --public, only for vault.place repo, says the user knows who will read it",
+      "read or write the current repo's config, kept outside the repo; get gives the value in use, the user's own or their team's; with --user, this machine's own settings, apart from any repo (vault: the knowledge vault's folder); --shared writes one the team shares, in lathe.yaml beside the wiki; accept shows the shared commands that wait for the user's yes on this machine, and takes it; --public, only for vault.place repo, says the user knows who will read it",
     raw: true,
-    run: (args) => {
-      const user = args[0] === "--user";
-      const [action, key, value, ...rest] = user ? args.slice(1) : args;
-      const flag = user ? " --user" : "";
-      const told = !user && key === "vault.place" && value === "repo" && rest.length === 1 && rest[0] === "--public";
-
-      if (action === "get" && key !== undefined && value === undefined) {
-        const found = getValue(user ? readUserConfig() : readRepoConfig(repoIdentity(process.cwd()).id), key);
-
-        if (found === undefined) return act(`${key} is not set`, `set it with lth config${flag} set ${key} <value>`);
-
-        return done({ key, value: shownValue(key, found) });
-      }
-
-      if (action === "set" && key !== undefined && value !== undefined && (rest.length === 0 || told)) {
-        const session = sessionHere();
-
-        // The config steers every gate (risk.tier2 picks the review lenses): a task session reads it, never sets it.
-        if (session !== undefined)
-          return act(
-            `lth config set changes how lathe gates every task, and this is the session of task ${session}`,
-            `ask the orchestrating session: it runs lth config${flag} set ${key} from the main checkout`,
-          );
-
-        const unusable =
-          vaultSetProblem(user, key, value) ??
-          approvalsSetProblem(user, key, value) ??
-          compactSetProblem(user, key, value) ??
-          prSetProblem(user, key, value) ??
-          languageSetProblem(user, key, value) ??
-          envSetProblem(user, key, value) ??
-          uiSetProblem(user, key);
-
-        if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
-
-        if (user) return done({ key, value, file: updateUserConfig((doc) => setValue(doc, key, value)) });
-
-        const refused = key === "vault.place" ? placeRefusal(process.cwd(), value, told, () => forgeHere(process.cwd())) : undefined;
-
-        if (refused) return refused;
-
-        const { id } = repoIdentity(process.cwd());
-        const file = updateRepoConfig(id, (doc) => setValue(doc, key, value));
-
-        recordEvent(id, { command: "config set", key });
-
-        return done({ key, value: shownValue(key, value), file });
-      }
-
-      return fail("wrong arguments for config", "lth config [--user] get <key> | lth config [--user] set <key> <value>");
-    },
+    run: (args) => configCommand(process.cwd(), args, sessionHere),
   },
   {
     name: "git",

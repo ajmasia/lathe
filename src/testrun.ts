@@ -57,7 +57,16 @@ const PLAIN_REF = /^[\w./@+-]+$/;
  * starts from. Neither field when the repo sets none; `problem` when its base cannot be filled in.
  */
 export function testChangedOf(cwd: string, base: string): { command?: string; problem?: string } {
-  const command = config(cwd, "commands.test_changed");
+  let command: unknown;
+
+  try {
+    command = config(cwd, "commands.test_changed");
+  } catch (e) {
+    // One its team shares and the user has not accepted yet: the task is told, and goes on with the whole suite.
+    if (e instanceof LthError) return { problem: `${e.message}; ${e.hint}` };
+
+    throw e;
+  }
 
   if (typeof command !== "string" || command.trim() === "") return {};
 

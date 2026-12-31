@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { getValue, readRepoConfig } from "./config.ts";
+import { setting } from "./shared.ts";
 import { gitActions } from "./outbound.ts";
-import { repoIdentity } from "./identity.ts";
 
 export interface Limits {
   subjectMax: number;
@@ -223,11 +222,9 @@ function positive(raw: unknown, fallback: number): number {
 /** The repo's limits: `git.subject_max` and `git.body_max_lines`, 72 and 10 by default. */
 export function limitsOf(dir: string): Limits {
   try {
-    const doc = readRepoConfig(repoIdentity(dir).id);
-
     return {
-      subjectMax: positive(getValue(doc, "git.subject_max"), DEFAULT_LIMITS.subjectMax),
-      bodyMaxLines: positive(getValue(doc, "git.body_max_lines"), DEFAULT_LIMITS.bodyMaxLines),
+      subjectMax: positive(setting(dir, "git.subject_max"), DEFAULT_LIMITS.subjectMax),
+      bodyMaxLines: positive(setting(dir, "git.body_max_lines"), DEFAULT_LIMITS.bodyMaxLines),
     };
   } catch {
     return DEFAULT_LIMITS;

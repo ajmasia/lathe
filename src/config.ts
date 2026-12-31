@@ -56,14 +56,29 @@ function readConfigFile(file: string): Document {
     throw new LthError(`cannot read ${file}: ${(e as NodeJS.ErrnoException).code ?? String(e)}`, fix);
   }
 
+  return parseConfig(text, file, fix);
+}
+
+/** Settings from their text, as lathe reads any: every scalar as text. `what` and `fix` name them in an error. */
+export function parseConfig(text: string, what: string, fix: string): Document {
   const doc: Document = parseDocument(text, { schema: "failsafe" });
 
-  if (doc.errors.length > 0) throw new LthError(`${file} is not valid YAML: ${doc.errors[0]!.message.split("\n")[0]}`, fix);
+  if (doc.errors.length > 0) throw new LthError(`${what} is not valid YAML: ${doc.errors[0]!.message.split("\n")[0]}`, fix);
 
   // A file of comments only keeps them: the document gets an empty mapping, not a new document.
   if (doc.contents === null) doc.contents = doc.createNode({});
 
-  if (!isMap(doc.contents)) throw new LthError(`${file} is not a mapping`, fix);
+  if (!isMap(doc.contents)) throw new LthError(`${what} is not a mapping`, fix);
+
+  // An alias with no anchor is no parse error, and fails only once read: a glob left unquoted (`**/auth/**`) is one.
+  try {
+    doc.toJS();
+  } catch (e) {
+    throw new LthError(
+      `${what} cannot be read: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`,
+      `quote a value that starts with *, such as "**/auth/**"; ${fix}`,
+    );
+  }
 
   return doc;
 }
@@ -133,14 +148,14 @@ export function writeRepoConfig(id: string, doc: Document): string {
   return writeConfigFile(repoConfigFile(id), doc);
 }
 
-function writeConfigFile(file: string, doc: Document): string {
+function writeConfigFile(file: string, doc: Document, mode = 0o600): string {
   return onDisk(file, () => {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 
     const target = existsSync(file) && lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
     const tmp = `${target}.${process.pid}.tmp`;
 
-    writeFileSync(tmp, doc.toString(), { mode: 0o600 });
+    writeFileSync(tmp, doc.toString(), { mode });
     renameSync(tmp, target);
 
     return file;
@@ -162,7 +177,8 @@ export function updateUserConfig(change: (doc: Document) => void): string {
   return updateConfigFile(userConfigFile(), change);
 }
 
-function updateConfigFile(file: string, change: (doc: Document) => void): string {
+/** Changes a settings file under its lock; `mode` is the file's own, for one that others read too. */
+export function updateConfigFile(file: string, change: (doc: Document) => void, mode?: number): string {
   const lock = `${file}.lock`;
 
   onDisk(file, () => mkdirSync(dirname(file), { recursive: true, mode: 0o700 }));
@@ -197,7 +213,7 @@ function updateConfigFile(file: string, change: (doc: Document) => void): string
 
     change(doc);
 
-    return writeConfigFile(file, doc);
+    return writeConfigFile(file, doc, mode);
   } finally {
     closeSync(fd);
     rmSync(lock, { force: true });

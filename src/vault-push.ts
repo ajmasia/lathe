@@ -9,6 +9,7 @@ import { gitRaw } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { act, type Result } from "./output.ts";
 import { hashOf, quoted, secondReview } from "./publish.ts";
+import { impliedInRepo, SHARED_FILE } from "./shared.ts";
 import type { Ask } from "./subagent.ts";
 import type { TaskState } from "./task.ts";
 import { REPO_WIKI } from "./vault.ts";
@@ -84,10 +85,12 @@ function unpushed(cwd: string, tip: string): Version[] | undefined {
 /** Whether the repo keeps its wiki in itself, as its config or the branch says: a setting changed since hides nothing. */
 function keepsWiki(cwd: string, tip: string, versions: Version[]): boolean {
   const schema = `${REPO_WIKI}/AGENTS.md`;
+  const settings = `${REPO_WIKI}/${SHARED_FILE}`;
 
   return (
     getValue(readRepoConfig(repoIdentity(cwd).id), "vault.place") === "repo" ||
-    versions.some((v) => v.file === schema) ||
+    impliedInRepo(cwd) ||
+    versions.some((v) => v.file === schema || v.file === settings) ||
     gitRaw(cwd, "cat-file", "-e", `${tip}:${schema}`).ok
   );
 }

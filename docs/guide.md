@@ -16,7 +16,9 @@ force a skill, type its name after `/`: `/lth-grill 42`. The gates are the same 
 
 In the repo, ask the agent to set it up: the `lth-setup` skill runs `lth setup detect`, proposes the tracker, the
 forge, the base branch, the test, lint and type-check commands, the worktree's setup command and the local environment, and saves what you
-confirm with `lth config set`, outside the repo ([Configuration](configuration.md)). It then proposes the labels
+confirm with `lth config set`, outside the repo, or, for a project with a wiki, in the settings its team shares
+([Configuration](configuration.md#shared-with-the-team)). In a clone of a project that shares them already there is little left to
+set: `lth config accept` shows its commands, and they run once you accept them. It then proposes the labels
 lathe uses that the tracker lacks, `type/feature`, `type/bug` and `type/docs`, and creates them with
 `lth setup labels --create` on your OK. Create an `area/*` label per component in the tracker yourself: they let
 lathe warn about tasks that overlap.

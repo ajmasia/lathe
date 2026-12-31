@@ -68,12 +68,16 @@ In one message, in the user's language:
    path, on this machine only), or none (`none`: no wiki, and nothing in the repo). A repo with a vault set already
    (`lth config get vault.project`) has it outside: say so, and leave `vault.place` unset if they keep it.
 
+5. With a wiki, whether the team shares its settings (lathe refuses what is the user's own or this machine's): they go, once the wiki has its place,
+   with `lth config set --shared <key> <value>` instead; in the repo, on a branch, for a pull request. When `detect` gives `shared`,
+   propose only what it lacks, and show what is `pending` with `lth config accept`; its `--approve <hash>` only on their yes.
+
 Ask the user to confirm all of it or to correct any key. Ask nothing else, but for a wiki in a public repo (section 3).
 
 ## 3. Write
 
 For each confirmed key, `lth config set <key> <value>`, one call per key, with the value in single
-quotes. A key the user left unset is not written.
+quotes. A key the user left unset is not written; the ones the team shares go as section 2 says.
 
 `vault.place` goes last, once the forge is set. For `repo`, exit 3 means that the repo is public or that lathe cannot tell
 who reads it: tell the user that anyone will read the wiki, its notes with each task's decisions and evidence included,

@@ -26,7 +26,7 @@ The same hook refuses, in a repo lathe is set up in ([ADR 0029](decisions/0029-a
 - a commit on the branch of a task handed over from this machine, until it is taken back.
 
 It reads commands as plain text, follows a `cd`, `git -C` and a switch of branch joined by `&&` earlier in the same
-command, and fails open: a command it cannot read goes through. A repo with no lathe config is not guarded.
+command, and fails open: a command it cannot read goes through. A repo with no lathe config, yours or shared, is not guarded.
 
 ## The local environment stays local
 
@@ -84,13 +84,31 @@ write to the repo is refused, lathe says when it cannot tell, and a text edited 
 ([ADR 0047](decisions/0047-others-agreements-and-handovers.md)). What goes to a public destination or another audience gets a second review the same way before
 its preview.
 
+## Settings a team shares
+
+A project's `lathe.yaml` ([Configuration](configuration.md#shared-with-the-team)) is written by others, so lathe takes from it
+only what cannot weaken what you decided ([ADR 0049](decisions/0049-shared-settings-are-read-from-the-base.md)):
+
+- **Only the keys on its list.** Approvals, permissions, tokens, the scanner's lists and anything else of yours have no
+  effect there, and `lth doctor` names them.
+- **Your sensitive paths stay.** Its `risk.tier2` adds to yours and takes none away.
+- **A branch cannot change its own review.** In the repo the file is read from the base as origin has it, so a branch that
+  edits it changes neither its risk tier nor what lathe runs for it. The git guard covers the branch it is read from as well as
+  the base, when they differ, also while the file cannot be used.
+- **Its commands wait for you.** Each command, and each external adapter, runs only after `lth config accept` has shown
+  you its exact text and you have accepted it on that machine. One that changes is asked about again. A task's session cannot
+  accept one. A command with characters that hide text, and a branch name a shell could read as code, are refused.
+
+Beside a wiki outside the repo no pull request guards the file: whoever can write to the folder can change it, its
+sensitive paths included. Its commands still wait for you.
+
 ## Nothing in the repo
 
 lathe writes nothing in the repos it works on ([ADR 0002](decisions/0002-nothing-in-the-repo.md)): its config, the
 tasks' work files, state and event logs, and the scanner's lists live under your own directories. The exceptions are
 what the project chose to keep in its repo ([ADR 0043](decisions/0043-a-projects-wiki-and-shared-settings.md)), which goes
-in only through a pull request: its wiki, with a public repo asked about twice ([The knowledge vault](vault.md)), and the
-agent instructions setup offers when it has none, on a branch of their own once you approve their exact text.
+in only through a pull request: its wiki, with a public repo asked about twice ([The knowledge vault](vault.md)), the
+settings its team shares beside it, and the agent instructions setup offers when it has none, on a branch of their own once you approve their exact text.
 
 ## What it does not cover
 
