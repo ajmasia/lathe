@@ -1,13 +1,13 @@
 ---
 name: lth-setup
-description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands, worktree setup and local environment from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo; where the project's wiki lives among them; then it creates the labels lathe uses that the tracker lacks and offers an AGENTS.md when the repo has no agent instructions, each on the user's OK. Use when the user asks to set up, configure or adopt a repo for lathe, to give a repo its agent instructions, or when lth doctor says the repo has no config or no AGENTS.md.
+description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands, worktree setup and local environment from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo; where the project's wiki lives among them; then it creates the labels lathe uses that the tracker lacks and offers an AGENTS.md when the repo has no agent instructions, each on the user's OK. Use when the user asks to set up, configure or adopt a repo for lathe, to give a repo its agent instructions, to bring one set up with an older lathe up to date, or when lth doctor says the repo has no config or no AGENTS.md.
 ---
 
 # Setup
 
 One round with the user, then the repo's config is written outside the repo. Every step goes through
 `lth`; the repo itself gets only what the user says yes to, through a pull request: a wiki they want there, later, with its
-first task's, and the instructions of section 5. When they ask only for those, or the repo is set up already: section 5 alone.
+first task's, and the instructions of section 5. When they ask only for those, or the repo is set up already: section 5 alone; to bring it up to date: section 6 alone.
 
 ## 1. Detect
 
@@ -25,16 +25,12 @@ Run `lth setup detect` from the repo. It answers JSON with a proposal per key an
 - `env.up`, `env.down`, `env.reset`: the commands that start the repo's app on this machine, stop it and put its test
   data back, from its package scripts or compose file. `lth env up` runs `env.up` in the background, so it stays in
   the foreground (`docker compose up`, with no `-d`).
-
 - `ui.paths`: which files are the interface. A change to one opens no pull request without its screenshots. Unset, lathe's
   default set counts: components, markup, styles and templates. Look at the repo's tracked files and propose globs, split
   by commas, when the default misses its views (another extension or folder) or takes in files that show nothing (tests,
   stories, generated HTML); propose leaving it unset when the default fits.
-
 - `vault.place`: where the project's wiki lives. `repo` when the repo already carries one; otherwise the user says.
-
 A key it could not propose comes as `null` with the reason.
-
 For a repo with an app to run, complete the local environment in the same round, from its README, its scripts and the
 user: `env.url`, where the app answers; `env.status`, a command that succeeds once it does (propose
 `curl -fsS -o /dev/null <env.url>`); `env.test_data`, what test data there is and where (a test user, say), which only
@@ -52,7 +48,6 @@ pull request titles its own way: `git.branch` (`{type}`, `{ticket}`, `{slug}`) a
 split by commas) and whether they open as drafts (`pr.draft`, `true` or `false`). The token is the user's to place: tell them it goes in
 `~/.config/lathe/clickup-token`, mode 600; never ask for it, and never read that file. Once written,
 `lth tools test clickup --issue <id>` checks the adapter and the statuses, reading only.
-
 Exit 1 means lathe cannot run here: show the error and its hint, and stop.
 
 ## 2. One round
@@ -62,12 +57,10 @@ In one message, in the user's language:
 1. The repo's id and where its config will live: `id` and `config` from `lth repo`.
 2. Each key with the proposed value and where it came from.
 3. For each `null`, what you would propose and why, or that it stays unset.
-
 4. Where the project's wiki lives, the notes and pages lathe keeps of what each task taught (`vault.place`): in the repo
    (`repo`, at `docs/wiki/`, through each task's pull request, so a clone brings it), in a folder outside it (its absolute
    path, on this machine only), or none (`none`: no wiki, and nothing in the repo). A repo with a vault set already
    (`lth config get vault.project`) has it outside: say so, and leave `vault.place` unset if they keep it.
-
 5. With a wiki, whether the team shares its settings (lathe refuses what is the user's own or this machine's): they go, once the wiki has its place,
    with `lth config set --shared <key> <value>` instead; in the repo, on a branch, for a pull request. When `detect` gives `shared`,
    propose only what it lacks, and show what is `pending` with `lth config accept`; its `--approve <hash>` only on their yes.
@@ -108,6 +101,13 @@ or the `branch` they wait on, and say when `AGENTS.md` is the one missing. A fil
    one that only imports `AGENTS.md` too, and where they go. A correction: change the text and preview again.
 3. Only on their yes: the same with `--approve <hash>`, which commits both on a new branch from the base, their checkout
    untouched. Tell them the branch and that a pull request takes it in; push it and open one only if they ask.
+
+## 6. A repo set up with an older lathe
+
+`lth setup upgrade` changes nothing without `--approve`. Show what it gives (`wiki`, `settings`, `notShared`), ask where the wiki lives and what they do
+not share, then run its hint with `--place` and `--leave`. Show the preview whole: files, settings, what leaves theirs (`takenOut`), `brokenLinks`, `tasks`,
+`texts`; `--public` only on a second yes. After their OK, `--approve <hash>`; push its `branch` and open the pull request only if they ask. Once merged, run it again
+until `upToDate`. Say what they may remove (`mayRemove`), and remove nothing. Missing `instructions`: section 5.
 
 ## Rules
 
