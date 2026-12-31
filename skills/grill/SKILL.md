@@ -61,8 +61,7 @@ One message, in the user's language:
 2. The criteria and how each will be checked.
 3. Each open point, numbered, with your proposal and why; what blocks it is always one of them.
 
-Wait for the answer. Apply corrections and show only what changed. Ask a second round only when an
-answer opens a new point that blocks the work.
+Wait for the answer. Apply corrections and show only what changed. Ask a second round only when an answer opens a new point that blocks the work.
 
 ## 4. The agreement
 
@@ -70,8 +69,7 @@ When the user agrees, write the agreement in product language (what the user see
 is out) to a file outside the repo (a new temporary file, `mktemp`), and publish it on the issue with
 `lth comment <id> --body-file <file>`:
 
-1. The first call answers exit 3. With a `hash` in its data it is the preview: show the user the
-   exact text and, when present, the second review's findings or that it did not run. After their
+1. The first call answers exit 3. With a `hash` in its data it is the preview: show the user the exact text and, when present, the second review's findings or that it did not run. After their
    OK, run the command the hint gives, with `--approve <hash>`.
 2. Without a `hash`, the scanner stopped the text: say what it found, reword the agreement without
    it, and preview again. Never add anything to the scanner's allow list yourself.
