@@ -43,8 +43,8 @@ const SEPARATORS = new Set([";", "&&", "||", "|", "&", "\n", "(", ")"]);
  * A command's words, with quoted text kept whole (quotes dropped, `\"` kept inside double quotes)
  * and the separators `;`, `&&`, `||`, `|`, `&`, parentheses and newlines as words of their own. A
  * heredoc's body is one word, marked by a leading NUL, placed before the newline that ends its line. A redirection
- * (`2>&1`, `&> log`) is left out, with where it goes, and a line that ends in `\` goes on in the next. Not a shell
- * parser (ADR 0003): no expansion, no substitution; only enough to tell words apart.
+ * (`2>&1`, `&> log`) is left out, with where it goes, and so is a comment; a line that ends in `\` goes on in the next.
+ * Not a shell parser (ADR 0003): no expansion, no substitution; only enough to tell words apart.
  */
 export function commandWords(command: string): string[] {
   const words: string[] = [];
@@ -67,7 +67,19 @@ export function commandWords(command: string): string[] {
     const pair = command.slice(i, i + 2);
     const redirection = /[<>&]/.test(c) ? REDIRECTION.exec(command.slice(i, i + MAX_REDIRECTION)) : null;
 
-    if (c === "'") {
+    if (c === "#" && !open) {
+      // A comment, whose quotes and last backslash mean nothing; the newline that ends it is read next.
+      const next = command.indexOf("\n", i);
+
+      i = (next < 0 ? command.length : next) - 1;
+    } else if (pair === "$'") {
+      // `$'don\'t'`: a quote whose backslashes escape; its `$` stays, as what they stand for is not read.
+      const text = /^\$'((?:[^'\\]|\\[^])*)/.exec(command.slice(i))![1]!;
+
+      word += "$" + text;
+      open = true;
+      i += text.length + 2;
+    } else if (c === "'") {
       const close = command.indexOf(c, i + 1);
       const stop = close < 0 ? command.length : close;
 

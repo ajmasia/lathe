@@ -138,8 +138,7 @@ test("whenever what a push sends is in doubt, every branch is read", (t) => {
     'git push origin "$(git branch --show-current)"',
     "git push origin `cat branch`",
     "git push {origin,dirty}",
-    // Unquoted, git gets no refspec; quoted, one more. The words do not say which.
-    "git push # clean",
+    "git push origin clean '#x' --all",
     "git push --some-new-option origin clean",
     "git --git-dir=.git push origin clean",
   );
@@ -153,6 +152,8 @@ test("a command that may bring other commits in before the push makes every bran
     "cd . && git status && git log -1 && git branch --show-current && git push origin HEAD",
     "# publish it\ngit push origin clean",
     "git push origin clean && git merge dirty",
+    "git push # dirty",
+    "# don't merge\ngit push origin clean # it's ready",
   );
   stops(
     "git merge dirty && git push origin clean",
@@ -162,6 +163,11 @@ test("a command that may bring other commits in before the push makes every bran
     "git sync && git push origin clean",
     "./sync.sh && git push origin clean",
     'X="$(git merge dirty)"; git push origin clean',
+    // An apostrophe in a comment opens no quote.
+    "# don't stop\ngit merge dirty\n# now it's ready\ngit push origin clean",
+    "git status # don't stop\ngit merge dirty # it's in\ngit push origin clean",
+    "# keep this \\\ngit merge dirty\ngit push origin clean",
+    "git log --grep $'don\\'t'\ngit merge dirty\ngit log --grep 'x'\ngit push origin clean",
     "until git push origin clean; do git merge dirty; done",
   );
 });

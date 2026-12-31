@@ -87,12 +87,12 @@ function givesMessage(words: string[]): boolean {
 }
 
 /**
- * Whether a program cannot change what a push after it sends: `cd`, `git add`, `git commit` with its message (checked as a commit
- * of its own), a git command that only reads, or a comment. Any other may bring in another branch's commits, as a merge or a
- * switch does.
+ * Whether a program cannot change what a push after it sends: `cd`, `git add`, `git commit` with its message (checked as
+ * a commit of its own), or a git command that only reads. Any other may bring in another branch's commits, as a merge
+ * or a switch does.
  */
 export function keepsBranches({ words }: ProgramCall, git: Subcommand | undefined): boolean {
-  if (!git) return words[0] === "cd" || words[0]?.startsWith("#") === true;
+  if (!git) return words[0] === "cd";
 
   if (git.name === "branch" || git.name === "remote") return git.words.every((w) => LISTS.test(w));
 
@@ -113,7 +113,7 @@ export interface Carried {
   tags: string[];
 }
 
-/** A word the shell may turn into others, or that may start a comment or a heredoc: what git gets is not known. */
+/** A word the shell may turn into others, a heredoc, or `'#x'`, where `optionsOf` stops: what git gets is not known. */
 const UNREAD = /[$`*?[{]|^[#^]|^<<$/;
 
 /** Options that send no branch the refspecs or the settings do not. Any other, a shortened `--all` too, is a doubt. */
