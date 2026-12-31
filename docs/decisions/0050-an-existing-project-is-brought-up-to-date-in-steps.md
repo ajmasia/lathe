@@ -33,6 +33,8 @@ values, which win over the shared ones (ADR 0043) and would hide every later cha
   one is right is the team's to say. A copy is told by its pages in the base's history. A first build that mixed them
   (#344) was dropped for that.
 - **What the user leaves out is remembered** on the machine, for the place they chose, until they ask to share it.
+- **A setting that cannot be beside the team's is named, not written**: `forge` and `forge.required_checks` are one or the other in a
+  file (#359). Sensitive paths add up, so the ones only the old file had join the user's.
 - **A setting the old file shared and the new one lacks becomes the user's own**, so that nobody loses one by leaving it out;
   a command they had not accepted does not.
 - **No file is removed**, and none is left out in silence. A finding of the scanner stops the move. Obsidian's settings and
