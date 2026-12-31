@@ -66,7 +66,7 @@ test("a flag of another command, or a subcommand lth does not have, is caught", 
   assert.equal(formOf(all, "lth work finish <id>"), undefined);
   assert.equal(formOf(all, "lth pr check <id>"), undefined, "a subcommand cut short");
 
-  assert.ok(!formOf(all, "lth work push --approve <hash>")!.includes("--approve"));
+  assert.ok(!formOf(all, "lth work report --approve <hash>")!.includes("--approve"));
   assert.ok(formOf(all, "lth work close <id> --approve <hash>")!.includes("--approve"));
   assert.ok(!formOf(all, "lth work start <id> --summary-file x")!.includes("--summary-file"));
 });

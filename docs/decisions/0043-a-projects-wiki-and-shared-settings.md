@@ -1,6 +1,6 @@
 # 0043. Where a project's wiki and shared settings live
 
-- Status: accepted · 2026-12-31 · amends ADR 0002 · amends ADR 0042
+- Status: accepted · 2026-12-31 · amends ADR 0002 · amends ADR 0042 · amended by ADR 0046
 
 ## Context
 ADR 0002 keeps everything out of the repos lathe works on, and ADR 0042 keeps the wiki outside them too. So what lathe
