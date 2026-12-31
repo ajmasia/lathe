@@ -6,7 +6,7 @@ import { alignedGate } from "./judge.ts";
 import { type Lens, readReview } from "./review.ts";
 import { parked, parkedOn, type Way, waysHint, waysOf } from "./review-rounds.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { getValue, readRepoConfig } from "./config.ts";
+import { setting } from "./shared.ts";
 import type { Tracker } from "./contract.ts";
 import { git, mainWorktree, ownCommits } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
@@ -222,6 +222,9 @@ export function startTask(
 
   if (inWorktree || here) checkLimit(id);
 
+  // Before the task exists: a shared setup not accepted yet leaves nothing half made.
+  if (inWorktree && !here) setting(cwd, "worktree.setup");
+
   const raw = tracker.fetchIssue(issue);
 
   // One task, one folder: a task started by another of its ids (a ClickUp task's own id, when it has a
@@ -237,7 +240,7 @@ export function startTask(
     title: raw.title,
     url: raw.url,
     ticket: raw.id,
-    branch: here?.branch ?? branchName(cwd, id, raw.id, raw.title, raw.labels),
+    branch: here?.branch ?? branchName(cwd, raw.id, raw.title, raw.labels),
     base,
     state: "new" as const,
     updatedAt: now,
@@ -320,8 +323,8 @@ export function startTask(
 }
 
 /** The task's branch by the repo's pattern (`git.branch`), refused when git would not take it as a name. */
-function branchName(cwd: string, repoId: string, ticket: string, title: string, labels: string[]): string {
-  const pattern = getValue(readRepoConfig(repoId), "git.branch");
+function branchName(cwd: string, ticket: string, title: string, labels: string[]): string {
+  const pattern = setting(cwd, "git.branch");
   const name = branchFor(ticket, title, labels, typeof pattern === "string" && pattern !== "" ? pattern : undefined);
 
   if (!git(cwd, "check-ref-format", "--branch", name).ok) {
@@ -335,6 +338,9 @@ function branchName(cwd: string, repoId: string, ticket: string, title: string, 
 export function worktreeFor(cwd: string, repoId: string, dir: string, task: TaskState): ReturnType<typeof prepare> {
   if (task.worktree && existsSync(task.worktree)) return undefined;
 
+  // A shared setup not accepted yet stops here, before there is a worktree with nothing installed.
+  setting(cwd, "worktree.setup");
+
   const port = task.port ?? pickPort(repoId);
   const path = addWorktree(cwd, repoId, task.branch, fromRef(cwd, task.base));
 
@@ -345,7 +351,7 @@ export function worktreeFor(cwd: string, repoId: string, dir: string, task: Task
   writeState(dir, next);
   appendEvent(dir, { event: "worktree", path, ...(port ? { port } : {}) });
 
-  return prepare(repoId, dir, path, port);
+  return prepare(cwd, dir, path, port);
 }
 
 /** A stacked task's base: the branch of the task it goes on, which must exist. */

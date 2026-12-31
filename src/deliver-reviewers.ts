@@ -1,9 +1,8 @@
 /** Who reviews a pull request (#226): proposed with where each comes from, and asked for only through the approved `--reviewer`. */
 import { existsSync, readFileSync } from "node:fs";
-import { getValue, readRepoConfig } from "./config.ts";
+import { setting } from "./shared.ts";
 import type { Forge } from "./contract.ts";
 import { gitRaw } from "./git.ts";
-import { repoIdentity } from "./identity.ts";
 import { LthError } from "./output.ts";
 import { quoted } from "./publish.ts";
 import { taskFiles } from "./task.ts";
@@ -44,8 +43,6 @@ export function prSetProblem(user: boolean, key: string, value: string): string 
 
   return wrong === undefined ? undefined : `pr.reviewers takes logins, or teams as org/team, not ${JSON.stringify(wrong)}`;
 }
-
-const setting = (cwd: string, name: string) => getValue(readRepoConfig(repoIdentity(cwd).id), name);
 
 /** Whether the deliver skill proposes a draft (`pr.draft`): false when unset; the user's answer wins. */
 export function draftSetting(cwd: string): boolean {

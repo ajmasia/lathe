@@ -5,7 +5,7 @@ import { git } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
 import { type Instructions, instructionsHere } from "./setup-instructions.ts";
-import { REPO_WIKI } from "./vault.ts";
+import { REPO_WIKI, SHARED_FILE, sharedReport, type SharedReport } from "./shared.ts";
 
 /** One proposed config value and where it came from, or null with why there is none. */
 export interface Proposal {
@@ -144,9 +144,9 @@ function environment(root: string, read: ReturnType<typeof scripts>): Proposal[]
 /** `vault.place`: a wiki the repo already carries stays where it is; otherwise the user says where theirs goes. */
 function wikiPlace(root: string): Proposal {
   const key = "vault.place";
-  const schema = `${REPO_WIKI}/AGENTS.md`;
+  const marks = [`${REPO_WIKI}/AGENTS.md`, `${REPO_WIKI}/${SHARED_FILE}`];
 
-  if (git(root, "ls-files", "--", schema).out === schema) return { key, value: "repo", from: `the repo's own wiki, ${REPO_WIKI}/` };
+  if (git(root, "ls-files", "--", ...marks).out !== "") return { key, value: "repo", from: `the repo's own wiki, ${REPO_WIKI}/` };
 
   return {
     key,
@@ -159,7 +159,7 @@ function wikiPlace(root: string): Proposal {
  * `lth setup detect`: what lathe can propose for a repo's config from the repo alone, reading only.
  * The setup skill confirms each value with the user before anything is written.
  */
-export function detect(cwd: string): { repo: string; proposals: Proposal[]; instructions: Instructions } {
+export function detect(cwd: string): { repo: string; proposals: Proposal[]; instructions: Instructions; shared?: SharedReport } {
   const identity = repoIdentity(cwd);
   const proposals: Proposal[] = [];
   const onGitHub = identity.source === "remote" && identity.id.startsWith("github.com/");
@@ -201,5 +201,7 @@ export function detect(cwd: string): { repo: string; proposals: Proposal[]; inst
   proposals.push("found" in read ? testChanged(read.found.test) : { key: "commands.test_changed", value: null, from: read.missing });
   proposals.push(worktreeSetup(identity.root), ...environment(identity.root, read));
 
-  return { repo: identity.id, proposals, instructions: instructionsHere(cwd) };
+  const shared = sharedReport(cwd);
+
+  return { repo: identity.id, proposals, instructions: instructionsHere(cwd), ...(shared ? { shared } : {}) };
 }

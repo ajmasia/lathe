@@ -1,6 +1,5 @@
 import type { CheckRun, Forge } from "./contract.ts";
-import { getValue, readRepoConfig } from "./config.ts";
-import { repoIdentity } from "./identity.ts";
+import { setting } from "./shared.ts";
 import { act, done, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
 import { appendEvent } from "./task.ts";
@@ -30,7 +29,7 @@ function required(forge: Forge, cwd: string, base: string): { names: string[]; f
 
   if (fromForge) return { names: fromForge, from: "branch protection" };
 
-  const configured = getValue(readRepoConfig(repoIdentity(cwd).id), "forge.required_checks");
+  const configured = setting(cwd, "forge.required_checks");
 
   if (typeof configured === "string" && configured.trim() !== "") {
     return {

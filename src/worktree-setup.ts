@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { getValue, readRepoConfig } from "./config.ts";
+import { setting } from "./shared.ts";
 import { appendEvent } from "./task.ts";
 
 /** What the repo's `worktree.setup` came to in a new worktree. */
@@ -22,21 +22,15 @@ const DEFAULT_TIMEOUT_S = 600;
 const GROUP_RUN = join(import.meta.dirname, "group-run.ts");
 
 /**
- * Runs the repo's `worktree.setup` in the checkout at `path`, within `worktree.setup_timeout` seconds, its output
+ * Runs the `worktree.setup` of the repo in `cwd` in the checkout at `path`, within `worktree.setup_timeout` seconds, its output
  * kept in `log`; `why` says how it failed. Without the setting nothing runs.
  */
-export function runSetup(
-  repoId: string,
-  path: string,
-  log: string,
-  port: number | undefined,
-): { setup: SetupRun; why?: string } | undefined {
-  const repo = readRepoConfig(repoId);
-  const command = getValue(repo, "worktree.setup");
+export function runSetup(cwd: string, path: string, log: string, port: number | undefined): { setup: SetupRun; why?: string } | undefined {
+  const command = setting(cwd, "worktree.setup");
 
   if (typeof command !== "string" || command.trim() === "") return undefined;
 
-  const raw = getValue(repo, "worktree.setup_timeout");
+  const raw = setting(cwd, "worktree.setup_timeout");
   const seconds = typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : DEFAULT_TIMEOUT_S;
 
   writeFileSync(log, "", { mode: 0o600 });
@@ -77,13 +71,13 @@ export function runSetup(
  * failure or a timeout is a warning, and the worktree stays.
  */
 export function prepare(
-  repoId: string,
+  cwd: string,
   dir: string,
   path: string,
   port: number | undefined,
 ): { setup: SetupRun; warning?: string } | undefined {
   const log = join(dir, "setup.log");
-  const ran = runSetup(repoId, path, log, port);
+  const ran = runSetup(cwd, path, log, port);
 
   if (!ran) return undefined;
 

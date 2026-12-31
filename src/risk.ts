@@ -1,11 +1,10 @@
 import { matchesGlob } from "node:path";
 import { adapterFor } from "./agent/index.ts";
 import { isDoc } from "./docs.ts";
-import { getValue, readRepoConfig } from "./config.ts";
 import { git, gitRaw } from "./git.ts";
-import { repoIdentity } from "./identity.ts";
 import { headingsIn, hiddenFrom, maybeInComment, outsideFences, visibleLines } from "./markdown.ts";
 import { LthError } from "./output.ts";
+import { settingBoth } from "./shared.ts";
 
 /** A change's risk, from its files alone: the tier, why, and the files grouped by area. */
 export interface Risk {
@@ -55,9 +54,9 @@ export function globsOf(raw: unknown): string[] {
   return list.map((g) => String(g).trim()).filter(Boolean);
 }
 
-/** The repo's sensitive paths, `risk.tier2`: a list of globs, or one glob per line or comma. */
+/** The repo's sensitive paths, `risk.tier2`, a list of globs or one glob per line or comma: those its team shares and the user's, never fewer. */
 export function sensitiveOf(cwd: string): string[] {
-  return globsOf(getValue(readRepoConfig(repoIdentity(cwd).id), "risk.tier2"));
+  return [...new Set(settingBoth(cwd, "risk.tier2").flatMap(globsOf))];
 }
 
 /** A setting's globs when the task started and now, when they differ. */

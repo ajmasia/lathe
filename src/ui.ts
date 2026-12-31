@@ -1,6 +1,5 @@
 /** Which files of a repo are its interface (`ui.paths`, ADR 0034), and whether a task's change touches them. */
-import { getValue, readRepoConfig } from "./config.ts";
-import { repoIdentity } from "./identity.ts";
+import { setting } from "./shared.ts";
 import { LthError } from "./output.ts";
 import { changedFilesAt, globMatch, globsOf, type GlobsChanged, heldGlobs } from "./risk.ts";
 import type { TaskState } from "./task.ts";
@@ -10,7 +9,7 @@ const DEFAULT_PATHS = ["**/components/**", "**/*.{tsx,jsx,vue,svelte}", "**/*.{c
 
 /** The repo's interface as globs: its `ui.paths`, or the default set. */
 export function uiPaths(cwd: string): string[] {
-  const own = globsOf(getValue(readRepoConfig(repoIdentity(cwd).id), "ui.paths"));
+  const own = globsOf(setting(cwd, "ui.paths"));
 
   return own.length > 0 ? own : DEFAULT_PATHS;
 }

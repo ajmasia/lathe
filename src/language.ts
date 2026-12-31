@@ -1,6 +1,5 @@
 /** The language of what a repo publishes (ADR 0033): pull request descriptions, issue bodies, comments and closing summaries. */
-import { getValue, readRepoConfig } from "./config.ts";
-import { repoIdentity } from "./identity.ts";
+import { setting } from "./shared.ts";
 import { LthError } from "./output.ts";
 
 /** A language code as BCP 47 writes it: `es`, `pt-BR`, `zh-Hans`. Never free text: the skills read it. */
@@ -25,7 +24,7 @@ export function publishedLanguage(cwd: string): { language?: string; languagePro
   let value: unknown;
 
   try {
-    value = getValue(readRepoConfig(repoIdentity(cwd).id), "language");
+    value = setting(cwd, "language");
   } catch (e) {
     if (e instanceof LthError) return { languageProblem: e.message };
 

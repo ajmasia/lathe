@@ -11,6 +11,7 @@ import { labelsNote } from "./labels.ts";
 import { launcherNote } from "./launcher.ts";
 import { LthError } from "./output.ts";
 import { configHome, runtimesDir } from "./paths.ts";
+import { sharedNote, sharedReady } from "./shared-command.ts";
 import { hasRepoConfig, oldFolder, repoConfigFile, SettingsError, settingsProblem } from "./settings.ts";
 import { sensitiveOf } from "./risk.ts";
 import { instructionsNote } from "./setup-instructions.ts";
@@ -63,13 +64,14 @@ function hookChecks(cwd: string, configured: boolean): Check[] {
   ];
 }
 
-/** What doctor tells without failing on it: whether a network sandbox contains the agent, whether the settings folder before this one can be removed, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, whether the repo has instructions for agents, and the labels the tracker lacks. */
+/** What doctor tells without failing on it: whether a network sandbox contains the agent, whether the settings folder before this one can be removed, what the team's shared settings hold that is not in use, the commit the hook runs, which lth is on PATH, how task sessions run, whether another harness's skills overlap lathe's, whether Playwright is here for screenshots, whether the repo has instructions for agents, and the labels the tracker lacks. */
 export function notes(cwd: string): Check[] {
   const sandbox = adapterFor().sandboxStatus(cwd);
 
   return [
     { name: "network sandbox", ok: sandbox.ok, detail: sandbox.detail },
     settingsNote(),
+    ...sharedNote(cwd),
     riskNote(cwd),
     runtimeNote(),
     launcherNote(),
@@ -188,13 +190,18 @@ export function readiness(cwd: string): Check[] {
     throw e;
   }
 
-  if (!existsSync(file))
+  if (!existsSync(file)) {
+    const shared = sharedReady(cwd);
+
+    if (shared) return [repo, shared, approvalsCheck(cwd), ...hookChecks(cwd, true)];
+
     return [
       repo,
       { name: "repo config", ok: false, detail: "no config for this repo yet" },
       approvalsCheck(cwd),
       ...hookChecks(cwd, false),
     ];
+  }
 
   try {
     readRepoConfig(identity.id);

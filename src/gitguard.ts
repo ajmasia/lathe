@@ -11,6 +11,7 @@ import { Checkout, type Branch } from "./gitguard-branches.ts";
 import { repoIdentity } from "./identity.ts";
 import { commandSteps, gitSubcommand, type Joined, type Subcommand } from "./outbound.ts";
 import { hasRepoConfig } from "./settings.ts";
+import { hasShared } from "./shared.ts";
 import { readState, taskDir, taskOfBranch } from "./task.ts";
 
 /** The checkouts a command's `git` has run in so far, by their top. */
@@ -254,7 +255,7 @@ function mergesPull(words: string[]): boolean {
 /** Whether lathe is set up in the repo of `dir`: the guard holds only there. */
 function configured(dir: string): boolean {
   try {
-    return hasRepoConfig(repoIdentity(dir).id);
+    return hasRepoConfig(repoIdentity(dir).id) || hasShared(dir);
   } catch {
     return false;
   }

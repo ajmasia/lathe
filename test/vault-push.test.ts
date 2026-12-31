@@ -45,6 +45,22 @@ function kept(t: T, readers: "public" | "private" | "unknown" = "public") {
   return { ...c, g, put, pushed, wiki };
 }
 
+test("the settings a branch would share are shown before its push too, with no place set", (t) => {
+  const c = cycle(t);
+
+  c.mem.hub.visibility = () => "public";
+  c.built();
+  mkdirSync(join(c.repo, "docs/wiki"), { recursive: true });
+  writeFileSync(join(c.repo, "docs/wiki/lathe.yaml"), "language: es\n");
+  git(c.repo, c.env, "add", "docs");
+  git(c.repo, c.env, "commit", "-q", "-m", "chore: share the settings");
+
+  const preview = c.push();
+
+  assert.equal(preview.code, 3);
+  assert.deepEqual(preview.data.wiki, [{ file: "docs/wiki/lathe.yaml", change: "new", text: "language: es\n" }]);
+});
+
 test("in a repo others may read, a push first shows each text of the wiki with the second review, and goes only with its hash", (t) => {
   for (const readers of ["public", "unknown"] as const) {
     const c = kept(t, readers);

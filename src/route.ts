@@ -4,10 +4,10 @@
  * reminder of its skill. Hints only: they start nothing and stop nothing, and a task's own session gets neither.
  */
 import { existsSync } from "node:fs";
-import { getValue, readRepoConfig } from "./config.ts";
 import { repoIdentity } from "./identity.ts";
 import { repoConfigFile } from "./settings.ts";
 import { taskSessionOf } from "./sessions.ts";
+import { hasShared, setting } from "./shared.ts";
 
 type Skill = "lth-grill" | "lth-build" | "lth-split" | "lth-orchestrate" | "lth-deliver" | "lth-setup" | "lth-lint";
 
@@ -161,7 +161,7 @@ export function skillsFor(message: string, ids = false): Skill[] {
 /** Whether a session in `cwd` is routed: in a repo set up for lathe, outside a task's own session. */
 function routed(cwd: string): boolean {
   try {
-    return existsSync(repoConfigFile(repoIdentity(cwd).id)) && taskSessionOf(cwd) === undefined;
+    return (existsSync(repoConfigFile(repoIdentity(cwd).id)) || hasShared(cwd)) && taskSessionOf(cwd) === undefined;
   } catch {
     return false;
   }
@@ -172,9 +172,14 @@ export const routingFor = (cwd: string): string | undefined => (routed(cwd) ? ro
 
 /** Whether the repo of `cwd` has a tracker whose ids are not plain numbers. */
 function otherIds(cwd: string): boolean {
-  const tracker = getValue(readRepoConfig(repoIdentity(cwd).id), "tracker");
+  try {
+    const tracker = setting(cwd, "tracker");
 
-  return typeof tracker === "string" && tracker !== "" && tracker !== "github";
+    return typeof tracker === "string" && tracker !== "" && tracker !== "github";
+  } catch {
+    // An external adapter its team shares, not accepted here yet: its ids may be of any shape.
+    return true;
+  }
 }
 
 /** The reminder a turn starting in `cwd` with `message` gets, or undefined. */
