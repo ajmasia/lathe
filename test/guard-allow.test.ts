@@ -229,6 +229,8 @@ test("the settings file is not the agent's to write, nor to name in a command, t
   const written = (path: string) => s.hook("Write", { file_path: path, content: "x" }).decision;
 
   assert.equal(written(s.settings), "deny", "before it is there");
+  assert.equal(written("~/.config/lathe/config.yaml"), "deny", "as the user writes it");
+  assert.equal(written(join(s.home, ".local", "state", "lth", "read-allow.json")), "deny", "the record of the user's yes");
   assert.equal(written(join(s.home, ".config", "lth", "config.yaml")), "deny", "the folder before, copied from once");
 
   mkdirSync(dirname(s.settings), { recursive: true });
@@ -250,11 +252,9 @@ test("the settings file is not the agent's to write, nor to name in a command, t
     `tee ${dotfiles}`,
     "tee conf/config.yaml",
     'tee "${XDG_CONFIG_HOME:-$HOME/.config}/lathe/config.yaml"',
-    "mv /tmp/l ~/.config/lathe",
-    "rm -rf ~/.config/lathe",
-    "ln -sfn /tmp/l ~/.config/lath?",
-    "cp -R /tmp/lathe ~/.config/",
-    "cd ~/.config && cp -R /tmp/lathe .",
+    'tee "${XDG_CONFIG_HOME:-${HOME}/.config}/lathe/config.yaml"',
+    "D=~/.config; tee $D/lathe/config.yaml",
+    "tee ~/.local/state/lth/read-allow.json",
   ])
     assert.equal(s.bash(command), "deny", command);
 
@@ -267,7 +267,7 @@ test("the settings file is not the agent's to write, nor to name in a command, t
     "cat ~/.config/lathe/scanner/words",
     "ls *",
     "cp -R /tmp/nvim ~/.config/",
-    "ls ~/.config; ls ~/lathe",
+    "cat ~/dev/lathe/config.yaml",
   ])
     assert.equal(s.bash(command), undefined, command);
 
@@ -280,8 +280,35 @@ test("the settings file is not the agent's to write, nor to name in a command, t
   assert.equal(s.bash("ls"), undefined, "with no home there is no settings file, and an ordinary command still runs");
 });
 
+test("a list the user did not say yes to allows nothing, however it got there, and is never shown to them as theirs", (t) => {
+  const s = setup(t);
+
+  s.write(`read:\n  allow: ${s.token}\n`);
+  assert.equal(s.read(s.token), "deny");
+  assert.match(allowedReads().problem ?? "", /said yes/);
+
+  setAllowedReads(s.other, yes);
+  s.write(`read:\n  allow: ${s.other}, ${s.token}\n`);
+  assert.equal(s.read(s.token), "deny");
+  assert.equal(s.read(s.other), "deny");
+  assert.ok(!s.hook("Read", { file_path: s.other }).reason.includes(s.token), "nor offered in the command for the user");
+
+  let shown = "";
+
+  setAllowedReads(`${s.other}, ${s.token}`, (text) => {
+    shown = text;
+
+    return true;
+  });
+  assert.match(shown, new RegExp(`keep +"${s.other}"`));
+  assert.match(shown, new RegExp(`add +"${s.token}"`));
+  assert.equal(s.read(s.token), undefined);
+});
+
 test("a list missing, empty, unreadable or with an entry lathe cannot use allows nothing", (t) => {
   const s = setup(t);
+
+  setAllowedReads(s.token, yes);
 
   for (const text of [
     "vault: /x\n",

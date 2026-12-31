@@ -123,9 +123,11 @@ lth config --user set read.allow "~/.config/example/api-token"
 ```
 
 It shows what is added and removed, and changes nothing until you type `yes`. It replaces the whole list: name the files
-already in it too, split by commas. An empty value clears it. Each entry is the exact path of a file that exists: a
-glob, a folder or a link is refused. If one stops being usable, its file deleted say, nothing in the list is allowed until you
-fix it; `lth doctor` lists the files and says so.
+already in it too, split by commas. An empty value clears it. A list written in the file by hand, or brought from another
+machine, is not used until you say yes to it this way.
+
+Each entry is the exact path of a file that exists: a glob, a folder or a link is refused. If one stops being usable, its
+file deleted say, nothing in the list is allowed until you fix it; `lth doctor` lists the files and says so.
 
 ## The scanner's lists
 

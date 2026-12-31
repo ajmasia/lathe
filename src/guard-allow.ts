@@ -1,15 +1,26 @@
 /**
- * `read.allow` (ADR 0051): the credential files the user lets the agent read, kept in their own settings and changed only
- * with their yes in a terminal; and what the hook refuses so that the agent changes it no other way.
+ * `read.allow` (ADR 0051): the credential files the user lets the agent read, kept in their own settings. The list counts only
+ * as the user said yes to it in a terminal, which lth records apart: one changed any other way allows nothing.
  */
-import { closeSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readlinkSync,
+  readSync,
+  realpathSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { getValue, readUserConfig, setValue, updateUserConfig } from "./config.ts";
 import { absolute, commandWords, credentialReason, expandBraces, type Where } from "./credentials.ts";
 import type { Check } from "./doctor.ts";
 import { globRegex } from "./guard.ts";
 import { act, done, fail, LthError, type Result } from "./output.ts";
-import { configHome, userHome } from "./paths.ts";
+import { configHome, stateHome, userHome } from "./paths.ts";
 
 export const ALLOW_KEY = "read.allow";
 
@@ -61,6 +72,20 @@ function parsed(value: string): { paths: string[]; problem?: string } {
   return problem === undefined ? { paths: [...new Set(paths.map((p) => resolve(p)))] } : { paths: [], problem };
 }
 
+/** Where lth keeps the list as the user said yes to it. */
+const approvalFile = () => join(stateHome(), "lth", "read-allow.json");
+
+/** The list the user said yes to, as it was written; undefined when there is none that can be read. */
+function approved(): string | undefined {
+  try {
+    const { value } = JSON.parse(readFileSync(approvalFile(), "utf8")) as { value?: unknown };
+
+    return typeof value === "string" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The files the user allows; none, with the reason, when their settings or the list cannot be used. */
 export function allowedReads(): { paths: string[]; problem?: string } {
   try {
@@ -77,7 +102,12 @@ export function allowedReads(): { paths: string[]; problem?: string } {
 
     if (typeof value !== "string") return { paths: [], problem: `${ALLOW_KEY} is not text: write the paths split by commas` };
 
-    return parsed(value);
+    const list = parsed(value);
+
+    if (list.paths.length > 0 && value !== approved())
+      return { paths: [], problem: `it is not the list the user said yes to in a terminal, with lth config --user set ${ALLOW_KEY}` };
+
+    return list;
   } catch (e) {
     return { paths: [], problem: e instanceof LthError ? `${e.message}: ${e.hint}` : String(e) };
   }
@@ -140,10 +170,12 @@ export function setAllowedReads(value: string, ask: (text: string) => boolean | 
       `list its real path too: ${JSON.stringify(realpathSync(kept))}`,
     );
 
-  const before = current();
+  // Only what the user said yes to is kept: a path that came into the file any other way is shown as new.
+  const before = listed(approved() ?? "");
+  const gone = [...new Set([...before, ...current()])].filter((p) => !paths.includes(p));
   const text = [
     "lathe: the credential files the agent may read, in every session on this machine.",
-    ...before.filter((p) => !paths.includes(p)).map((p) => `  - remove ${JSON.stringify(p)}`),
+    ...gone.map((p) => `  - remove ${JSON.stringify(p)}`),
     ...paths.map((p) => `  ${before.includes(p) ? "  keep  " : "+ add   "} ${JSON.stringify(p)}`),
     ...(paths.length === 0 ? ["  none will be allowed"] : []),
   ].join("\n");
@@ -157,9 +189,13 @@ export function setAllowedReads(value: string, ask: (text: string) => boolean | 
 
   if (!answer) return act("the user did not say yes: nothing was changed", "run it again to change it");
 
-  const file = updateUserConfig((doc) => setValue(doc, ALLOW_KEY, paths.join(", ")));
+  const list = paths.join(", ");
+  const file = updateUserConfig((doc) => setValue(doc, ALLOW_KEY, list));
 
-  return done({ key: ALLOW_KEY, value: paths.join(", "), file });
+  mkdirSync(dirname(approvalFile()), { recursive: true, mode: 0o700 });
+  writeFileSync(approvalFile(), JSON.stringify({ at: new Date().toISOString(), value: list }) + "\n", { mode: 0o600 });
+
+  return done({ key: ALLOW_KEY, value: list, file });
 }
 
 /** Where a path leads through every link in it, the last one too, whether or not what it leads to is there. */
@@ -190,21 +226,17 @@ function follower(): (path: string) => string {
   return (path) => follow(path, 0);
 }
 
-/** The settings file that holds the list, and the one it would be copied from (ADR 0044): each as written and where it leads. */
-function settingsFiles(follow: (path: string) => string): string[] {
-  let base: string;
-
+/**
+ * The settings file that holds the list, the one it would be copied from (ADR 0044) and the record of the user's yes: each as
+ * written and where it leads.
+ */
+function guardedFiles(follow: (path: string) => string): string[] {
   try {
-    base = configHome();
+    return both([...["lathe", "lth"].map((dir) => join(configHome(), dir, "config.yaml")), approvalFile()], follow);
   } catch {
     // With no usable home lathe reads no settings, so there is no list to guard.
     return [];
   }
-
-  return both(
-    ["lathe", "lth"].map((dir) => join(base, dir, "config.yaml")),
-    follow,
-  );
 }
 
 /** Paths as written and where they lead, in lower case: a file system may not tell `Config.yaml` from `config.yaml`. */
@@ -212,56 +244,35 @@ const both = (paths: string[], follow: (path: string) => string) => [
   ...new Set([...paths, ...paths.map(follow)].map((p) => p.toLowerCase())),
 ];
 
-/** Whether a path is the user's settings file, through links and in any letter case. */
-export function isUserSettings(path: string, cwd: string): boolean {
+/** Whether a path is the user's settings file or the record of their yes, through links and in any letter case. */
+function isGuarded(path: string, where: Where): boolean {
   const follow = follower();
-  const files = settingsFiles(follow);
+  const files = guardedFiles(follow);
 
-  return both([resolve(cwd, path)], follow).some((p) => files.includes(p));
+  return both([absolute(path, where)], follow).some((p) => files.includes(p));
 }
 
-/** What moves, copies, links or removes a folder whole. */
-const MOVERS = /^(mv|cp|ln|rm|rsync|install|ditto|tar|unzip|move-item|copy-item|remove-item|new-item)$/i;
-
-/** `${NAME:-default}` and its like as the shell would read them: the variable when it is set, else the default. */
-function withDefaults(command: string, env: NodeJS.ProcessEnv): string {
-  let text = command;
-
-  for (let i = 0; i < 10; i++) {
-    const next = text.replace(/\$\{(\w+):?[-=]([^{}]*)\}/g, (_, name: string, other: string) => env[name] || other);
-
-    if (next === text) break;
-
-    text = next;
-  }
-
-  return text;
-}
+/** The settings file under a folder the text does not tell: a variable the hook cannot read, or what a command prints. */
+const UNTOLD = /(^|[$}].*)\/(lathe|lth)\/(config\.yaml|read-allow\.json)$/i;
 
 /**
- * Whether a shell command sets the list, or could change the settings file: it names it, whole, by a glob or from a folder a
- * `cd` leads to; it names a `config.yaml` beside the file's folder (`cp config.yaml <folder>`); or it moves, copies, links
- * or removes that folder, or puts one of its name in the folder above. Plain text, as the read hook reads commands.
+ * Whether a shell command sets the list, or names the settings file or the record: whole, by a glob, from a folder a `cd`
+ * leads to, under a folder the text does not tell, or as a `config.yaml` beside the name of its folder
+ * (`cp config.yaml <folder>`). Plain text, as the read hook reads commands; what gets past it still allows nothing without
+ * the user's yes on record.
  */
 function commandChanges(command: string, where: Where): boolean {
-  const plain = withDefaults(command.replaceAll("\\\n", " ").replace(/["']/g, ""), where.env ?? {});
+  const plain = command.replaceAll("\\\n", " ").replace(/["']/g, "");
 
   if (/\bconfig\s+--user\s+set\s+read\.allow\b/.test(plain)) return true;
 
   const follow = follower();
-  const files = settingsFiles(follow);
-  const folders = both(
-    files.map((f) => dirname(f)),
-    follow,
-  );
-  const above = folders.map((f) => dirname(f));
+  const files = guardedFiles(follow);
+  const folders = files.map((f) => dirname(f));
   const words = commandWords(plain);
   const dirs = new Set([where.cwd]);
-  const moves = words.some((word) => MOVERS.test(basename(word)));
   let folder = false;
-  let parent = false;
   let named = false;
-  let namesake = false;
 
   for (let i = 0; i < words.length - 1; i++) {
     if (!/^(cd|pushd|chdir|Set-Location|sl)$/i.test(words[i]!)) continue;
@@ -280,33 +291,21 @@ function commandChanges(command: string, where: Where): boolean {
   names.delete("");
 
   for (const name of names) {
-    const last = basename(name).toLowerCase();
-
-    if (last === "config.yaml") named = true;
-
-    if (last === "lathe" || last === "lth") namesake = true;
+    if (basename(name).toLowerCase() === "config.yaml") named = true;
 
     for (const full of new Set([...dirs].map((cwd) => absolute(name, { ...where, cwd })))) {
       const paths = both([full], follow);
 
-      if (paths.some((p) => files.includes(p))) return true;
+      if (paths.some((p) => files.includes(p)) || UNTOLD.test(full)) return true;
 
       if (paths.some((p) => folders.includes(p))) folder = true;
 
-      if (paths.some((p) => above.includes(p))) parent = true;
-
-      if (!/[*?[]/.test(full)) continue;
-
       // A shell's `**` is a `*` unless asked for more.
-      const glob = full.replace(/\*+/g, "*");
-
-      if (files.some((f) => matches(glob, f))) return true;
-
-      if (/\w/.test(last) && folders.some((f) => matches(glob, f))) folder = true;
+      if (/[*?[]/.test(full) && files.some((f) => matches(full.replace(/\*+/g, "*"), f))) return true;
     }
   }
 
-  return (folder && (named || moves)) || (parent && namesake && moves);
+  return folder && named;
 }
 
 function matches(glob: string, file: string): boolean {
@@ -320,8 +319,7 @@ function matches(glob: string, file: string): boolean {
 
 /** Why a tool call would change what the agent may read, or undefined. */
 export function allowGuard(call: { command?: string; writes?: string[] }, where: Where): string | undefined {
-  if (!call.writes?.some((path) => isUserSettings(path, where.cwd)) && !(call.command && commandChanges(call.command, where)))
-    return undefined;
+  if (!call.writes?.some((path) => isGuarded(path, where)) && !(call.command && commandChanges(call.command, where))) return undefined;
 
   return (
     `This would change, or names in a command, the user's own lathe settings, which say what credentials the agent may read (${ALLOW_KEY}). ` +
