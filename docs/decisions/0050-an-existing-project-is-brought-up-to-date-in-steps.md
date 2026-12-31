@@ -25,6 +25,7 @@ values, which win over the shared ones (ADR 0043) and would hide every later cha
   what the user did not share, and the content of what was copied.
 - **What the pull request's review changed stays changed.** A text that was copied and that the repo never held was corrected
   or taken out there: it is named, and never brought back.
+  One that changed in the old folder too is left to the user, by name: no merge would show that it undoes the review.
 - **A branch of lathe's with a page the base never had always counts as waiting**: the old wiki stays in use, or is not said to be
   removable, until that branch is merged or gone. From git alone, one merged with changes looks as one never merged, so the user deletes it
   to say that it is over; what only the old folder has is then named.
@@ -38,7 +39,7 @@ values, which win over the shared ones (ADR 0043) and would hide every later cha
 - **A setting the old file shared and the new one lacks becomes the user's own**, so that nobody loses one by leaving it out;
   a command they had not accepted does not.
 - **No file is removed**, and none is left out in silence. A finding of the scanner stops the move. Obsidian's settings and
-  bin, a `.git` of the wiki's own, `.DS_Store` and what the wiki's own `.gitignore` names stay out of a repo, and the preview says so; to another folder they go as they are.
+  bin, a `.git` of the wiki's own, `.DS_Store` and what a `.gitignore` of the wiki's or of its vault names stay out of a repo, and the preview says so; to another folder they go as they are.
 - **A repo others may read asks twice**, and the second preview holds every text with the second review (ADR 0046).
 - **A link that names the wiki by its folder** (`[[my-repo/wiki/page]]`) is rewritten as `[[wiki/page]]` when the folder's name
   changes. One that leads to another project of the vault cannot be kept, and is named before the move.
