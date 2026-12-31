@@ -26,7 +26,10 @@ nothing chosen there is no wiki, and lathe writes nothing in the repo.
 
 **A public repo.** Its wiki is public too: the notes hold each task's decisions and evidence. When the repo is public, or
 the forge does not say who reads it, `lth config set vault.place repo` stops and says so, and setup asks you again. Only
-after your second yes does it run with `--public`.
+after your second yes does it run with `--public`. From then on, nothing of the wiki leaves your machine before you have
+seen it: `lth work push` first shows each text of it that the branch's unpushed commits hold, with a second review, and
+pushes only after your OK ([ADR 0046](decisions/0046-a-wiki-others-may-read-is-shown-before-its-push.md)). A text committed
+and then taken out is shown too, as the history would publish it. In a private repo a push asks nothing.
 
 **One vault for several repos.** Before `vault.place`, the folder was given in two keys, and they still work when
 `vault.place` is not set:
@@ -125,6 +128,8 @@ no Notion and no remote vault.
 ## Safety
 
 - The scanner checks every note, retro, page, summary and source before it is written.
+- In a repo that is not private, the wiki's texts are pushed only with the hash of the preview that showed them to you. A
+  `git push` by hand skips that preview ([Security](security.md)).
 - A page is written only with the hash of its preview, which you approve there or, in the repo, on the pull request; an
   unchanged page writes nothing.
 - lathe never writes through a link or outside the wiki's folder, and page names are plain slugs. Outside the repo, files

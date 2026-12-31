@@ -7,6 +7,7 @@ import { checkOutbound, ScanError } from "./outbound.ts";
 import { act, done, LthError, type Result } from "./output.ts";
 import { quoted } from "./publish.ts";
 import { settingsDir } from "./settings.ts";
+import { approvedWiki, type PushGate, wikiGate } from "./vault-push.ts";
 import { appendEvent, moveTask, readState, taskDir, taskFiles, taskOfBranch, type TaskState } from "./task.ts";
 
 /** The task of the branch checked out, with its folder. */
@@ -62,11 +63,12 @@ function behindBase(cwd: string, base: string): number | null {
 }
 
 /**
- * `lth work push [--force]`: the task's branch, checked by the outbound scanner first (lathe runs git
+ * `lth work push [--force] [--approve <hash>]`: the task's branch, checked by the outbound scanner first (lathe runs git
  * itself, so no hook sees it). A rewrite goes only with `--force`, as a lease that must include the
- * remote tip. A branch behind its base is reported, not refused.
+ * remote tip. A branch behind its base is reported, not refused. The texts of a wiki kept in a
+ * repo others may read are shown first, and go only with the hash the user approved (ADR 0046).
  */
-export function pushTask(cwd: string, home: string, force: boolean, issue?: string): Result {
+export function pushTask(cwd: string, home: string, force: boolean, issue?: string, gate: PushGate = {}): Result {
   const { dir, task } = currentTask(cwd, issue);
 
   // From the orchestrating session, the task's own worktree, once its report is for its HEAD (ADR 0017).
@@ -79,6 +81,7 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
   // The scanner needs the user's lists: a push is refused, not left unchecked, while they cannot be brought over.
   settingsDir();
 
+  const tip = git(cwd, "rev-parse", "--verify", `refs/heads/${task.branch}`).out;
   let warning: string | undefined;
 
   try {
@@ -106,6 +109,14 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
     warning = `WARNING: the outbound scanner failed (${why}); this push went ahead unchecked.`;
     appendEvent(dir, { event: "scanner-failed", action: "push", error: why });
   }
+
+  const wiki = wikiGate(cwd, task, tip, approvedWiki(eventsOf(dir)), force, gate, warning);
+
+  if (wiki.stop) return wiki.stop;
+
+  // A commit added meanwhile, by the task's own session say, was neither scanned nor shown.
+  if (git(cwd, "rev-parse", "--verify", `refs/heads/${task.branch}`).out !== tip)
+    return act(`${task.branch} changed while it was checked, so nothing was pushed`, `lth work push ${quoted(task.issue)} again`);
 
   const args = [
     "push",
@@ -149,6 +160,7 @@ export function pushTask(cwd: string, home: string, force: boolean, issue?: stri
     sha,
     force,
     behind,
+    ...(wiki.ids.length > 0 ? { wiki: wiki.ids } : {}),
     ...(answered ? { attempt: attemptsOf(dir) + 1, answers: answered } : {}),
   });
 

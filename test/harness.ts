@@ -527,8 +527,8 @@ export function cycle(t: T, issues?: RawIssue[]) {
     );
 
   /** `lth work push`; an open pull request on the branch then carries the pushed commit, as on a forge. */
-  const push = (force = false) => {
-    const r = call(() => pushTask(repo, home, force));
+  const push = (force = false, approve?: string, asked: typeof ask = ask) => {
+    const r = call(() => pushTask(repo, home, force, undefined, { forge: mem.hub, ask: asked, approve }));
 
     if (r.code === 0) {
       const branch = git(repo, env, "symbolic-ref", "--short", "HEAD");
