@@ -110,7 +110,12 @@ const BATCH = 1_000_000;
  * only those of a batch where it finds something, to say where. What is no text only has its path read.
  */
 export function scanFiles(files: Map<string, Buffer>, cwd: string, home: string): { findings: Finding[]; warning?: string } {
-  const parts = [...files].map(([where, bytes]) => ({ where, text: `${where}\n${asText(where, bytes) ?? ""}` }));
+  const parts = [...files].map(([where, bytes]) => {
+    // A file begun in UTF-16 and gone on with in 8 bits is both: each reading shows what the other hides.
+    const plain = utf16(bytes) === undefined ? "" : `\n${bytes.toString("utf8").replaceAll("\0", "")}`;
+
+    return { where, text: `${where}\n${asText(where, bytes) ?? ""}${plain}` };
+  });
   const priv = privateOf(cwd, home, ownNames(cwd));
   const findings = parts.flatMap(({ where, text }) => scanChunk({ where, line: 0, text }, priv));
   const batches: (typeof parts)[] = [];

@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { getValue, readUserConfig } from "./config.ts";
-import { git, gitRaw } from "./git.ts";
+import { git, gitBytes, gitRaw } from "./git.ts";
 import { LthError } from "./output.ts";
 import { expand, REPO_WIKI, SHARED_FILE } from "./shared.ts";
 import { within } from "./vault.ts";
@@ -78,6 +78,46 @@ export function pathsIn(project: string): string[] {
   return [...files, ...leftOut].map((path) => path.split(sep).join("/"));
 }
 
+/**
+ * The files the wiki's own `.gitignore` keeps out of git: private notes, say, which a repo must not get either. The index and
+ * the log are none, as lathe keeps what they hold (ADR 0045).
+ */
+function ignoredIn(from: string, files: string[]): string[] {
+  if (!files.some((path) => basename(path) === ".gitignore")) return [];
+
+  // A repo of its own to ask in: the wiki may have none, and the project's own rules are not the wiki's.
+  const asked = mkdtempSync(join(tmpdir(), "lth-ignore-"));
+
+  try {
+    git(asked, "init", "-q", "--bare");
+
+    const args = [
+      "-c",
+      "core.excludesFile=/dev/null",
+      `--git-dir=${asked}`,
+      `--work-tree=${from}`,
+      "check-ignore",
+      "--no-index",
+      "-z",
+      "--stdin",
+    ];
+    const r = gitBytes(from, Buffer.from(files.map((path) => `${path}\0`).join("")), ...args);
+
+    // It answers with an error of its own only when it cannot say; that nothing is ignored is one with no words.
+    if (!r.ok && r.err !== "")
+      throw new LthError(`git cannot say what the wiki's .gitignore leaves out: ${r.err}`, "fix what git says, then run it again");
+
+    const rebuilt = [join("wiki", "index.md"), join("wiki", "log.md")];
+
+    return r.out
+      .toString("utf8")
+      .split("\0")
+      .filter((path) => path !== "" && !rebuilt.includes(path));
+  } finally {
+    rmSync(asked, { recursive: true, force: true });
+  }
+}
+
 /** A note's text, or undefined for bytes that are no text and go as they are. */
 function textOf(path: string, bytes: Buffer): string | undefined {
   if (!path.endsWith(".md")) return undefined;
@@ -113,6 +153,13 @@ export function copyOf(from: string | undefined, name: string, inRepo: boolean):
 
   try {
     const { files, leftOut } = from === undefined ? { files: [], leftOut: [] } : filesUnder(from, LEFT_OUT);
+
+    if (inRepo && from !== undefined)
+      for (const path of ignoredIn(from, files)) {
+        files.splice(files.indexOf(path), 1);
+        leftOut.push(path);
+      }
+
     const old = from === undefined ? name : basename(from);
     const paths = new Set(files.map((path) => keyOf(path.split(sep).join("/"))));
 

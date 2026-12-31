@@ -1,109 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getValue, readRepoConfig, setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
-import { sensitiveOf } from "../src/risk.ts";
 import { sharedReport, setting } from "../src/shared.ts";
 import { scanFiles } from "../src/publish.ts";
-import { upgrade } from "../src/upgrade.ts";
-import type { UpgradeOptions } from "../src/upgrade-settings.ts";
 import { vault } from "../src/vault.ts";
 import { lintVault } from "../src/vault-lint.ts";
 import { branchNote } from "../src/vault-repo.ts";
-import { type Answer, call, cycle, REPO_ID } from "./harness.ts";
+import { call, REPO_ID } from "./harness.ts";
 import { git, tempDir } from "./helpers.ts";
-
-type T = Parameters<typeof tempDir>[0];
-
-const PAGES: Record<string, string> = {
-  "AGENTS.md": "# The project wiki\n\nMine.\n",
-  "raw/Features/1 - A shop.md": "# A shop\n",
-  "raw/Bugs/2 - A price.md": "# A price\n\nSee [[1 - A shop]].\n",
-  "wiki/prices.md": "# Prices\n\nHow. See [[shop/wiki/stock|the stock]] and [[stock]].\n\nSources: [[2 - A price]]\n",
-  "wiki/stock.md": "# Stock\n\nSources: [[shop/raw/Features/1 - A shop]]\n",
-  "wiki/index.md": "# shop wiki\n\n- [[prices]] — how prices work\n- [[stock]] — how stock works\n",
-  "wiki/log.md": "# Log\n\n- 2026-01-02 · [[prices]] · [[2 - A price]] (new)\n",
-  "raw/img/shelf.png": "\u0000png",
-  ".obsidian/app.json": "{}\n",
-};
-
-/** A project as lathe 0.3 set it up: its settings the user's, its wiki in a vault of theirs, named by its project. */
-function project(t: T, readers: "private" | "public" | "unknown" = "private") {
-  const c = cycle(t);
-  const notes = join(tempDir(t), "notes");
-  const old = join(notes, "shop");
-
-  const put = (path: string, text: string) => {
-    mkdirSync(dirname(join(old, path)), { recursive: true });
-    writeFileSync(join(old, path), text);
-  };
-
-  for (const [path, text] of Object.entries(PAGES)) put(path, text);
-
-  updateUserConfig((doc) => setValue(doc, "vault", notes));
-
-  const mine = (name: string, value: string) => updateRepoConfig(REPO_ID, (doc) => setValue(doc, name, value));
-  const own = (name: string) => getValue(readRepoConfig(REPO_ID), name);
-
-  mine("vault.project", "shop");
-  mine("commands.lint", "npm run lint");
-  mine("language", "es");
-  mine("approvals", "all");
-  mine("env.test_data", "ana, in the safe");
-
-  const g = (...args: string[]) => git(c.repo, c.env, ...args);
-
-  const run = (opts: UpgradeOptions = {}): Answer =>
-    call(() =>
-      upgrade(c.repo, opts, {
-        home: c.home,
-        forge: () => ({ name: "github", visibility: () => readers }),
-        ask: () => '{"findings":[]}',
-      }),
-    );
-
-  /** The step after its preview. */
-  const yes = (opts: UpgradeOptions = {}): Answer => {
-    const preview = run(opts);
-
-    assert.equal(preview.code, 3, JSON.stringify(preview));
-    assert.ok(preview.data.hash, JSON.stringify(preview));
-
-    return run({ ...opts, approve: preview.data.hash });
-  };
-
-  /** The pull request merged and fetched, with a merge commit or squashed. */
-  const merge = (branch: string, squash = false) => {
-    const at = g("symbolic-ref", "--short", "HEAD");
-
-    g("switch", "-q", "-C", "merging", "refs/remotes/origin/main");
-    g("merge", "-q", ...(squash ? ["--squash"] : ["--no-ff", "-m", "merge"]), branch);
-
-    if (squash) g("commit", "-q", "-m", "squashed");
-
-    g("update-ref", "refs/remotes/origin/main", "HEAD");
-    g("switch", "-q", at);
-    g("branch", "-q", "-D", "merging");
-  };
-
-  const inBranch = (branch: string, path: string) => g("show", `${branch}:docs/wiki/${path}`);
-
-  return { ...c, notes, old, put, mine, own, g, run, yes, merge, inBranch };
-}
-
-/** Everything a run could change, but lathe's own log: settings, both wikis, branches and the checkout. */
-function state(c: ReturnType<typeof project>): string {
-  const files = (dir: string): string[] =>
-    readdirSync(dir, { recursive: true, encoding: "utf8" })
-      .filter((f) => !f.startsWith(".git") && !f.endsWith("events.jsonl") && statSync(join(dir, f)).isFile())
-      .sort()
-      .map((f) => `${f}\0${readFileSync(join(dir, f), "utf8")}`);
-
-  return JSON.stringify([files(c.home), files(c.notes), files(c.repo), c.g("for-each-ref"), c.g("status", "--porcelain")]);
-}
-
-const namesOf = (list: Record<string, string>[]) => list.map((s) => s["key"]!);
+import { namesOf, PAGES, project, state } from "./harness-upgrade.ts";
 
 test("before the user's yes every file and setting is shown, and nothing changes", (t) => {
   const c = project(t);
@@ -268,13 +174,6 @@ test("to another folder: a whole copy with its links, in use at once; kept where
   assert.equal(k.run().data.upToDate, true);
 });
 
-test("settings already beside the wiki go with it into the repo", (t) => {
-  const c = project(t);
-
-  c.yes({ place: "keep" });
-  assert.match(c.inBranch(c.yes({ place: "repo" }).data.branch, "lathe.yaml"), /language: es/);
-});
-
 test("a page the pull request's review changed or took out is told, and its old text never comes back", (t) => {
   const c = project(t);
   const { branch } = c.yes({ place: "repo" }).data;
@@ -338,39 +237,6 @@ test("an image named by the wiki's folder is relinked, and a page changed later 
   c.merge(branch);
   c.put("wiki/stock.md", "[[other/taxes]]\n");
   assert.deepEqual(c.run().data.brokenLinks, [{ file: "wiki/stock.md", link: "other/taxes" }]);
-});
-
-test("--leave and test data count for settings already beside the wiki too, and what the new file lacks stays the user's", (t) => {
-  const c = project(t);
-
-  c.yes({ place: "keep", share: ["env.test_data"] });
-  assert.match(c.run({ place: "keep", leave: ["language"] }).error!, /shares language already/);
-  assert.equal(c.own("env.test_data"), undefined);
-
-  const { branch } = c.yes({ place: "repo", leave: ["language"] }).data;
-
-  assert.doesNotMatch(c.inBranch(branch, "lathe.yaml"), /in the safe|language/);
-  assert.match(c.inBranch(branch, "lathe.yaml"), /npm run lint/);
-  c.merge(branch);
-  assert.deepEqual(c.yes().data.becomeYours.sort(), ["env.test_data", "language"]);
-  assert.equal(setting(c.repo, "language"), "es");
-  assert.equal(setting(c.repo, "env.test_data"), "ana, in the safe");
-});
-
-test("with nothing shared the place chosen is remembered, and the folder in use is never one to remove", (t) => {
-  const c = project(t);
-  const to = join(tempDir(t), "bookshop");
-  const leave = [...namesOf(c.run().data.settings), "env.test_data"];
-
-  assert.equal(c.yes({ place: to, leave }).code, 0);
-  assert.equal(existsSync(join(to, "lathe.yaml")), false);
-  assert.equal(c.run().data.upToDate, true);
-  assert.equal(c.run().data.mayRemove, c.old);
-
-  c.mine("vault.place", c.old);
-  assert.equal(c.yes({ place: "keep", leave }).code, 0);
-  assert.equal(c.run().data.upToDate, true);
-  assert.equal(c.run().data.mayRemove, undefined);
 });
 
 test("Obsidian's folder and a history of the wiki's own stay out of the repo, and go to another folder as they are", (t) => {
@@ -461,85 +327,23 @@ test("a colleague's branch on origin chooses nothing for a user who kept their w
   assert.equal(c.run().data.upToDate, true);
 });
 
-test("a setting left out is remembered with a lathe.yaml there before, outside the repo and in it, until it is asked for", (t) => {
+test("what the wiki's own .gitignore keeps out of git stays out of the repo, and is named", (t) => {
   const c = project(t);
 
-  c.put("lathe.yaml", `repo: ${REPO_ID}\nlanguage: es\n`);
-  updateRepoConfig(REPO_ID, (doc) => void doc.deleteIn(["language"]));
+  c.put(".gitignore", "private/\n/wiki/index.md\n");
+  c.put("private/salaries.md", "# Salaries\n");
 
-  const leave = namesOf(c.run().data.settings).filter((k) => k !== "language");
+  const preview = c.run({ place: "repo" });
 
-  assert.ok(leave.includes("commands.lint"));
-  assert.equal(c.run({ place: "keep", leave }).data.upToDate, true);
-  assert.equal(c.run().data.upToDate, true);
-
-  c.merge(c.yes({ place: "repo", leave }).data.branch);
-  c.yes();
-  assert.equal(c.run().data.upToDate, true);
-
-  const { branch } = c.yes({ share: ["commands.lint"] }).data;
-
-  assert.match(c.inBranch(branch, "lathe.yaml"), /language: es\n(.*\n)*.*lint: npm run lint/);
-});
-
-test("one the old file shared is left out for good too, in a new folder and when the repo's branch is started again", (t) => {
-  const c = project(t);
-
-  c.yes({ place: "keep" });
-
-  const { branch } = c.yes({ place: "repo", leave: ["language"] }).data;
-
-  c.g("branch", "-q", "-D", branch);
-  assert.doesNotMatch(c.inBranch(c.yes({ place: "repo" }).data.branch, "lathe.yaml"), /language/);
-
-  const f = project(t);
-  const to = join(tempDir(t), "bookshop");
-
-  f.yes({ place: "keep" });
-  f.yes({ place: to, leave: ["language"] });
-  assert.equal(f.own("language"), "es");
-  assert.equal(f.run().data.upToDate, true);
-});
-
-test("a setting that cannot be beside the team's is said, never written over it", (t) => {
-  const c = project(t);
-
-  c.put("lathe.yaml", `repo: ${REPO_ID}\nforge: github\n`);
-  updateRepoConfig(REPO_ID, (doc) => void doc.deleteIn(["forge"]));
-  c.mine("forge.required_checks", "build");
+  assert.ok(preview.data.leftOut.includes("private/salaries.md"));
+  assert.ok(!preview.data.files.some((f: string) => f.includes("salaries")));
+  assert.ok(preview.data.files.includes("docs/wiki/wiki/.entries/0-index.md"));
 
   const { branch } = c.yes({ place: "repo" }).data;
 
-  assert.match(c.inBranch(branch, "lathe.yaml"), /forge: github/);
+  assert.match(c.inBranch(branch, "wiki/.entries/0-index.md"), /how prices work/);
   c.merge(branch);
-  c.yes();
-  assert.match(c.run({ share: ["forge.required_checks"] }).error!, /holds only one of the two/);
-  // One that every clone would refuse.
-  c.mine("git.branch", "{type} {slug}");
-  assert.match(c.run({ share: ["git.branch"] }).error!, /would refuse it/);
-});
-
-test("the sensitive paths only the old file had stay sensitive when they are left out", (t) => {
-  const c = project(t);
-
-  c.put("lathe.yaml", `repo: ${REPO_ID}\nrisk:\n  tier2: src/auth/**, src/{a,b}/**\n`);
-  c.mine("risk.tier2", "src/pay/**");
-  c.yes({ place: join(tempDir(t), "bookshop"), leave: ["risk.tier2"] });
-  assert.deepEqual(sensitiveOf(c.repo).sort(), ["src/auth/**", "src/pay/**", "src/{a,b}/**"]);
-});
-
-test("a setting to share waits, and says so, while a branch of lathe's does", (t) => {
-  const c = project(t);
-
-  c.merge(c.yes({ place: "repo", leave: ["language", "commands.lint"] }).data.branch);
-  c.yes();
-  rmSync(c.old, { recursive: true });
-
-  const { branch } = c.yes({ share: ["language"] }).data;
-
-  assert.deepEqual(c.run({ share: ["commands.lint"] }).data.waits, [branch]);
-  assert.equal(c.run({ share: ["commands.lint"] }).code, 3);
-  assert.deepEqual(c.run().data.waits, [branch]);
+  assert.ok(c.yes().data.neverCopied.includes("private/salaries.md"));
 });
 
 test("a log with no index goes into the repo too", (t) => {
@@ -554,23 +358,18 @@ test("UTF-16 text is scanned, and what cannot be read is named", (t) => {
   const secret = `token ghp_${"a1B2".repeat(9)}\n`;
   const little = Buffer.from(secret, "utf16le");
 
-  for (const bytes of [little, Buffer.concat([Buffer.from([0xff, 0xfe]), little]), Buffer.from(little).swap16()]) {
-    writeFileSync(join(c.old, "raw/export.log"), bytes);
+  for (const bytes of [
+    little,
+    Buffer.concat([Buffer.from([0xff, 0xfe]), little]),
+    Buffer.from(little).swap16(),
+    Buffer.from("\uFEFFlog\n", "utf16le").toString("latin1") + secret,
+  ]) {
+    writeFileSync(join(c.old, "raw/export.log"), bytes, "latin1");
     assert.match(c.run({ place: "repo" }).error!, /export\.log/);
   }
 
   rmSync(join(c.old, "raw/export.log"));
   assert.match(c.run({ place: "repo" }).data.warning, /cannot read what is not text: docs\/wiki\/raw\/img\/shelf\.png/);
-});
-
-test("a setting left out is shared once the user asks for it", (t) => {
-  const c = project(t);
-
-  c.yes({ place: "keep", leave: ["language"] });
-  assert.equal(c.run().data.upToDate, true);
-  c.yes({ place: "keep", share: ["env.test_data", "language"] });
-  assert.match(readFileSync(join(c.old, "lathe.yaml"), "utf8"), /in the safe/);
-  assert.match(readFileSync(join(c.old, "lathe.yaml"), "utf8"), /language: es/);
 });
 
 test("a note with a byte in no encoding is scanned all the same", (t) => {
@@ -613,22 +412,6 @@ test("what the review of the later pages takes out is told and not proposed agai
   assert.equal(last.data.mayRemove, c.old);
 });
 
-test("the user's settings the file beside the wiki lacks are offered, and one changed there after the copy is not lost", (t) => {
-  const c = project(t);
-
-  c.put("lathe.yaml", `repo: ${REPO_ID}\nlanguage: es\n`);
-  assert.ok(namesOf(c.run().data.settings).includes("commands.lint"));
-
-  const { branch } = c.yes({ place: "repo", leave: ["commands.lint"] }).data;
-
-  updateRepoConfig(REPO_ID, (doc) => void doc.deleteIn(["language"]));
-  c.put("lathe.yaml", `repo: ${REPO_ID}\nlanguage: fr\n`);
-  c.merge(branch);
-  assert.deepEqual(c.yes().data.becomeYours, ["language"]);
-  assert.equal(setting(c.repo, "language"), "fr");
-  assert.ok(c.run().data.yoursOnly.includes("commands.lint"));
-});
-
 test("a page taken out of the old wiki after the copy is said to be still in the repo; test data given as a map stays out", (t) => {
   const c = project(t);
 
@@ -658,16 +441,6 @@ test("a secret found in the files together still stops the move when looking for
   process.env.PATH = `${bin}:${path}`;
   t.after(() => (process.env.PATH = path));
   assert.equal(scanFiles(new Map([["a.md", Buffer.from("a")]]), c.repo, c.home).findings.length, 1);
-});
-
-test("a base that says where the shared file is read from stays the user's", (t) => {
-  const c = project(t);
-
-  c.g("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-  c.g("update-ref", "refs/remotes/origin/develop", "refs/remotes/origin/main");
-  c.mine("git.base", "develop");
-  c.yes({ place: "keep" });
-  assert.equal(c.own("git.base"), "develop");
 });
 
 test("a finding stops the move and names its file; a repo others read needs a second yes, with every text shown", (t) => {

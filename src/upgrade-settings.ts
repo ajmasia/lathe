@@ -133,6 +133,8 @@ const ADDS = "risk.tier2";
 function remove(doc: Document, key: string): void {
   const parts = keyPath(key);
 
+  if (getValue(doc, key) === undefined) return;
+
   doc.deleteIn(parts);
 
   for (let i = parts.length - 1; i > 0; i--) {
@@ -252,7 +254,10 @@ export function toShare(c: Context, inRepo: boolean): { text?: string; written: 
   const asked = inRepo ? ASKED.filter((key) => !opts.share?.includes(key)) : [];
   // On a move begun before, what was left out then too: its branch may have been deleted to start again.
   const leave = inRepo ? leftOut(c) : (opts.leave ?? []);
-  const out = [...new Set([...leave, ...asked])].filter((key) => filled(getValue(doc, key)));
+  const out = [
+    ...leave.filter((key) => isSet(getValue(doc, key)) && filled(getValue(doc, key))),
+    ...asked.filter((key) => filled(getValue(doc, key))),
+  ].filter((key, i, all) => all.indexOf(key) === i);
 
   for (const key of out) remove(doc, key);
 
@@ -288,10 +293,10 @@ export function toShare(c: Context, inRepo: boolean): { text?: string; written: 
  * user would lose the value they use, so they become their own. A command not accepted yet is none, as it would then run
  * without their yes.
  */
-export function keptOwn(c: Context, text: string | undefined): string[] {
+export function keptOwn(c: Context, text: string | undefined): { keep: string[]; lose: string[] } {
   const beside = besideText(c);
 
-  if (beside === undefined) return [];
+  if (beside === undefined) return { keep: [], lose: [] };
 
   const old = parsed(beside);
   const next = parsed(text ?? "");
@@ -304,13 +309,29 @@ export function keptOwn(c: Context, text: string | undefined): string[] {
     !filled(getValue(next, key)) ||
     (was !== undefined && !same(getValue(old, key), getValue(was, key)) && !same(getValue(old, key), getValue(next, key)));
 
-  return sharedKeys(old).filter(
+  const theirs = sharedKeys(old).filter(
     (key) =>
       !waits.has(key) &&
       !isUnsafe(c.cwd, key, getValue(old, key)) &&
       (key === ADDS ? !same(getValue(own, key), getValue(old, key)) : !isSet(getValue(own, key))) &&
       lost(key),
   );
+
+  // One that cannot be beside a setting of the user's own would drop it.
+  return { keep: theirs.filter((key) => !clashes(own, key)), lose: theirs.filter((key) => clashes(own, key)) };
+}
+
+/** Why the settings the user asked by name to share are not in the file as it would be; none when all are. */
+export function inVain(c: Context, text: string | undefined): { key: string; why: string }[] {
+  const file = text ?? "";
+  const own = readRepoConfig(c.id);
+
+  return (c.opts.share ?? [])
+    .filter((key) => !isSet(getValue(parsed(file), key)))
+    .map((key) => ({
+      key,
+      why: isSet(getValue(own, key)) ? (whyNot(c.cwd, c.id, file, key) ?? "it goes in a step of its own") : "you have no value of it",
+    }));
 }
 
 export const keeping = (keys: string[]) => (keys.length === 0 ? {} : { becomeYours: keys });

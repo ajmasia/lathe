@@ -43,6 +43,7 @@ import {
   toShare,
   type UpgradeNeeds,
   type UpgradeOptions,
+  inVain,
   whyNot,
   withMore,
   yoursOnly,
@@ -134,6 +135,26 @@ function openTasks(id: string): { tasks?: { issue: string; state: string; branch
       };
 }
 
+/** What was asked by name and cannot be done stops the step, before anything is written. */
+function cannot(c: Context, text: string | undefined, lose: string[]): Result | undefined {
+  const vain = inVain(c, text);
+
+  if (vain.length > 0)
+    return act(
+      `not shared: ${vain.map(({ key, why }) => `${key}, as ${why}`).join("; ")}`,
+      "run it again without --share for them",
+      c.notes,
+    );
+
+  return lose.length === 0
+    ? undefined
+    : act(
+        `the new place would lose ${lose.join(", ")}: the old file shares it, and it cannot be beside your own setting of the same name (#359)`,
+        "share it too (run it again without --leave for it), or change your own first",
+        c.notes,
+      );
+}
+
 /** The wiki stays in its folder outside the repo, or gets a new one there: done at once, as no pull request stands between. */
 function outside(c: Context, to: string): Result {
   const { cwd, id, from, opts } = c;
@@ -150,15 +171,19 @@ function outside(c: Context, to: string): Result {
 
   const { text, written, settings } = toShare(c, false);
   const repeats = repeated(cwd, id, text);
-  const keep = moves ? keptOwn(c, text) : [];
+  const { keep, lose } = moves ? keptOwn(c, text) : { keep: [], lose: [] };
+  const no = cannot(c, text, lose);
+
+  if (no) return no;
+
   // With nothing to share no file says that the place was chosen: lathe keeps that it was.
   const chosen = text !== undefined || movedOf(id).to === to;
 
   const { left } = ownSettings(c);
 
   if (!moves && !written && chosen && repeats.out.length === 0) {
-    // Nothing to write, but the user said what they do not share: it is not asked again.
-    if (opts.leave?.length) keepMoved(id, { to, left });
+    // Nothing to write, but the user chose the place, or said what they do not share: neither is asked again.
+    if (opts.place !== undefined || opts.leave?.length) keepMoved(id, { to, left, copied: undefined, shared: undefined });
 
     return nothing(c, { place: to, ...removable(before(c)) });
   }
@@ -369,12 +394,30 @@ function inside(c: Context): Result {
     );
 
   const repeats = repeated(cwd, id, onBase.out);
-  const keep = c.inRepo ? [] : keptOwn(c, onBase.out);
+  const { keep, lose } = c.inRepo ? { keep: [], lose: [] } : keptOwn(c, onBase.out);
+  const vain = inVain(c, onBase.out);
+
+  if (!c.inRepo && vain.length > 0)
+    return act(
+      `not shared in this step: ${vain.map(({ key }) => key).join(", ")}`,
+      "change over first (run it again without --share), then share them",
+      c.notes,
+    );
+
   const old = from ?? before(c);
-  const { newer, dropped, gone } = old === undefined ? { newer: new Map<string, Buffer>(), dropped: [], gone: [] } : since(c, old, start);
+  const { newer, dropped, gone, leftOut } =
+    old === undefined ? { newer: new Map<string, Buffer>(), dropped: [], gone: [], leftOut: [] } : since(c, old, start);
   const only = c.inRepo ? yoursOnly(id, onBase.out) : [];
   const place = c.inRepo ? undefined : "repo";
-  const changes = { place: "repo", ...leaving(repeats), ...keeping(keep), ...(place ? openTasks(id) : {}) };
+  const changes = {
+    place: "repo",
+    ...leaving(repeats),
+    ...keeping(keep),
+    ...(lose.length > 0
+      ? { notKept: lose, notKeptNote: "the old file shares these, and they cannot be beside your own setting of the same name (#359)" }
+      : {}),
+    ...(place ? openTasks(id) : {}),
+  };
 
   const reviewed = {
     ...(dropped.length === 0
@@ -383,6 +426,9 @@ function inside(c: Context): Result {
           onlyThere: dropped,
           onlyThereNote: "copied, and changed or taken out before the repo had them: only the old folder has these texts",
         }),
+    ...(leftOut.length === 0
+      ? {}
+      : { neverCopied: leftOut, neverCopiedNote: "no part of the wiki in the repo: only the old folder has them" }),
     ...(gone.length === 0
       ? {}
       : { stillInRepo: gone, stillInRepoNote: "taken out or renamed in the old folder since the copy: the repo keeps them" }),
@@ -409,11 +455,7 @@ function inside(c: Context): Result {
 
   const more = c.inRepo ? only.filter((key) => c.opts.share?.includes(key)) : [];
 
-  const refused = more.flatMap((key) => {
-    const why = whyNot(cwd, id, onBase.out, key);
-
-    return why === undefined ? [] : [{ key, why }];
-  });
+  const refused = vain.filter(({ key }) => !more.includes(key) || whyNot(cwd, id, onBase.out, key) !== undefined);
 
   if (refused.length > 0)
     return act(
@@ -516,8 +558,8 @@ function since(
   { cwd, id, inRepo }: Context,
   old: string,
   start: string,
-): { newer: Map<string, Buffer>; dropped: string[]; gone: string[] } {
-  const { files } = copyOf(old, basename(REPO_WIKI), true);
+): { newer: Map<string, Buffer>; dropped: string[]; gone: string[]; leftOut: string[] } {
+  const { files, leftOut } = copyOf(old, basename(REPO_WIKI), true);
   const copied = movedOf(id).copied ?? {};
   const mine = new Map([...files].filter(([path]) => !SCAFFOLD.includes(path) || existsSync(join(old, path))));
   const lacks = missingFrom(cwd, mine, heldBy(cwd, [start, ...waiting(cwd)]));
@@ -525,6 +567,7 @@ function since(
   const isCopied = (path: string) => Object.hasOwn(copied, path) && copied[path] === ids[path];
 
   return {
+    leftOut,
     newer: new Map([...lacks].filter(([path]) => !isCopied(path))),
     dropped: [...lacks.keys()].filter(isCopied),
     // Taken out or renamed there since the copy, and still in the repo.
@@ -558,6 +601,10 @@ function bringIn(c: Context, base: string, start: string, shared: string | undef
     );
 
   const { text, settings } = shared === undefined ? toShare(c, true) : { text: shared, settings: { sharedAlready: REPO_FILE } };
+
+  const no = cannot(c, text, from === undefined ? [] : keptOwn(c, text).lose);
+
+  if (no) return no;
 
   const { left } = ownSettings(c);
 
