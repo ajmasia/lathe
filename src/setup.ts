@@ -4,6 +4,7 @@ import { commandProblem } from "./env-local.ts";
 import { git } from "./git.ts";
 import { gitFacts } from "./gitfacts.ts";
 import { repoIdentity } from "./identity.ts";
+import { REPO_WIKI } from "./vault.ts";
 
 /** One proposed config value and where it came from, or null with why there is none. */
 export interface Proposal {
@@ -139,6 +140,20 @@ function environment(root: string, read: ReturnType<typeof scripts>): Proposal[]
   ];
 }
 
+/** `vault.place`: a wiki the repo already carries stays where it is; otherwise the user says where theirs goes. */
+function wikiPlace(root: string): Proposal {
+  const key = "vault.place";
+  const schema = `${REPO_WIKI}/AGENTS.md`;
+
+  if (git(root, "ls-files", "--", schema).out === schema) return { key, value: "repo", from: `the repo's own wiki, ${REPO_WIKI}/` };
+
+  return {
+    key,
+    value: null,
+    from: `the user says where the project's wiki lives: in the repo (${REPO_WIKI}/), a folder outside it, or none`,
+  };
+}
+
 /**
  * `lth setup detect`: what lathe can propose for a repo's config from the repo alone, reading only.
  * The setup skill confirms each value with the user before anything is written.
@@ -181,6 +196,7 @@ export function detect(cwd: string): { repo: string; proposals: Proposal[] } {
     );
   }
 
+  proposals.push(wikiPlace(identity.root));
   proposals.push("found" in read ? testChanged(read.found.test) : { key: "commands.test_changed", value: null, from: read.missing });
   proposals.push(worktreeSetup(identity.root), ...environment(identity.root, read));
 

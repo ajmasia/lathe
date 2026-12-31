@@ -38,6 +38,7 @@ import { hereOf, takeHere } from "./worktree-external.ts";
 import { addWorktree, checkLimit, holderOf, overlaps, pickPort, removeWorktree } from "./worktree.ts";
 import { prepare } from "./worktree-setup.ts";
 import { vaultProblem, wikiIndex } from "./vault.ts";
+import { noteLeft } from "./vault-repo.ts";
 import { publishedLanguage } from "./language.ts";
 import { markRead, unread } from "./orchestrate-send.ts";
 import { testChangedOf } from "./testrun.ts";
@@ -415,7 +416,8 @@ export function moveCommand(issue: string, to: string, cwd: string, tracker: () 
       );
   }
 
-  if (current?.state !== "blocked" || !hasRounds(task)) return done({ task, next: nextStep(task) });
+  if (current?.state !== "blocked" || !hasRounds(task))
+    return done({ task, next: nextStep(task), ...(to === "built" ? noteLeft(cwd, issue) : {}) });
 
   // Out of blocked with rounds counted: moved, but the count starts again only with the user's approval (#43).
   const preview = unblockPreview(dir, repo, issue, task);

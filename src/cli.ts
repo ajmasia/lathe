@@ -48,8 +48,8 @@ import { isLauncher, openTask, removeWorktree } from "./worktree.ts";
 import { forgeFor, trackerFor, trackerNamed } from "./trackers/index.ts";
 import { dropTask, moveCommand, resumeTask, startTask } from "./work.ts";
 import { vaultSetProblem, wikiIndex } from "./vault.ts";
-import { lintVault } from "./vault-lint.ts";
-import { addSource, initVault, wikiPage } from "./vault-wiki.ts";
+import { VAULT_USAGE, vaultCommand } from "./vault-command.ts";
+import { placeRefusal } from "./vault-repo.ts";
 import { approvalsSetProblem } from "./approvals.ts";
 import { languageSetProblem, publishedLanguage } from "./language.ts";
 import { install, uninstall } from "./runtime.ts";
@@ -116,14 +116,16 @@ const commands: Command[] = [
   },
   {
     name: "config",
-    usage: "lth config get <key> | lth config set <key> <value> | lth config --user get <key> | lth config --user set <key> <value>",
+    usage:
+      "lth config get <key> | lth config set <key> <value> [--public] | lth config --user get <key> | lth config --user set <key> <value>",
     summary:
-      "read or write the current repo's config, kept outside the repo; with --user, this machine's own settings, apart from any repo (vault: the knowledge vault's folder)",
+      "read or write the current repo's config, kept outside the repo; with --user, this machine's own settings, apart from any repo (vault: the knowledge vault's folder); --public, only for vault.place repo, says the user knows who will read it",
     raw: true,
     run: (args) => {
       const user = args[0] === "--user";
       const [action, key, value, ...rest] = user ? args.slice(1) : args;
       const flag = user ? " --user" : "";
+      const told = !user && key === "vault.place" && value === "repo" && rest.length === 1 && rest[0] === "--public";
 
       if (action === "get" && key !== undefined && value === undefined) {
         const found = getValue(user ? readUserConfig() : readRepoConfig(repoIdentity(process.cwd()).id), key);
@@ -133,7 +135,7 @@ const commands: Command[] = [
         return done({ key, value: shownValue(key, found) });
       }
 
-      if (action === "set" && key !== undefined && value !== undefined && rest.length === 0) {
+      if (action === "set" && key !== undefined && value !== undefined && (rest.length === 0 || told)) {
         const session = sessionHere();
 
         // The config steers every gate (risk.tier2 picks the review lenses): a task session reads it, never sets it.
@@ -155,6 +157,10 @@ const commands: Command[] = [
         if (unusable) return fail(unusable, `lth config${flag} set ${key} <value> with a value lathe can use`);
 
         if (user) return done({ key, value, file: updateUserConfig((doc) => setValue(doc, key, value)) });
+
+        const refused = key === "vault.place" ? placeRefusal(process.cwd(), value, told, () => forgeHere(process.cwd())) : undefined;
+
+        if (refused) return refused;
 
         const { id } = repoIdentity(process.cwd());
         const file = updateRepoConfig(id, (doc) => setValue(doc, key, value));
@@ -664,42 +670,12 @@ const commands: Command[] = [
   },
   {
     name: "vault",
-    usage:
-      "lth vault init | lth vault lint | lth vault wiki <page> --body-file <f> --summary <line> --source <note> [--approve <hash>] | lth vault source <name> --body-file <f> [--kind research|decision]",
+    usage: VAULT_USAGE,
     summary:
-      "the project wiki in the knowledge vault: its schema written once, its health check (pages with no source, index mismatches and broken links, exit 3 on any; sources no page links, apart), a page written after its preview with its source, index line and log line, or a source that is not a task added to raw/, all through the scanner",
-    values: ["body-file", "summary", "source", "approve", "kind"],
+      "the project wiki, in the repo or outside it (vault.place): its schema written once, its health check (pages with no source, index mismatches and broken links, exit 3 on any; sources no page links, apart), a task's note in its branch when the wiki is in the repo, a page written after its preview with its source, index line and log line, or a source that is not a task added to raw/, all through the scanner",
+    values: ["body-file", "summary", "source", "approve", "kind", "retro-file"],
     positional: 2,
-    run: ([action, name], options) => {
-      const cwd = process.cwd();
-      const home = process.env.HOME || homedir();
-      const file = options.values["body-file"];
-
-      if (action === "init" && name === undefined) return initVault(cwd);
-
-      if (action === "lint" && name === undefined) return lintVault(cwd);
-
-      // The wiki and its sources steer every later agent: a task session never writes them (ADR 0018).
-      if (action === "wiki" && options.values.approve !== undefined) refuseInTaskSession(cwd, "lth vault wiki --approve");
-
-      if (action === "source") refuseInTaskSession(cwd, "lth vault source");
-
-      if (action === "wiki" && name !== undefined && file !== undefined)
-        return wikiPage(cwd, home, name, {
-          file,
-          summary: options.values.summary ?? "",
-          source: options.values.source ?? "",
-          approve: options.values.approve,
-        });
-
-      if (action === "source" && name !== undefined && file !== undefined)
-        return addSource(cwd, home, name, { file, kind: options.values.kind });
-
-      return fail(
-        "wrong arguments for vault",
-        "lth vault init | lth vault lint | lth vault wiki <page> --body-file <f> ... | lth vault source <name> --body-file <f>",
-      );
-    },
+    run: (args, options) => vaultCommand(args, options, process.cwd(), process.env.HOME || homedir()),
   },
   {
     name: "resume",

@@ -1,30 +1,45 @@
 /**
- * The knowledge vault: a task's note written when it closes, and the project wiki's index named before
- * building. The vault's folder is this machine's (`lth config --user set vault <path>`), its project
- * the repo's (`lth config set vault.project <name>`); without both, nothing is read or written. The
- * layout is the one ai-rig keeps, so both write to one vault: `<vault>/<project>/raw/<Category>/` for
- * task notes and `<vault>/<project>/wiki/index.md` for the wiki.
+ * The knowledge vault: a task's note, and the project wiki's index named before building. Where a repo's wiki is
+ * (ADR 0043) is `vault.place`: `repo`, a folder outside it, or `none`; without it, the vault's folder is this machine's
+ * (`lth config --user set vault <path>`) and its project the repo's (`lth config set vault.project <name>`), and
+ * without both, nothing is read or written. The layout is the one ai-rig keeps, the same in every place:
+ * `raw/<Category>/` for task notes and `wiki/index.md` for the wiki.
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { basename, isAbsolute, join, relative } from "node:path";
 import { getValue, readRepoConfig, readUserConfig } from "./config.ts";
+import { mainWorktree } from "./git.ts";
 import { repoIdentity } from "./identity.ts";
 import { readVerdict } from "./judge.ts";
 import { scan } from "./publish.ts";
 import { LENSES, readReview } from "./review.ts";
 import { section, taskFiles, type TaskState } from "./task.ts";
+import { linkAmong, outsideName, rebuildIndex, wikiPaths } from "./vault-index.ts";
 
 /** The vault's folder as lathe takes it: `~/…` as ai-rig takes it, the user's home, never a folder named `~`. */
 const expand = (value: string) => (/^~(\/|$)/.test(value) ? join(homedir(), value.slice(1)) : value);
 
+const PLACES = "repo, none or the absolute folder of a wiki outside the repo";
+
+/** Where a wiki kept in its repo lives (ADR 0043). */
+export const REPO_WIKI = "docs/wiki";
+
 /**
- * Why lathe cannot use a value of `vault` or `vault.project`, or nothing when it can (or the key is neither):
+ * Why lathe cannot use a value of `vault`, `vault.place` or `vault.project`, or nothing when it can (or the key is neither):
  * the one rule for what `lth config set` accepts and what lathe reads.
  */
 export function vaultSettingProblem(key: string, value: unknown): string | undefined {
-  if ((key === "vault" || key === "vault.project") && value !== undefined && value !== null && typeof value !== "string")
-    return `${key} ${JSON.stringify(value)} is not text: set it to ${key === "vault" ? "the vault's absolute folder" : "one folder name inside the vault"}`;
+  if (
+    (key === "vault" || key === "vault.project" || key === "vault.place") &&
+    value !== undefined &&
+    value !== null &&
+    typeof value !== "string"
+  )
+    return `${key} ${JSON.stringify(value)} is not text: set it to ${key === "vault" ? "the vault's absolute folder" : key === "vault.place" ? PLACES : "one folder name inside the vault"}`;
+
+  if (key === "vault.place" && value !== "repo" && value !== "none" && !isAbsolute(expand(String(value ?? ""))))
+    return `vault.place ${JSON.stringify(value)} is no place for the wiki: set ${PLACES}`;
 
   if (key === "vault") {
     if (typeof value !== "string" || value.trim() === "") return `vault ${JSON.stringify(value)} is empty: set the vault's absolute folder`;
@@ -52,7 +67,7 @@ export function vaultSettingProblem(key: string, value: unknown): string | undef
  * one above it would drop it.
  */
 export function vaultSetProblem(user: boolean, key: string, value: string): string | undefined {
-  const setting = user ? "vault" : "vault.project";
+  const setting = user ? "vault" : key.startsWith("vault.place") ? "vault.place" : "vault.project";
 
   if (key.startsWith(`${setting}.`)) return `${key} would turn ${setting} into a map lathe cannot use: set ${setting} itself`;
 
@@ -61,28 +76,62 @@ export function vaultSetProblem(user: boolean, key: string, value: string): stri
   return key === setting ? vaultSettingProblem(key, value) : undefined;
 }
 
+/** A repo's wiki: its folder, what its index is called, and the checkout's top when it is kept in the repo. */
+export interface Place {
+  project: string;
+  name: string;
+  root?: string;
+}
+
 /**
- * The repo's vault: its project folder, why a setting there cannot be used, or neither when either setting is
- * missing (a repo may not use a vault).
+ * The repo's vault: where its wiki is, why a setting there cannot be used, or neither when it has none (a repo may not
+ * use a vault). `vault.place` wins over the vault and its project, which a repo set up before it still uses.
  */
-export function vault(cwd: string): { project: string } | { problem: string } | Record<string, never> {
-  const root = getValue(readUserConfig(), "vault");
-  const project = getValue(readRepoConfig(repoIdentity(cwd).id), "vault.project");
+export function vault(cwd: string): Place | { problem: string } | { none: true } {
+  const { id, root } = repoIdentity(cwd);
+  const config = readRepoConfig(id);
+  const place = getValue(config, "vault.place");
 
-  if (root === undefined || root === null || project === undefined || project === null) return {};
+  if (place !== undefined && place !== null) {
+    const problem = vaultSettingProblem("vault.place", place) ?? insideProblem(cwd, String(place));
 
-  const problem = vaultSettingProblem("vault", root) ?? vaultSettingProblem("vault.project", project);
+    if (problem) return { problem };
+
+    if (place === "none") return { none: true };
+
+    if (place !== "repo") return outside(expand(String(place)));
+
+    const project = join(root, REPO_WIKI);
+    // A branch by others could turn the folder into a link: lathe would read and write wherever it points.
+    const link = linkAmong([join(project, ".."), project]);
+
+    if (link) return { problem: `${link} is a link: lathe keeps no wiki through one` };
+
+    return { project, name: id.startsWith("root/") ? basename(mainWorktree(cwd) ?? root) : basename(id), root };
+  }
+
+  const folder = getValue(readUserConfig(), "vault");
+  const project = getValue(config, "vault.project");
+
+  if (folder === undefined || folder === null || project === undefined || project === null) return { none: true };
+
+  const problem = vaultSettingProblem("vault", folder) ?? vaultSettingProblem("vault.project", project);
 
   if (problem) return { problem };
 
-  return { project: join(expand(String(root)), String(project)) };
+  return outside(join(expand(String(folder)), String(project)));
 }
 
-/** The vault's project folder for the repo at `cwd`, or nothing when either setting is missing or unusable. */
-export function vaultProject(cwd: string): string | undefined {
-  const found = vault(cwd);
+const outside = (project: string): Place => ({ project, name: outsideName(project) });
 
-  return "project" in found ? found.project : undefined;
+/** Why a folder given as a place outside the repo is not one: it is inside the checkout, where nobody would review what lathe writes. */
+export function insideProblem(cwd: string, place: string): string | undefined {
+  if (!isAbsolute(expand(place))) return undefined;
+
+  const { root } = repoIdentity(cwd);
+  const holds = [root, mainWorktree(cwd) ?? root].some((top) => within(top, expand(place)));
+
+  return holds ? `vault.place ${JSON.stringify(place)} is inside the repo: a wiki in the repo is \`repo\`, at ${REPO_WIKI}/` : undefined;
 }
 
 /** Why a vault setting of the repo at `cwd` cannot be used, if one cannot; a settings file that cannot be read names none. */
@@ -96,13 +145,25 @@ export function vaultProblem(cwd: string): string | undefined {
   }
 }
 
-/** The project wiki's index, when the vault has one; a settings file that cannot be read names none. */
+/**
+ * The project wiki's index, when there is one; a settings file that cannot be read names none. In the repo it is
+ * rebuilt first, as git does not carry it.
+ */
 export function wikiIndex(cwd: string): string | undefined {
   try {
-    const project = vaultProject(cwd);
-    const index = project ? join(project, "wiki", "index.md") : undefined;
+    const place = vault(cwd);
 
-    return index && existsSync(index) ? index : undefined;
+    if (!("project" in place)) return undefined;
+
+    if (place.root !== undefined) {
+      if (linkAmong(wikiPaths(place.project))) return undefined;
+
+      rebuildIndex(place.project, place.name);
+    }
+
+    const index = join(place.project, "wiki", "index.md");
+
+    return existsSync(index) ? index : undefined;
   } catch {
     return undefined;
   }
@@ -165,6 +226,13 @@ export function findNote(project: string, issue: string): string | undefined {
   return undefined;
 }
 
+/** Where a task with no note yet gets it: inside the folder ai-rig keeps for a big task, else by its category. */
+export function newNote(project: string, task: TaskState): string {
+  const folder = taskFolder(project, task.issue);
+
+  return folder ? join(folder, `${nfc(task.issue)} - notes.md`) : notePath(project, task);
+}
+
 /** A `<issue> - …/` task folder ai-rig keeps for a big task, with no note in it yet. */
 function taskFolder(project: string, issue: string): string | undefined {
   const raw = join(project, "raw");
@@ -190,8 +258,14 @@ export function notePath(project: string, task: TaskState): string {
   return join(project, "raw", category, fileName(task.issue, task.title));
 }
 
-/** The note's text: intent, criteria with their evidence, decisions, review rounds, the retro and links. */
-export function noteText(dir: string, task: TaskState, prUrl?: string, retro?: string): string {
+/** What a note committed before the review says of it: how it ended is on the pull request. */
+const LATER = "Not run yet when this note was committed: how it ended is on the task's pull request.";
+
+/**
+ * The note's text: intent, criteria with their evidence, decisions, review rounds, the retro and links; `early`, the one
+ * a task's own branch carries, written before the review and the judge.
+ */
+export function noteText(dir: string, task: TaskState, prUrl?: string, retro?: string, early = false): string {
   const work = existsSync(taskFiles(dir).work) ? readFileSync(taskFiles(dir).work, "utf8") : "";
   const verdict = readVerdict(dir);
   const rounds = LENSES.flatMap((lens) => {
@@ -206,8 +280,11 @@ export function noteText(dir: string, task: TaskState, prUrl?: string, retro?: s
     part("Intent", section(work, "Intent")),
     part("Criteria", section(work, "Criteria")),
     part("Evidence", section(work, "Evidence")),
-    part("Judge", verdict ? `${verdict.round} rounds; ${verdict.criteria.map((c) => `${c.n} ${c.verdict}`).join(", ")}` : ""),
-    part("Review", rounds.join("\n")),
+    part(
+      "Judge",
+      early ? LATER : verdict ? `${verdict.round} rounds; ${verdict.criteria.map((c) => `${c.n} ${c.verdict}`).join(", ")}` : "",
+    ),
+    part("Review", early ? LATER : rounds.join("\n")),
     part("Decisions", section(work, "Decisions")),
     part("Retro", retro ?? ""),
     part("Links", [`- Issue: ${task.url}`, `- Branch: \`${task.branch}\``, ...(prUrl ? [`- Pull request: ${prUrl}`] : [])].join("\n")),
@@ -241,7 +318,7 @@ function addRetro(project: string, note: string, retro: string): string {
 }
 
 /** Whether `path`, once its links are followed, is inside `project`; a path not there yet is judged by its nearest folder. */
-function within(project: string, path: string): boolean {
+export function within(project: string, path: string): boolean {
   let at = path;
 
   while (!existsSync(at) && join(at, "..") !== at) at = join(at, "..");
@@ -278,14 +355,16 @@ export function retroProblem(cwd: string, home: string, dir: string, task: TaskS
 
     const { project } = settings;
 
+    if (settings.root !== undefined)
+      return "the wiki is in the repo, so the retro goes in the task's branch with lth vault note --retro-file, before the review";
+
     if (!isDir(join(project, ".."))) return `the vault folder ${join(project, "..")} does not exist`;
 
     const found = isDir(project) ? findNote(project, task.issue) : undefined;
 
     if (found) return retroProblemIn(project, found);
 
-    const folder = isDir(project) ? taskFolder(project, task.issue) : undefined;
-    const file = folder ? join(folder, "note.md") : notePath(project, task);
+    const file = newNote(project, task);
 
     if (isDir(project) && !within(project, file)) return `${join(file, "..")} leads outside the vault through a link`;
 
@@ -312,13 +391,19 @@ export function writeNote(
   home: string,
   prUrl?: string,
   retro?: string,
-): { note: string; written: boolean; retro?: string; warning?: string } | { note: "none" } | { note: "not written"; findings: string[] } {
+):
+  | { note: string; written: boolean; retro?: string; warning?: string }
+  | { note: "none" | "in the repo" }
+  | { note: "not written"; findings: string[] } {
   try {
     const settings = vault(cwd);
 
     if ("problem" in settings) return { note: "not written", findings: [settings.problem] };
 
     if (!("project" in settings)) return { note: "none" };
+
+    // In the repo the note is a commit of the task's own branch: the close adds nothing to it (ADR 0043).
+    if (settings.root !== undefined) return { note: "in the repo" };
 
     const { project } = settings;
 
@@ -330,9 +415,7 @@ export function writeNote(
     // A note already there is never written again; a retro it lacks is added to it.
     if (found) return { note: found, written: false, ...(retro === undefined ? {} : { retro: addRetro(project, found, retro) }) };
 
-    // A big task's folder holds its note, as ai-rig keeps it.
-    const folder = taskFolder(project, task.issue);
-    const file = folder ? join(folder, `${nfc(task.issue)} - notes.md`) : notePath(project, task);
+    const file = newNote(project, task);
     const text = noteText(dir, task, prUrl, retro);
     const { findings, warning } = scan(text, cwd, home, "the task note");
 

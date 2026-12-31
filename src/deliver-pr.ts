@@ -28,6 +28,7 @@ import { mergedAsk, testMerged } from "./deliver-merged.ts";
 import { keptBack, type Rendering, renderingOf, unsettled } from "./deliver-render.ts";
 import { templateAt, templateProblems } from "./deliver-template.ts";
 import { withoutComments } from "./markdown.ts";
+import { noNote, WIKI_ASK, type WikiFile, wikiFiles, wikiIds } from "./vault-repo.ts";
 import {
   notAttachable,
   placeScreenshots,
@@ -311,12 +312,10 @@ const ANSWERED_SHOW =
   "; and the task's queued decisions already answered (with lth decisions --accept, lth work send or an earlier preview), each with how and when: show them too";
 
 /** What the user already answered for this pull request: in the preview that opened it, or in an adoption of it. */
-function answeredBefore(
-  dir: string,
-  number: string,
-): { unverifiable: Set<string>; decisions: Set<string>; queued: Set<string>; warnings: Set<string> } {
+function answeredBefore(dir: string, number: string): Record<"unverifiable" | "decisions" | "queued" | "warnings" | "wiki", Set<string>> {
   const file = taskFiles(dir).events;
-  const out = { unverifiable: new Set<string>(), decisions: new Set<string>(), queued: new Set<string>(), warnings: new Set<string>() };
+  const none = () => new Set<string>();
+  const out = { unverifiable: none(), decisions: none(), queued: none(), warnings: none(), wiki: none() };
 
   if (!existsSync(file)) return out;
 
@@ -324,7 +323,7 @@ function answeredBefore(
     const e = JSON.parse(line) as {
       event: string;
       number?: string;
-      answered?: { unverifiable: string[]; decisions: string[]; queued?: string[]; shown?: string[]; warnings?: string[] };
+      answered?: { unverifiable: string[]; decisions: string[]; queued?: string[]; shown?: string[]; warnings?: string[]; wiki?: string[] };
     };
 
     if ((e.event === "pr-opened" || e.event === "pr-adopted") && e.number === number && e.answered) {
@@ -334,6 +333,7 @@ function answeredBefore(
       [...(e.answered.queued ?? []), ...(e.answered.shown ?? [])].forEach((q) => out.queued.add(q));
       // A risk warning the user saw and approved for this pull request asks nothing again (C9-1).
       (e.answered.warnings ?? []).forEach((w) => out.warnings.add(w));
+      (e.answered.wiki ?? []).forEach((w) => out.wiki.add(w));
     }
   }
 
@@ -357,7 +357,7 @@ function adoptPr(
   answered: Answered[],
   approve: string | undefined,
   cwd: string,
-  gate: { tier2Changed?: GlobsChanged; uiPathsChanged?: GlobsChanged; warnings: string[] },
+  gate: { tier2Changed?: GlobsChanged; uiPathsChanged?: GlobsChanged; warnings: string[]; wiki: WikiFile[] },
   text: ReturnType<typeof textDiffers> & ReturnType<typeof reviewersLeft>,
 ): Result {
   const before = answeredBefore(dir, pr.number);
@@ -369,8 +369,15 @@ function adoptPr(
   // A risk.tier2 changed during the task, or files the forge could not list, are the user's to see too (C8-1),
   // once per pull request (C9-1).
   const newWarnings = gate.warnings.filter((w) => !before.warnings.has(w));
+  // A wiki file added or changed since is one the user's OK did not cover (ADR 0043).
+  const newWiki = gate.wiki.filter((f) => !wikiIds([f]).every((id) => before.wiki.has(id)));
   const asked =
-    newUnverifiable.length > 0 || newDecisions.length > 0 || queued.length > 0 || newAnswered.length > 0 || newWarnings.length > 0;
+    newWiki.length > 0 ||
+    newUnverifiable.length > 0 ||
+    newDecisions.length > 0 ||
+    queued.length > 0 ||
+    newAnswered.length > 0 ||
+    newWarnings.length > 0;
   const repo = repoIdentity(cwd).id;
   const hash = hashOf(
     forge.name,
@@ -385,6 +392,7 @@ function adoptPr(
       ...(gate.tier2Changed ? { tier2: gate.tier2Changed } : {}),
       ...(gate.uiPathsChanged ? { uiPaths: gate.uiPathsChanged } : {}),
       ...(newWarnings.length > 0 ? { warnings: newWarnings } : {}),
+      ...(newWiki.length > 0 ? { wiki: wikiIds(newWiki) } : {}),
     }),
   );
 
@@ -392,6 +400,7 @@ function adoptPr(
     return act(
       `the pull request #${pr.number} is open: show the user what the judge and the review gave since it opened` +
         " (criteria the judge could not verify, decisions, declined findings with the author's reason, the task's queued decisions with their proposals, and those already answered with how and when), and take it back to review only after their OK" +
+        (newWiki.length > 0 ? WIKI_ASK : "") +
         (text.textDiffers ? DIFFERS_SHOW : ""),
       `after the user's OK: the same lth pr create with --approve ${hash}`,
       {
@@ -405,6 +414,7 @@ function adoptPr(
         ...(gate.tier2Changed ? { tier2Changed: gate.tier2Changed } : {}),
         ...(gate.uiPathsChanged ? { uiPathsChanged: gate.uiPathsChanged } : {}),
         ...(newWarnings.length > 0 ? { warning: newWarnings.join(" ") } : {}),
+        ...(newWiki.length > 0 ? { wiki: newWiki } : {}),
         ...text,
       },
     );
@@ -424,7 +434,7 @@ function adoptPr(
       event: "pr-adopted",
       number: pr.number,
       url: pr.url,
-      answered: { ...answeredNow(newUnverifiable, newDecisions, queued, newAnswered), warnings: newWarnings },
+      answered: { ...answeredNow(newUnverifiable, newDecisions, queued, newAnswered), warnings: newWarnings, wiki: wikiIds(newWiki) },
     });
   }
 
@@ -564,8 +574,16 @@ export function createPr(
 
   if (without) return without;
 
+  // What the branch adds to a wiki kept in the repo: the user's OK on the preview covers it.
+  const wiki = wikiFiles(cwd, files ?? changedFilesAt(cwd, head, stacked.base, task.base), point.commit, head);
+
   if (existing && adopting) {
-    const gate = { ...(tier2Changed ? { tier2Changed } : {}), ...(uiPathsChanged ? { uiPathsChanged } : {}), warnings: riskWarnings };
+    const gate = {
+      wiki: wiki ?? [],
+      ...(tier2Changed ? { tier2Changed } : {}),
+      ...(uiPathsChanged ? { uiPathsChanged } : {}),
+      warnings: riskWarnings,
+    };
     const text = {
       ...textDiffers(forge, cwd, dir, task, opts, riskText(risk), shots),
       ...reviewersLeft(dir, existing.number, reviewers, task.issue),
@@ -620,6 +638,7 @@ export function createPr(
     (queued.length > 0 ? `\n\nqueued: ${queued.map((q) => q.id).join(",")} @ ${head}` : "") +
     (answered.length > 0 ? `\n\nanswered: ${answered.map((a) => `${a.id}:${a.by}:${a.at}`).join(",")}` : "") +
     (shots.length > 0 ? `\n\nscreenshots: ${shotsHash(placed.shots)}` : "") +
+    (wiki?.length ? `\n\nwiki: ${wikiIds(wiki).join(",")}` : "") +
     // So is it to a risk.tier2 or ui.paths changed during the task, which the preview names.
     (tier2Changed ? `\n\ntier2: ${tier2Changed.atStart.join(",")} -> ${tier2Changed.now.join(",")}` : "") +
     (uiPathsChanged ? `\n\nui.paths: ${uiPathsChanged.atStart.join(",")} -> ${uiPathsChanged.now.join(",")}` : "");
@@ -682,8 +701,11 @@ export function createPr(
       ...(answered.length > 0 ? { answered } : {}),
       ...(tier2Changed ? { tier2Changed } : {}),
       ...(uiPathsChanged ? { uiPathsChanged } : {}),
+      ...(wiki?.length ? { wiki } : {}),
     };
+    const noteMissing = noNote(wiki, task.issue);
     const warnings = [
+      ...(noteMissing ? [noteMissing] : []),
       ...(scanWarning ? [scanWarning] : []),
       ...riskWarnings,
       ...(merged.warning ? [merged.warning] : []),
@@ -704,6 +726,7 @@ export function createPr(
           : "") +
         (queued.length > 0 ? QUEUED_ASK : "") +
         (answered.length > 0 ? ANSWERED_SHOW : "") +
+        (wiki?.length ? WIKI_ASK : "") +
         (merged.tested ? mergedAsk(merged.tested) : "") +
         (own.templatesNotUsed
           ? "; and say that the repo has several pull request templates (templatesNotUsed), so none was followed"
@@ -743,7 +766,7 @@ export function createPr(
     number: opened.number,
     url: opened.url,
     ...(asking.reviewers ? { reviewers: asking.reviewers } : {}),
-    answered: { ...answeredNow(unverifiable, decisions, queued, answered), warnings: riskWarnings },
+    answered: { ...answeredNow(unverifiable, decisions, queued, answered), warnings: riskWarnings, wiki: wikiIds(wiki ?? []) },
   });
 
   const notUploaded = recordUploads(forge, dir, task.branch, body, placed.shots, uploadProblem);
