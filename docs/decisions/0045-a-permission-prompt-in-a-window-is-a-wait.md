@@ -50,7 +50,7 @@ local stand-in answering for the model, so that each call was known. Seen:
 
 A request hook that answered nothing left every prompt as it was.
 
-Then with lathe's own hooks, as `lth install` writes them, on four tasks at once: an `ask` rule approved, one denied, the
-plugin's hook approved and a 9 s command approved. `lth status` and `lth status --wait` said each 11 to 12 s after the message
-that led to it was sent, on a busy machine; one notification named the four tasks and windows, and not what they asked;
-and each wait had ended within 2 s of its answer.
+Then with lathe's own hooks, as `lth install` writes them, on four tasks at once: an `ask` rule denied, the plugin's hook
+approved, a 9 s command approved and, in the default mode, a subagent's prompt denied. `lth status` said each 7 to 8 s after
+the message that led to it was sent (11 to 12 s on a busy machine), and no longer said it within 1 s of the answer. One
+notification from `lth status --wait` named the four tasks and windows, and not what they asked.
