@@ -43,6 +43,7 @@ import {
   toShare,
   type UpgradeNeeds,
   type UpgradeOptions,
+  whyNot,
   withMore,
   yoursOnly,
 } from "./upgrade-settings.ts";
@@ -408,7 +409,27 @@ function inside(c: Context): Result {
 
   const more = c.inRepo ? only.filter((key) => c.opts.share?.includes(key)) : [];
 
-  if (more.length > 0 && left.length === 0) {
+  const refused = more.flatMap((key) => {
+    const why = whyNot(cwd, id, onBase.out, key);
+
+    return why === undefined ? [] : [{ key, why }];
+  });
+
+  if (refused.length > 0)
+    return act(
+      `not shared: ${refused.map(({ key, why }) => `${key}, as ${why}`).join("; ")}`,
+      "leave it as yours, or change it first",
+      c.notes,
+    );
+
+  if (more.length > 0 && left.length > 0)
+    return act(
+      `not shared yet: the branch ${left[0]} waits, and both would write ${REPO_FILE}`,
+      `merge its pull request, git fetch, then run it again; ${OVER}`,
+      { waits: left, ...c.notes },
+    );
+
+  if (more.length > 0) {
     const files = new Map([[SHARED_FILE, Buffer.from(withMore(id, onBase.out, more))]]);
 
     return toBranch(
@@ -426,7 +447,7 @@ function inside(c: Context): Result {
   const said = {
     ...reviewed,
     ...(only.length > 0 ? { yoursOnly: only } : {}),
-    ...(old !== undefined && left.length > 0 ? { waits: left, waitsNote: OVER } : removable(old)),
+    ...(left.length > 0 ? { waits: left, waitsNote: OVER } : removable(old)),
   };
 
   if (place === undefined && repeats.out.length === 0) return nothing(c, { place: "repo", ...said });
@@ -595,7 +616,7 @@ export function upgrade(cwd: string, opts: UpgradeOptions, needs: UpgradeNeeds):
           ? "the repo has no AGENTS.md: the setup skill writes one (lth setup instructions), on a branch of its own"
           : found.branch
             ? `the repo's AGENTS.md waits on the branch ${found.branch} for its pull request`
-            : `the repo has no AGENTS.md, and lathe proposes none over ${found.there.join(", ")}`,
+            : `the repo has no AGENTS.md, and lathe never changes ${found.there.join(", ")}: to add it, move that text to an AGENTS.md by hand, on a branch, and have ${found.there[0]} import it`,
       };
   const odd = [...(opts.leave ?? []), ...(opts.share ?? [])].find((key) => !isShared(key));
 
@@ -691,7 +712,7 @@ function overview(c: Context, now: ReturnType<typeof vault>): Result {
   const places = [...(theirs.length > 0 ? [] : ["repo"]), ...(from === undefined ? [] : ["keep"])];
 
   return act(
-    `ask the user where the project's wiki lives, with the settings its team shares beside it: ${theirs.length > 0 ? "" : "in the repo, "}in the folder it has now, or in another folder outside the repo; and which settings they do not share` +
+    `ask the user where the project's wiki lives, with the settings its team shares beside it: ${theirs.length > 0 ? "" : "in the repo, "}${from === undefined ? "" : "in the folder it has now, "}or in ${from === undefined ? "a" : "another"} folder outside the repo; and which settings they do not share` +
       (theirs.length > 0 ? `; ${base} already has a wiki that did not come from theirs (onlyYours), and lathe never mixes two` : ""),
     again(c, "") +
       ` --place ${places.join(" | ")} | <folder>, with --leave <key,key> for what they do not share: it shows each step before doing it`,

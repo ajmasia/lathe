@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getValue, readRepoConfig, setValue, updateRepoConfig, updateUserConfig } from "../src/config.ts";
+import { sensitiveOf } from "../src/risk.ts";
 import { sharedReport, setting } from "../src/shared.ts";
 import { scanFiles } from "../src/publish.ts";
 import { upgrade } from "../src/upgrade.ts";
@@ -481,6 +482,66 @@ test("a setting left out is remembered with a lathe.yaml there before, outside t
   assert.match(c.inBranch(branch, "lathe.yaml"), /language: es\n(.*\n)*.*lint: npm run lint/);
 });
 
+test("one the old file shared is left out for good too, in a new folder and when the repo's branch is started again", (t) => {
+  const c = project(t);
+
+  c.yes({ place: "keep" });
+
+  const { branch } = c.yes({ place: "repo", leave: ["language"] }).data;
+
+  c.g("branch", "-q", "-D", branch);
+  assert.doesNotMatch(c.inBranch(c.yes({ place: "repo" }).data.branch, "lathe.yaml"), /language/);
+
+  const f = project(t);
+  const to = join(tempDir(t), "bookshop");
+
+  f.yes({ place: "keep" });
+  f.yes({ place: to, leave: ["language"] });
+  assert.equal(f.own("language"), "es");
+  assert.equal(f.run().data.upToDate, true);
+});
+
+test("a setting that cannot be beside the team's is said, never written over it", (t) => {
+  const c = project(t);
+
+  c.put("lathe.yaml", `repo: ${REPO_ID}\nforge: github\n`);
+  updateRepoConfig(REPO_ID, (doc) => void doc.deleteIn(["forge"]));
+  c.mine("forge.required_checks", "build");
+
+  const { branch } = c.yes({ place: "repo" }).data;
+
+  assert.match(c.inBranch(branch, "lathe.yaml"), /forge: github/);
+  c.merge(branch);
+  c.yes();
+  assert.match(c.run({ share: ["forge.required_checks"] }).error!, /holds only one of the two/);
+  // One that every clone would refuse.
+  c.mine("git.branch", "{type} {slug}");
+  assert.match(c.run({ share: ["git.branch"] }).error!, /would refuse it/);
+});
+
+test("the sensitive paths only the old file had stay sensitive when they are left out", (t) => {
+  const c = project(t);
+
+  c.put("lathe.yaml", `repo: ${REPO_ID}\nrisk:\n  tier2: src/auth/**, src/{a,b}/**\n`);
+  c.mine("risk.tier2", "src/pay/**");
+  c.yes({ place: join(tempDir(t), "bookshop"), leave: ["risk.tier2"] });
+  assert.deepEqual(sensitiveOf(c.repo).sort(), ["src/auth/**", "src/pay/**", "src/{a,b}/**"]);
+});
+
+test("a setting to share waits, and says so, while a branch of lathe's does", (t) => {
+  const c = project(t);
+
+  c.merge(c.yes({ place: "repo", leave: ["language", "commands.lint"] }).data.branch);
+  c.yes();
+  rmSync(c.old, { recursive: true });
+
+  const { branch } = c.yes({ share: ["language"] }).data;
+
+  assert.deepEqual(c.run({ share: ["commands.lint"] }).data.waits, [branch]);
+  assert.equal(c.run({ share: ["commands.lint"] }).code, 3);
+  assert.deepEqual(c.run().data.waits, [branch]);
+});
+
 test("a log with no index goes into the repo too", (t) => {
   const c = project(t);
 
@@ -675,6 +736,11 @@ test("missing instructions are said, with how to add them, and those there are n
   assert.match(c.run().data.instructions, /lth setup instructions/);
   writeFileSync(join(c.repo, "AGENTS.md"), "# shop\n");
   assert.equal(c.run().data.instructions, undefined);
+
+  const own = project(t);
+
+  writeFileSync(join(own.repo, "CLAUDE.md"), "# shop\n");
+  assert.match(own.run().data.instructions, /to add it, move that text to an AGENTS\.md/);
 });
 
 test("a task open before goes on after it, its note on its own branch", (t) => {

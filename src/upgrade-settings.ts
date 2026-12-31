@@ -10,6 +10,7 @@ import type { Forge } from "./contract.ts";
 import { branchName, originHead, usualName } from "./gitbase.ts";
 import { LthError } from "./output.ts";
 import { acceptCommands, isSet, isShared, isUnsafe, keysIn, runs, SHARED_FILE, sharedReport } from "./shared.ts";
+import { globsOf } from "./risk.ts";
 import type { Ask } from "./subagent.ts";
 import { keepMoved, movedOf } from "./upgrade-record.ts";
 
@@ -53,6 +54,32 @@ const filled = (value: unknown) => value !== undefined && value !== null && valu
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * What the user leaves out: what they say now, and what they said before for the place they chose or a move that is not over.
+ * What they ask to share now wins over what they said before.
+ */
+function leftOut({ id, opts, from, inRepo }: Pick<Context, "id" | "opts" | "from" | "inRepo">): string[] {
+  const kept = movedOf(id);
+  const here = inRepo ? "repo" : from;
+  const before = kept.copied !== undefined || (here !== undefined && kept.to === here) ? (kept.left ?? []) : [];
+
+  return [...new Set([...before.filter((key) => !opts.share?.includes(key)), ...(opts.leave ?? [])])];
+}
+
+/**
+ * Whether a key cannot go in a file beside what that holds: `forge` as text and `forge.required_checks` are one or the other
+ * there (#359), and to write one would drop the other unsaid.
+ */
+function clashes(doc: Document, key: string): boolean {
+  const at = getValue(doc, key);
+  const parts = keyPath(key);
+  const above = parts.slice(1).map((_, i) => getValue(doc, parts.slice(0, i + 1).join(".")));
+
+  return (filled(at) && !isSet(at)) || above.some((value) => filled(value) && isSet(value));
+}
+
+const CLASH = "the file has the key it is part of, or one under it, and holds only one of the two (#359)";
+
 /** The user's settings a team may share, split by what goes in the file and what stays only theirs, with why. */
 export function ownSettings({ cwd, id, opts, from, inRepo }: Context): {
   left: string[];
@@ -62,12 +89,7 @@ export function ownSettings({ cwd, id, opts, from, inRepo }: Context): {
   const own = readRepoConfig(id);
   const keys = keysIn(own.toJS()).filter((key) => isShared(key) && filled(getValue(own, key)));
 
-  // What the user did not share in the place they chose is not asked about again.
-  const kept = movedOf(id);
-  const here = inRepo ? "repo" : from;
-  const before = here !== undefined && kept.to === here ? (kept.left ?? []) : [];
-  // What the user asks now wins over what they said before.
-  const leave = [...before.filter((key) => !opts.share?.includes(key)), ...(opts.leave ?? [])];
+  const leave = leftOut({ id, opts, from, inRepo });
 
   const why = (key: string) =>
     leave.includes(key)
@@ -79,7 +101,7 @@ export function ownSettings({ cwd, id, opts, from, inRepo }: Context): {
           : undefined;
 
   return {
-    left: keys.filter((key) => leave.includes(key)),
+    left: leave,
     share: keys.filter((key) => why(key) === undefined),
     stay: keys.flatMap((key) => (why(key) === undefined ? [] : [{ key, why: why(key)! }])),
   };
@@ -103,6 +125,9 @@ export function repeated(cwd: string, id: string, text: string | undefined): { o
     differ: keys.filter((key) => !same(getValue(own, key), getValue(shared, key))),
   };
 }
+
+/** The one setting that adds up with the team's. */
+const ADDS = "risk.tier2";
 
 /** Takes a key out, with the maps it leaves empty. */
 function remove(doc: Document, key: string): void {
@@ -134,9 +159,15 @@ export function changeOver(c: Context, out: string[], place?: string, keep: stri
   updateRepoConfig(id, (doc) => {
     if (place !== undefined) setValue(doc, "vault.place", place);
 
-    for (const key of keep) doc.setIn(keyPath(key), doc.createNode(getValue(beside!, key)));
+    for (const key of keep) {
+      const value = getValue(beside!, key);
+      const mine = getValue(doc, key);
 
-    for (const key of out) remove(doc, key);
+      // The sensitive paths add up: theirs stay, with those only the old file had.
+      doc.setIn(keyPath(key), doc.createNode(key === ADDS && filled(mine) ? [...new Set([mine, value].flatMap(globsOf))] : value));
+    }
+
+    for (const key of out.filter((k) => !keep.includes(k))) remove(doc, key);
   });
 
   recordEvent(id, { command: "setup upgrade", ...(place === undefined ? {} : { place }), from, out });
@@ -182,7 +213,7 @@ export function yoursOnly(id: string, text: string): string[] {
   const own = readRepoConfig(id);
   const shared = parsed(text);
 
-  return sharedKeys(own).filter((key) => filled(getValue(own, key)) && !filled(getValue(shared, key)));
+  return sharedKeys(own).filter((key) => filled(getValue(own, key)) && (!filled(getValue(shared, key)) || clashes(shared, key)));
 }
 
 function put(doc: Document, key: string, value: unknown): void {
@@ -190,6 +221,13 @@ function put(doc: Document, key: string, value: unknown): void {
 
   // A list goes as the list it is.
   if (Array.isArray(value)) doc.setIn(keyPath(key), doc.createNode(value));
+}
+
+/** Why a setting of the user's cannot be added to a shared file, if it cannot. */
+export function whyNot(cwd: string, id: string, text: string, key: string): string | undefined {
+  if (isUnsafe(cwd, key, getValue(readRepoConfig(id), key))) return "lathe would refuse it from a shared file";
+
+  return clashes(parsed(text), key) ? CLASH : undefined;
 }
 
 /** A shared file with more of the user's settings. */
@@ -212,12 +250,15 @@ export function toShare(c: Context, inRepo: boolean): { text?: string; written: 
   const doc = parsed(beside ?? "");
   // Also one given as a map, which no key of the list names.
   const asked = inRepo ? ASKED.filter((key) => !opts.share?.includes(key)) : [];
-  const out = [...new Set([...(opts.leave ?? []), ...asked])].filter((key) => filled(getValue(doc, key)));
+  // On a move begun before, what was left out then too: its branch may have been deleted to start again.
+  const leave = inRepo ? leftOut(c) : (opts.leave ?? []);
+  const out = [...new Set([...leave, ...asked])].filter((key) => filled(getValue(doc, key)));
 
   for (const key of out) remove(doc, key);
 
   const { share, stay } = ownSettings(c);
-  const more = share.filter((key) => !filled(getValue(doc, key)));
+  const clash = share.filter((key) => clashes(doc, key));
+  const more = share.filter((key) => !filled(getValue(doc, key)) && !clash.includes(key));
   const own = readRepoConfig(id);
 
   if (more.length > 0 && beside === undefined) setValue(doc, "repo", id);
@@ -235,6 +276,7 @@ export function toShare(c: Context, inRepo: boolean): { text?: string; written: 
         .map((key) => ({ key, value: getValue(doc, key) })),
       notShared: [
         ...stay.filter(({ key }) => !filled(getValue(doc, key)) && !out.includes(key)),
+        ...clash.map((key) => ({ key, why: CLASH })),
         ...out.map((key) => ({ key, why: "it stays out of the file in the new place" })),
       ],
     },
@@ -263,7 +305,11 @@ export function keptOwn(c: Context, text: string | undefined): string[] {
     (was !== undefined && !same(getValue(old, key), getValue(was, key)) && !same(getValue(old, key), getValue(next, key)));
 
   return sharedKeys(old).filter(
-    (key) => !waits.has(key) && !isUnsafe(c.cwd, key, getValue(old, key)) && !isSet(getValue(own, key)) && lost(key),
+    (key) =>
+      !waits.has(key) &&
+      !isUnsafe(c.cwd, key, getValue(old, key)) &&
+      (key === ADDS ? !same(getValue(own, key), getValue(old, key)) : !isSet(getValue(own, key))) &&
+      lost(key),
   );
 }
 
