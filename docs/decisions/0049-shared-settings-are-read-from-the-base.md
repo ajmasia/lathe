@@ -25,6 +25,8 @@ external adapter is a command, how the yes is given, and who writes the file.
   pattern a shell would read as code, a command with characters that hide text.
 - **`lth config set --shared` writes the file**: in the repo, on the branch checked out and never on the base; outside, in
   the wiki's folder, and never over another repo's.
+- **The branch the file is read from is guarded as the base is**, when the two differ: no commit, no push and no shared setting
+  goes on either but through a pull request. A file that cannot be used leaves that branch guarded.
 
 ## Consequences
 - A shared file that is not valid stops what reads a setting, since taking it as empty would drop the sensitive paths.

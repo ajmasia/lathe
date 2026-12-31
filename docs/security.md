@@ -93,7 +93,8 @@ only what cannot weaken what you decided ([ADR 0049](decisions/0049-shared-setti
   effect there, and `lth doctor` names them.
 - **Your sensitive paths stay.** Its `risk.tier2` adds to yours and takes none away.
 - **A branch cannot change its own review.** In the repo the file is read from the base as origin has it, so a branch that
-  edits it changes neither its risk tier nor what lathe runs for it.
+  edits it changes neither its risk tier nor what lathe runs for it. The git guard covers the branch it is read from as well as
+  the base, when they differ, also while the file cannot be used.
 - **Its commands wait for you.** Each command, and each external adapter, runs only after `lth config accept` has shown
   you its exact text and you have accepted it on that machine. One that changes is asked about again. A task's session cannot
   accept one. A command with characters that hide text, and a branch name a shell could read as code, are refused.
