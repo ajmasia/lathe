@@ -14,10 +14,11 @@ push and its review again.
   its log line. These are committed with the page. Two branches never write the same one, so git merges them alone.
 - **`index.md` and `log.md` are rebuilt from those files**, in the order of their time, each time lathe reads or writes
   the wiki: `lth issue`, `lth resume` and `lth vault`. The folder's `.gitignore` leaves both out of git.
-- **A rebuilt file ends with a comment that says so.** Git does not take it away when the checkout changes branch, so on a
-  branch with no entries lathe removes it instead of taking it for that branch's own.
-- **A wiki brought from outside keeps its index and its log**: before its first write in the repo, lathe copies them to
-  `wiki/.entries/0-index.md` and `0-log.md`, and the rebuild starts from those.
+- **A rebuilt file ends with a comment that says so.** Git does not take it away when the checkout changes branch. One
+  that lists only pages git took away is another branch's, and lathe rebuilds or removes it.
+- **A wiki copied into the repo keeps its index and its log**: those without the comment, or that list a page which is
+  there and in no entry. The first write in the repo copies them to `wiki/.entries/0-index.md` and `0-log.md`, where the
+  rebuild starts from, and removes the entries they already count. A read leaves them as they are.
 - **Outside the repo nothing changes**: `index.md` and `log.md` are the files themselves, with no entries.
 - A page that two branches both change is still a conflict: its text needs a person or an agent to read both.
 

@@ -48,7 +48,8 @@ folder outside the repo whose parent does not exist is an error: lathe never cre
 gets no folder made up for it.
 
 **Moving it.** The layout is the same, so moving a wiki is copying its folder and setting `vault.place`. Into the repo,
-copy it on a branch and run `lth vault init` there. It adds what git leaves out and keeps the index and the log it had.
+copy it on a branch and run `lth vault init` there. It adds what git leaves out and keeps the index and the log it had,
+also when the wiki came from a repo before.
 Out of the repo, run `lth vault lint` first, so that the index is up to date in the copy, and leave `wiki/.entries/`
 behind.
 

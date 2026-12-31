@@ -70,7 +70,7 @@ export function prepareRepo(cwd: string, place: Place): Result | undefined {
 
   if (missing.length > 0) writeFileSync(ignore, `${has}${has === "" || has.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`);
 
-  keepBefore(project);
+  keepBefore(project, place.name);
 
   return undefined;
 }

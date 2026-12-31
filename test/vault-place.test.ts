@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { setValue, updateUserConfig } from "../src/config.ts";
 import { detect } from "../src/setup.ts";
@@ -420,6 +420,59 @@ test("a wiki copied into the repo keeps the index and the log it had, for the ne
 
   assert.equal(unmarked(readFileSync(wikiIndex(c.repo)!, "utf8")), index.replace("Old line", "New line"));
   assert.match(c.read("wiki/log.md"), /2026-01-02 · \[\[forge\]\] · \[\[Old\]\] \(new\)\n- \d{4}/);
+});
+
+test("a wiki copied out of a repo and back keeps its index and its log, whatever was written outside or is left on the branch", (t) => {
+  for (const [written, entries] of [
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ] as const) {
+    const c = placed(t, "repo");
+    const outside = join(tempDir(t), "repo");
+    const what = `written outside: ${written}, entries on the branch: ${entries}`;
+
+    c.g("switch", "-q", "-c", "docs/1-wiki");
+    c.source("Paging");
+    c.write("forge", "# Forge\n", "Paging", "Old line");
+
+    if (entries) c.commitWiki();
+
+    // A page the branch it comes back to may lack.
+    c.write("tracker", "# Tracker\n", "Paging");
+    wikiIndex(c.repo);
+    cpSync(c.project, outside, { recursive: true, filter: (from) => !from.endsWith(".entries") });
+
+    if (written) {
+      c.config("vault.place", outside);
+      c.write("forge", "# Forge\n\nOutside.\n", "Paging", "New line");
+      c.config("vault.place", "repo");
+    }
+
+    const want = ["index.md", "log.md"].map((f) => unmarked(readFileSync(join(outside, "wiki", f), "utf8")));
+    const has = () => ["wiki/index.md", "wiki/log.md"].map((f) => unmarked(c.read(f)));
+
+    if (entries) c.g("clean", "-fdq", "docs");
+    else rmSync(c.project, { recursive: true });
+
+    cpSync(outside, c.project, { recursive: true });
+
+    assert.ok(wikiIndex(c.repo), what);
+    assert.deepEqual(has(), want, `a read loses nothing; ${what}`);
+    assert.equal(call(() => initVault(c.repo)).code, 0);
+    c.commitWiki();
+
+    // As a clone has it: only what git carries.
+    c.g("clean", "-fdxq", "docs");
+    wikiIndex(c.repo);
+    assert.deepEqual(has(), want, `a clone has both; ${what}`);
+    assert.equal(call(() => lintVault(c.repo)).code, 0, what);
+
+    c.write("judge", "# Judge\n", "Paging");
+    assert.match(c.read("wiki/index.md"), /\[\[judge\]\]/);
+    assert.equal(c.read("wiki/log.md").match(/^- /gm)!.length, written ? 4 : 3, `each write logged once; ${what}`);
+  }
 });
 
 test("a page that changed since its preview is not overwritten, and lathe says so", (t) => {

@@ -89,72 +89,113 @@ export function addEntry(project: string, page: string, summary: string, logLine
   return file;
 }
 
-/** Removes the index and the log lathe rebuilt on another branch of this checkout: with no entries here, they are not this one's. */
-function dropLeftover(project: string): void {
-  for (const layer of Object.keys(BEFORE)) {
-    const file = join(project, "wiki", `${layer}.md`);
+const isRebuilt = (text: string) => text.endsWith(`\n${REBUILT}\n`);
 
-    if (own(file).endsWith(`\n${REBUILT}\n`)) rmSync(file);
-  }
-}
-
-/**
- * Keeps the index and the log of a wiki brought here from outside, before its first entry: they are left out of git, so
- * without this copy the next clone would lose what they hold.
- */
-export function keepBefore(project: string): void {
+/** The entry files of a wiki, oldest first, without the copies of what it had before them. */
+function entriesOf(project: string): string[] {
   const folder = join(project, "wiki", ENTRIES);
 
-  if (existsSync(folder)) return;
+  if (!existsSync(folder)) return [];
 
-  dropLeftover(project);
-
-  for (const [layer, name] of Object.entries(BEFORE)) {
-    const text = own(join(project, "wiki", `${layer}.md`));
-
-    if (text === "") continue;
-
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, name), text, { flag: "wx" });
-  }
+  return readdirSync(folder)
+    .filter((f) => f.endsWith(".md") && !(Object.values(BEFORE) as string[]).includes(f))
+    .sort()
+    .map((f) => join(folder, f));
 }
 
-/**
- * Writes `index.md` and `log.md` from the entries, oldest first, where they are not that already. With no entry there is
- * nothing to rebuild from: what another branch left is removed, and an index brought from outside stays. Through a link
- * nothing is written.
- */
-export function rebuildIndex(project: string, name: string): void {
+const isLogLine = (line: string) => /^- \d{4}-\d\d-\d\d · /.test(line);
+
+/** The index and the log as the entries give them, over the ones the wiki had before; empty with neither. */
+function fromEntries(project: string, name: string): { index: string; log: string } {
   const folder = join(project, "wiki", ENTRIES);
-
-  if (linkAmong(wikiPaths(project))) return;
-
-  if (!existsSync(folder)) return dropLeftover(project);
-
   let index = own(join(folder, BEFORE.index));
   let log = own(join(folder, BEFORE.log));
 
-  const entries = readdirSync(folder)
-    .filter((f) => f.endsWith(".md") && !(Object.values(BEFORE) as string[]).includes(f))
-    .sort();
-
-  for (const line of entries.flatMap((f) => own(join(folder, f)).split(/\r?\n/))) {
+  for (const line of entriesOf(project).flatMap((f) => own(f).split(/\r?\n/))) {
     const listed = /^- \[\[([^[\]]+)\]\] — (.*)$/.exec(line);
 
     if (listed) index = indexWith(index, name, listed[1]!, listed[2]!);
-    else if (/^- \d{4}-\d\d-\d\d · /.test(line)) log = logWith(log, line);
+    else if (isLogLine(line)) log = logWith(log, line);
   }
 
-  for (const [file, text] of [
-    ["index.md", index],
-    ["log.md", log],
-  ] as const) {
-    const path = join(project, "wiki", file);
+  return { index, log };
+}
 
-    const marked = `${text}\n${REBUILT}\n`;
+/** The pages an index lists. */
+const listedIn = (index: string) => [...index.matchAll(/^- \[\[([^[\]]+)\]\] /gm)].map((m) => m[1]!);
 
-    if (text !== "" && own(path) !== marked) writeFileSync(path, marked);
+/**
+ * Whether the index on disk came with a wiki copied into the repo, so it says more than the entries do. One lathe did not
+ * rebuild did; and so did one that lists a page which is on disk and in no entry. What another branch of this checkout
+ * leaves behind lists only pages that git took away with it.
+ */
+function broughtIn(project: string, name: string): boolean {
+  const index = own(join(project, "wiki", "index.md"));
+
+  if (index === "") return false;
+
+  if (!isRebuilt(index)) return true;
+
+  const known = new Set(listedIn(fromEntries(project, name).index));
+
+  return listedIn(index).some((page) => !known.has(page) && existsSync(join(project, "wiki", `${page}.md`)));
+}
+
+/** Writes the index and the log the entries give, where they are not that already, and removes one they give nothing for. */
+function write(project: string, name: string): void {
+  const given = fromEntries(project, name);
+
+  for (const layer of ["index", "log"] as const) {
+    const path = join(project, "wiki", `${layer}.md`);
+    const now = own(path);
+    const marked = `${given[layer]}\n${REBUILT}\n`;
+
+    if (given[layer] === "") {
+      // Rebuilt on another branch of this checkout, which git leaves on disk: not this one's.
+      if (isRebuilt(now)) rmSync(path);
+    } else if (now !== marked) writeFileSync(path, marked);
   }
+}
+
+/**
+ * Keeps the index and the log of a wiki copied into the repo, before a write: git leaves both out, so without this copy
+ * the next clone would lose what they hold. The entries they already count go, so that nothing is said twice.
+ */
+export function keepBefore(project: string, name: string): void {
+  if (linkAmong(wikiPaths(project)) || !broughtIn(project, name)) return;
+
+  const folder = join(project, "wiki", ENTRIES);
+  const log = unmarked(own(join(project, "wiki", "log.md")));
+  const counted = new Set(log.split(/\r?\n/));
+
+  for (const file of entriesOf(project)) {
+    const lines = own(file).split(/\r?\n/).filter(isLogLine);
+
+    if (lines.length > 0 && lines.every((l) => counted.has(l))) rmSync(file);
+  }
+
+  mkdirSync(folder, { recursive: true });
+
+  for (const [layer, file] of Object.entries(BEFORE)) {
+    const text = layer === "log" ? log : unmarked(own(join(project, "wiki", "index.md")));
+
+    // Removed first: a branch's link there would have the text written wherever it points.
+    rmSync(join(folder, file), { force: true });
+
+    if (text !== "") writeFileSync(join(folder, file), text, { flag: "wx" });
+  }
+
+  write(project, name);
+}
+
+/**
+ * Writes `index.md` and `log.md` from the entries, oldest first. Those of a wiki just copied into the repo stay as they
+ * are until its first write keeps them, as a read changes nothing git follows. Through a link nothing is written.
+ */
+export function rebuildIndex(project: string, name: string): void {
+  if (linkAmong(wikiPaths(project)) || broughtIn(project, name)) return;
+
+  write(project, name);
 }
 
 /** What a wiki outside a repo is called in its index: its folder's name. */
