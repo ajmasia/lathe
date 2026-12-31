@@ -52,3 +52,4 @@ consequences.
 | [0042](0042-the-knowledge-vault-and-its-project-wiki.md) | The knowledge vault and its project wiki: off by default, written through previews, read where it saves a question (its place, in the repo or outside it, amended by 0043) |
 | [0043](0043-a-projects-wiki-and-shared-settings.md) | Where a project's wiki and shared settings live: in the repo or outside it, as the project chooses (amends 0002 and 0042) |
 | [0044](0044-settings-in-config-lathe.md) | lathe's settings live in `~/.config/lathe`, copied once from `~/.config/lth` (amends 0002 and 0005) |
+| [0045](0045-the-index-of-a-wiki-in-the-repo-is-rebuilt.md) | The index and log of a wiki in the repo are rebuilt by lathe from one file per write, never committed (builds on 0043) |

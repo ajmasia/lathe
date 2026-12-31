@@ -18,7 +18,7 @@
 
 A personal harness for coding agents, run as `lth`. You agree with the agent on what to build; it builds it tests
 first, reviews it and opens the pull request, every publication through your preview; you merge. lathe leaves
-nothing in the repos it works on, checks everything it sends out, and publishes no text you have not seen first.
+nothing in the repos it works on but the wiki a project chooses to keep in its own, checks everything it sends out, and publishes no text you have not seen first.
 Claude Code first; built to be portable to other agents.
 
 ## Install

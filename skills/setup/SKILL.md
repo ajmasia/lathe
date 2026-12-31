@@ -1,12 +1,12 @@
 ---
 name: lth-setup
-description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands, worktree setup and local environment from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo; then it creates the labels lathe uses that the tracker lacks, on the user's OK. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
+description: Sets a repo up for lathe once, in conversation - lth setup detect proposes the tracker, forge, base branch, commands, worktree setup and local environment from the repo, the user confirms or corrects them in one round, and lth config set saves them outside the repo; where the project's wiki lives among them; then it creates the labels lathe uses that the tracker lacks, on the user's OK. Use when the user asks to set up, configure or adopt a repo for lathe, or when lth doctor says the repo has no config.
 ---
 
 # Setup
 
 One round with the user, then the repo's config is written outside the repo. Every step goes through
-`lth`; nothing is written in the repo.
+`lth`; nothing is written in the repo: a wiki the user wants there enters later, with its first task's pull request.
 
 ## 1. Detect
 
@@ -29,6 +29,8 @@ Run `lth setup detect` from the repo. It answers JSON with a proposal per key an
   default set counts: components, markup, styles and templates. Look at the repo's tracked files and propose globs, split
   by commas, when the default misses its views (another extension or folder) or takes in files that show nothing (tests,
   stories, generated HTML); propose leaving it unset when the default fits.
+
+- `vault.place`: where the project's wiki lives. `repo` when the repo already carries one; otherwise the user says.
 
 A key it could not propose comes as `null` with the reason.
 
@@ -60,12 +62,21 @@ In one message, in the user's language:
 2. Each key with the proposed value and where it came from.
 3. For each `null`, what you would propose and why, or that it stays unset.
 
-Ask the user to confirm all of it or to correct any key. Ask nothing else.
+4. Where the project's wiki lives, the notes and pages lathe keeps of what each task taught (`vault.place`): in the repo
+   (`repo`, at `docs/wiki/`, through each task's pull request, so a clone brings it), in a folder outside it (its absolute
+   path, on this machine only), or none (`none`: no wiki, and nothing in the repo). A repo with a vault set already
+   (`lth config get vault.project`) has it outside: say so, and leave `vault.place` unset if they keep it.
+
+Ask the user to confirm all of it or to correct any key. Ask nothing else, but for a wiki in a public repo (section 3).
 
 ## 3. Write
 
 For each confirmed key, `lth config set <key> <value>`, one call per key, with the value in single
 quotes. A key the user left unset is not written.
+
+`vault.place` goes last, once the forge is set. For `repo`, exit 3 means that the repo is public or that lathe cannot tell
+who reads it: tell the user that anyone will read the wiki, its notes with each task's decisions and evidence included,
+and ask again. Only on that second yes: `lth config set vault.place repo --public`. On a no, ask for another place.
 
 Then `lth doctor`. Report its readiness checks; when the read hook is missing, tell the user that
 `lth install` adds it at user level, and let them run it.

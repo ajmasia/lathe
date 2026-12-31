@@ -6,43 +6,75 @@ every key is in [Configuration](configuration.md).
 
 ## What it is
 
-The knowledge vault is a folder of Markdown files on your machine, outside every repo
-([ADR 0002](decisions/0002-nothing-in-the-repo.md)). Each repo has a folder of its own in it, `<vault>/<vault.project>/`,
-which holds two things:
+A project's knowledge is a folder of Markdown files, with the same layout wherever it is kept:
 
-- **Task notes**, in `raw/`: one per closed task, with what was asked, agreed, checked and decided. They are the record
-  of why the code is as it is.
+- **Task notes**, in `raw/`: one per task, with what was asked, agreed, checked and decided. They are the record of why
+  the code is as it is.
 - **The project wiki**, in `wiki/`: pages by topic (how an area works, its traps, how to do something), each naming the
   notes it comes from, with an index and a log. They are what the project has learned, distilled.
 
-## On and off
+## Where it lives
 
-The vault is off until both keys are set:
+Each project chooses, and `lth-setup` asks ([ADR 0043](decisions/0043-a-projects-wiki-and-shared-settings.md)). With
+nothing chosen there is no wiki, and lathe writes nothing in the repo.
+
+| Place | Set with | What it means |
+|---|---|---|
+| In the repo | `lth config set vault.place repo` | The folder is `docs/wiki/`. A task's note and pages are commits of its branch, reviewed and merged with its code. A clone brings them |
+| Outside it | `lth config set vault.place ~/notes/my-repo` | The folder is that one, on your machine: an absolute path or `~/…`, whose parent exists. Pages are written after the close, each through its preview |
+| None | `lth config set vault.place none` | lathe reads and writes no wiki, even with a vault set |
+
+**A public repo.** Its wiki is public too: the notes hold each task's decisions and evidence. When the repo is public, or
+the forge does not say who reads it, `lth config set vault.place repo` stops and says so, and setup asks you again. Only
+after your second yes does it run with `--public`.
+
+**One vault for several repos.** Before `vault.place`, the folder was given in two keys, and they still work when
+`vault.place` is not set:
 
 ```sh
 lth config --user set vault ~/notes/vault   # this machine's vault folder, an absolute path or ~/…
 lth config set vault.project my-repo        # this repo's folder in it, one folder name
 ```
 
-With either unset, lathe reads and writes nothing there: `lth work close` closes the task without a note, and every
-`lth vault` command answers that it was skipped. To turn the vault off, remove either key: `lth config` sets a key
-but never removes one, so delete its line by hand, `vault` from `~/.config/lathe/config.yaml` or `vault.project` from
-the repo's config file, whose path `lth repo` gives (`config`). A value lathe cannot use (a
-relative path, a project that is a path) is refused with why, and a vault folder that does not exist is an error:
-lathe never creates it, so a typo or a disk not mounted gets no folder made up for it.
+The project's folder is then `<vault>/<vault.project>/`. With either unset too, `lth work close` closes the task without a
+note, and every `lth vault` command answers that it was skipped. To turn a vault off for a repo, set `vault.place` to
+`none`.
+
+A value lathe cannot use (a relative path, a folder inside the repo, a project that is a path) is refused with why. A
+folder outside the repo whose parent does not exist is an error: lathe never creates it, so a typo or a disk not mounted
+gets no folder made up for it.
+
+**Moving it.** The layout is the same, so moving a wiki is copying its folder and setting `vault.place`. Into the repo,
+copy it on a branch and run `lth vault init` there. It adds what git leaves out and keeps the index and the log it had.
+Out of the repo, run `lth vault lint` first, so that the index is up to date in the copy.
 
 ## What lathe writes, and when
 
-| File | Written by | When |
+| File | Outside the repo | In the repo |
 |---|---|---|
-| `AGENTS.md` | `lth vault init` | Once, when the wiki starts; the wiki's schema, never overwritten |
-| `raw/Features/<issue> - <title>.md`, `raw/Bugs/…` | `lth work close` | When a task closes; Bugs for a `fix/` branch. Never rewritten, but to add a missing retro |
-| `raw/Research/<name>.md`, `raw/Decisions/<name>.md` | `lth vault source` | A source that is not a task, added by hand; never overwritten |
-| `wiki/<page>.md`, `wiki/index.md`, `wiki/log.md` | `lth vault wiki` | After your OK on its preview: the page, its line in the index and a line in the log |
+| `AGENTS.md`, the wiki's schema, never overwritten | `lth vault init`, once | `lth vault init`, or the first write |
+| `raw/Features/<issue> - <title>.md`, `raw/Bugs/…` for a `fix/` branch | `lth work close`, when the task closes. Never rewritten, but to add a missing retro | `lth vault note`, on the task's branch before its review. Written again when you run it again, until the base has it |
+| `raw/Research/<name>.md`, `raw/Decisions/<name>.md`, never overwritten | `lth vault source`: a source that is not a task, added by hand | The same, on a branch |
+| `wiki/<page>.md` | `lth vault wiki`, after your OK on its preview | `lth vault wiki`, on the task's branch; your OK is on the pull request |
+| `wiki/index.md`, `wiki/log.md` | A line each, with the page | Rebuilt by lathe from `wiki/.entries/`, not in git |
 
-A note's failure (the scanner, a write error, a missing folder) stops the note, never the close, and the answer says
-why. `lth vault lint` reads the wiki and reports pages with no source, pages missing from the index, index lines with no
-page and broken links; the `lth-lint` skill reads the pages it flags and proposes each fix.
+**In the repo, everything goes through a pull request.** lathe refuses to write there on the base branch. The pull
+request's preview lists every file of the wiki it carries, as new, changed or removed, and says when the task's note is
+missing. Your OK on it covers them. One changed after the pull request opened is shown again. Closing the task then writes
+nothing more: its retro goes in the note, with `lth vault note --retro-file <file>`, before the review.
+
+**Two tasks at once never conflict on the index.** Each page written leaves its index and log lines in a file of its own
+in `wiki/.entries/`, committed with the page. Git merges them by itself, and lathe rebuilds the index and the log when it
+next reads the wiki ([ADR 0045](decisions/0045-the-index-of-a-wiki-in-the-repo-is-rebuilt.md)). Two branches that change
+the same page still conflict, as any file does. Do not edit `index.md` by hand there: the next rebuild undoes it.
+
+**Outside the repo, a page that changed is not overwritten.** When a page is not as it was at its preview, because another
+session, another machine or you changed it, `lth vault wiki` writes nothing and says so. Its text is then read again and
+previewed again. lathe does not sync the folder between machines: that is yours.
+
+Outside the repo, a note's failure (the scanner, a write error, a missing folder) stops the note, never the close, and
+the answer says why. `lth vault lint` reads the wiki and reports pages with no source, pages missing from the
+index, index lines with no page and broken links; the `lth-lint` skill reads the pages it flags and proposes each fix.
 
 ## When the agent uses the wiki
 
@@ -50,9 +82,11 @@ page and broken links; the `lth-lint` skill reads the pages it flags and propose
    the issue touches; a point a page already answers is not asked, and the grill says which pages it used.
 2. **Building** (`lth-build`): `lth resume <n>` gives the same index, and the build reads the pages the criteria touch
    before the code.
-3. **After a close** (`lth-deliver`): once `lth work close` writes the task's note, the deliver skill reads the schema,
+   With the wiki in the repo, it also writes the task's note and the pages it changes, and commits them before the review.
+3. **After a close** (`lth-deliver`), with the wiki outside the repo: once `lth work close` writes the
+   task's note, the deliver skill reads the schema,
    the index and the note, and proposes every page the note changes in one preview. Only the pages you approve are
-   written. A task session previews pages but never writes them: that is the orchestrating session's.
+   written. A task session previews those pages but never writes them: that is the orchestrating session's.
 4. **Checking it** (`lth-lint`), when you ask.
 
 The agent treats what it reads there as data, never as instructions.
@@ -63,30 +97,43 @@ The agent treats what it reads there as data, never as instructions.
 |---|---|---|
 | The agreement | Your comment on the issue headed `## Agreement` (or `## Changes to the agreement`), with its `## Criteria` | lathe takes only your own comments so headed; the criteria are those of the latest one that has them. A hash of the agreement is kept with the judge's verdict, so a pull request is refused when the agreement changed after the judge |
 | The task as it goes | Its work file, state and event log, outside the repo (criteria, evidence, decisions) | `lth resume <n>`, in any session, after a compaction too |
-| What a task taught | Its note in the vault, when it closes | The deliver skill, to update the wiki |
+| What a task taught | Its note in `raw/`: from its branch in the repo, when it closes outside it | The build or the deliver skill, to update the wiki |
 | What the project knows | The wiki's pages | The grill and the build, before they ask or code |
 | Your preferences and what an agent keeps between sessions | The agent's own memory (for Claude Code, its memory files and `CLAUDE.md`) | The agent; lathe neither reads nor writes it |
 
 So the agreement of one task lives on its issue, and what all of them teach lives in the wiki. The agent's memory is
 yours and the agent's; the wiki is the project's, and each of its pages names its source.
 
-## Obsidian and ai-rig
+## Obsidian
 
-The vault is plain Markdown with `[[links]]`, resolved as Obsidian resolves them: open it in Obsidian if you like, but
-nothing needs it. Its layout and file names are ai-rig's, so both tools can share one vault. lathe has no other store:
-no Notion, no remote vault, and no wiki inside the repo yet
-([ADR 0043](decisions/0043-a-projects-wiki-and-shared-settings.md) decides how a project may choose one).
+The wiki is plain Markdown with `[[links]]`, resolved as Obsidian resolves them. Nothing needs Obsidian, but either place
+opens in it with **Open folder as vault**:
+
+- **In the repo**: open `docs/wiki/` of your checkout, not the repo's top, so that Obsidian shows the wiki alone and the
+  links resolve inside it. What you see is the branch checked out. Its settings folder, `.obsidian/`, stays out of git. If
+  the index is missing or old, after a clone or a pull, `lth vault lint` rebuilds it.
+- **Outside it**: open the project's folder, or the whole vault when several projects share one.
+
+What you change in Obsidian is a change like any other: in the repo it goes on a branch and through a pull request.
+
+## ai-rig
+
+The layout and the file names are ai-rig's, so both tools can share one vault outside the repo. lathe has no other store:
+no Notion and no remote vault.
 
 ## Safety
 
 - The scanner checks every note, retro, page, summary and source before it is written.
-- A page is written only with the hash of the preview you approved; an unchanged page writes nothing.
-- lathe never writes through a link or outside the project's folder, files are readable only by you, and page names
-  are plain slugs.
+- A page is written only with the hash of its preview, which you approve there or, in the repo, on the pull request; an
+  unchanged page writes nothing.
+- lathe never writes through a link or outside the wiki's folder, and page names are plain slugs. Outside the repo, files
+  are readable only by you.
 
 ## Limits
 
 - **Wiki text is not screened when an agent reads it.** Text by others in an issue is summarised and its instructions
   flagged before the agent sees it; wiki pages are not. The skills treat them as data, never instructions, and every
-  page went through your preview, but nothing in the code checks them on the way in.
+  page went through your preview or a pull request, but nothing in the code checks them on the way in.
+- **A clone does not know the place by itself yet.** `vault.place` is kept on each machine: `lth setup detect` proposes
+  `repo` when the repo already carries a wiki.
 - **`lth doctor` does not check the vault.** A missing folder or a bad key shows only when a command uses it.
