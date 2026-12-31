@@ -33,7 +33,7 @@ nothing. In a repo already set up, ask for them: "give this repo its agent instr
 asks where its wiki lives (in the repo, where it is now, or in another folder) and which settings your team shares, and
 shows every file and setting before it does anything. Into the repo it takes two runs: the first leaves the wiki on the
 branch `chore/project-wiki`, and your old one stays in use; once you merge its pull request, the second uses the new
-place and takes out of your settings the values the team now shares. It removes no file: it says what you may remove
+place and takes out of your settings the values the team now shares. If you changed that pull request before merging it, delete its branch first. It removes no file: it says what you may remove
 ([The knowledge vault](vault.md#where-it-lives), [ADR 0050](decisions/0050-an-existing-project-is-brought-up-to-date-in-steps.md)).
 
 Then run `lth doctor`: it says whether lathe can run here and what is still missing, such as `risk.tier2`, the paths

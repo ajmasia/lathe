@@ -25,15 +25,19 @@ values, which win over the shared ones (ADR 0043) and would hide every later cha
   what the user did not share, and the content of what was copied.
 - **What the pull request's review changed stays changed.** A text that was copied and that the repo never held was corrected
   or taken out there: it is named, and never brought back.
+- **A branch of lathe's with a page the base never had always counts as waiting**: the old wiki stays in use, or is not said to be
+  removable, until that branch is merged or gone. From git alone, one merged with changes looks as one never merged, so the user deletes it
+  to say that it is over; what only the old folder has is then named.
 - **A setting the old file shared and the new one lacks becomes the user's own**, so that nobody loses one by leaving it out;
   a command they had not accepted does not.
 - **No file is removed**, and none is left out in silence. A finding of the scanner stops the move. Obsidian's settings and
-  bin, a `.git` of the wiki's own and `.DS_Store` stay out of a repo, and the preview says so.
+  bin, a `.git` of the wiki's own and `.DS_Store` stay out of a repo, and the preview says so; to another folder they go as they are.
 - **A repo others may read asks twice**, and the second preview holds every text with the second review (ADR 0046).
 - **A link that names the wiki by its folder** (`[[my-repo/wiki/page]]`) is rewritten as `[[wiki/page]]` when the folder's name
   changes. One that leads to another project of the vault cannot be kept, and is named before the move.
 
 ## Consequences
+- A pull request merged with changes on the forge asks the user to delete its local branch before the change-over.
 - With the wiki going into the repo the user runs the command twice, with a merge between.
 - A wiki whose notes hold paths of the machine cannot go into a repo until the user takes them out: old notes often do.
 - A task open at the change-over gets its note on its own branch, which may not have the wiki yet; the preview names those tasks.
